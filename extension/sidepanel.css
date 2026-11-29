@@ -14,9 +14,6 @@ body { width: auto; min-width: 300px; max-height: none; }
 .pop-head { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; background: var(--color-bg); }
 
 /* where the shopper is: four steps, the current one marked */
-.fp-steps { display: flex; flex-wrap: wrap; gap: 4px 12px; width: 100%; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--color-text-muted); }
-.fp-steps li[aria-current="step"] { color: var(--color-text); font-weight: 600; }
-.fp-steps li[data-done="true"] { color: var(--color-text-2); }
 
 .fp-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); }
 .fp-card[hidden] { display: none; }
@@ -118,3 +115,15 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-more-title { font-weight: 600; }
 .fp-more-field { display: grid; gap: 4px; }
 .fp-more-field input { width: 8em; }
+
+/* one page: details behind a fold, the garment editor inline */
+.fp-fold { margin: 8px 0; border: 1px solid var(--color-border); border-radius: 10px; padding: 0 12px; }
+.fp-fold[open] { padding-bottom: 12px; }
+.fp-fold-summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--color-text); }
+.fp-h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.fp-ref-form { margin-top: 12px; padding: 12px; border: 1px solid var(--color-border-strong); border-radius: 10px; }
+.fp-ref-form[hidden] { display: none; }
+.fp-ref-measure { display: grid; gap: 4px; margin-bottom: 10px; }
+.fp-ref-measure-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.fp-ref-measure-row input { width: 6em; }
+.fp-option-status[data-eligible="false"] { color: var(--color-warning-ink); }

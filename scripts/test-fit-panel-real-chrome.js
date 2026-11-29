@@ -376,6 +376,17 @@ async function launch(display, port, apiPort) {
 
   const view = (v, ms) => panel.waitForFunction((want) => document.body.dataset.view === want, v, { timeout: ms || 10000 }).catch(async (err) => { throw new Error(`the panel never showed “${v}” (${err.message.split('\n')[0]})\n        ${await diagnose(v)}`); });
   const texts = (sel) => panel.$$eval(sel, (ns) => ns.map((x) => x.textContent.trim()));
+  /* where the panel stopped on its own: the one page once a chart is read, or the step it needs the shopper for */
+  const settled = async () => {
+    await panel.waitForFunction(() => ['product', 'measure', 'review', 'problem', 'results', 'error'].includes(document.body.dataset.view), null, { timeout: 15000 });
+    return panel.evaluate(() => document.body.dataset.view);
+  };
+  /* the table chooser, wherever the panel stopped (a chart it read on its own is chosen again from there) */
+  const toChooser = async () => {
+    let v = await settled();
+    if (v === 'product') { await panel.click('#confirm-product'); v = await settled(); }
+    if (v === 'review') { await panel.click('#review-back'); await view('measure'); }
+  };
 
   if (LIVE) {
     for (const url of LIVE) {
@@ -441,7 +452,10 @@ async function launch(display, port, apiPort) {
     await shop.bringToFront();
     shot('00-shop-before-click');
     await clickFynd();
-    await view('product');
+    /* its kind known from its name: no step to confirm it — the product shown above where its chart goes */
+    await view('measure');
+    assert.strictEqual(await panel.isVisible('#v-product'), true);
+    assert.strictEqual(await panel.isHidden('#confirm-product'), true);
     assert.strictEqual(await panel.inputValue('#p-name'), 'Everyday Crew Tee');
     assert.strictEqual(await panel.inputValue('#p-brand'), 'Northwind');
     assert.strictEqual(await panel.inputValue('#p-type'), 'tshirts');
@@ -453,7 +467,6 @@ async function launch(display, port, apiPort) {
   });
 
   await test('the size guide is closed: no chart found, and the panel says to open it on the page', async () => {
-    await panel.click('#confirm-product');
     await view('measure');
     assert.match(await panel.textContent('#measure-text'), /No size chart found on this page\. If the shop keeps its chart in a size guide, open the guide on the page and read it again\./);
     shot('02-guide-closed');
@@ -462,9 +475,7 @@ async function launch(display, port, apiPort) {
   await test('the shopper opens the size guide and reads the page again: the product table is offered, the body table shown but not choosable', async () => {
     await shop.click('#open-guide');
     await panel.click('#measure-reread');
-    await view('product');
-    await panel.click('#confirm-product');
-    await view('measure');
+    await toChooser();
     const options = await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => ({ kind: x.querySelector('.fp-kind').dataset.kind, disabled: x.querySelector('input').disabled, checked: x.querySelector('input').checked })));
     assert.deepStrictEqual(options.map((o) => o.kind).sort(), ['body', 'finished-garment']);
     assert.ok(options.every((o) => (o.kind === 'body') === o.disabled), JSON.stringify(options));
@@ -482,7 +493,9 @@ async function launch(display, port, apiPort) {
     assert.deepStrictEqual(how, [METHODS.chestWidth, METHODS.bodyLength, METHODS.sleeveLength, METHODS.shoulderWidth]);
     /* this page says "in inches" and "the garment's own measurements" only above the table, not in it */
     assert.match((await texts('#review-check-list li')).join(' '), /The unit \(inches\) comes from text near the table/);
-    assert.strictEqual(await panel.isDisabled('#to-reference'), true, 'not until checked');
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'not until checked');
+    /* something to confirm: the measurements are open on the one page */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('review-details').open), true);
     await panel.check('#review-confirm');
     await panel.check('#review-check-confirm');
     assert.deepStrictEqual(await texts('#review-problems li'), []);
@@ -491,9 +504,11 @@ async function launch(display, port, apiPort) {
 
   await test('the shopper’s saved garment, read from Fynd with their own session; one request compares every size; the server’s decision is shown as it is', async () => {
     const before = apiHits.length;
-    await panel.click('#to-reference');
-    await panel.waitForSelector('input[name="reference"][value="tshirts"]', { timeout: 10000 }).catch(async (err) => { throw new Error(`no saved garment listed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference')}`); });
-    assert.match(await panel.$eval('input[name="reference"][value="tshirts"]', (r) => r.closest('label').textContent), /Owned Brand t-shirt, size L/);
+    /* the saved garment, listed on the same page as the measurements, read with the shopper's own session */
+    await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]', { timeout: 10000 }).catch(async (err) => { throw new Error(`no saved garment listed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference')}`); });
+    assert.match(await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent), /Owned Brand t-shirt, size L.*On your Fynd fit profile/);
+    assert.ok(apiHits.some((h) => h.method === 'GET' && h.path === '/api/fit-profile' && h.status === 200 && h.cookie), 'the profile read with the session cookie');
+    await panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 10000 });
     shot('05-garment');
     await panel.click('#compare');
     await view('results');
@@ -503,10 +518,11 @@ async function launch(display, port, apiPort) {
     assert.match(await panel.textContent('#result-source'), /read from shop\.northwind\.example\.test/);
     assert.match(await panel.textContent('#result-source'), /Not verified by Fynd/);
     const mine = apiHits.slice(before).filter((h) => h.method !== 'OPTIONS');
-    assert.deepStrictEqual(mine.map((h) => [h.method, h.path, h.status]), [['GET', '/api/fit-profile', 200], ['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
-    assert.ok(mine.every((h) => h.cookie), 'the session cookie went with both requests');
-    assert.strictEqual(mine[1].origin, `chrome-extension://${id}`);
-    assert.strictEqual(mine[1].body.chart.sizes.length, 6);
+    assert.deepStrictEqual(mine.map((h) => [h.method, h.path, h.status]), [['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
+    assert.ok(mine.every((h) => h.cookie), 'the session cookie went with the comparison');
+    assert.strictEqual(mine[0].origin, `chrome-extension://${id}`);
+    assert.strictEqual(mine[0].body.chart.sizes.length, 6);
+    assert.strictEqual(mine[0].body.referenceType, 'tshirts');
     shot('06-results');
   });
 
@@ -541,10 +557,8 @@ async function launch(display, port, apiPort) {
     await shop.goto(local('/shop/body-only.html'));
     await tabSettled('body-only');
     await panel.click('#result-reread');
-    await view('product');
-    assert.strictEqual(await panel.inputValue('#p-name'), 'Relaxed Tee');
-    await panel.click('#confirm-product');
     await view('measure');
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Relaxed Tee');
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
     assert.match(await panel.textContent('#measure-text'), /measures the body each size is for, not the garment/);
     shot('07-body-only');
@@ -562,10 +576,8 @@ async function launch(display, port, apiPort) {
 
   await test('a click on Fynd there: the product read, its sizes listed, no chart — and the measurements can be entered by hand', async () => {
     await clickFynd();
-    await view('product');
-    assert.strictEqual(await panel.inputValue('#p-name'), 'Pocket Tee');
-    await panel.click('#confirm-product');
     await view('measure');
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Pocket Tee');
     assert.match(await panel.textContent('#measure-text'), /No size chart found/);
     assert.strictEqual(await panel.isHidden('#manual-entry'), false);
     shot('09-no-chart');
@@ -580,27 +592,23 @@ async function launch(display, port, apiPort) {
     shot('10-restricted');
   });
 
-  await test('signed out of Fynd: the panel says to sign in, with a link to Fynd — never a garment made up', async () => {
+  await test('signed out of Fynd: nothing blocked — the panel asks for a garment you own, kept in this browser, with a link to sign in for the profile’s', async () => {
     await context.clearCookies();
     await shop.goto(local('/shop/tee.html'));
     await tabSettled('tee again');
     await clickFynd();
-    await view('product');
-    await panel.click('#confirm-product');
     await view('measure');
     await shop.click('#open-guide');
     await panel.click('#measure-reread');
-    await view('product');
-    await panel.click('#confirm-product');
-    await view('measure');
+    await toChooser();
     await panel.click('#use-chart');
     await view('review');
     await panel.check('#review-confirm');
     await panel.check('#review-check-confirm');
-    await panel.click('#to-reference');
-    await panel.waitForFunction(() => /Sign in to Fynd/.test(document.getElementById('reference-text').textContent), null, { timeout: 10000 });
+    await panel.waitForSelector('#ref-editor:not([hidden])', { timeout: 10000 });
     assert.strictEqual(await panel.getAttribute('#reference-links a', 'href'), `${API}/account.html`);
     assert.strictEqual(await panel.$$eval('input[name="reference"]', (ns) => ns.length), 0);
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'no garment, no comparison');
     shot('11-signed-out');
   });
 

@@ -13,6 +13,13 @@
    batch comparison on Fynd's own handler (api/size-recommendation.js,
    ?compare=1&candidate=1) against a controlled, invented reference.
 
+   Also E482325 (the live test's product), its Product Size tab captured
+   with IN and then CM chosen (uniqlo-e482325-product-size-in.html, -cm):
+   the unit read from the drawer's own CM / IN switch and nothing else, a
+   seam-to-seam shoulder kept out of every part of the answer while its
+   construction is unknown, and the reference picker's "checked" (and a
+   listing's `verified`) given only with a standing human approval.
+
    This is a fixture test. It is not live verification: no request
    leaves this machine (every one the page tries is refused and
    counted), and passing says nothing about UNIQLO's page today. The
@@ -51,7 +58,24 @@ async function test(name, fn) {
 /* the two captures, and the hash of each drawer as captured */
 const CAPTURES = {
   product: { file: 'uniqlo-product-size-modal.html', length: 21776, sha256: '393ea2b2957ccdcd798103fa3febe69ffb5989c5814514c2dd53dc8bd2bd999f' },
-  body: { file: 'uniqlo-body-size-modal.html', length: 17878, sha256: '0809e70b136d89331e5a6a6a6eb7ea976419d3856d694c607d81c12afe8a49a9' }
+  body: { file: 'uniqlo-body-size-modal.html', length: 17878, sha256: '0809e70b136d89331e5a6a6a6eb7ea976419d3856d694c607d81c12afe8a49a9' },
+  /* E482325 (the live test's product), its Product Size tab with IN and then CM chosen */
+  e482325In: { file: 'uniqlo-e482325-product-size-in.html', length: 21772, sha256: '8e16a6949b49ac1a876e05ae65c4d31613dda9a79647f69bf1a6f1d7cd75e73b' },
+  e482325Cm: { file: 'uniqlo-e482325-product-size-cm.html', length: 21736, sha256: 'e55b853b2fc711d123606d58aec2b880a537c48aa9f07349fde973849c4f5cf8' }
+};
+/* Each read: a capture as saved, or with the page set the way a shopper leaves it. In the
+   browser, choosing CM moves the radios' live state; the saved CM drawer keeps the IN radio's
+   original checked="" attribute, so loaded as saved its two signals disagree. */
+const READS = {
+  product: ['product'], body: ['body'],
+  e482325In: ['e482325In'],
+  e482325CmSaved: ['e482325Cm'],
+  /* the shopper's own choice, as they make it on the live page: CM's radio clicked */
+  e482325CmChosen: ['e482325Cm', (page) => page.check('#drawer-unit-cm')],
+  /* neither unit on: no selection to read */
+  e482325NoneOn: ['e482325In', (page) => page.evaluate(() => document.querySelectorAll('input[name="drawer-measurement-unit"]').forEach((i) => { i.checked = false; i.setAttribute('aria-checked', 'false'); }))],
+  /* no unit switch at all */
+  e482325NoSwitch: ['e482325In', (page) => page.evaluate(() => document.querySelector('[data-testid="ECGrid"]').remove())]
 };
 const drawerOf = (file) => {
   const page = fs.readFileSync(path.join(SHOP, file), 'utf8');
@@ -225,7 +249,8 @@ const REFERENCE = {
   const collected = {};
   const attempted = [];
   if (browser) {
-    for (const [key, c] of Object.entries(CAPTURES)) {
+    for (const [key, [capture, prepare]] of Object.entries(READS)) {
+      const c = CAPTURES[capture];
       const page = await browser.newPage();
       await page.route('**/*', (route) => {
         const url = route.request().url();
@@ -234,6 +259,7 @@ const REFERENCE = {
         return route.abort();
       });
       await page.goto(`file:///${path.join(SHOP, c.file).split(path.sep).join('/')}`);
+      if (prepare) await prepare(page);
       await page.addScriptTag({ path: path.join(ROOT, 'extension', 'collect.js') });
       collected[key] = await page.evaluate(() => fyndCollect()); // eslint-disable-line no-undef
       await page.close();
@@ -287,13 +313,15 @@ const REFERENCE = {
     assert.ok(X.reviewProblems(review, 'hoodies').some((p) => /chest width/.test(p)), 'the shopper is asked how the chest is measured');
   });
 
-  await test('the unit is left unresolved: the drawer offers both CM and IN as a choice, and collect.js reads no form control — the shopper is asked', () => {
+  await test('the unit is the one the drawer’s own CM / IN switch has on (IN, as captured): read from the page’s switch, not its text, and asked of no one', () => {
     const r = raw('product');
+    assert.deepStrictEqual(r.tables[0].unitSwitch, { offered: ['cm', 'in'], selected: 'in', conflict: false });
     const chart = X.charts(r).list[0];
-    assert.strictEqual(chart.unit, null);
+    assert.deepStrictEqual([chart.unit, chart.unitFrom], ['in', 'selected-control']);
     const review = X.startReview(chart, X.detectProduct(r), r.tables[chart.rawIndex]);
-    assert.strictEqual(review.unit, null);
-    assert.ok(X.reviewProblems(review, 'hoodies').includes('Say whether the chart is in centimetres or inches.'));
+    assert.strictEqual(review.unit, 'in');
+    assert.ok(!review.checks.some((c) => /unit/i.test(c)), 'the switch is the page’s own word for the unit, not text near the table');
+    assert.ok(!X.reviewProblems(review, 'hoodies').includes('Say whether the chart is in centimetres or inches.'));
   });
 
   await test('“the actual measurements of the product” is text above the table, not the chart itself: kept as a claim the shopper confirms, and the reading is never automatic', () => {
@@ -353,6 +381,159 @@ const REFERENCE = {
     assert.deepStrictEqual(sizing.all().map((rec) => rec.id), before);
     assert.ok(!sizing.all().some((rec) => sizingSchema.isVerified(rec)));
     assert.ok(!JSON.stringify(got.body).includes('"status":"verified"'));
+  });
+
+  /* ---------- E482325, the live test's product ---------- */
+  const E482325_IN = [[24, 16.25, 18.5, 31.75], [24.75, 17, 19.75, 32.75], [26, 17.5, 20.75, 33.75], [27.25, 18, 22, 34.75], [28.25, 19, 23.5, 35.75], [29.5, 19.75, 25.25, 36.5], [30, 20.5, 26.75, 36.75], [30.25, 21.25, 28.25, 37.25]];
+  const E482325_CM = [[61, 41.5, 47, 80.5], [63, 43, 50, 83], [66, 44.5, 53, 85.5], [69, 46, 56, 88], [72, 48, 60, 90.5], [75, 50, 64, 92.5], [76, 52, 68, 93.5], [77, 54, 72, 94.5]];
+  const reviewOf = (key) => {
+    const r = raw(key);
+    const chart = X.charts(r).list[0];
+    return { r, chart, review: X.startReview(chart, X.detectProduct(r), r.tables[chart.rawIndex]) };
+  };
+  const valuesOf = (review) => review.rows.map((row) => review.columns.map((c) => row.cells[c.index].value));
+  const ASK_UNIT = 'Say whether the chart is in centimetres or inches.';
+
+  await test('E482325 with IN chosen: the switch reads IN, and every value is the inch table as shown', () => {
+    const { r, chart, review } = reviewOf('e482325In');
+    assert.deepStrictEqual(r.tables[0].unitSwitch, { offered: ['cm', 'in'], selected: 'in', conflict: false });
+    assert.deepStrictEqual([chart.measures, chart.unit, chart.unitFrom], ['finished-garment', 'in', 'selected-control']);
+    assert.deepStrictEqual(review.columns.map((c) => c.header), ['Body length back', 'Shoulder width(seam to seam)', 'Chest', 'Sleeve Length(center back)']);
+    assert.deepStrictEqual(review.rows.map((row) => row.size), SIZES);
+    assert.deepStrictEqual(valuesOf(review), E482325_IN);
+    assert.strictEqual(review.unit, 'in');
+    assert.ok(!X.reviewProblems(review, 'sweatshirts').includes(ASK_UNIT));
+  });
+
+  await test('E482325 with CM chosen by the shopper on the page: the switch reads CM, the values are the centimetre table, and nothing is converted', () => {
+    const { r, chart, review } = reviewOf('e482325CmChosen');
+    assert.deepStrictEqual(r.tables[0].unitSwitch, { offered: ['cm', 'in'], selected: 'cm', conflict: false });
+    assert.deepStrictEqual([chart.unit, chart.unitFrom], ['cm', 'selected-control']);
+    assert.deepStrictEqual(valuesOf(review), E482325_CM);
+    assert.strictEqual(review.unit, 'cm');
+    assert.ok(!X.reviewProblems(review, 'sweatshirts').includes(ASK_UNIT));
+    assert.strictEqual(X.buildChart(Object.assign(review, { measuresConfirmed: true }), X.detectProduct(r), 'sweatshirts').unit, 'cm');
+  });
+
+  await test('no unambiguous selection, no unit — never inches by default: a switch whose signals disagree (the CM drawer as saved), one with neither unit on, and no switch at all each leave it to the shopper', () => {
+    const cases = { e482325CmSaved: { offered: ['cm', 'in'], selected: null, conflict: true }, e482325NoneOn: { offered: ['cm', 'in'], selected: null, conflict: false }, e482325NoSwitch: null };
+    Object.entries(cases).forEach(([key, sw]) => {
+      const { r, chart, review } = reviewOf(key);
+      assert.deepStrictEqual(r.tables[0].unitSwitch, sw, key);
+      assert.strictEqual(chart.unit, null, `${key}: no unit`);
+      assert.strictEqual(review.unit, null, `${key}: no unit in the review`);
+      assert.ok(X.reviewProblems(review, 'sweatshirts').includes(ASK_UNIT), `${key}: the shopper is asked`);
+      assert.strictEqual(X.isAutomatic(review), false, key);
+    });
+  });
+
+  await test('E482325’s seam-to-seam shoulder, its construction unknown, against a garment stated set-in: no shoulder difference, column, trade-off or ranking weight anywhere in the answer; chest, length and centre-back sleeve still compared', async () => {
+    const { r, review } = reviewOf('e482325In');
+    const product = X.detectProduct(r);
+    /* the shopper's own answers in the panel: these are the garment's; chest flat; length from the centre back (the unit is the page's) */
+    review.measuresConfirmed = true;
+    review.columns.find((c) => c.dim === 'chestWidth').method = 'flat-width-armpit-to-armpit';
+    review.columns.find((c) => c.dim === 'bodyLength').method = 'center-back-to-hem';
+    review.checked = true;
+    assert.deepStrictEqual(X.reviewProblems(review, 'sweatshirts'), []);
+    assert.strictEqual(review.columns.find((c) => c.dim === 'shoulderWidth').method, 'seam-to-seam');
+    const sent = X.buildChart(review, product, 'sweatshirts');
+    assert.strictEqual(sent.construction, undefined, 'the panel never sends a construction for the page’s product');
+    const reference = { type: 'sweatshirts', garment: { favorite: 'perfect', anchor: { brand: null, size: null, construction: 'set-in',
+      measurements: { unit: 'in', chestWidth: '22', bodyLength: '26', shoulderWidth: '18', sleeveLength: '24' },
+      alternates: [{ dimension: 'bodyLength', value: 27.25 }, { dimension: 'sleeveLength', value: 34.75 }] } } };
+    const got = await compare({ chart: sent, reference });
+    assert.strictEqual(got.status, 200, JSON.stringify(got.body));
+    const c = got.body.comparison;
+    assert.deepStrictEqual([got.body.decision.outcome, got.body.decision.size], ['OK', 'M']);
+    assert.deepStrictEqual([...c.dimensionsCompared].sort(), ['bodyLength', 'chestWidth', 'sleeveLength']);
+    c.sizes.forEach((s) => {
+      const x = s.dimensions.shoulderWidth;
+      assert.ok(x && x.compared === false, `${s.size}: shoulder not compared`);
+      assert.strictEqual(x.difference, undefined, `${s.size}: no shoulder difference`);
+      assert.strictEqual(x.withinTolerance, undefined, `${s.size}: no shoulder tolerance`);
+    });
+    assert.ok(!(c.tradeoffs || []).some((t) => t.dim === 'shoulderWidth'), 'no shoulder trade-off');
+    const shoulder = got.body.decision.dimensions.find((d) => d.dim === 'shoulderWidth');
+    assert.notStrictEqual(shoulder.status, 'compatible');
+    assert.ok(/aren.t known to be attached the same way/.test(shoulder.message), shoulder.message);
+    /* the ranking is the same with the shoulder taken out of the chart altogether: it carries no weight */
+    const without = JSON.parse(JSON.stringify(sent));
+    delete without.methods.shoulderWidth;
+    without.sizes.forEach((s) => { delete s.measurements.shoulderWidth; delete s.provenance.shoulderWidth; });
+    const bare = await compare({ chart: without, reference });
+    assert.strictEqual(bare.status, 200);
+    const ranks = (b) => b.comparison.sizes.map((s) => [s.size, s.rank, s.score]);
+    assert.deepStrictEqual(ranks(got.body), ranks(bare.body));
+    assert.deepStrictEqual([bare.body.decision.outcome, bare.body.decision.size], ['OK', 'M']);
+  });
+
+  await test('E482325 in centimetres compares in centimetres: the page’s CM, sent as CM, against a garment measured in centimetres', async () => {
+    const { r, review } = reviewOf('e482325CmChosen');
+    review.measuresConfirmed = true;
+    review.columns.find((c) => c.dim === 'chestWidth').method = 'flat-width-armpit-to-armpit';
+    review.columns.find((c) => c.dim === 'bodyLength').method = 'center-back-to-hem';
+    review.checked = true;
+    const sent = X.buildChart(review, X.detectProduct(r), 'sweatshirts');
+    assert.strictEqual(sent.unit, 'cm');
+    const reference = { type: 'sweatshirts', garment: { favorite: 'perfect', anchor: { brand: null, size: null,
+      measurements: { unit: 'cm', chestWidth: '56', bodyLength: '66', shoulderWidth: '46', sleeveLength: '61' },
+      alternates: [{ dimension: 'bodyLength', value: 69 }, { dimension: 'sleeveLength', value: 88 }] } } };
+    const got = await compare({ chart: sent, reference });
+    assert.strictEqual(got.status, 200, JSON.stringify(got.body));
+    assert.strictEqual(got.body.comparison.unit, 'cm');
+    assert.deepStrictEqual([got.body.decision.outcome, got.body.decision.size], ['OK', 'M']);
+  });
+
+  /* ---------- "checked by Fynd": only with a human approval ---------- */
+  await test('the reference picker’s “checked” and a listing’s `verified`: never for a record whose own status says verified without a standing approval; kept for one approved as it is', async () => {
+    const Suggest = require('../assets/catalog-suggest.js');
+    const { approvedCopy } = require('./fixtures/as-checked.js');
+    const original = sizing.byId('uniqlo-e471808-sweat-oversized-pullover-hoodie-us');
+    const url = original.product.url;
+    const pick = (check) => (Suggest.heldChecked(check) ? 'checked' : 'not checked');
+    const check = async () => {
+      const res = makeRes();
+      caller += 1;
+      await recommendEndpoint({ method: 'POST', url: '/api/size-recommendation?check=1', query: { check: '1' }, body: { target: { url }, reference: REFERENCE }, headers: { host: 'fynd.test' }, socket: { remoteAddress: `198.51.100.${100 + (caller % 100)}` }, on() { return this; } }, res);
+      assert.strictEqual(res.statusCode, 200, JSON.stringify(res.payload));
+      return res.payload.check;
+    };
+    const listing = () => recommendEndpoint.fitFor(null, 'hoodies', [{ brand: 'UNIQLO', name: original.product.name, url }]).items[0];
+    const swapIn = (rec) => sizing.all().map((x) => (x.id === rec.id ? rec : x));
+    /* as committed: unverified */
+    assert.strictEqual(pick(await check()), 'not checked');
+    assert.strictEqual(listing().verified, false);
+    /* stale claims on the record itself: status, checkedBy, checkedAt, review done, an approvedBy field — no approval */
+    const stale = JSON.parse(JSON.stringify(original));
+    stale.verification = { status: 'verified', checkedBy: 'A Person', checkedAt: '2026-11-01' };
+    stale.review.status = 'done';
+    stale.approvedBy = 'A Person';
+    await sizing.withCollection(swapIn(stale), async () => {
+      assert.strictEqual(sizingSchema.isVerified(stale), false);
+      const got = await check();
+      assert.strictEqual(got.validation.code, 'unverified-data');
+      assert.strictEqual(pick(got), 'not checked');
+      assert.strictEqual(listing().verified, false, 'the listing no longer trusts the record’s own status');
+    });
+    const approved = approvedCopy(original);
+    try {
+      /* an approval that no longer matches the record: it changed after approval */
+      const changed = JSON.parse(JSON.stringify(approved));
+      changed.notes = changed.notes.concat(['changed after approval']);
+      await sizing.withCollection(swapIn(changed), async () => {
+        assert.strictEqual(sizingSchema.isVerified(changed), false);
+        assert.strictEqual(pick(await check()), 'not checked');
+        assert.strictEqual(listing().verified, false);
+      });
+      /* approved as it is: the label stays */
+      await sizing.withCollection(swapIn(approved), async () => {
+        assert.strictEqual(sizingSchema.isVerified(approved), true);
+        assert.strictEqual(pick(await check()), 'checked');
+        assert.strictEqual(listing().verified, true);
+      });
+    } finally { approved.release(); }
+    assert.deepStrictEqual(sizingSchema.APPROVALS, [], 'the in-memory approval is gone again');
   });
 
   out(`\n${passed} passed, ${failures.length} failed\n`);

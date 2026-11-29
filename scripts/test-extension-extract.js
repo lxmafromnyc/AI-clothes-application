@@ -458,6 +458,194 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(engine.candidateRecord({ type: 'hoodies', unit: 'cm', sizes: Array.from({ length: 31 }, (_, i) => ({ size: `S${i}`, measurements: { chestWidth: 50 } })) }), null);
   });
 
+  out('\na garment saved in this browser (extension/references.js), compared on the server\n');
+
+  const R = require('../extension/references.js');
+  const memory = () => { const m = {}; return { m, get: async (k) => ({ [k]: m[k] }), set: async (o) => { Object.assign(m, o); } }; };
+  /* the panel's review of the hoodie chart: chest flat, shoulders seam to seam, length from the top of the shoulder, sleeve from the centre back */
+  const hoodieReview = () => X.startReview(HOODIE_CHART, product());
+  const guest = (measurements, extra) => ({ favorite: 'perfect', anchor: Object.assign({ brand: null, size: null, measurements: Object.assign({ unit: 'cm' }, measurements) }, extra || {}) });
+
+  await test('kept in this browser only under its one key, read back by the Fit Profile’s own rules: out of range refused, nothing kept; another key is never read', async () => {
+    const store = memory();
+    let got = await R.save(store, 'hoodies', guest({ chestWidth: '5' }));
+    assert.strictEqual(got.ok, false);
+    assert.match(got.errors[0].message, /Chest, flat should be between/);
+    assert.deepStrictEqual(store.m, {});
+    got = await R.save(store, 'hoodies', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { alternates: [{ dimension: 'sleeveLength', value: 84 }], construction: 'set-in' }));
+    assert.strictEqual(got.ok, true, JSON.stringify(got.errors));
+    assert.deepStrictEqual(Object.keys(store.m), [R.KEY]);
+    const kept = (await R.load(store))[0].garment.anchor;
+    assert.deepStrictEqual(kept.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: null, bodyLength: 68 });
+    assert.deepStrictEqual(kept.methods, { registry: 1, chestWidth: FORM.chestWidth, shoulderWidth: FORM.shoulderWidth, bodyLength: FORM.bodyLength });
+    assert.deepStrictEqual(kept.alternates, [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
+    assert.strictEqual(kept.construction, 'set-in');
+    /* a value tampered with in storage is dropped as the guide would drop it, never used */
+    const id = store.m[R.KEY].items[0].id;
+    store.m[R.KEY].items[0].garment.anchor.measurements.chestWidth = 900;
+    assert.deepStrictEqual(await R.load(store), []);
+    /* only body measurements, a type Fynd doesn't compare: refused */
+    assert.strictEqual((await R.save(store, 'jeans', guest({ chestWidth: '58' }))).ok, false);
+    await R.remove(store, id);
+    assert.deepStrictEqual(await R.load(store), []);
+  });
+
+  await test('two garments of the same kind: the second is added beside the first, never in its place — each with its own stable id; an edit changes only its own; nothing is removed but the one asked', async () => {
+    const store = memory();
+    const first = await R.save(store, 'hoodies', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { brand: 'First Brand' }));
+    const second = await R.save(store, 'hoodies', guest({ chestWidth: '61', bodyLength: '70', shoulderWidth: '52' }, { brand: 'Second Brand' }));
+    assert.ok(first.ok && second.ok);
+    assert.notStrictEqual(first.item.id, second.item.id);
+    let all = await R.load(store);
+    assert.deepStrictEqual(all.map((x) => [x.id, x.type, x.garment.anchor.brand, x.garment.anchor.measurements.chestWidth]),
+      [[first.item.id, 'hoodies', 'First Brand', 58], [second.item.id, 'hoodies', 'Second Brand', 61]]);
+    assert.deepStrictEqual(store.m[R.KEY].v, R.VERSION);
+    /* editing the second: the first as it was, the second under the same id */
+    const edited = await R.save(store, 'hoodies', guest({ chestWidth: '62', bodyLength: '70', shoulderWidth: '52' }, { brand: 'Second Brand' }), second.item.id);
+    assert.strictEqual(edited.item.id, second.item.id);
+    all = await R.load(store);
+    assert.deepStrictEqual(all.map((x) => [x.id, x.garment.anchor.measurements.chestWidth]), [[first.item.id, 58], [second.item.id, 62]]);
+    /* a refused edit changes nothing */
+    assert.strictEqual((await R.save(store, 'hoodies', guest({ chestWidth: '5' }), first.item.id)).ok, false);
+    assert.strictEqual((await R.load(store))[0].garment.anchor.measurements.chestWidth, 58);
+    /* an edit of an id no longer kept is refused — never turned into a replacement of another */
+    const gone = await R.save(store, 'hoodies', guest({ chestWidth: '58' }), 'g-not-kept');
+    assert.strictEqual(gone.ok, false);
+    assert.strictEqual((await R.load(store)).length, 2);
+    /* the kind changed on an edit: the same garment, under the same id */
+    await R.save(store, 'sweatshirts', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { brand: 'First Brand' }), first.item.id);
+    assert.deepStrictEqual((await R.load(store)).map((x) => [x.id, x.type]), [[first.item.id, 'sweatshirts'], [second.item.id, 'hoodies']]);
+    /* read back again (a new panel session): the same two, the same ids */
+    const reopened = { get: store.get, set: store.set };
+    assert.deepStrictEqual((await R.load(reopened)).map((x) => x.id), [first.item.id, second.item.id]);
+    await R.remove(store, first.item.id);
+    assert.deepStrictEqual((await R.load(store)).map((x) => x.id), [second.item.id]);
+  });
+
+  await test('a list kept by the first version (one per kind) is read as it was, each garment under a stable id, and kept when the next one is added', async () => {
+    const store = memory();
+    const old = (await R.save(memory(), 'hoodies', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }))).garment;
+    store.m[R.KEY] = { hoodies: old };
+    assert.deepStrictEqual((await R.load(store)).map((x) => [x.id, x.type]), [['legacy-hoodies', 'hoodies']]);
+    await R.save(store, 'hoodies', guest({ chestWidth: '61', bodyLength: '70', shoulderWidth: '52' }));
+    const all = await R.load(store);
+    assert.strictEqual(all.length, 2);
+    assert.deepStrictEqual([all[0].id, all[0].garment.anchor.measurements.chestWidth], ['legacy-hoodies', 58], 'the old garment kept, measurements and all');
+  });
+
+  await test('thirty garments at most: a 31st is refused, said plainly, and nothing kept is deleted or replaced; an edit still works at the limit, and removing one makes room', async () => {
+    const store = memory();
+    const kept = [];
+    for (let i = 0; i < R.MAX_ITEMS; i += 1) {
+      const got = await R.save(store, i % 2 ? 'hoodies' : 'sweatshirts', guest({ chestWidth: String(50 + i * 0.5), bodyLength: '68', shoulderWidth: '50' }, { brand: `Brand ${i}` }));
+      assert.ok(got.ok, `garment ${i + 1}`);
+      kept.push(got.item.id);
+    }
+    assert.strictEqual(R.MAX_ITEMS, 30);
+    const before = JSON.stringify(store.m[R.KEY]);
+    const refused = await R.save(store, 'hoodies', guest({ chestWidth: '60', bodyLength: '68', shoulderWidth: '50' }, { brand: 'One too many' }));
+    assert.strictEqual(refused.ok, false);
+    assert.deepStrictEqual(refused.errors.map((e) => e.message), ['This browser keeps up to 30 garments: remove one first.']);
+    assert.strictEqual(JSON.stringify(store.m[R.KEY]), before, 'storage exactly as it was');
+    assert.deepStrictEqual((await R.load(store)).map((x) => x.id), kept);
+    /* at the limit, editing one still works, under its own id; the others as they were */
+    const edited = await R.save(store, 'hoodies', guest({ chestWidth: '70', bodyLength: '68', shoulderWidth: '50' }, { brand: 'Brand 5, edited' }), kept[5]);
+    assert.ok(edited.ok);
+    const all = await R.load(store);
+    assert.deepStrictEqual(all.map((x) => x.id), kept);
+    assert.deepStrictEqual(all.map((x) => x.garment.anchor.brand), kept.map((_, i) => (i === 5 ? 'Brand 5, edited' : `Brand ${i}`)));
+    /* one removed: room for one more */
+    await R.remove(store, kept[0]);
+    assert.ok((await R.save(store, 'hoodies', guest({ chestWidth: '60', bodyLength: '68', shoulderWidth: '50' }, { brand: 'Now there is room' }))).ok);
+    assert.strictEqual((await R.load(store)).length, 30);
+  });
+
+  await test('a garment kept in this browser that today’s rules can’t read is never dropped by another save or removal: every item not asked for stays exactly as stored', async () => {
+    const store = memory();
+    const old = (await R.save(memory(), 'hoodies', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }))).garment;
+    /* a first-version list, one entry the guide can't read (an older shape, or a rule since tightened) */
+    const unreadable = { favorite: 'perfect', anchor: { measurements: { unit: 'cm', chestWidth: 900 } } };
+    store.m[R.KEY] = { hoodies: old, sweatshirts: unreadable };
+    assert.deepStrictEqual((await R.load(store)).map((x) => x.id), ['legacy-hoodies'], 'only what can be used is offered');
+    const added = await R.save(store, 'hoodies', guest({ chestWidth: '61', bodyLength: '70', shoulderWidth: '52' }));
+    assert.ok(added.ok);
+    const items = () => store.m[R.KEY].items;
+    assert.deepStrictEqual(items().map((x) => x.id), ['legacy-hoodies', 'legacy-sweatshirts', added.item.id]);
+    assert.deepStrictEqual(items()[1], { id: 'legacy-sweatshirts', type: 'sweatshirts', garment: unreadable }, 'kept exactly as stored');
+    await R.save(store, 'hoodies', guest({ chestWidth: '59', bodyLength: '68', shoulderWidth: '50' }), 'legacy-hoodies');
+    await R.remove(store, added.item.id);
+    assert.deepStrictEqual(items().map((x) => x.id), ['legacy-hoodies', 'legacy-sweatshirts']);
+    assert.deepStrictEqual(items()[1].garment, unreadable);
+    /* a list holding more than the limit (written by hand): an edit keeps every item; nothing new is added */
+    const full = memory();
+    full.m[R.KEY] = { v: R.VERSION, items: Array.from({ length: 35 }, (_, i) => ({ id: `g-kept-${i}`, type: 'hoodies', garment: R.check('hoodies', guest({ chestWidth: String(50 + i * 0.5), bodyLength: '68', shoulderWidth: '50' })).garment })) };
+    assert.ok((await R.save(full, 'hoodies', guest({ chestWidth: '70', bodyLength: '68', shoulderWidth: '50' }), 'g-kept-3')).ok);
+    assert.strictEqual(full.m[R.KEY].items.length, 35, 'none of the 35 dropped');
+    assert.strictEqual((await R.save(full, 'hoodies', guest({ chestWidth: '60', bodyLength: '68', shoulderWidth: '50' }))).ok, false);
+    assert.strictEqual(full.m[R.KEY].items.length, 35);
+  });
+
+  await test('three of four in common, chest among them, before any request: the chest required, a seam measurement never counted (even with the garment’s sleeves said to be set-in), an unstated method never counted, chest flat and around taken as one', async () => {
+    const store = memory();
+    const save = async (m, extra) => (await R.save(store, 'hoodies', guest(m, extra))).garment;
+    const review = hoodieReview();
+    /* chest, length, sleeve from the centre back: three — the seam-to-seam shoulders left out */
+    let e = R.eligibility(await save({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { alternates: [{ dimension: 'sleeveLength', value: 84 }], construction: 'set-in' }), review);
+    assert.deepStrictEqual([e.eligible, e.compatible], [true, ['chestWidth', 'bodyLength', 'sleeveLength']]);
+    assert.ok(e.lines.some((l) => l.dim === 'shoulderWidth' && l.why === 'construction'), 'seam to seam: the product’s sleeves aren’t known');
+    /* the sleeve only from the shoulder seam: two in common, and the panel asks for the centre-back sleeve */
+    e = R.eligibility(await save({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50', sleeveLength: '62' }, { construction: 'set-in' }), review);
+    assert.deepStrictEqual([e.eligible, e.compatible, e.asks], [false, ['chestWidth', 'bodyLength'], [{ dim: 'sleeveLength', method: 'center-back-to-cuff' }]]);
+    assert.ok(e.lines.some((l) => l.why === 'too-few' && /has 2 for this chart/.test(l.text)));
+    /* no chest: never, however many others */
+    const noChest = { anchor: { measurements: { unit: 'cm', chestWidth: null, bodyLength: 68, shoulderWidth: 50, sleeveLength: null }, methods: { bodyLength: FORM.bodyLength, shoulderWidth: 'broadest-part-of-shoulders' }, alternates: [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }] } };
+    const broadReview = hoodieReview();
+    broadReview.columns.find((c) => c.dim === 'shoulderWidth').method = 'broadest-part-of-shoulders';
+    e = R.eligibility(noChest, broadReview);
+    assert.strictEqual(e.eligible, false);
+    assert.ok(!e.compatible.includes('chestWidth'));
+    /* a method the chart doesn't state never counts */
+    const unstated = hoodieReview();
+    unstated.columns.find((c) => c.dim === 'bodyLength').method = 'not-stated';
+    e = R.eligibility(await save({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { alternates: [{ dimension: 'sleeveLength', value: 84 }] }), unstated);
+    assert.deepStrictEqual([e.eligible, e.compatible], [false, ['chestWidth', 'sleeveLength']]);
+    /* a chart's chest all the way around: the garment's flat chest converts (the engine marks it estimated) */
+    const around = hoodieReview();
+    around.columns.find((c) => c.dim === 'chestWidth').method = 'garment-circumference';
+    e = R.eligibility(await save({ chestWidth: '58', bodyLength: '68' }, { alternates: [{ dimension: 'sleeveLength', value: 84 }] }), around);
+    assert.deepStrictEqual([e.eligible, e.compatible], [true, ['chestWidth', 'bodyLength', 'sleeveLength']]);
+    /* unmeasured: nothing to compare, said so */
+    e = R.eligibility({ anchor: { measurements: { unit: 'cm' } } }, review);
+    assert.strictEqual(e.eligible, false);
+    assert.strictEqual(e.lines[0].why, 'unmeasured');
+  });
+
+  await test('a garment saved in this browser, compared on Fynd’s server: sent with the one request (no session), read by the same rules, decided by the engine — and what the panel stops is what the server can’t compare', async () => {
+    const store = memory();
+    const ok = (await R.save(store, 'hoodies', guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50' }, { alternates: [{ dimension: 'sleeveLength', value: 84 }] }))).garment;
+    const chart = plainChart();
+    let got = await compare({ chart, reference: R.reference('hoodies', ok) });
+    assert.strictEqual(got.status, 200, JSON.stringify(got.body));
+    assert.deepStrictEqual([got.body.decision.outcome, got.body.decision.size], ['OK', 'L']);
+    assert.notStrictEqual(got.body.comparison.dataStatus, 'verified', 'never verified');
+    assert.ok(!JSON.stringify(got.body).includes('"status":"verified"'));
+    const dims = Object.fromEntries(got.body.decision.dimensions.map((d) => [d.dim, d.status]));
+    assert.deepStrictEqual([dims.chestWidth, dims.bodyLength, dims.sleeveLength], ['compatible', 'compatible', 'compatible']);
+    assert.notStrictEqual(dims.shoulderWidth, 'compatible', 'seam to seam, construction unknown: never compared');
+    /* the panel's check agrees with the server for each garment it stops */
+    const stopped = [
+      guest({ chestWidth: '58', bodyLength: '68', shoulderWidth: '50', sleeveLength: '62' }, { construction: 'set-in' }),
+      guest({ chestWidth: '58', bodyLength: '68' })
+    ];
+    for (const g of stopped) {
+      const saved = (await R.save(store, 'hoodies', g)).garment;
+      assert.strictEqual(R.eligibility(saved, hoodieReview()).eligible, false);
+      got = await compare({ chart, reference: R.reference('hoodies', saved) });
+      assert.strictEqual(got.status, 200);
+      assert.notStrictEqual(got.body.decision.outcome, 'OK', 'the server can’t name a size for it either');
+    }
+  });
+
   out('\nthe extension’s origin (api/_cors.js)\n');
 
   await test('the extension may call the API with credentials; it is never the site, and no other extension is let in', () => {

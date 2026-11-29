@@ -104,7 +104,16 @@ const raw = (tables, extra) => Object.assign({
   await test('the Fit panel: its one route to the network is api.js, to Fynd’s API alone; no storage but the session; nothing it reads is run', () => {
     const src = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8');
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|insertAdjacentHTML|document\.write/.test(src));
-    assert.ok(!/storage\.sync|storage\.local|localStorage|sessionStorage|indexedDB|document\.cookie/.test(src), 'nothing kept on the device: the shopper’s garments stay on their Fynd profile');
+    /* kept on the device: only the reference garments the shopper saves in this browser — through references.js,
+       under its one key, in chrome.storage.local (never synced); nothing else, and nothing in any other store */
+    assert.ok(!/storage\.sync|localStorage|sessionStorage|indexedDB|document\.cookie/.test(src), 'no other store on the device');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.deepStrictEqual(code.match(/storage\.local/g), ['storage.local'], 'chrome.storage.local named once in code: the store handed to references.js');
+    assert.match(src, /const store = chrome\.storage\.local;/);
+    const refs = fs.readFileSync(path.join(EXT, 'references.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|chrome\.|storage\.sync|localStorage/.test(refs), 'references.js: no network, no store of its own — only the one it is handed');
+    assert.deepStrictEqual(refs.match(/storage\.(get|set)\(/g).sort(), ['storage.get(', 'storage.set(', 'storage.set('], 'read and written under its one key');
+    assert.match(refs, /const KEY = 'fyndGuestGarments';/);
     assert.ok(!/permissions\.request/.test(src), 'no site access asked for');
     /* api.js: the only fetch in the extension, to FYND_API, existing endpoints only — the
        account (for the CSRF token) and the fit profile's feedback are the site's own */

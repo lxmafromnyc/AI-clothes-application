@@ -7,27 +7,21 @@
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="sidepanel.css">
 </head>
-<!-- The Fit panel (sidepanel.js): the product → its measurements,
-     confirmed → a garment saved on your Fynd profile → Fynd's own
-     comparison of every size. The panel reads the page; Fynd's server
-     compares. -->
+<!-- The Fit panel (sidepanel.js): one page — the product, its chart as
+     read (details behind a fold), your garment (saved in this browser or
+     on your Fynd profile, or added here), then Fynd's own comparison of
+     every size. The panel reads the page; Fynd's server compares. -->
 <body data-view="start">
   <header class="pop-head">
     <span class="pop-mark" aria-hidden="true">F</span>
     <span class="pop-brand">Fynd Fit</span>
-    <ol class="fp-steps" id="steps" aria-label="Steps">
-      <li data-step="product">Product</li>
-      <li data-step="measure">Measurements</li>
-      <li data-step="reference">Your garment</li>
-      <li data-step="results">Results</li>
-    </ol>
   </header>
 
   <main class="pop-main fp-main">
     <!-- ===== start ===== -->
     <section id="v-start" class="fp-card" aria-labelledby="start-title">
       <h1 class="pop-title" id="start-title">Compare a product with clothes that fit you</h1>
-      <p class="pop-text">Open a clothing product page, then click Fynd in Chrome’s toolbar. Fynd reads the product and its size chart; you check what it read; Fynd compares every size with a garment saved on your Fynd profile.</p>
+      <p class="pop-text">Open a clothing product page — with its size guide open on the garment (product) measurements — then click Fynd in Chrome’s toolbar. Fynd reads the product and its chart, and compares every size with a garment you already own.</p>
       <button type="button" class="btn btn-primary" id="read">Read this page</button>
     </section>
 
@@ -49,7 +43,7 @@
 
     <!-- ===== the product, to confirm ===== -->
     <section id="v-product" class="fp-card" hidden aria-labelledby="product-title">
-      <h2 class="fp-h2" id="product-title">Is this the product?</h2>
+      <h2 class="fp-h2" id="product-title">The product</h2>
       <p class="fp-note" id="product-found"></p>
       <form id="product-form" class="fp-form" novalidate>
         <label class="fp-label" for="p-name">Product</label>
@@ -68,7 +62,7 @@
         <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
         <p class="fp-small" id="p-meta"></p>
         <p class="form-error fp-error" id="product-error" role="alert"></p>
-        <div class="fp-actions">
+        <div class="fp-actions" id="product-actions">
           <button type="submit" class="btn btn-primary" id="confirm-product">This is the product</button>
           <button type="button" class="btn btn-secondary" id="product-reread">Read again</button>
         </div>
@@ -99,9 +93,9 @@
 
     <!-- ===== review and correct ===== -->
     <section id="v-review" class="fp-card" hidden aria-labelledby="review-title">
-      <h2 class="fp-h2" id="review-title">Check the measurements</h2>
-      <p class="pop-text" id="review-text">Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.</p>
+      <h2 class="fp-h2" id="review-title">Its measurements</h2>
       <p class="fp-note" id="review-path" data-path=""></p>
+      <p class="pop-text" id="review-summary"></p>
       <!-- anything uncertain in this reading (AI suggestions, words from near the table, rows that don't line up): checked by the shopper before going on -->
       <div class="fp-ai" id="review-check" hidden>
         <p class="fp-small" id="review-check-title"></p>
@@ -109,6 +103,9 @@
         <ul class="fp-list fp-ai-notes" id="review-check-notes"></ul>
         <label class="fp-check" id="review-check-confirm-row"><input type="checkbox" id="review-check-confirm"> <span id="review-check-confirm-text">I’ve checked these against the chart on the page</span></label>
       </div>
+      <details class="fp-fold" id="review-details">
+      <summary class="fp-fold-summary">Check the measurements</summary>
+      <p class="pop-text" id="review-text">Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.</p>
       <p class="fp-note" id="review-kind"></p>
       <label class="fp-check" id="review-confirm-row" hidden><input type="checkbox" id="review-confirm"> These are the garment’s own measurements (laid flat or around the garment), not body sizes</label>
       <div class="fp-row">
@@ -120,22 +117,46 @@
         </select>
       </div>
       <div class="fp-table-wrap"><table class="fp-edit-table" id="review-table"></table></div>
+      </details>
       <ul class="fp-list fp-problems" id="review-problems" aria-live="polite"></ul>
       <div class="fp-actions">
-        <button type="button" class="btn btn-primary" id="to-reference">Choose your garment</button>
-        <button type="button" class="btn btn-secondary" id="review-back">Back</button>
+        <button type="button" class="link-button" id="review-back">Choose another chart</button>
+        <button type="button" class="link-button" id="review-reread">Read the page again</button>
       </div>
     </section>
 
-    <!-- ===== a garment saved on the Fynd profile ===== -->
+    <!-- ===== your garment: saved in this browser, or on the Fynd profile, or added here ===== -->
     <section id="v-reference" class="fp-card" hidden aria-labelledby="reference-title">
-      <h2 class="fp-h2" id="reference-title">Which of your garments?</h2>
-      <p class="pop-text" id="reference-text">Fynd compares every size with a garment saved on your Fynd fit profile.</p>
+      <h2 class="fp-h2" id="reference-title">Your garment</h2>
+      <p class="pop-text" id="reference-text"></p>
       <ul class="fp-options" id="references"></ul>
+      <ul class="fp-list fp-problems" id="reference-problems" aria-live="polite"></ul>
+      <button type="button" class="btn btn-secondary" id="ref-add">Add a reference garment</button>
+      <!-- a garment the shopper owns, measured laid flat: kept in this browser only (references.js) -->
+      <form class="fp-form fp-ref-form" id="ref-editor" novalidate hidden aria-labelledby="ref-editor-title">
+        <h3 class="fp-h3" id="ref-editor-title">A garment you own that fits well</h3>
+        <p class="fp-small">Lay it flat and measure the garment itself — not your body. Kept in this browser only; nothing is sent to Fynd until you compare.</p>
+        <label class="fp-label" for="ref-type">Kind</label>
+        <select class="fp-input" id="ref-type"><option value="hoodies">Hoodie</option><option value="sweatshirts">Sweatshirt</option><option value="tshirts">T-shirt</option></select>
+        <label class="fp-label" for="ref-brand">Brand (optional)</label>
+        <input class="fp-input" id="ref-brand" maxlength="60" autocomplete="off">
+        <label class="fp-label" for="ref-size">Size on its label (optional)</label>
+        <input class="fp-input fp-narrow" id="ref-size" maxlength="12" autocomplete="off">
+        <label class="fp-label" for="ref-unit">Unit</label>
+        <select class="fp-input fp-narrow" id="ref-unit"><option value="in">Inches</option><option value="cm">Centimetres</option></select>
+        <div id="ref-measures"></div>
+        <label class="fp-label" for="ref-construction">How its sleeves are attached</label>
+        <select class="fp-input" id="ref-construction"><option value="">Don’t know</option><option value="set-in">Set-in (a seam round the top of the arm)</option><option value="raglan">Raglan (a seam from the collar to the underarm)</option><option value="drop-shoulder">Dropped shoulder (the seam sits down the arm)</option></select>
+        <ul class="fp-list fp-problems" id="ref-errors" role="alert"></ul>
+        <div class="fp-actions">
+          <button type="submit" class="btn btn-primary" id="ref-save">Save this garment</button>
+          <button type="button" class="btn btn-secondary" id="ref-cancel">Cancel</button>
+          <button type="button" class="link-button" id="ref-delete" hidden>Remove it from this browser</button>
+        </div>
+      </form>
       <div class="fp-actions" id="reference-actions">
         <button type="button" class="btn btn-primary" id="compare">Compare every size</button>
         <button type="button" class="btn btn-secondary" id="reference-retry" hidden>Try again</button>
-        <button type="button" class="btn btn-secondary" id="reference-back">Back</button>
       </div>
       <p class="fp-small" id="reference-links"></p>
     </section>
@@ -152,16 +173,18 @@
       <p class="fp-rec-size" id="result-size" hidden></p>
       <div class="fp-explain" id="result-messages"></div>
       <div class="fp-more" id="result-more" hidden></div>
-      <div class="fp-table-wrap"><table class="fp-compare" id="result-table"></table></div>
-      <ul class="fp-list" id="result-dims"></ul>
-      <p class="fp-small" id="result-reliability"></p>
-      <ul class="fp-list" id="result-caveats"></ul>
-      <p class="fp-small" id="result-source"></p>
+      <details class="fp-fold" id="result-details">
+        <summary class="fp-fold-summary">Every size, measurement by measurement</summary>
+        <div class="fp-table-wrap"><table class="fp-compare" id="result-table"></table></div>
+        <ul class="fp-list" id="result-dims"></ul>
+        <p class="fp-small" id="result-reliability"></p>
+        <ul class="fp-list" id="result-caveats"></ul>
+        <p class="fp-small" id="result-source"></p>
+      </details>
       <!-- after a purchase: how it fit, kept on the Fynd fit profile's feedback (vendor/fit-feedback-form.js) -->
       <div class="fp-feedback" id="result-feedback" hidden></div>
       <div class="fp-actions">
-        <button type="button" class="btn btn-secondary" id="result-measurements">Change the measurements</button>
-        <button type="button" class="btn btn-secondary" id="result-garment">Choose another garment</button>
+        <button type="button" class="btn btn-secondary" id="result-measurements">Change the measurements or garment</button>
         <button type="button" class="link-button" id="result-reread">Read another page</button>
       </div>
     </section>
@@ -184,6 +207,8 @@
   <script src="vendor/chart-reading.js"></script>
   <script src="vendor/fynd-payload.js"></script>
   <script src="vendor/fit-feedback-form.js"></script>
+  <script src="vendor/fit-profile-schema.js"></script>
+  <script src="references.js"></script>
   <script src="collect.js"></script>
   <script src="extract.js"></script>
   <script src="api.js"></script>

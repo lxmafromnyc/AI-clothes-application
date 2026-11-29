@@ -3329,12 +3329,27 @@ The extension reads; Fynd's server compares. In short:
 - **What the shopper confirms:** the product, the kind of garment, and every
   value and how it is measured. A value they change is marked as corrected.
   With no chart on the page, they can enter one by hand.
-- **The garment it is compared with:** one saved on the shopper's Fynd fit
-  profile, read with their own Fynd session (`GET /api/fit-profile`). No
-  reference data or second comparison engine ships in the extension.
+- **The garment it is compared with:** one the shopper owns. **No account is
+  needed.**
+  - **Saved in this browser:** measured in the panel, garment measurements
+    only. It is checked by the Fit Profile's own rules
+    (`assets/fit-profile-schema.js`, vendored) and kept in
+    `chrome.storage.local` (`extension/references.js`). It is never synced
+    and never saved to an account.
+  - **On the Fynd fit profile:** read with the shopper's own Fynd session
+    (`GET /api/fit-profile`) when signed in.
+
+  Before any request, the panel checks that the garment has at least three
+  measurements taken the same way as the chart's, chest included. A seam
+  measurement never counts, because the product's sleeve construction is
+  unknown. Otherwise the panel lists what to measure and lets the shopper add
+  it. The server still decides. No reference data or second comparison engine
+  ships in the extension.
 - **The comparison:** one request for every size,
   `POST /api/size-recommendation?compare=1&candidate=1` with
-  `{ chart, referenceType }`.
+  `{ chart, referenceType }` for a profile garment, or `{ chart, reference }`
+  for one saved in this browser. The garment is sent only with the request
+  that uses it, and read by the same `unsavedProfile` rules as Find Fit's.
   - The chart is read by `assets/fit-candidate.js` `readChart`.
   - `engine.candidateRecord` turns it into one shopper-entered record.
   - It is compared and decided by the existing `engine.compare()` and
@@ -3412,18 +3427,46 @@ or the site.
 - `scripts/test-uniqlo-capture.js`: the real `collect.js` and `extract.js` on a
   **captured** UNIQLO Size Guide (E471808, both tabs, saved from a browser on
   2026-11-28 into `scripts/fixtures/fit-panel/shop/uniqlo-*-size-modal.html`).
-  The suite re-hashes each captured drawer. These files are fixtures, not
-  sizing evidence, and no record or approval uses them. Passing doesn't mean
-  the live page still reads the same way.
+  It also covers E482325, the product of the live test, whose Product Size tab
+  was captured with IN and then CM chosen
+  (`uniqlo-e482325-product-size-in.html`, `-cm.html`). The suite re-hashes
+  each captured drawer. These files are fixtures, not sizing evidence, and no
+  record or approval uses them. Passing doesn't mean the live page still reads
+  the same way.
 
 What the capture shows the reading does:
 - **Read from the headings:** all eight sizes and values; length and sleeve
   from the centre back; shoulders seam to seam.
+- **Read from the drawer's own unit switch:** the unit. `collect.js`
+  (`unitSwitch`) reads one control state: which unit a size guide's CM / IN
+  switch has on. Each control's live `checked` state must agree with what it
+  announces (`aria-checked`, `aria-pressed` or `aria-selected`), and exactly
+  one unit must be on. That unit becomes the chart's unit
+  (`unitFrom: "selected-control"`), and nothing is converted.
+
+  When a switch offers both units but none is clearly on, the unit is unknown
+  and the shopper is asked, whatever text near the table says. That covers
+  signals that disagree, neither unit on, and no switch at all. It is never
+  guessed from the brand, the address or the numbers, and never defaults to
+  inches.
+
+  On UNIQLO's live page, choosing CM moves `aria-checked` and each radio's
+  live state, but the IN radio keeps its `checked=""` attribute. A saved copy
+  of the CM drawer therefore disagrees with itself, and reads as no unit.
 - **Left to the shopper:** the chest method (the heading says only "Chest"),
-  the unit (the drawer offers CM and IN as radio buttons, and `collect.js`
-  reads no form control), and the "actual measurements of the product" claim,
-  which is text above the table rather than the chart itself.
+  E482325's length method ("Body length back" doesn't say from where), and
+  the "actual measurements of the product" claim, which is text above the
+  table rather than the chart itself.
 - **Body Size tab:** read as a body chart and never compared.
+- **E482325's seam-to-seam shoulder** is never compared while its sleeve
+  construction is unknown, even beside a garment stated set-in. It gets no
+  difference, column, trade-off or ranking weight. Chest, length and the
+  centre-back sleeve are still compared.
+
+A search listing's `verified` (`api/size-recommendation.js`, `sizeListing`)
+now comes from `schema.isVerified`, the human-approval check, like every other
+"checked" label. It no longer comes from the record's own
+`verification.status`.
 
 The method reader (`assets/chart-reading.js` `methodSaid`) and the table
 labeller (`assets/sizing-tables.js` `methodsOf`) share one matcher,
