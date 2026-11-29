@@ -9,7 +9,7 @@
                        shopper's fit profile, read with their own Fynd
                        session (the cookie their browser already holds
                        for Fynd). Nothing is stored in the extension.
-     compareChart(chart, referenceType)
+     compareChart(chart, referenceType, reference)
                        POST /api/size-recommendation?compare=1&candidate=1
                        — the product's whole confirmed chart in one
                        request, set beside one saved garment by Fynd's
@@ -102,10 +102,12 @@
   }
 
   const savedGarments = () => request('/api/fit-profile', { method: 'GET' });
-  const compareChart = (chart, referenceType) => request('/api/size-recommendation?compare=1&candidate=1', {
+  /* a garment saved on the profile, by its type (the shopper's own session) — or one saved in this
+     browser, sent with this one request only (`reference`, read by the Fit Profile's own rules) */
+  const compareChart = (chart, referenceType, reference) => request('/api/size-recommendation?compare=1&candidate=1', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chart, referenceType })
+    body: JSON.stringify(reference ? { chart, reference } : { chart, referenceType })
   });
 
   /* the model has MODEL_TIMEOUT_MS on the server (api/_sizing/parse-chart.js); the panel waits a little longer */

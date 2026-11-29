@@ -20,10 +20,15 @@
                     doesn't say" is never compared), the unit, and — for a
                     chart that doesn't say what it measures — the
                     shopper's own confirmation that it is the garment.
-     4  reference   the garments saved on the shopper's Fynd fit profile
-                    (GET /api/fit-profile, with their own session). Not
-                    signed in, none saved, or Fynd unreachable: said so,
-                    with what to do — never a garment made up.
+     4  reference   a garment the shopper owns: one saved in this browser
+                    (references.js, chrome.storage.local — no account
+                    needed), or, signed in, one on their Fynd fit profile
+                    (GET /api/fit-profile, with their own session). One
+                    can be added or measured here. It is compared only
+                    when it has three measurements taken the same way as
+                    this chart's, chest among them (references.js
+                    eligibility); otherwise the panel says what to
+                    measure. Never a garment or a value made up.
      5  results     one request for every size (api.js compareChart): the
                     server's comparison and decision, drawn as they are —
                     a recommended size only when the decision is OK, the
@@ -31,9 +36,15 @@
                     INSUFFICIENT_DATA the reasons, measurement by
                     measurement.
 
-   Nothing is stored in the extension: no garments, no measurements, no
-   browsing. The tab Fynd was pressed on is kept in session memory only
-   (background.js), so the panel can read it as it opens.
+   Steps 1–4 are one page once the chart is read: the product, its
+   measurements (details behind a fold) and your garment, with Compare
+   as the one action; the result shows the size first, the differences
+   behind a fold. A garment saved in this browser stays in this browser
+   (chrome.storage.local): it is sent to Fynd only inside a comparison
+   request, and never saved to an account. Nothing else is stored: no
+   browsing, no product measurements. The tab Fynd was pressed on is
+   kept in session memory only (background.js), so the panel can read it
+   as it opens.
 
    For tests only, ?tab=<id> names the tab to read (it reaches nothing
    the extension isn't already allowed to read).
@@ -59,6 +70,12 @@
     chartIndex: null,
     review: null,
     garments: null,
+    /* garments saved in this browser (references.js), the profile's state, the one chosen, the editor */
+    guests: [],
+    profileState: 'unknown',
+    refKey: null,
+    editing: null,
+    comparedWith: null,
     referenceType: null,
     comparing: false,
     result: null,
@@ -89,17 +106,14 @@
     return n;
   }
   const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error'];
-  const STEP_OF = { product: 'product', measure: 'measure', interpreting: 'measure', review: 'measure', reference: 'reference', comparing: 'results', results: 'results', error: 'results' };
-  const ORDER = ['product', 'measure', 'reference', 'results'];
+  /* one page: once the chart is read, the product, its measurements and your garment show together */
+  const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'] };
   function show(view) {
     state.view = view;
     document.body.dataset.view = view;
-    VIEWS.forEach((v) => { const n = $(`v-${v}`); if (n) n.hidden = v !== view; });
-    const step = STEP_OF[view] || null;
-    document.querySelectorAll('#steps li').forEach((li) => {
-      if (li.dataset.step === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-      li.dataset.done = String(Boolean(step) && ORDER.indexOf(li.dataset.step) < ORDER.indexOf(step));
-    });
+    VIEWS.forEach((v) => { const n = $(`v-${v}`); if (n) n.hidden = !(v === view || (TOGETHER[view] || []).includes(v)); });
+    /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
+    $('product-actions').hidden = view !== 'product';
   }
   const safeHost = (u) => { try { return new URL(u).host; } catch (err) { return null; } };
   function note(step, err, extra) {
@@ -181,6 +195,18 @@
     state.result = null;
     if (!state.product.found) { problem('no-product'); return; }
     drawProduct();
+    advance();
+  }
+  /* straight on to the chart: the kind of garment is known, and one garment chart is clearly the one open */
+  function advance() {
+    if (!state.type) { show('product'); return; }
+    const c = state.charts;
+    const first = c && c.list[0];
+    /* only when Fynd's own reading is enough: asking its AI sends the table's text, so that waits for the shopper's choice */
+    const tables = (state.raw && state.raw.tables) || [];
+    if (c && c.confident && first && first.measures === 'finished-garment' && !(c.unread || []).length
+      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex]), tables[first.rawIndex]).length) { useChartAt(first); return; }
+    drawCharts();
   }
 
   /* ---------- 2. the product, to confirm ---------- */
@@ -208,7 +234,6 @@
     const meta = [p.color ? `Colour: ${p.color}` : null, p.code ? `Code: ${p.code}` : null, p.url ? `Page: ${safeHost(p.url)}` : null].filter(Boolean);
     $('p-meta').textContent = meta.join(' · ');
     $('product-error').textContent = '';
-    show('product');
   }
   function confirmProduct(event) {
     event.preventDefault();
@@ -217,7 +242,9 @@
     if (!type) { $('product-error').textContent = 'Choose what kind of garment this is: Fynd compares hoodies, sweatshirts and T-shirts.'; $('p-type').focus(); return; }
     state.type = type;
     state.product = Object.assign({}, state.product, { name: name || null, brand: $('p-brand').value.trim() || null });
-    drawCharts();
+    /* on the one page, the product is edited in place: the chart read stays as it is */
+    if (state.view === 'review') { drawReviewProblems(); drawReferences(); return; }
+    advance();
   }
 
   /* ---------- 3. the size charts on the page ---------- */
@@ -298,6 +325,10 @@
     }
     const chart = state.charts.list[Number(picked.value)];
     if (!chart || chart.measures === 'body') return;
+    useChartAt(chart);
+  }
+  function useChartAt(chart) {
+    const tables = (state.raw && state.raw.tables) || [];
     state.chartIndex = chart.index;
     const review = X.startReview(chart, state.product, tables[chart.rawIndex]);
     /* the fast path: Fynd's own reading, when it is enough — no model is asked */
@@ -483,8 +514,23 @@
       tbody.append(tr);
     }
     table.replaceChildren(thead, tbody);
-    drawReviewProblems();
     show('review');
+    drawSummary(r);
+    const problems = drawReviewProblems();
+    /* open when there's anything to check or enter; a clean automatic reading stays folded */
+    $('review-details').open = manual || problems.length > 0 || !X.isAutomatic(r);
+    ensureReferences();
+  }
+  /* what was read, in one line: sizes, measurements and where the unit came from */
+  function drawSummary(r) {
+    const cols = r.columns.filter((c) => c.dim);
+    const listed = state.charts && typeof state.chartIndex === 'number' ? state.charts.list[state.chartIndex] : null;
+    const unit = r.unit === 'in' ? 'inches' : r.unit === 'cm' ? 'centimetres' : null;
+    const from = listed && listed.unitFrom === 'selected-control' && listed.unit === r.unit ? ' (the unit the page’s own switch has selected)' : '';
+    const sizes = r.rows.filter((row) => cols.some((c) => row.cells[c.index] && typeof row.cells[c.index].value === 'number')).length;
+    $('review-summary').textContent = r.source === 'shopper'
+      ? 'Enter the product’s measurements from its chart below.'
+      : `${sizes} size${sizes === 1 ? '' : 's'} · ${cols.map((c) => X.LABELS[c.dim].toLowerCase()).join(', ') || 'no measurement mapped yet'} · ${unit ? `in ${unit}${from}` : 'unit not stated — choose it below'}`;
   }
   /* how this reading was made, and — for the AI-assisted one — each suggestion, its evidence, and what stays open */
   const PATH_WORDS = {
@@ -533,7 +579,7 @@
   function drawReviewProblems() {
     const problems = X.reviewProblems(state.review, state.type);
     $('review-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
-    $('to-reference').disabled = problems.length > 0;
+    updateCompare();
     return problems;
   }
   function onReviewChange(event) {
@@ -569,10 +615,12 @@
     }
   }
 
-  /* ---------- 5. a garment from the Fynd profile ---------- */
+  /* ---------- 5. your garment: saved in this browser, on the Fynd profile, or added here ---------- */
   const TYPE_WORDS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' };
   /* the engine's own families (api/_sizing/engine.js FAMILY; test-extension holds them equal) — a hint only: the server decides */
   const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+  const R = window.FyndReferences;
+  const store = chrome.storage.local;
   function link(text, path) {
     const a = el('a', null, text);
     a.href = `${SITE}${path}`;
@@ -580,71 +628,220 @@
     a.rel = 'noopener';
     return a;
   }
-  function referenceMessage(text, links, retry) {
-    $('reference-text').textContent = text;
-    $('references').replaceChildren();
-    $('compare').hidden = true;
-    $('reference-retry').hidden = !retry;
-    $('reference-links').replaceChildren(...links);
+  const keyOf = (source, type) => `${source}:${type}`;
+  /* every garment the shopper can compare with: this browser's own, then the profile's (signed in) */
+  function referenceOptions() {
+    const out = [];
+    (state.guests || []).forEach((x) => out.push({ key: keyOf('guest', x.id), source: 'guest', id: x.id, type: x.type, garment: x.garment }));
+    R.TYPES.forEach((type) => { const g = state.garments && state.garments[type]; if (g && g.anchor) out.push({ key: keyOf('profile', type), source: 'profile', type, garment: g }); });
+    return out;
   }
-  async function loadGarments() {
-    show('reference');
-    $('reference-text').textContent = 'Loading the garments saved on your Fynd fit profile…';
-    $('references').replaceChildren();
-    $('compare').hidden = true;
-    $('reference-retry').hidden = true;
-    $('reference-links').replaceChildren();
+  const selectedReference = () => referenceOptions().find((o) => o.key === state.refKey) || null;
+  /* the browser's garments at once; the profile's when Fynd answers — signed out is no obstacle */
+  async function ensureReferences(again) {
+    if (state.profileState !== 'unknown' && !again) { drawReferences(); return; }
+    state.profileState = 'loading';
+    state.guests = await R.load(store);
+    drawReferences();
     const got = await API.savedGarments();
-    if (!got.ok) {
-      const k = got.problem.kind;
-      if (k === 'sign-in') return referenceMessage('Sign in to Fynd in this browser to use the garments saved on your fit profile, then try again.', [link('Sign in on Fynd', '/account.html')], true);
-      if (k === 'rate-limited') return referenceMessage(`Fynd is busy with too many requests from here. Try again${got.problem.retryAfter ? ` in ${Math.ceil(got.problem.retryAfter / 60)} min` : ' in a few minutes'}.`, [], true);
-      if (k === 'timeout') return referenceMessage('Fynd didn’t answer in time. Check your connection and try again.', [], true);
-      if (k === 'offline') return referenceMessage('Fynd couldn’t be reached. Check your connection and try again.', [], true);
-      return referenceMessage('Fynd couldn’t load your fit profile just now. Try again in a moment.', [], true);
+    if (got.ok) { state.garments = (got.data.profile && got.data.profile.garments) || {}; state.profileState = 'signed-in'; }
+    else { state.garments = {}; state.profileState = got.problem.kind === 'sign-in' ? 'signed-out' : 'unavailable'; }
+    drawReferences();
+  }
+  function drawReferences() {
+    const options = referenceOptions();
+    const review = state.review;
+    if (!options.some((o) => o.key === state.refKey)) {
+      const kin = options.filter((o) => FAMILY[o.type] === FAMILY[state.type]);
+      const pick = kin.find((o) => R.eligibility(o.garment, review).eligible) || kin[0] || options[0] || null;
+      state.refKey = pick ? pick.key : null;
     }
-    const garments = (got.data.profile && got.data.profile.garments) || {};
-    const kinds = Object.keys(TYPE_WORDS).filter((k) => garments[k] && garments[k].anchor);
-    state.garments = garments;
-    if (!kinds.length) return referenceMessage('Your fit profile has no saved garment yet. Add one you own — with its measurements — on Fynd, then try again.', [link('Add a garment on Fynd', '/fit-profile.html')], true);
-    $('reference-text').textContent = 'Fynd compares every size with the garment you choose.';
-    const box = $('references');
-    const preferred = kinds.find((k) => k === state.type) || kinds.find((k) => FAMILY[k] === FAMILY[state.type]) || null;
-    kinds.forEach((k) => {
-      const a = garments[k].anchor;
-      const m = a.measurements;
+    $('references').replaceChildren(...options.map((o) => {
+      const a = o.garment.anchor;
+      const unit = (a.measurements && a.measurements.unit) || '';
+      const e = R.eligibility(o.garment, review);
       const li = el('li');
+      li.dataset.key = o.key;
+      li.dataset.source = o.source;
+      li.dataset.eligible = String(e.eligible);
       const label = el('label', 'fp-option');
       const radio = el('input');
       radio.type = 'radio';
       radio.name = 'reference';
-      radio.value = k;
-      radio.checked = k === (state.referenceType || preferred);
+      radio.value = o.key;
+      radio.checked = o.key === state.refKey;
       const head = el('span', 'fp-option-head');
-      head.append(radio, el('span', null, `${[a.brand, TYPE_WORDS[k].toLowerCase()].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`));
-      const parts = m ? X.DIMS.filter((d) => typeof m[d] === 'number').map((d) => `${X.LABELS[d]} ${m[d]} ${m.unit}`) : [];
-      label.append(head, el('span', 'fp-option-detail', parts.length ? `Measured: ${parts.join(' · ')}` : (a.product ? 'Its product’s published measurements, if Fynd holds them checked' : 'No measurements saved — Fynd compares measurements, not size labels')));
-      if (FAMILY[k] !== FAMILY[state.type]) label.append(el('span', 'fp-option-detail', 'A different kind of garment from this product: Fynd may not be able to compare them.'));
+      head.append(radio, el('span', null, `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`));
+      const have = R.measured(o.garment);
+      const parts = R.DIMS.flatMap((d) => Object.entries(have[d]).map(([m, v]) => `${R.LABEL[d]} ${v} ${unit}${m === R.WAYS[d][0] ? '' : ` (${R.WAY_WORDS[m]})`}`));
+      label.append(head,
+        el('span', 'fp-option-detail', o.source === 'guest' ? 'Your own measurements, saved in this browser' : 'On your Fynd fit profile'),
+        el('span', 'fp-option-detail', parts.length ? `Measured: ${parts.join(' · ')}` : 'No measurements yet'));
+      const status = el('span', 'fp-option-status', e.eligible
+        ? `Compares with this chart on: ${e.compatible.map((d) => R.LABEL[d].toLowerCase()).join(', ')}.`
+        : (e.lines.find((l) => l.why === 'unmeasured' || l.why === 'too-few') || e.lines[0] || { text: '' }).text);
+      status.dataset.eligible = String(e.eligible);
+      label.append(status);
+      if (FAMILY[o.type] !== FAMILY[state.type]) label.append(el('span', 'fp-option-detail', 'A different kind of garment from this product: Fynd may not be able to compare them.'));
       li.append(label);
-      box.append(li);
-    });
+      /* the browser's own: edited here; the profile's: only the other ways a chart asks for, saved to it */
+      const askable = o.source === 'profile' && !e.eligible && e.asks.length && e.asks.every((x) => R.WAYS[x.dim][1] === x.method);
+      if (o.source === 'guest' || askable) {
+        const b = el('button', 'link-button', o.source === 'guest' ? (e.eligible ? 'Edit' : 'Add the missing measurements') : 'Add the missing measurements');
+        b.type = 'button';
+        b.dataset.edit = o.key;
+        li.append(b);
+      }
+      return li;
+    }));
+    $('reference-text').textContent = options.length
+      ? 'Fynd compares every size with the garment you choose.'
+      : 'Add a garment you already own and like, with its own measurements laid flat. It’s kept in this browser — no Fynd account needed.';
+    const links = [];
+    if (state.profileState === 'signed-out') links.push(el('span', null, 'Have a Fynd account? '), link('Sign in on Fynd', '/account.html'), el('span', null, ' to use your fit profile’s garments too.'));
+    if (state.profileState === 'unavailable') links.push(el('span', null, 'Your Fynd profile’s garments couldn’t be loaded just now.'));
+    if (state.profileState === 'signed-in') links.push(link('Edit your garments on Fynd', '/fit-profile.html'));
+    $('reference-links').replaceChildren(...links);
+    /* signed out is no obstacle; once signed in on Fynd, the profile's garments are one press away */
+    $('reference-retry').hidden = !['unavailable', 'signed-out'].includes(state.profileState);
+    $('reference-retry').textContent = state.profileState === 'signed-out' ? 'Load my Fynd garments' : 'Try again';
+    $('ref-add').hidden = !$('ref-editor').hidden;
+    if (!options.length && $('ref-editor').hidden && state.view === 'review') openEditor(null);
+    updateCompare();
+  }
+  /* Compare is the one action, and only for a garment that can be compared with this chart */
+  function updateCompare() {
+    const problems = [];
+    const o = selectedReference();
+    const e = o ? R.eligibility(o.garment, state.review) : null;
+    if (!o) problems.push('Add a garment you own, with its measurements, to compare with.');
+    else if (!e.eligible) e.lines.forEach((l) => problems.push(l.text));
+    $('reference-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
+    const reviewOk = Boolean(state.review) && !X.reviewProblems(state.review, state.type).length;
     $('compare').hidden = false;
-    $('reference-links').replaceChildren(link('Edit your garments on Fynd', '/fit-profile.html'));
+    $('compare').disabled = !reviewOk || !o || !e.eligible || state.comparing;
+    return problems;
+  }
+
+  /* ---------- 5b. a garment measured here ---------- */
+  /* mode 'guest': the whole garment, kept in this browser; 'profile': only the other ways a chart needs, saved to the profile */
+  function openEditor(key) {
+    const o = key ? referenceOptions().find((x) => x.key === key) : null;
+    const mode = o && o.source === 'profile' ? 'profile' : 'guest';
+    const a = o ? o.garment.anchor : null;
+    const have = o ? R.measured(o.garment) : Object.fromEntries(R.DIMS.map((d) => [d, {}]));
+    const e = o ? R.eligibility(o.garment, state.review) : null;
+    state.editing = { key: o ? o.key : null, id: o && o.source === 'guest' ? o.id : null, type: o ? o.type : null, mode, values: Object.fromEntries(R.DIMS.map((d) => [d, Object.fromEntries(Object.entries(have[d]).map(([m, v]) => [m, String(v)]))])), method: {}, only: mode === 'profile' ? e.asks.map((x) => x.dim) : null };
+    const chartMethod = (d) => { const c = state.review && state.review.columns.find((x) => x.dim === d); return c && R.WAYS[d].includes(c.method) ? c.method : null; };
+    R.DIMS.forEach((d) => { state.editing.method[d] = (mode === 'profile' ? (e.asks.find((x) => x.dim === d) || {}).method : null) || chartMethod(d) || R.WAYS[d][0]; });
+    $('ref-editor-title').textContent = mode === 'profile' ? 'Measure your garment the way this chart does' : o ? 'Your garment' : 'A garment you own that fits well';
+    ['ref-type', 'ref-brand', 'ref-size', 'ref-unit', 'ref-construction'].forEach((id) => { $(id).disabled = mode === 'profile'; });
+    $('ref-type').value = (o && o.type) || (R.TYPES.includes(state.type) ? state.type : 'hoodies');
+    $('ref-brand').value = (a && a.brand) || '';
+    $('ref-size').value = (a && a.size) || '';
+    $('ref-unit').value = (a && a.measurements && a.measurements.unit) || (state.review && state.review.unit) || 'in';
+    $('ref-construction').value = (a && a.construction) || '';
+    $('ref-delete').hidden = !(o && o.source === 'guest');
+    $('ref-errors').replaceChildren();
+    drawMeasureFields();
+    $('ref-editor').hidden = false;
+    $('ref-add').hidden = true;
+  }
+  function drawMeasureFields() {
+    const ed = state.editing;
+    const unit = $('ref-unit').value === 'cm' ? 'cm' : 'in';
+    $('ref-measures').replaceChildren(...R.DIMS.filter((d) => !ed.only || ed.only.includes(d)).map((d) => {
+      const box = el('div', 'fp-ref-measure');
+      const input = el('input', 'fp-input');
+      Object.assign(input, { id: `ref-m-${d}`, inputMode: 'decimal', autocomplete: 'off' });
+      input.dataset.dim = d;
+      input.value = (ed.values[d] && ed.values[d][ed.method[d]]) || '';
+      const label = el('label', 'fp-label', R.LABEL[d]);
+      label.htmlFor = input.id;
+      const how = el('select', 'fp-input');
+      how.id = `ref-w-${d}`;
+      how.dataset.dim = d;
+      how.setAttribute('aria-label', `How the ${R.LABEL[d].toLowerCase()} is measured`);
+      (ed.only ? [ed.method[d]] : R.WAYS[d]).forEach((m) => { const opt = el('option', null, R.WAY_WORDS[m]); opt.value = m; if (m === ed.method[d]) opt.selected = true; how.append(opt); });
+      const row = el('div', 'fp-ref-measure-row');
+      row.append(input, el('span', 'fp-small', unit), how);
+      const c = state.review && state.review.columns.find((x) => x.dim === d);
+      const hint = c && c.method && c.method !== 'not-stated' && c.method !== ed.method[d] ? `This chart measures it ${R.WAY_WORDS[c.method] || 'another way'}.` : '';
+      box.append(label, row);
+      if (hint) box.append(el('span', 'fp-small', hint));
+      return box;
+    }));
+  }
+  /* the value in a field belongs to the method chosen beside it */
+  function keepEditorValues() {
+    const ed = state.editing;
+    if (!ed) return;
+    R.DIMS.forEach((d) => { const i = $(`ref-m-${d}`); if (i) ed.values[d][ed.method[d]] = i.value.trim(); });
+  }
+  function closeEditor() {
+    state.editing = null;
+    $('ref-editor').hidden = true;
+    $('ref-add').hidden = false;
+  }
+  async function saveEditor(event) {
+    event.preventDefault();
+    keepEditorValues();
+    const ed = state.editing;
+    const say = (list) => $('ref-errors').replaceChildren(...list.map((t) => el('li', null, t)));
+    const num = (v) => (v === '' || v === undefined ? null : Number.isFinite(Number(v)) ? Number(v) : v);
+    if (ed.mode === 'profile') {
+      const list = ed.only.map((d) => ({ dimension: d, value: num(ed.values[d][ed.method[d]]) }));
+      if (list.some((x) => typeof x.value !== 'number' || x.value <= 0)) { say(['Enter each measurement as a number.']); return; }
+      const got = await API.addAlternates(ed.type, list);
+      if (!got.ok) { say([(got.problem && got.problem.message) || 'Fynd couldn’t save that just now.']); return; }
+      closeEditor();
+      await ensureReferences(true);
+      return;
+    }
+    const type = $('ref-type').value;
+    const measurements = { unit: $('ref-unit').value };
+    const alternates = [];
+    R.DIMS.forEach((d) => {
+      const [main, other] = R.WAYS[d];
+      if (ed.values[d][main]) measurements[d] = ed.values[d][main];
+      if (other && ed.values[d][other]) alternates.push({ dimension: d, value: num(ed.values[d][other]) });
+    });
+    const construction = $('ref-construction').value;
+    const garment = { favorite: 'perfect', anchor: Object.assign({ brand: $('ref-brand').value.trim() || null, size: $('ref-size').value.trim() || null, measurements }, alternates.length ? { alternates } : {}, construction ? { construction } : {}) };
+    /* a new garment is added beside the others; an edit changes only the one being edited */
+    const got = await R.save(store, type, garment, ed.id || undefined);
+    if (!got.ok) { say(got.errors.map((x) => x.message)); return; }
+    state.guests = await R.load(store);
+    state.refKey = keyOf('guest', got.item.id);
+    track('reference_started', 'reference_ready_manual');
+    closeEditor();
+    drawReferences();
+  }
+  async function deleteGuest() {
+    const ed = state.editing;
+    if (!ed || ed.mode !== 'guest' || !ed.id) return;
+    await R.remove(store, ed.id);
+    state.guests = await R.load(store);
+    if (state.refKey === keyOf('guest', ed.id)) state.refKey = null;
+    closeEditor();
+    drawReferences();
   }
 
   /* ---------- 6. the comparison: one request, every size ---------- */
   async function compare() {
     if (state.comparing) return;
-    const picked = document.querySelector('input[name="reference"]:checked');
-    if (!picked) { $('reference-text').textContent = 'Choose one of your garments to compare with.'; return; }
-    state.referenceType = picked.value;
+    /* never a request that can't succeed: a garment without three comparable measurements, chest among them, stays here */
+    if (updateCompare().length || $('compare').disabled) return;
+    const o = selectedReference();
+    state.referenceType = o.type;
+    state.comparedWith = o;
     const chart = X.buildChart(state.review, state.product, state.type);
     state.comparing = true;
-    track('candidate_ready', 'candidate_ready_extension', 'comparison_started', 'reference_ready', 'reference_ready_saved');
-    $('comparing-text').textContent = `Comparing ${chart.sizes.length} size${chart.sizes.length === 1 ? '' : 's'} with your ${TYPE_WORDS[state.referenceType].toLowerCase()} on Fynd…`;
+    track('candidate_ready', 'candidate_ready_extension', 'comparison_started', 'reference_ready', o.source === 'guest' ? 'reference_ready_manual' : 'reference_ready_saved');
+    $('comparing-text').textContent = `Comparing ${chart.sizes.length} size${chart.sizes.length === 1 ? '' : 's'} with your ${TYPE_WORDS[o.type].toLowerCase()} on Fynd…`;
     show('comparing');
     let got;
-    try { got = await API.compareChart(chart, state.referenceType); } finally { state.comparing = false; }
+    try { got = await (o.source === 'guest' ? API.compareChart(chart, null, R.reference(o.type, o.garment)) : API.compareChart(chart, o.type)); } finally { state.comparing = false; }
     if (!got.ok) { compareError(got.problem); track('result_error'); return; }
     state.result = got.data;
     drawResults(got.data);
@@ -734,6 +931,9 @@
       : state.review && state.review.source === 'shopper'
       ? 'Measurements: entered by you from the product’s chart.'
       : `Measurements: read from ${state.product && state.product.url ? safeHost(state.product.url) : 'the page'} and confirmed by you${state.review && state.review.rows.some((r) => Object.values(r.cells).some((x) => x.corrected)) ? ', with your corrections' : ''}. Not verified by Fynd.`;
+    $('result-source').textContent += state.comparedWith && state.comparedWith.source === 'guest'
+      ? ' Your garment: measured by you, saved in this browser.'
+      : ' Your garment: from your Fynd fit profile.';
     /* after a purchase: how it fit, kept with this page's product, the size bought and the saved garment compared */
     if (window.FitFeedbackForm) {
       window.FitFeedbackForm.mount($('result-feedback'), {
@@ -797,7 +997,15 @@
       }
       save.disabled = true;
       save.textContent = 'Saving…';
-      const got = await API.addAlternates(ask.garmentType, list);
+      const o = state.comparedWith;
+      let got;
+      if (o && o.source === 'guest') {
+        const a = o.garment.anchor;
+        const kept = (a.alternates || []).filter((x) => !list.some((y) => y.dimension === x.dimension)).map((x) => ({ dimension: x.dimension, value: x.value }));
+        const saved = await R.save(store, o.type, { favorite: 'perfect', anchor: Object.assign({}, a, { alternates: kept.concat(list) }) }, o.id);
+        got = saved.ok ? { ok: true } : { ok: false, problem: { message: saved.errors.map((x) => x.message).join(' ') } };
+        if (saved.ok) state.guests = await R.load(store);
+      } else got = await API.addAlternates(ask.garmentType, list);
       save.disabled = false;
       save.textContent = 'Save to my garment and compare again';
       if (!got.ok) { error.textContent = (got.problem && got.problem.message) || 'Fynd couldn’t save that just now.'; return; }
@@ -814,6 +1022,7 @@
     state.type = null;
     state.product = Object.assign({ name: null, brand: null, url: state.raw ? X.pageUrl(state.raw.url) : null, code: null, sku: null, color: null, sizes: [], variants: [], from: {}, missing: ['name', 'brand', 'sizes'], found: false, type: null });
     drawProduct();
+    show('product');
   });
   $('product-form').addEventListener('submit', confirmProduct);
   $('product-reread').addEventListener('click', () => read({ how: 'retry' }));
@@ -828,17 +1037,32 @@
     state.review.rows.push({ size: '', available: null, cells: Object.fromEntries(state.review.columns.map((c) => [c.index, { raw: '', value: null, problem: 'empty', corrected: false }])) });
     drawReview();
   });
-  $('to-reference').addEventListener('click', () => { if (!drawReviewProblems().length) loadGarments(); });
   $('review-back').addEventListener('click', drawCharts);
-  $('reference-back').addEventListener('click', drawReview);
-  $('reference-retry').addEventListener('click', loadGarments);
+  $('review-reread').addEventListener('click', () => read({ how: 'retry' }));
+  $('reference-retry').addEventListener('click', () => ensureReferences(true));
+  $('references').addEventListener('change', (e) => { if (e.target && e.target.name === 'reference') { state.refKey = e.target.value; updateCompare(); } });
+  $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-edit]'); if (b) openEditor(b.dataset.edit); });
+  $('ref-add').addEventListener('click', () => openEditor(null));
+  $('ref-cancel').addEventListener('click', () => { closeEditor(); drawReferences(); });
+  $('ref-delete').addEventListener('click', deleteGuest);
+  $('ref-editor').addEventListener('submit', saveEditor);
+  $('ref-editor').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t && t.id && t.id.startsWith('ref-w-')) { keepEditorValues(); state.editing.method[t.dataset.dim] = t.value; drawMeasureFields(); }
+    if (t && t.id === 'ref-unit') { keepEditorValues(); drawMeasureFields(); }
+  });
+  /* the product, edited where it is shown */
+  $('p-type').addEventListener('change', () => { if (state.view !== 'review') return; state.type = $('p-type').value || null; drawReviewProblems(); drawReferences(); });
+  ['p-name', 'p-brand'].forEach((id) => $(id).addEventListener('input', () => {
+    if (state.view !== 'review' || !state.product) return;
+    state.product = Object.assign({}, state.product, { name: $('p-name').value.trim() || null, brand: $('p-brand').value.trim() || null });
+  }));
   $('compare').addEventListener('click', compare);
   $('result-measurements').addEventListener('click', drawReview);
-  $('result-garment').addEventListener('click', loadGarments);
   $('result-reread').addEventListener('click', () => read({ how: 'retry' }));
   $('error-retry').addEventListener('click', () => {
     const kind = $('error-retry').dataset.kind;
-    if (kind === 'sign-in' || kind === 'not-found') loadGarments(); else compare();
+    if (kind === 'sign-in' || kind === 'not-found') { state.refKey = null; ensureReferences(true).then(drawReview); } else compare();
   });
   $('error-back').addEventListener('click', drawReview);
 

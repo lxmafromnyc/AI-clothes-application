@@ -81,6 +81,18 @@
     ((raw && raw.tables) || []).slice(0, 12).forEach((t, index) => {
       const chart = Tables.labelTable({ rows: t.rows, caption: clean(t.caption), before: clean(t.before, 300) });
       if (!chart) return;
+      /* the size guide's own unit switch (collect.js unitSwitch): the unit it
+         has on is the values' unit; one switching CM and IN with nothing
+         clearly on leaves the unit unknown, whatever nearby words say; and
+         a switch at odds with the chart's own words is no unit at all */
+      const sw = t.unitSwitch && typeof t.unitSwitch === 'object' ? t.unitSwitch : null;
+      const selected = sw && (sw.selected === 'cm' || sw.selected === 'in') ? sw.selected : null;
+      if (selected) {
+        chart.unit = !chart.unit || chart.unit === selected ? selected : null;
+        if (chart.unit) chart.unitFrom = 'selected-control';
+      } else if (sw && Array.isArray(sw.offered) && sw.offered.length > 1) {
+        chart.unit = null;
+      }
       const words = `${t.caption || ''} ${t.before || ''}`;
       const score = (t.visible ? 4 : 0) + (t.inDialog ? 3 : 0) + (SIZE_WORDS.test(words) ? 2 : 0) + Math.min(chart.columns.length, 4) * 0.5;
       list.push({ index, chart, visible: Boolean(t.visible), inDialog: Boolean(t.inDialog), tab: clean(t.tab, 60) || null, heading: clean(t.heading || t.caption || t.before, 80) || null, score });

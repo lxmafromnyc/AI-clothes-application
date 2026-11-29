@@ -248,19 +248,37 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     if (garments) await fitProfiles.save(user.id, profileWith(garments, opts));
     return user;
   }
-  /* product → chart → review, the steps every comparison passes */
-  async function toReview(panel) {
-    await view(panel, 'product');
-    await panel.click('#confirm-product');
-    await view(panel, 'measure');
-    await panel.click('#use-chart');
-    await view(panel, 'review');
+  /* where the panel has got to on its own: one page once the chart is read, or the step it needs the shopper for */
+  const SETTLED = ['product', 'measure', 'review', 'interpreting', 'problem', 'results', 'error'];
+  async function settle(panel) {
+    await panel.waitForFunction((vs) => vs.includes(document.body.dataset.view), SETTLED, { timeout: 8000 });
+    return panel.evaluate(() => document.body.dataset.view);
   }
+  /* product → chart → the one page: the panel goes straight on where it can, the shopper does the rest */
+  async function past(panel, v, button) {
+    await panel.click(button);
+    await panel.waitForFunction((was) => document.body.dataset.view !== was, v, { timeout: 8000 });
+    return settle(panel);
+  }
+  async function toReview(panel) {
+    let v = await settle(panel);
+    if (v === 'product') v = await past(panel, v, '#confirm-product');
+    if (v === 'measure') v = await past(panel, v, '#use-chart');
+    assert.strictEqual(v, 'review');
+  }
+  /* the table chooser, wherever the panel stopped (a chart it read on its own is chosen again from there) */
+  async function toMeasure(panel) {
+    let v = await settle(panel);
+    if (v === 'product') v = await past(panel, v, '#confirm-product');
+    if (v === 'review') v = await past(panel, v, '#review-back');
+    assert.strictEqual(v, 'measure');
+  }
+  /* the garment, then Compare — the one action; a profile garment by its kind */
   async function toResults(panel, type) {
-    await panel.click('#to-reference');
-    await view(panel, 'reference');
-    await panel.waitForSelector('input[name="reference"]');
-    if (type) await panel.check(`input[name="reference"][value="${type}"]`);
+    await view(panel, 'review');
+    await panel.waitForSelector('#references input[name="reference"]');
+    if (type) await panel.check(`#references input[name="reference"][value="profile:${type}"]`);
+    await panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 8000 });
     await panel.click('#compare');
   }
 
@@ -269,7 +287,9 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   await test('the product from its structured data: name, brand, kind, colour and each size with whether it’s on offer', async () => {
     await signIn({ hoodies: HOODIE });
     const { panel, close } = await open('variants-hoodie.html');
-    await view(panel, 'product');
+    /* its kind known and one garment chart open: straight to the one page, the product shown at its top */
+    await view(panel, 'review');
+    assert.strictEqual(await panel.isVisible('#v-product'), true);
     assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Heavyweight Hoodie');
     assert.strictEqual(await panel.inputValue('#p-brand'), 'Illustrative Outfitters');
     assert.strictEqual(await panel.inputValue('#p-type'), 'hoodies');
@@ -277,12 +297,16 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.deepStrictEqual(offered, [['S', 'true'], ['M', 'true'], ['L', 'true'], ['XL', 'false']], JSON.stringify(offered));
     assert.match(await text(panel, '#p-meta'), /Colour: Heather Grey/);
     assert.match(await text(panel, '#product-found'), /name from the page’s product data/);
-    assert.strictEqual(await panel.getAttribute('#steps li[data-step="product"]', 'aria-current'), 'step');
+    /* one page: the product, its measurements and your garment together — no separate steps, no confirming what Fynd already read */
+    assert.deepStrictEqual(await panel.evaluate(() => ['v-product', 'v-review', 'v-reference', 'v-measure'].map((id) => !document.getElementById(id).hidden)), [true, true, true, false]);
+    assert.strictEqual(await panel.isHidden('#confirm-product'), true);
+    assert.strictEqual(await panel.$('#steps'), null);
     await close();
   });
 
   await test('its chart: garment measurements, every method read from the headings, nothing to fix — one request compares every size, and the server’s decision is drawn as it is', async () => {
     await signIn({ hoodies: HOODIE });
+    const before = hits.length;
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
     assert.match(await text(panel, '#review-kind'), /measures the garment itself/);
@@ -290,8 +314,10 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await panel.inputValue('#review-unit'), 'cm');
     assert.deepStrictEqual(await panel.$$eval('select[data-role="method"]', (ns) => ns.map((s) => s.value)), [FORM.chestWidth, FORM.shoulderWidth, FORM.bodyLength, 'center-back-to-cuff']);
     assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
-    assert.strictEqual(await panel.isDisabled('#to-reference'), false);
-    const before = hits.length;
+    assert.strictEqual(await panel.isDisabled('#compare'), false);
+    /* read on its own and nothing to fix: the measurements stay folded, the summary says what was read */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('review-details').open), false);
+    assert.match(await text(panel, '#review-summary'), /^4 sizes · chest width, shoulder width, body length, sleeve length · in centimetres/);
     await toResults(panel);
     await view(panel, 'results');
     assert.strictEqual(await text(panel, '#result-title'), 'The size that meets Fynd’s comparison criteria');
@@ -407,33 +433,46 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
-  await test('a chart measuring length and sleeve from the centre back: too few in common with a garment measured from the shoulder — the panel asks for exactly those two, with how to measure them, saves them to the saved garment and compares again', async () => {
+  await test('a chart measuring length and sleeve from the centre back: too few in common with a garment measured from the shoulder — blocked before any comparison, the panel asks for exactly those two, saves them to the saved garment, and then compares', async () => {
     /* the garment measured only the form's way: no alternates yet */
     const user = await signIn({ hoodies: HOODIE }, { noAlternates: true });
+    const before = hits.length;
     const { panel, close } = await open('centre-back-hoodie.html');
     await toReview(panel);
     assert.deepStrictEqual(await panel.$$eval('select[data-role="method"]', (ns) => ns.map((s) => s.value)), [FORM.chestWidth, FORM.shoulderWidth, 'center-back-to-hem', 'center-back-to-cuff']);
-    await toResults(panel);
+    await panel.waitForSelector('#references li[data-key="profile:hoodies"]');
+    /* never a request that can't succeed: Compare stays off, and the panel says what is missing */
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    assert.strictEqual(await panel.getAttribute('#references li[data-key="profile:hoodies"]', 'data-eligible'), 'false');
+    const missing = (await texts(panel, '#reference-problems li')).join(' | ');
+    assert.match(missing, /at least three measurements taken the same way/);
+    assert.match(missing, /Length: the chart measures it from the centre back of the neck to the hem/);
+    assert.match(missing, /Sleeve: the chart measures it from the centre back of the neck to the cuff/);
+    assert.match(missing, /Shoulders: .*seam to seam, from a seam, and how this product’s sleeves are attached isn’t known/);
+    assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST' && h.path === '/api/size-recommendation').length, 0, 'nothing compared');
+    /* measured here, the way the chart measures: only those two, saved to that garment on the profile */
+    await panel.click('#references li[data-key="profile:hoodies"] button[data-edit]');
+    await panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.deepStrictEqual(await panel.$$eval('#ref-measures input', (ns) => ns.map((i) => i.dataset.dim)), ['bodyLength', 'sleeveLength']);
+    assert.deepStrictEqual(await panel.$$eval('#ref-measures select', (ns) => ns.map((s) => s.value)), ['center-back-to-hem', 'center-back-to-cuff']);
+    await panel.fill('#ref-m-bodyLength', '66');
+    await panel.fill('#ref-m-sleeveLength', '300');
+    await panel.click('#ref-save');
+    /* out of its range: refused by the profile's own rules, nothing compared */
+    await panel.waitForFunction(() => document.getElementById('ref-errors').textContent.length > 0, null, { timeout: 8000 });
+    assert.match(await text(panel, '#ref-errors'), /Sleeve from the centre back should be/);
+    await panel.fill('#ref-m-sleeveLength', '84');
+    await panel.click('#ref-save');
+    await panel.waitForFunction(() => document.getElementById('ref-editor').hidden && !document.getElementById('compare').disabled, null, { timeout: 8000 });
+    assert.match(await text(panel, '#references li[data-key="profile:hoodies"] .fp-option-status'), /Compares with this chart on: chest, length, sleeve/);
+    await panel.click('#compare');
     await view(panel, 'results');
-    assert.strictEqual(await text(panel, '#result-title'), 'Fynd can’t compare these sizes reliably');
-    assert.strictEqual(await panel.isVisible('#result-more .fp-more-form'), true);
-    assert.deepStrictEqual(await panel.$$eval('#result-more input', (ns) => ns.map((i) => i.dataset.dimension)), ['bodyLength', 'sleeveLength']);
-    assert.match(await text(panel, '#result-more'), /centre of the back of the neck/);
-    /* out of its own range: refused in the panel, nothing sent */
-    const before = hits.length;
-    await panel.fill('#more-bodyLength', '66');
-    await panel.fill('#more-sleeveLength', '300');
-    await panel.click('#result-more button[type="submit"]');
-    assert.match(await text(panel, '#result-more .fp-error'), /Sleeve from the centre back should be a number between/);
-    assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST').length, 0);
-    await panel.fill('#more-sleeveLength', '84');
-    await panel.click('#result-more button[type="submit"]');
-    await panel.waitForFunction(() => document.getElementById('result-title').textContent === 'The size that meets Fynd’s comparison criteria', null, { timeout: 8000 });
+    assert.strictEqual(await text(panel, '#result-title'), 'The size that meets Fynd’s comparison criteria');
     assert.strictEqual(await text(panel, '#result-size'), 'L');
     assert.match(await text(panel, '#result-more'), /Compared using your length from the centre back and sleeve from the centre back/);
-    /* saved once to that garment, through the fit profile, with the session and its CSRF token; then compared once */
+    /* the saves went through the fit profile (the refused one too), then one comparison */
     const posts = hits.slice(before).filter((h) => h.method === 'POST').map((h) => [h.path + (h.search || ''), h.body && h.body.action, h.status]);
-    assert.deepStrictEqual(posts, [['/api/fit-profile', 'alternates', 200], ['/api/size-recommendation?compare=1&candidate=1', undefined, 200]]);
+    assert.deepStrictEqual(posts, [['/api/fit-profile', 'alternates', 400], ['/api/fit-profile', 'alternates', 200], ['/api/size-recommendation?compare=1&candidate=1', undefined, 200]]);
     const stored = (await fitProfiles.read(user.id)).profile.garments.hoodies.anchor;
     assert.deepStrictEqual(stored.alternates, [{ dimension: 'bodyLength', method: 'center-back-to-hem', value: 66 }, { dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
     assert.deepStrictEqual(stored.measurements, HOODIE, 'its own measurements as they were');
@@ -442,15 +481,15 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
 
   await test('another product read in the same panel: what was chosen for the last one doesn’t carry over; the same one read again keeps it', async () => {
     const { shop, panel, close } = await open('variants-hoodie.html');
-    await view(panel, 'product');
+    await view(panel, 'review');
+    /* the kind changed where the product is shown, on the one page */
     await panel.selectOption('#p-type', 'sweatshirts');
-    await panel.click('#confirm-product');
-    await view(panel, 'measure');
-    await panel.click('#measure-reread');
-    await view(panel, 'product');
+    await panel.click('#review-reread');
+    await settle(panel);
     assert.strictEqual(await panel.inputValue('#p-type'), 'sweatshirts', 'the same product, read again');
-    await shop.goto(`${SHOP}/shop/html-only-tee.html`);
-    await panel.click('#product-reread');
+    await shop.goto(`${SHOP}/shop/html-only-tee.html`, { waitUntil: 'load' });
+    await settle(panel);
+    await panel.click('#review-reread');
     await panel.waitForFunction(() => document.getElementById('p-name').value === 'Illustrative Pocket Tee');
     assert.strictEqual(await panel.inputValue('#p-type'), 'tshirts', 'a new product: its own kind, from its own name');
     await close();
@@ -458,18 +497,19 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
 
   section('a page without structured data, with an ambiguous value');
 
-  await test('the product from what the page shows; a range is flagged and blocks until corrected; a correction is sent as the shopper’s; too few comparable measurements is said, with no size', async () => {
+  await test('the product from what the page shows; a range is flagged and blocks until corrected; a garment with too few comparable measurements is stopped before comparing, and says why', async () => {
     await signIn({ tshirts: TEE });
     const { panel, close } = await open('html-only-tee.html');
-    await view(panel, 'product');
+    await settle(panel);
     assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Pocket Tee');
     assert.strictEqual(await panel.inputValue('#p-brand'), 'Illustrative Goods');
     assert.strictEqual(await panel.inputValue('#p-type'), 'tshirts');
     assert.deepStrictEqual(await panel.$$eval('#p-sizes li', (ns) => ns.map((x) => x.textContent)), ['S', 'M', 'L', 'XL']);
     await toReview(panel);
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('review-details').open), true, 'something to fix: the measurements are open');
     assert.strictEqual(await panel.inputValue('#review-unit'), 'in');
     assert.strictEqual(await panel.getAttribute('input[data-role="value"][data-row="2"][data-col="0"]', 'data-problem'), 'range');
-    assert.strictEqual(await panel.isDisabled('#to-reference'), true);
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
     const problems = (await texts(panel, '#review-problems li')).join(' | ');
     assert.match(problems, /aren’t single numbers \(sizes L\)/);
     assert.match(problems, /how the chart measures the body length/);
@@ -477,28 +517,24 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await panel.getAttribute('input[data-role="value"][data-row="2"][data-col="0"]', 'data-corrected'), 'true');
     await panel.selectOption('select[data-role="method"][data-col="1"]', 'not-stated');
     assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
+    /* the chart read, but a chest and a length — one measured by a method the chart doesn't state — aren't three in common */
     const before = hits.length;
-    await toResults(panel, 'tshirts');
-    await view(panel, 'results');
-    assert.strictEqual(await text(panel, '#result-title'), 'Fynd can’t compare these sizes reliably');
-    assert.strictEqual(await panel.isHidden('#result-size'), true, 'no size, not even the closest');
-    assert.strictEqual(await panel.$$eval('#result-table tr[data-pick]', (ns) => ns.length), 0);
-    assert.ok((await texts(panel, '#result-dims li')).length > 0, 'the reasons, measurement by measurement');
-    assert.strictEqual(await text(panel, '#result-reliability'), '');
-    assert.match(await text(panel, '#result-source'), /with your corrections/);
-    const sent = hits.slice(before).find((h) => h.method === 'POST').body.chart;
-    assert.deepStrictEqual(sent.sizes.find((s) => s.size === 'L').provenance.chestWidth, { source: 'page-table', header: 'Body width', corrected: true });
-    assert.deepStrictEqual(sent.sizes.find((s) => s.size === 'XL').measurements, { chestWidth: 23.5 }, 'the blank length stays missing');
+    await panel.waitForSelector('#references li[data-key="profile:tshirts"]');
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    const missing = (await texts(panel, '#reference-problems li')).join(' | ');
+    /* a tee measured for chest and length only: two measurements, short of the three the engine needs */
+    assert.match(missing, /This garment needs its own measurements, laid flat — at least three, chest included/);
+    assert.match(missing, /Length: the chart doesn’t say how it’s measured/);
+    assert.match(missing, /Shoulders: this chart doesn’t give it/);
+    await panel.click('#compare', { force: true });
+    assert.strictEqual(await settle(panel), 'review');
+    assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST').length, 0, 'nothing compared');
     await close();
   });
 
-  section('charts Fynd can’t compare as they are');
-
   await test('a body chart is shown for what it is and can’t be chosen; the measurements can be entered by hand instead', async () => {
     const { panel, close } = await open('body-chart.html');
-    await view(panel, 'product');
-    await panel.click('#confirm-product');
-    await view(panel, 'measure');
+    await toMeasure(panel);
     assert.strictEqual(await panel.isDisabled('input[name="chart"]'), true);
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
     assert.match(await text(panel, '#measure-text'), /measures the body each size is for, not the garment/);
@@ -524,7 +560,10 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   });
 
   await test('no chart and a kind Fynd can’t tell: the shopper chooses the kind, then enters each size by hand — sent as the shopper’s own', async () => {
-    await signIn({ tshirts: TEE });
+    const user = await signIn(null);
+    const p = profileWith({ tshirts: TEE });
+    p.garments.tshirts.anchor.alternates = [{ dimension: 'shoulderWidth', method: 'broadest-part-of-shoulders', value: 19 }];
+    await fitProfiles.save(user.id, p);
     const { panel, close } = await open('no-chart.html');
     await view(panel, 'product');
     assert.strictEqual(await panel.inputValue('#p-type'), '');
@@ -543,7 +582,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.fill('input[data-role="value"][data-row="2"][data-col="0"]', '21.5');
     await panel.fill('input[data-role="value"][data-row="2"][data-col="1"]', '19');
     await panel.fill('input[data-role="value"][data-row="2"][data-col="2"]', '29');
-    for (const col of ['0', '1', '2', '3']) await panel.selectOption(`select[data-role="method"][data-col="${col}"]`, [FORM.chestWidth, FORM.shoulderWidth, FORM.bodyLength, FORM.sleeveLength][Number(col)]);
+    for (const col of ['0', '1', '2', '3']) await panel.selectOption(`select[data-role="method"][data-col="${col}"]`, [FORM.chestWidth, 'broadest-part-of-shoulders', FORM.bodyLength, FORM.sleeveLength][Number(col)]);
     assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
     await panel.click('#review-add-size');
     await panel.fill('input[data-role="value"][data-row="3"][data-col="0"]', '23');
@@ -556,7 +595,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const sent = hits.slice(before).find((h) => h.method === 'POST').body.chart;
     assert.deepStrictEqual(sent.sizes.map((s) => s.size), ['L', 'XL']);
     assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((p) => p.source === 'shopper')));
-    assert.strictEqual(await text(panel, '#result-source'), 'Measurements: entered by you from the product’s chart.');
+    assert.strictEqual(await text(panel, '#result-source'), 'Measurements: entered by you from the product’s chart. Your garment: from your Fynd fit profile.');
     await close();
   });
 
@@ -573,31 +612,172 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
 
   section('the shopper’s saved garments');
 
-  await test('signed out: the panel says to sign in on Fynd, links there, and offers to try again — no garment invented', async () => {
+  await test('signed out: no account needed — the panel asks for a garment you own, keeps it in this browser only, and compares it on Fynd’s server; it is still there next time, and signing in adds the profile’s', async () => {
+    await context.clearCookies();
+    const before = hits.length;
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    /* nothing saved anywhere yet: the garment editor is open, and Compare is off */
+    await panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.strictEqual(await panel.$$eval('input[name="reference"]', (ns) => ns.length), 0);
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    assert.match(await text(panel, '#reference-problems'), /Add a garment you own/);
+    assert.match(await text(panel, '#reference-text'), /kept in this browser — no Fynd account needed/);
+    assert.strictEqual(await panel.getAttribute('#reference-links a', 'href'), `${API}/account.html`);
+    /* each measurement asked the way this chart takes it, where the guide allows it: the sleeve from the centre back */
+    assert.deepStrictEqual(await panel.$$eval('#ref-measures select', (ns) => ns.map((x) => x.value)), [FORM.chestWidth, FORM.bodyLength, FORM.shoulderWidth, 'center-back-to-cuff']);
+    assert.strictEqual(await panel.inputValue('#ref-type'), 'hoodies');
+    /* the guide's own rules: a chest of 5 cm is refused, nothing kept */
+    await panel.selectOption('#ref-unit', 'cm');
+    await panel.fill('#ref-m-chestWidth', '5');
+    await panel.click('#ref-save');
+    await panel.waitForFunction(() => document.getElementById('ref-errors').textContent.length > 0);
+    assert.match(await text(panel, '#ref-errors'), /Chest, flat should be between/);
+    assert.deepStrictEqual(await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments')), {});
+    await panel.fill('#ref-m-chestWidth', '58');
+    await panel.fill('#ref-m-bodyLength', '68');
+    await panel.fill('#ref-m-shoulderWidth', '50');
+    await panel.fill('#ref-m-sleeveLength', '84');
+    await panel.fill('#ref-brand', 'Owned Brand');
+    await panel.click('#ref-save');
+    await panel.waitForSelector('#references li[data-source="guest"]');
+    const kept = (await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items[0].garment.anchor;
+    assert.deepStrictEqual(kept.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: null, bodyLength: 68 });
+    assert.deepStrictEqual(kept.alternates, [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
+    const label = await text(panel, '#references li[data-source="guest"]');
+    assert.match(label, /Your own measurements, saved in this browser/);
+    assert.match(label, /Compares with this chart on: chest, length, sleeve/);
+    assert.ok(!/checked|verified/i.test(label), 'never called checked or verified');
+    assert.strictEqual(await panel.isDisabled('#compare'), false);
+    /* nothing about the garment reached Fynd yet: no profile write, no comparison */
+    assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST').length, 0);
+    await panel.click('#compare');
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.strictEqual(await text(panel, '#result-title'), 'The size that meets Fynd’s comparison criteria');
+    assert.match(await text(panel, '#result-source'), /Your garment: measured by you, saved in this browser\./);
+    assert.ok(!/verified by Fynd(?! )|checked by Fynd/.test((await text(panel, '#result-source')).replace('Not verified by Fynd', '')));
+    /* the details behind a fold, the size first */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('result-details').open), false);
+    const mine = hits.slice(before).filter((h) => h.method === 'POST');
+    assert.deepStrictEqual(mine.map((h) => h.path + h.search), ['/api/size-recommendation?compare=1&candidate=1'], 'one comparison, and no profile write');
+    assert.deepStrictEqual(Object.keys(mine[0].body).sort(), ['chart', 'reference'], 'the garment sent with the one request it is used for');
+    assert.strictEqual(mine[0].body.reference.type, 'hoodies');
+    assert.strictEqual(mine[0].cookie, false, 'no Fynd session needed');
+    await close();
+    /* next time: still there, still in this browser only */
+    const again = await open('variants-hoodie.html');
+    await toReview(again.panel);
+    await again.panel.waitForSelector('#references li[data-source="guest"] input:checked');
+    assert.strictEqual(await again.panel.isHidden('#ref-editor'), true);
+    /* signing in on Fynd, then loading: the profile's garments are listed beside it */
+    await signIn({ hoodies: HOODIE });
+    assert.strictEqual(await text(again.panel, '#reference-retry'), 'Load my Fynd garments');
+    await again.panel.click('#reference-retry');
+    await again.panel.waitForSelector('#references li[data-key="profile:hoodies"]');
+    assert.match(await text(again.panel, '#references li[data-key="profile:hoodies"]'), /On your Fynd fit profile/);
+    assert.match(await again.panel.$eval('#references input:checked', (r) => r.value), /^guest:g-/, 'the one chosen stays chosen');
+    await again.close();
+  });
+
+  await test('a garment kept in this browser is edited and removed here: the unmeasured one is stopped before comparing, each value stays with the method beside it', async () => {
     await context.clearCookies();
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
-    await panel.click('#to-reference');
-    await view(panel, 'reference');
-    await panel.waitForFunction(() => /Sign in to Fynd/.test(document.getElementById('reference-text').textContent));
-    assert.strictEqual(await panel.getAttribute('#reference-links a', 'href'), `${API}/account.html`);
-    assert.strictEqual(await panel.isHidden('#compare'), true);
-    assert.strictEqual(await panel.isHidden('#reference-retry'), false);
-    assert.strictEqual(await panel.$$eval('input[name="reference"]', (ns) => ns.length), 0);
-    /* signing in, then trying again, lists them */
-    await signIn({ hoodies: HOODIE });
-    await panel.click('#reference-retry');
-    await panel.waitForSelector('input[name="reference"][value="hoodies"]');
+    await panel.waitForSelector('#references li[data-source="guest"]');
+    await panel.click('#references li[data-source="guest"] button[data-edit]');
+    await panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.strictEqual(await panel.inputValue('#ref-m-sleeveLength'), '84', 'the sleeve from the centre back, as saved');
+    /* the sleeve's other way: its own value (none yet), the centre-back one kept for when it is chosen again */
+    await panel.selectOption('#ref-w-sleeveLength', FORM.sleeveLength);
+    assert.strictEqual(await panel.inputValue('#ref-m-sleeveLength'), '');
+    await panel.fill('#ref-m-sleeveLength', '62');
+    await panel.selectOption('#ref-w-sleeveLength', 'center-back-to-cuff');
+    assert.strictEqual(await panel.inputValue('#ref-m-sleeveLength'), '84');
+    /* take two measurements away: two left is too few — kept, but Compare stays off and says why */
+    await panel.fill('#ref-m-bodyLength', '');
+    await panel.fill('#ref-m-sleeveLength', '');
+    await panel.click('#ref-save');
+    await panel.waitForFunction(() => document.getElementById('ref-editor').hidden);
+    const kept = (await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items[0].garment.anchor;
+    assert.deepStrictEqual([kept.measurements.bodyLength, kept.measurements.sleeveLength, kept.alternates || []], [null, 62, []]);
+    assert.strictEqual(await panel.getAttribute('#references li[data-source="guest"]', 'data-eligible'), 'false');
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    const missing = (await texts(panel, '#reference-problems li')).join(' | ');
+    assert.match(missing, /this garment has 1 for this chart/);
+    assert.match(missing, /Sleeve: the chart measures it from the centre back of the neck to the cuff/);
+    const before = hits.length;
+    await panel.click('#compare', { force: true });
+    assert.strictEqual(await settle(panel), 'review');
+    assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST').length, 0, 'nothing compared');
+    /* its construction, kept as said; then removed from this browser */
+    await panel.click('#references li[data-source="guest"] button[data-edit]');
+    await panel.selectOption('#ref-construction', 'raglan');
+    await panel.fill('#ref-m-bodyLength', '68');
+    await panel.click('#ref-save');
+    await panel.waitForFunction(() => document.getElementById('ref-editor').hidden);
+    assert.strictEqual((await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items[0].garment.anchor.construction, 'raglan');
+    await panel.click('#references li[data-source="guest"] button[data-edit]');
+    await panel.click('#ref-delete');
+    await panel.waitForFunction(() => !document.querySelector('#references li[data-source="guest"]'));
+    assert.deepStrictEqual((await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments, { v: 2, items: [] });
     await close();
   });
 
-  await test('signed in with nothing saved: says so and links to add a garment', async () => {
+  await test('a second hoodie saved in this browser is added beside the first, never in its place: both kept, both listed, still both after reopening; editing one leaves the other as it was', async () => {
+    await context.clearCookies();
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    const add = async (brand, chest) => {
+      if (await panel.isHidden('#ref-editor')) await panel.click('#ref-add');
+      await panel.waitForSelector('#ref-editor:not([hidden])');
+      await panel.selectOption('#ref-unit', 'cm');
+      await panel.fill('#ref-brand', brand);
+      await panel.fill('#ref-m-chestWidth', chest);
+      await panel.fill('#ref-m-bodyLength', '68');
+      await panel.fill('#ref-m-shoulderWidth', '50');
+      await panel.fill('#ref-m-sleeveLength', '84');
+      await panel.click('#ref-save');
+      await panel.waitForFunction(() => document.getElementById('ref-editor').hidden);
+    };
+    assert.strictEqual(await panel.$$eval('#references li[data-source="guest"]', (ns) => ns.length), 0, 'none kept yet');
+    await add('First Brand', '58');
+    await add('Second Brand', '61');
+    const kept = (await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments;
+    assert.strictEqual(kept.items.length, 2, 'two hoodies kept');
+    assert.deepStrictEqual(kept.items.map((x) => [x.type, x.garment.anchor.brand, x.garment.anchor.measurements.chestWidth]), [['hoodies', 'First Brand', 58], ['hoodies', 'Second Brand', 61]]);
+    assert.notStrictEqual(kept.items[0].id, kept.items[1].id);
+    const listed = await texts(panel, '#references li[data-source="guest"] .fp-option-head');
+    assert.deepStrictEqual(listed, ['First Brand hoodie', 'Second Brand hoodie']);
+    assert.strictEqual(await panel.$eval('#references input:checked', (r) => r.value), `guest:${kept.items[1].id}`, 'the one just saved is chosen');
+    /* editing the first: the second untouched */
+    await panel.click(`#references li[data-key="guest:${kept.items[0].id}"] button[data-edit]`);
+    await panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.strictEqual(await panel.inputValue('#ref-brand'), 'First Brand');
+    await panel.fill('#ref-m-chestWidth', '59');
+    await panel.click('#ref-save');
+    await panel.waitForFunction(() => document.getElementById('ref-editor').hidden);
+    const after = (await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items;
+    assert.deepStrictEqual(after.map((x) => [x.id, x.garment.anchor.measurements.chestWidth]), [[kept.items[0].id, 59], [kept.items[1].id, 61]]);
+    await close();
+    /* a new panel session: both still there, with the same ids */
+    const again = await open('variants-hoodie.html');
+    await toReview(again.panel);
+    await again.panel.waitForFunction(() => document.querySelectorAll('#references li[data-source="guest"]').length === 2);
+    assert.deepStrictEqual(await again.panel.$$eval('#references li[data-source="guest"]', (ns) => ns.map((n) => n.dataset.key)), after.map((x) => `guest:${x.id}`));
+    /* tidy up for the tests after this one */
+    await again.panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
+    await again.close();
+  });
+
+  await test('signed in with nothing saved: the garment editor is open here, and the link edits the profile on Fynd', async () => {
     await signIn(null);
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
-    await panel.click('#to-reference');
-    await panel.waitForFunction(() => /no saved garment yet/.test(document.getElementById('reference-text').textContent));
+    await panel.waitForFunction(() => /fit-profile\.html$/.test((document.querySelector('#reference-links a') || {}).href || ''));
     assert.strictEqual(await panel.getAttribute('#reference-links a', 'href'), `${API}/fit-profile.html`);
+    assert.strictEqual(await panel.isHidden('#ref-editor'), false);
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
     await close();
   });
 
@@ -605,12 +785,11 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await signIn({ hoodies: HOODIE, tshirts: TEE });
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
-    await panel.click('#to-reference');
-    await panel.waitForSelector('input[name="reference"]');
-    assert.strictEqual(await panel.$eval('input[name="reference"]:checked', (r) => r.value), 'hoodies');
-    const tee = await panel.$eval('input[name="reference"][value="tshirts"]', (r) => r.closest('label').textContent);
+    await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]');
+    assert.strictEqual(await panel.$eval('input[name="reference"]:checked', (r) => r.value), 'profile:hoodies');
+    const tee = await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent);
     assert.match(tee, /A different kind of garment from this product/);
-    assert.match(await panel.$eval('input[name="reference"][value="hoodies"]', (r) => r.closest('label').textContent), /Owned Brand hoodie, size L.*Chest width 58 cm/);
+    assert.match(await panel.$eval('input[name="reference"][value="profile:hoodies"]', (r) => r.closest('label').textContent), /Owned Brand hoodie, size L.*On your Fynd fit profile.*Chest 58 cm/);
     await close();
   });
 
@@ -647,7 +826,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   await test('the session ended: sign in again, and choose the garment again', async () => {
     const { panel, close } = await failing({ status: 401, body: { error: 'Sign in', reason: 'sign-in-required' } }, { title: 'Sign in to Fynd', retry: 'Choose your garment again' });
     await panel.click('#error-retry');
-    await view(panel, 'reference');
+    await view(panel, 'review');
+    await panel.waitForSelector('#references input[name="reference"]');
     await close();
   });
 
@@ -663,24 +843,19 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
 
   await test('the saved garments can’t load (5xx): said so, with try again', async () => {
     await signIn({ hoodies: HOODIE });
+    faults.push({ path: '/api/fit-profile', method: 'GET', status: 503, body: {} });
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
-    faults.push({ path: '/api/fit-profile', method: 'GET', status: 503, body: {} });
-    await panel.click('#to-reference');
-    await panel.waitForFunction(() => /couldn’t load your fit profile/.test(document.getElementById('reference-text').textContent));
+    await panel.waitForFunction(() => /profile’s garments couldn’t be loaded/.test(document.getElementById('reference-links').textContent));
+    assert.strictEqual(await text(panel, '#reference-retry'), 'Try again');
     await panel.click('#reference-retry');
-    await panel.waitForSelector('input[name="reference"][value="hoodies"]');
+    await panel.waitForSelector('input[name="reference"][value="profile:hoodies"]');
     await close();
   });
 
   section('the AI-assisted reading (Gemini scripted on this machine)');
 
   const aiHits = () => hits.filter((h) => h.path === '/api/size-recommendation' && h.search === '?parse=1' && h.method === 'POST');
-  async function toMeasure(panel) {
-    await view(panel, 'product');
-    await panel.click('#confirm-product');
-    await view(panel, 'measure');
-  }
 
   await test('a chart Fynd reads on its own takes the fast path: no AI request at all, and the review says it was read automatically', async () => {
     await signIn({ hoodies: HOODIE });
@@ -715,22 +890,22 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.ok(list.some((t) => /“Chest ½ width” → Chest width, flat, armpit to armpit \(the page says “Chest” and “½ width”\)/.test(t)), list.join(' | '));
     assert.deepStrictEqual(await panel.$$eval('select[data-role="method"]', (ns) => ns.map((x) => x.value)), ['flat-width-armpit-to-armpit', 'high-point-shoulder-to-hem', 'shoulder-seam-to-cuff']);
     assert.strictEqual(await panel.inputValue('#review-unit'), 'in');
-    assert.strictEqual(await panel.isDisabled('#to-reference'), true, 'not until confirmed');
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'not until confirmed');
     if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'ai-review.png'), fullPage: true });
     assert.match((await texts(panel, '#review-problems li')).join(' '), /Check the reading Fynd’s AI suggested, then confirm it/);
     await panel.check('#review-check-confirm');
     assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
+    /* the reading confirmed, but the chart's sleeve is from the shoulder seam, and a page never says how its sleeves are
+       attached: chest and length are all it has in common with the garment — too few, so nothing is compared */
     const cmpBefore = hits.length;
-    await toResults(panel, 'tshirts');
-    await view(panel, 'results');
-    /* the engine decides, from the page's own numbers: the sleeve is measured from the shoulder seam, and the page's chart
-       (a catalogue candidate) never takes the shopper's answer for how its sleeves are attached — so chest and length
-       alone, too few to name a size */
-    assert.strictEqual(await text(panel, '#result-size'), '', 'the engine decides, from the page’s own numbers');
-    assert.strictEqual(await text(panel, '#result-title'), 'Fynd can’t compare these sizes reliably');
-    assert.match(await text(panel, '#result-source'), /interpreted with Fynd’s AI and confirmed by you\. Not verified by Fynd\./);
-    const chart = hits.slice(cmpBefore).find((h) => h.method === 'POST' && h.path === '/api/size-recommendation').body.chart;
-    assert.deepStrictEqual(chart.sizes[1].provenance.chestWidth, { source: 'page-table', header: 'Chest ½ width', corrected: false, interpretedBy: 'ai' });
+    await panel.waitForSelector('#references li[data-key="profile:tshirts"]');
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    const missing = (await texts(panel, '#reference-problems li')).join(' | ');
+    assert.match(missing, /this garment has 2 for this chart/);
+    assert.match(missing, /Sleeve: the chart measures it from the shoulder seam to the cuff, from a seam/);
+    await panel.click('#compare', { force: true });
+    assert.strictEqual(await settle(panel), 'review');
+    assert.strictEqual(hits.slice(cmpBefore).filter((h) => h.method === 'POST' && h.path === '/api/size-recommendation').length, 0, 'nothing compared');
     await close();
   });
 

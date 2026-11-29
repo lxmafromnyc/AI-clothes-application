@@ -2,24 +2,52 @@
 
 A Manifest V3 Chrome extension for shopping on a computer. On a clothing
 product page, click Fynd's toolbar button and Chrome's side panel opens beside
-the page. It works in five steps:
+the page. Once it has read the chart, everything is on one page: the
+product, its measurements, your garment, and **Compare**. It goes through:
 
 1. **Product.** Fynd reads the product: its name, brand, colour, code and the
-   sizes on offer. You confirm or correct it, and say what kind of garment it
-   is.
+   sizes on offer. You correct it where it's shown. You're asked to confirm it
+   as its own step only when Fynd can't tell what kind of garment it is.
 2. **Measurements.** Fynd finds the size tables on the page and says whether
    each one measures the **finished garment**, the **body**, or doesn't say.
-   A body chart is never used as the garment's. With no chart, you can enter
-   the measurements by hand.
-3. **Review.** You check every value it read, correct anything wrong, and say
-   how the chart measures each one. Anything Fynd can't tell stays unknown and
-   is never guessed.
-4. **Your garment.** You choose a garment saved on your Fynd fit profile. It
-   is read from Fynd with your own sign-in; nothing is stored in the extension.
+   It uses the open chart straight away when one garment chart is clearly it
+   and Fynd's own reading is enough.
+
+   Otherwise you choose a table. One that needs Fynd's AI is sent only when
+   you press **Use this chart**. A body chart is never used as the garment's.
+   With no chart, you can enter the measurements by hand.
+3. **Review.** A one-line summary says what was read: the sizes, the
+   measurements, and the unit, including when it comes from the page's own
+   CM/IN switch. The values are behind **Check the measurements**, which
+   opens when anything needs your confirmation. You correct anything wrong,
+   and say how the chart measures each one. Anything Fynd can't tell stays
+   unknown and is never guessed.
+4. **Your garment.** You choose a garment you own. **No Fynd account is
+   needed.**
+   - **Saved in this browser.** You add one here and measure it laid flat,
+     garment measurements only, never body sizes. You can measure it the way
+     this chart does: length or sleeve from the centre back, or shoulders
+     across the broadest part. You can also say how its sleeves are attached.
+     It's checked by the Fit Profile's own rules and kept in
+     `chrome.storage.local` (`extension/references.js`). It isn't synced or
+     saved to any account. You can keep several, of any kind, each under its
+     own id: saving a new one never replaces another, and an edit changes only
+     the garment being edited. It reaches Fynd only inside the comparison request
+     that uses it.
+   - **On your Fynd fit profile.** Signed in, these are listed too, read with
+     your own session. A missing measurement this chart needs can be added
+     here and saved to that garment.
+
+   **Compare** works only when the garment has at least three measurements
+   taken the same way as this chart's, chest among them. Otherwise the panel
+   says what's missing and lets you measure it. A measurement from a seam
+   (shoulders seam to seam, sleeve from the shoulder seam) never counts,
+   because a page never says how its product's sleeves are attached.
 5. **Results.** **Fynd's server** compares every size with that garment in
    **one request**, using the same engine and decision rules as Find Fit on
-   the site. The panel shows the server's answer as it is. It never ranks,
-   scores or recommends anything itself.
+   the site. The size comes first, and every size's differences sit behind a
+   fold. The panel shows the server's answer as it is. It never ranks, scores
+   or recommends anything itself.
 
 It is a first version, loaded unpacked. It isn't on the Chrome Web Store.
 
@@ -46,9 +74,10 @@ It is a first version, loaded unpacked. It isn't on the Chrome Web Store.
    repository.
 5. Pin **Fynd** from the puzzle-piece menu, so its button stays on the
    toolbar.
-6. Sign in to Fynd in the same Chrome profile
-   (<https://ai-clothes-application.vercel.app/account.html>). On your fit
-   profile, save at least one garment you own with its measurements.
+6. Optional: sign in to Fynd in the same Chrome profile
+   (<https://ai-clothes-application.vercel.app/account.html>) to use the
+   garments on your fit profile. Without an account, add a garment in the
+   panel. It's kept in this browser.
 
 After changing any file in `extension/`, click the reload icon on Fynd's card
 in `chrome://extensions`.
@@ -248,8 +277,9 @@ checked again on every use and spends no allowance.
 | Body chart only | Shown, labelled *Body measurements*, and can't be chosen |
 | Chart that doesn't say what it measures | Used only after you confirm it is the garment's own measurements |
 | Range, word or blank in the chart | Flagged. A blank is left out, and a range must be corrected or cleared |
-| Signed out of Fynd | "Sign in to Fynd…", with a link, and **Try again** |
-| No garment saved | Says so, with a link to add one |
+| No garment yet (signed out or not) | The garment editor, open: measure one you own, kept in this browser |
+| Signed out of Fynd | Nothing blocked. A link to sign in, and **Load my Fynd garments** to list the profile's |
+| A garment with too few measurements in common with this chart | **Compare** stays off. What's missing is listed, with **Add the missing measurements** |
 | OK | The size that meets Fynd's comparison criteria, every size's differences, reliability and caveats |
 | NO_MATCH | "No size meets Fynd's comparison criteria", and the closest size, marked *not a recommendation* |
 | INSUFFICIENT_DATA | Why, measurement by measurement. No size is shown |
@@ -258,7 +288,9 @@ checked again on every use and spends no allowance.
 
 The results always say where the measurements came from: read from the page
 and confirmed by you (with your corrections, if any), or entered by you, and
-*not verified by Fynd*.
+*not verified by Fynd*. They also say where your garment came from: measured
+by you and saved in this browser, or from your Fynd fit profile. Neither is
+ever called checked.
 
 ## Files
 
@@ -292,8 +324,8 @@ and confirmed by you (with your corrections, if any), or entered by you, and
 Every automated test uses invented pages. In your own Chrome, it takes about
 five minutes:
 
-1. Load the extension (above). Sign in to Fynd and save a garment on your fit
-   profile.
+1. Load the extension (above). Signing in to Fynd is optional: you can add
+   a garment in the panel instead.
 2. Open a hoodie, sweatshirt or T-shirt product page that has a garment
    measurement chart, and click Fynd.
 3. Check the product. If the shop keeps its chart in a size guide, open the

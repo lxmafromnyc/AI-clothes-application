@@ -119,6 +119,8 @@
         rawIndex: c.index,
         measures: c.chart.measures,
         unit: c.chart.unit,
+        /* 'selected-control': the size guide's own CM / IN switch has it on */
+        unitFrom: c.chart.unitFrom || null,
         title: c.chart.title || c.heading || null,
         tab: c.tab,
         inDialog: c.inDialog,
@@ -180,7 +182,12 @@
     return {
       aimed,
       ragged,
-      unit: chart.unit === 'cm' || chart.unit === 'in' ? (Tables.unitOf(chartWords) === chart.unit ? 'chart' : 'nearby') : null,
+      /* the size guide's own unit switch, set to this unit, is the page's own
+         word for it — as good as the chart's, never text near the table */
+      unit: chart.unit === 'cm' || chart.unit === 'in'
+        ? (Tables.unitOf(chartWords) === chart.unit ? 'chart'
+          : chart.unitFrom === 'selected-control' && rawTable.unitSwitch && rawTable.unitSwitch.selected === chart.unit ? 'selected' : 'nearby')
+        : null,
       measures: chart.measures === 'finished-garment' ? (Tables.kindOf(chartWords, chart.columns || []) === 'finished-garment' ? 'chart' : 'nearby') : null,
       methods: Object.fromEntries(plan.filter((c) => c.dim && c.method).map((c) => [c.index,
         methodSaid(c.dim, `${c.header} ${(ownMethods && ownMethods[c.index]) || ''}`) === c.method ? 'chart' : 'nearby']))

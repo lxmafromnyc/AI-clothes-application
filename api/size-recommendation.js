@@ -129,6 +129,7 @@ const { identify } = require('./_auth');
 const users = require('./_users');
 const fitProfiles = require('./_fit-profile');
 const sizing = require('./_sizing/records');
+const sizingSchema = require('./_sizing/schema');
 const engine = require('./_sizing/engine');
 /* the one place a size is decided: the engine's answers held to one policy */
 const decision = require('./_sizing/decision');
@@ -174,7 +175,8 @@ function readItems(raw) {
    profile, else what is missing, in the words the engine gave. */
 function sizeListing(given, record) {
   const profile = selectMeasurements.select(given, record).profile;
-  const base = { productId: record.id, product: { brand: record.brand, name: record.product.name }, verified: record.verification && record.verification.status === 'verified' };
+  /* verified only with its human approval (schema.isVerified) — a record's own status, checkedBy or any label is never proof */
+  const base = { productId: record.id, product: { brand: record.brand, name: record.product.name }, verified: sizingSchema.isVerified(record) };
   /* the decision is the answer (api/_sizing/decision.js); the fields
      beside it keep the shape this listing has always had, so a page
      reading `status` and `size` still works — but `status` is "ok"

@@ -20,7 +20,8 @@
      * up to 3 links whose words say "size guide" / "size chart", and
        the words of up to 3 buttons that do (to say what to open)
 
-   It never reads form fields or anything typed, skips any table holding
+   It never reads form fields or anything typed — the one control state
+   it reads is which unit a size guide's own CM / IN switch has on — skips any table holding
    a form control, clicks nothing, opens nothing, and runs nothing it
    finds: JSON-LD is parsed as data. What it returns stays in the Fit
    panel (or the popup) unless the shopper chooses "Open in Find Fit".
@@ -250,6 +251,52 @@ function fyndCollect() {
     return out.map((row) => Array.from({ length: Math.min(row.length, MAX_COLUMNS) }, (_, i) => (row[i] === undefined ? '' : row[i])))
       .filter((cells) => cells.some(Boolean));
   };
+  /* The unit a size guide's own unit switch has selected (a CM / IN radio
+     pair or toggle beside the table): the one control state collect reads,
+     and only whether each unit's control is on — never a value typed.
+     A control's live state (.checked) and what it announces (aria-checked,
+     aria-pressed, aria-selected) must agree, or nothing is selected; so
+     must there be exactly one unit on. { offered: ['cm', 'in'], selected:
+     'cm' | 'in' | null, conflict } for the nearest switch around the
+     table, or null when there is none. Nothing is guessed from the brand,
+     the address or the numbers. */
+  const UNIT_OF_CONTROL = (words) => {
+    const t = fold(words, 24).toLowerCase();
+    if (/^(in|inch|inches)$/.test(t)) return 'in';
+    if (/^(cm|centimet(?:er|re)s?)$/.test(t)) return 'cm';
+    return null;
+  };
+  const controlWords = (c) => {
+    if (c.tagName === 'INPUT') {
+      const label = (c.id && document.querySelector(`label[for="${CSS.escape(c.id)}"]`)) || c.closest('label');
+      return label ? label.textContent : c.getAttribute('aria-label') || '';
+    }
+    return c.getAttribute('aria-label') || c.textContent;
+  };
+  /* true, false, null (states nothing), or undefined (its two signals disagree) */
+  const controlOn = (c) => {
+    const said = ['aria-checked', 'aria-pressed', 'aria-selected'].map((a) => c.getAttribute(a)).find((v) => v === 'true' || v === 'false');
+    const announced = said === undefined ? null : said === 'true';
+    const live = c.tagName === 'INPUT' ? Boolean(c.checked) : null;
+    if (announced !== null && live !== null && announced !== live) return undefined;
+    return live !== null ? live : announced;
+  };
+  const unitSwitch = (table) => {
+    let node = table.parentElement;
+    for (let steps = 0; node && node !== document.body && steps < 8; steps++, node = node.parentElement) {
+      const controls = Array.from(node.querySelectorAll('input[type="radio"], [role="radio"], [role="tab"], [aria-pressed], [aria-selected]'))
+        .slice(0, 40).filter((c) => !table.contains(c))
+        .map((c) => ({ c, unit: UNIT_OF_CONTROL(controlWords(c)) })).filter((x) => x.unit);
+      if (!controls.length) continue;
+      const offered = ['cm', 'in'].filter((u) => controls.some((x) => x.unit === u));
+      const states = controls.map((x) => ({ unit: x.unit, on: controlOn(x.c) }));
+      const conflict = states.some((s) => s.on === undefined);
+      const on = [...new Set(states.filter((s) => s.on === true).map((s) => s.unit))];
+      return { offered, selected: !conflict && offered.length === 2 && on.length === 1 ? on[0] : null, conflict };
+    }
+    return null;
+  };
+
   const tables = [];
   const found = Array.from(document.querySelectorAll('table, [role="table"], [role="grid"]'))
     .filter((t) => t.tagName === 'TABLE' || !t.closest('table'))
@@ -268,7 +315,8 @@ function fyndCollect() {
       heading: around.heading,
       tab: around.tab,
       visible: inView(table),
-      inDialog: Boolean(table.closest('dialog[open], [role="dialog"], [aria-modal="true"]'))
+      inDialog: Boolean(table.closest('dialog[open], [role="dialog"], [aria-modal="true"]')),
+      unitSwitch: unitSwitch(table)
     });
   }
 
