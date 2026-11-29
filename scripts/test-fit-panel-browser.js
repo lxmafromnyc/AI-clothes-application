@@ -781,6 +781,32 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
+  await test('a session that ends while the panel stays open: the next page read asks Fynd again — signed out is recognised and the profile’s garments are gone; ordinary redraws ask nothing', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    await panel.waitForSelector('#references li[data-key="profile:hoodies"]');
+    const asked = () => hits.filter((h) => h.method === 'GET' && h.path === '/api/fit-profile').length;
+    /* redraws on the same page: the profile isn't asked for again */
+    const once = asked();
+    await panel.click('#review-details summary');
+    await panel.selectOption('select[data-role="method"][data-col="0"]', 'garment-circumference');
+    await panel.selectOption('select[data-role="method"][data-col="0"]', FORM.chestWidth);
+    await panel.selectOption('#p-type', 'sweatshirts');
+    await panel.selectOption('#p-type', 'hoodies');
+    assert.strictEqual(asked(), once, 'no profile request on a redraw');
+    /* signed out on Fynd, then the page read again in the same panel */
+    await context.clearCookies();
+    await panel.click('#review-reread');
+    await toReview(panel);
+    await panel.waitForFunction(() => /account\.html$/.test((document.querySelector('#reference-links a') || {}).href || ''), null, { timeout: 8000 });
+    assert.strictEqual(asked(), once + 1, 'asked once for the fresh read');
+    assert.strictEqual(await panel.$$eval('#references li[data-source="profile"]', (ns) => ns.length), 0, 'the profile’s garments are gone');
+    assert.strictEqual(await text(panel, '#reference-retry'), 'Load my Fynd garments');
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    await close();
+  });
+
   await test('several saved: the same kind is chosen first; one of another family is marked as possibly not comparable', async () => {
     await signIn({ hoodies: HOODIE, tshirts: TEE });
     const { panel, close } = await open('variants-hoodie.html');

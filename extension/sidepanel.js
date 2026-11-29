@@ -73,6 +73,8 @@
     /* garments saved in this browser (references.js), the profile's state, the one chosen, the editor */
     guests: [],
     profileState: 'unknown',
+    /* each profile request numbered: an answer arriving after a newer request was made is dropped */
+    profileAsk: 0,
     refKey: null,
     editing: null,
     comparedWith: null,
@@ -192,6 +194,9 @@
     state.aiBase = null;
     state.interpreting += 1;
     state.charts = X.charts(raw);
+    /* a fresh page read asks Fynd again who is signed in (once, when its page is drawn): a session that
+       ended, or began, since the last read is never taken from what the panel last knew */
+    state.profileState = 'unknown';
     state.result = null;
     if (!state.product.found) { problem('no-product'); return; }
     drawProduct();
@@ -639,11 +644,15 @@
   const selectedReference = () => referenceOptions().find((o) => o.key === state.refKey) || null;
   /* the browser's garments at once; the profile's when Fynd answers — signed out is no obstacle */
   async function ensureReferences(again) {
+    /* an ordinary redraw: what is known is drawn again, nothing asked */
     if (state.profileState !== 'unknown' && !again) { drawReferences(); return; }
+    const ask = ++state.profileAsk;
     state.profileState = 'loading';
     state.guests = await R.load(store);
+    if (ask !== state.profileAsk) return;
     drawReferences();
     const got = await API.savedGarments();
+    if (ask !== state.profileAsk) return;
     if (got.ok) { state.garments = (got.data.profile && got.data.profile.garments) || {}; state.profileState = 'signed-in'; }
     else { state.garments = {}; state.profileState = got.problem.kind === 'sign-in' ? 'signed-out' : 'unavailable'; }
     drawReferences();

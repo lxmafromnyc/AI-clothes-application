@@ -375,7 +375,7 @@ async function launch(display, port, apiPort) {
   console.log(`Chromium ${(await browser.version())}, headed on Xvfb ${display}; extension ${id} loaded unpacked from extension/ as shipped; Fynd’s API at ${API}, answered on this machine.`);
 
   const view = (v, ms) => panel.waitForFunction((want) => document.body.dataset.view === want, v, { timeout: ms || 10000 }).catch(async (err) => { throw new Error(`the panel never showed “${v}” (${err.message.split('\n')[0]})\n        ${await diagnose(v)}`); });
-  const texts = (sel) => panel.$eval(sel, (ns) => ns.map((x) => x.textContent.trim()));
+  const texts = (sel) => panel.$$eval(sel, (ns) => ns.map((x) => x.textContent.trim()));
   /* where the panel stopped on its own: the one page once a chart is read, or the step it needs the shopper for */
   const settled = async () => {
     await panel.waitForFunction(() => ['product', 'measure', 'review', 'problem', 'results', 'error'].includes(document.body.dataset.view), null, { timeout: 15000 });
