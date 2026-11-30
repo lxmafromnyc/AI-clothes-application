@@ -1980,6 +1980,14 @@ strong { font-weight: 600; }
 .ff .ff-suggest-status { padding: 6px 10px 4px; font-size: 13px; color: var(--color-text-muted); }
 .ff .ff-suggest-status:empty { display: none; }
 .ff .ff-suggest[data-state="error"] .ff-suggest-status { color: var(--color-warning-ink); }
+/* the item search: what Fynd holds of each match's garment measurements */
+.ff .ff-suggest-badge { align-self: flex-start; margin-top: 3px; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); font-size: 12px; font-weight: 500; color: var(--color-text-2); }
+.ff .ff-suggest-badge[data-readiness="verified"] { color: var(--color-success-ink); }
+.ff .ff-suggest-badge[data-readiness="none"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); color: var(--color-warning-ink); }
+.ff .ffq[hidden], .ff .ffi-paste[hidden], .ff .ffq-picked[hidden] { display: none; }
+.ff .ffi-paste { display: grid; gap: 6px; }
+.ff .ffq-picked { margin: 0; font-size: 13.5px; color: var(--color-text-2); }
+.ff .ffq-picked .ff-suggest-badge { display: inline-block; margin: 0 4px 0 0; }
 
 
 

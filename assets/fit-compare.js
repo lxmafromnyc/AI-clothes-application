@@ -611,7 +611,7 @@
         ? `your reference’s ${originWords(originOf(c.reference.measurements), 'reference')}${c.reference.product && c.reference.product.brand ? ` (${c.reference.product.brand})` : ''}`
         : 'the measurements you took of your garment at home';
       const item = c.enteredFrom === 'fynd-record'
-        ? `${brand ? `${brand}’s` : 'the brand’s'} published measurements, from Fynd’s own copy of the product page, which you checked — not verified by Fynd`
+        ? `${brand ? `${brand}’s` : 'the brand’s'} published measurements, from Fynd’s own copy of the product page, which you confirmed match its size chart — not verified by Fynd`
         : c.enteredFrom === 'page'
           ? 'the measurements read from the product page and confirmed by you, which Fynd hasn’t checked'
           : 'the measurements you entered from this item’s chart, which Fynd hasn’t checked';

@@ -1759,7 +1759,7 @@ function rankedComparison(profile, record, opts) {
     /* said as where the numbers came from (their provenance, never trusted for anything else) */
     const from = enteredFrom(record);
     caveats.push(from === 'fynd-record'
-      ? 'The item\'s measurements are Fynd\'s copy of the brand\'s published chart, which you checked against the product page; Fynd hasn\'t verified them.'
+      ? 'The item\'s measurements are Fynd\'s copy of the brand\'s published chart, which you confirmed matches the size chart on the product page; Fynd hasn\'t verified them.'
       : from === 'page'
         ? 'The item\'s measurements were read from the product page and confirmed by you; Fynd hasn\'t checked them against the brand.'
         : 'The item\'s measurements are the ones you entered from its chart; Fynd hasn\'t checked them against the brand.');

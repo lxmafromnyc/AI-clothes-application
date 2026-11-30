@@ -279,11 +279,11 @@
     else if (item === 'cannot') next = 'Fynd can’t read this item from its link. Use the Fynd extension on its page, or enter the measurements yourself.';
     else if (ready && !result.hidden && result.dataset.state === 'error') next = 'The comparison didn’t go through. Press Compare sizes to try again.';
     else if (ready) next = !result.hidden && result.dataset.state === 'done' ? 'Your comparison is below.' : 'Ready to compare.';
-    else if (garment === 'empty' && item !== 'ready') next = 'Paste the item’s link, then find your garment.';
+    else if (garment === 'empty' && item !== 'ready') next = 'Find the item, then your garment.';
     else if (garment === 'empty') next = 'Now find your garment and pick its size.';
     else if (item === 'no-chest') next = 'Enter the item’s chest width — every comparison needs it.';
     else if (item === 'incomplete') next = `For the item: ${itemProblem || 'finish its measurements.'}`;
-    else next = 'Now paste the item’s link.';
+    else next = 'Now find the item you’re considering.';
     note.textContent = next;
     /* never looking available while something it needs is missing */
     submit.setAttribute('aria-disabled', String(!ready || busy));
@@ -313,7 +313,7 @@
   }
   /* the link box speaks through the item's own events (fynd:item-change): a
      keystroke, or leaving the box, changes nothing until the item does */
-  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && t.id !== 'ffi-link';
+  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && t.id !== 'ffi-link' && t.id !== 'ffq-input';
   form.addEventListener('input', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   form.addEventListener('change', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   /* the shopper changed their garment: a result for the old one goes. A

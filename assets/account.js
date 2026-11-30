@@ -282,6 +282,9 @@
     /* the products a shopper can pick as the garment they own: only
        ones Fynd holds checked garment measurements for */
     anchors: () => call('size-recommendation?anchors=1'),
+    /* every product Fynd holds a record for, and what the record holds
+       of the finished garment: for the item search */
+    records: () => call('size-recommendation?records=1'),
     /* one page of a brand's products matching a search: only the brand,
        the words typed and the filters travel */
     catalog: (brand, query) => {
