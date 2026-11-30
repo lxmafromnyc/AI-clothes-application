@@ -315,6 +315,52 @@ async function launch(extDir) {
     await popup.close();
   });
 
+  await test('a chart drawn from <div>s with ARIA table roles (role="table", "row", "columnheader", "rowheader", "cell"): read like a <table>, every heading and value as the page has it', async () => {
+    /* scripts/fixtures/fit-panel/shop/grid-tee.html, served from the repository root */
+    const { shop, popup } = await check('../scripts/fixtures/fit-panel/shop/grid-tee.html');
+    assert.strictEqual(await popup.getAttribute('body', 'data-state'), 'result');
+    /* what collect.js read: the fixture's own rows, in order, its aria-labelledby heading as the caption */
+    const collected = await popup.evaluate(async (tabId) => (await chrome.scripting.executeScript({ target: { tabId }, func: fyndCollect }))[0].result,
+      Number(new URL(popup.url()).searchParams.get('tab')));
+    const GRID = [
+      ['Size', 'Chest width (flat)', 'Front length (from high point of shoulder)', 'Shoulder width (seam to seam)'],
+      ['S', '49', '69', '44'], ['M', '52', '71', '46'], ['L', '56', '73', '48'], ['XL', '60', '75', '50']];
+    assert.strictEqual(collected.tables.length, 1);
+    const t = collected.tables[0];
+    assert.deepStrictEqual(t.grid, GRID);
+    assert.deepStrictEqual(t.rows, GRID);
+    assert.deepStrictEqual([t.caption, t.heading, t.visible, t.inDialog, t.unitSwitch], ['Product measurements (cm)', 'Product measurements (cm)', true, false, null]);
+    assert.match(t.before, /Product measurements \(cm\) Measured flat, the garment itself\.$/);
+    /* the popup's parser (vendor/fynd-payload.js on vendor/sizing-tables.js): one confident garment chart, in cm */
+    const found = await popup.evaluate((raw) => FyndPayload.candidates(raw), collected);
+    assert.strictEqual(found.confident, true);
+    assert.strictEqual(found.list.length, 1);
+    const ROWS = [{ size: 'S', values: ['49', '69', '44'] }, { size: 'M', values: ['52', '71', '46'] }, { size: 'L', values: ['56', '73', '48'] }, { size: 'XL', values: ['60', '75', '50'] }];
+    assert.deepStrictEqual(found.list[0].chart, {
+      measures: 'finished-garment', title: 'Product measurements (cm)', unit: 'cm',
+      columns: GRID[0].slice(1), rows: ROWS,
+      methods: ['laid flat (said of the whole table)', 'high point of shoulder', 'seam to seam'] });
+    /* the panel's reading (extension/extract.js) of the same collection: each column's measurement and the method its words state */
+    const X = require('../extension/extract.js');
+    const read = X.charts(collected);
+    assert.deepStrictEqual([read.confident, read.list.length, read.unread.length], [true, 1, 0]);
+    assert.deepStrictEqual(X.planColumns(read.list[0]).map((c) => [c.header, c.dim, c.method]), [
+      ['Chest width (flat)', 'chestWidth', 'flat-width-armpit-to-armpit'],
+      ['Front length (from high point of shoulder)', 'bodyLength', 'high-point-shoulder-to-hem'],
+      ['Shoulder width (seam to seam)', 'shoulderWidth', 'seam-to-seam']]);
+    const review = X.startReview(read.list[0], X.detectProduct(collected), t);
+    assert.deepStrictEqual(review.rows.map((r) => [r.size, review.columns.map((c) => r.cells[c.index].value)]),
+      [['S', [49, 69, 44]], ['M', [52, 71, 46]], ['L', [56, 73, 48]], ['XL', [60, 75, 50]]]);
+    /* what the shopper sees: the same headings and values, as published, not checked by Fynd */
+    assert.strictEqual(await popup.textContent('#result .size-chart-name'), 'Finished-garment measurements');
+    assert.match(await popup.textContent('#result .size-chart-unit'), /centimetres, as published/);
+    assert.deepStrictEqual(await popup.$$eval('#result thead th', (ns) => ns.map((n) => n.textContent)), GRID[0]);
+    assert.deepStrictEqual(await popup.$$eval('#result tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), GRID.slice(1));
+    assert.strictEqual(await popup.textContent('#result .size-chart-caveat'), 'Read from the product page open in your browser. Not checked by Fynd.');
+    await shop.close();
+    await popup.close();
+  });
+
   await test('a chart drawn without a table, beside a table that isn’t a size chart: nothing extracted, and why', async () => {
     const { shop, popup } = await check('unsupported.html');
     assert.strictEqual(await popup.getAttribute('body', 'data-result'), 'unavailable');
