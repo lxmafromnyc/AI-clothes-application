@@ -103,17 +103,30 @@
 
       <section class="ff-step" id="ff-step-target" aria-labelledby="ff-step-target-title">
         <h2 class="ff-step-title" id="ff-step-target-title">The item you&rsquo;re considering</h2>
-        <!-- the product from its link: identified, its sizes and garment
-             measurements found where Fynd can, and only what's uncertain
-             shown to check (assets/find-fit-item.js) -->
+        <!-- the item: typed casually and picked from Fynd's own list and
+             records (assets/find-fit-search.js, FyndSuggest casual), or its
+             link pasted. Either way its sizes and garment measurements are
+             then found where Fynd can, and only what's uncertain shown to
+             check (assets/find-fit-item.js) -->
         <div class="ffi-link" id="ffi-link-box">
-          <label class="ffi-link-label" for="ffi-link">Paste a product link</label>
-          <div class="ffi-link-row">
-            <input class="profile-input" type="url" id="ffi-link" name="product-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://shop.example.com/product" aria-describedby="ffi-link-error">
-            <button class="btn btn-secondary" type="button" id="ffi-link-go">Check link</button>
+          <div class="ff-smart ffq" id="ffq">
+            <label class="sr-only" for="ffq-input">Search for the item</label>
+            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="Type an item casually, e.g. uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list">
+            <div class="ff-suggest" id="ffq-box" hidden>
+              <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
+              <p class="ff-suggest-status" id="ffq-status" role="status"></p>
+            </div>
           </div>
-          <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
-          <p class="ffi-ext" id="ffi-ext-tip">Already shopping? <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension.</a></p>
+          <p class="ffq-picked" id="ffq-picked" aria-live="polite" hidden></p>
+          <div class="ffi-paste" id="ffi-paste" hidden>
+            <label class="ffi-link-label" for="ffi-link">Paste a product link</label>
+            <div class="ffi-link-row">
+              <input class="profile-input" type="url" id="ffi-link" name="product-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://shop.example.com/product" aria-describedby="ffi-link-error">
+              <button class="btn btn-secondary" type="button" id="ffi-link-go">Check link</button>
+            </div>
+            <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
+          </div>
+          <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button> <span aria-hidden="true">·</span> <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a></p>
         </div>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
 
@@ -290,7 +303,7 @@
           <span class="ff-progress-pill" id="ff-progress-item"><span class="ff-progress-dot" aria-hidden="true"></span><span class="ff-progress-text">Item: not entered yet</span></span>
         </div>
         <button class="btn btn-primary ff-compare-btn is-waiting" type="submit" id="ff-submit" aria-disabled="true" aria-describedby="ff-submit-note">Compare sizes</button>
-        <p class="ff-submit-note" id="ff-submit-note" aria-live="polite">Add your garment, then paste the item&rsquo;s link.</p>
+        <p class="ff-submit-note" id="ff-submit-note" aria-live="polite">Add your garment, then find the item.</p>
       </div>
     </form>
   </section>

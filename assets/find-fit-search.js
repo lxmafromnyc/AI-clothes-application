@@ -307,7 +307,8 @@
     const item = global.FindFitItem;
     if (!link || !item || typeof item.lookUp !== 'function' || !isWebLink(url)) return;
     link.value = url;
-    item.lookUp();
+    /* explicit: a pick may ask again for an item whose lookup failed */
+    item.lookUp(true);
     const found = $('ffi-found');
     if (found && found.scrollIntoView) found.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
@@ -322,4 +323,90 @@
     onPick: (picked) => choose(picked.url)
   }) : null;
   if (itemSearch) global.FindFitSearch = itemSearch;
+
+  /* ---------- step 02: typed casually, picked from Fynd's own list ----------
+     "uniqlo hoodie", "oversized hood", "471808": as the shopper types,
+     the products in Fynd's catalogue and sizing records matching every
+     word (FyndSuggest.attach, casual) — free and unmetered, so typing
+     never spends a live product search. Each match says what Fynd holds
+     of its garment measurements (FyndSuggest.READINESS, the server's
+     own words). A pick goes straight to the existing link lookup
+     (choose → FindFitItem.lookUp), which alone decides what can be
+     compared: nothing is read from the pick but its address. The link
+     box and the extension stay one click away. */
+  const qInput = $('ffq-input');
+  const qBox = $('ffq-box');
+  const qWrap = $('ffq');
+  const picked = $('ffq-picked');
+  const paste = $('ffi-paste');
+  const toggle = $('ffi-paste-toggle');
+  if (qInput && qBox && $('ffq-list') && $('ffq-status') && global.FyndSuggest && global.FyndSuggest.attach && global.SizeChart) {
+    const READINESS = global.FyndSuggest.READINESS;
+    const showPicked = (f) => {
+      if (!picked) return;
+      picked.replaceChildren();
+      if (!f) { picked.hidden = true; delete picked.dataset.readiness; return; }
+      const r = f.readiness || 'none';
+      picked.dataset.readiness = r;
+      const badge = el('span', 'ff-suggest-badge', READINESS[r]);
+      badge.dataset.readiness = r;
+      picked.append(badge);
+      if (r === 'none') {
+        picked.append(doc.createTextNode(' Fynd won’t guess its measurements. '));
+        const open = el('a', 'guide-link', 'Open it on the store');
+        open.href = f.product.url;
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+        picked.append(open, doc.createTextNode(' and use the Fynd extension to read its size chart.'));
+      }
+      picked.hidden = false;
+    };
+    let pickedName = null;
+    const suggest = global.FyndSuggest.attach({
+      input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
+      say: {
+        unavailable: 'Fynd’s list isn’t answering right now. Paste a product link instead.',
+        empty: () => 'Not in Fynd’s list yet. Paste its link, or use the Fynd extension on its page.',
+        ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
+      },
+      onPick: (f) => {
+        pickedName = [f.brand && f.brand.name, f.product.name].filter(Boolean).join(' ');
+        qInput.value = pickedName;
+        showPicked(f);
+        choose(f.product.url);
+      }
+    });
+    qInput.addEventListener('input', () => {
+      if (pickedName !== null && qInput.value !== pickedName) { pickedName = null; showPicked(null); }
+      /* a product link typed or pasted here: the link box takes it, through its own lookup */
+      const said = qInput.value.trim();
+      if (/^https?:\/\/[^\s]+\.[^\s]+$/i.test(said) && global.FindFitItem && typeof global.FindFitItem.takeLink === 'function') {
+        qInput.value = '';
+        setPaste(true);
+        global.FindFitItem.takeLink(said);
+        return;
+      }
+      suggest.soon(qInput.value);
+    });
+    qInput.addEventListener('focus', () => { if (pickedName === null && qInput.value.trim()) suggest.soon(qInput.value); });
+    /* Enter never submits Find Fit's form from here; the arrows, Enter and Escape drive the list */
+    qInput.addEventListener('keydown', (e) => { if (!suggest.key(e) && e.key === 'Enter') e.preventDefault(); });
+
+    /* the fallbacks: paste a link instead (the existing Check link flow), or back to searching */
+    const setPaste = (open) => {
+      if (!paste || !toggle) return;
+      paste.hidden = !open;
+      if (qWrap) qWrap.hidden = open;
+      if (open) { suggest.close(); if (picked) picked.hidden = true; } else if (picked && picked.childNodes.length) picked.hidden = false;
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Or search by name' : 'Or paste a product link';
+      const f = open ? $('ffi-link') : qInput;
+      if (f) f.focus();
+    };
+    if (toggle) toggle.addEventListener('click', () => setPaste(paste.hidden));
+    /* on a desktop, the search is ready for typing the moment the page opens */
+    const desktop = Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
+    if (desktop && (!doc.activeElement || doc.activeElement === doc.body)) qInput.focus({ preventScroll: true });
+    global.FindFitQuick = { setPaste, close: () => suggest.close() };
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

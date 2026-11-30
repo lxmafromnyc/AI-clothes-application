@@ -113,22 +113,68 @@
     return list || [];
   }
 
+  let recordsKnown = null;
+  async function recordsNow() {
+    if (recordsKnown) return recordsKnown;
+    const sizing = sizingApi();
+    const got = sizing && sizing.records ? await sizing.records() : null;
+    const list = got && got.ok && got.data && Array.isArray(got.data.records)
+      ? got.data.records.filter((r) => r && typeof r.id === 'string' && typeof r.brand === 'string' && typeof r.name === 'string'
+        && typeof r.url === 'string' && /^https:\/\//.test(r.url)) : null;
+    if (list) recordsKnown = list;
+    return list || [];
+  }
+
   const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const fold = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[’'`]/g, '');
   const MAX = 6;
 
+  /* What Fynd holds of a product's finished-garment measurements, in the
+     server's own words (the catalogue's status.garment, a record's
+     `garment`): 'verified' only for an approved record
+     (a person's approval, read only by schema.isVerified) — never decided here.
+     Anything else said is 'none': no measurements are assumed. */
+  const READINESS = {
+    verified: 'Verified garment measurements',
+    unverified: 'Published garment measurements — unverified',
+    none: 'Size chart needed — open on store with Fynd extension'
+  };
+  const readinessOf = (said) => (said === 'verified' || said === 'unverified' ? said : 'none');
+
+  /* casual words against a record's brand, name, code and kind: every word
+     the start of one of its words ("uniq hood", "471808"), in any order */
+  const tokens = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
+  function casualMatch(words, r) {
+    const hay = tokens(`${r.brand} ${r.name} ${r.code || ''} ${String(r.code || '').replace(/[^a-z0-9]/gi, '')} ${r.category || ''}`);
+    const said = tokens(words);
+    return said.length > 0 && said.every((w) => {
+      const stem = w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
+      return hay.some((h) => h.startsWith(w) || h.startsWith(stem) || (w.length >= 4 && /\d/.test(w) && h.includes(w)));
+    });
+  }
+
   /* The products matching the words: a brand named narrows it to that
      brand, and only products matching every word are offered — never
-     the "closest". `failed` is true when no source answered at all. */
-  async function search(words, withAnchors) {
+     the "closest". `failed` is true when no source answered at all.
+     With `casual` (Find Fit's item search): a brand named by the start of
+     its name ("uniq") narrows too, and every record Fynd holds is
+     searched as well, each found product carrying its `readiness`. */
+  async function search(words, withAnchors, casual) {
     const sizing = sizingApi();
-    const [brands, anchors] = await Promise.all([brandsNow(), withAnchors ? anchorsNow() : []]);
-    if (!sizing || !sizing.catalog || !brands.length) return { found: [], failed: true, coverage: [] };
-    const named = brands.filter((b) => new RegExp(`(^|\\s)${escapeRe(fold(b.name))}(\\s|$)`).test(fold(words)));
-    let rest = fold(words);
-    named.forEach((b) => { rest = rest.replace(new RegExp(escapeRe(fold(b.name)), 'g'), ' '); });
+    const [brands, anchors, records] = await Promise.all([brandsNow(), withAnchors ? anchorsNow() : [], casual ? recordsNow() : []]);
+    if (!casual && (!sizing || !sizing.catalog || !brands.length)) return { found: [], failed: true, coverage: [] };
+    const said = fold(words);
+    const saidWords = said.split(/\s+/).filter(Boolean);
+    const named = brands.filter((b) => new RegExp(`(^|\\s)${escapeRe(fold(b.name))}(\\s|$)`).test(said)
+      || (casual && saidWords.some((w) => w.length >= 3 && fold(b.name).startsWith(w))));
+    let rest = said;
+    named.forEach((b) => {
+      rest = rest.replace(new RegExp(escapeRe(fold(b.name)), 'g'), ' ');
+      if (casual) rest = rest.split(/\s+/).filter((w) => !(w.length >= 3 && fold(b.name).startsWith(w))).join(' ');
+    });
     rest = rest.replace(/\s+/g, ' ').trim();
-    const answers = await Promise.all((named.length ? named : brands).map((b) => sizing.catalog(b.id, { q: rest, limit: MAX })));
+    const max = casual ? 8 : MAX;
+    const answers = sizing && sizing.catalog ? await Promise.all((named.length ? named : brands).map((b) => sizing.catalog(b.id, { q: rest, limit: max }))) : [];
     const found = [];
     const coverage = [];
     let failed = 0;
@@ -138,22 +184,37 @@
       if (typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
       if (data.partial) return;
       data.products.forEach((p) => {
-        if (p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string') found.push({ from: 'catalogue', brand: data.brand, product: p });
+        if (p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string') {
+          found.push({ from: 'catalogue', brand: data.brand, product: p, readiness: readinessOf(p.status && p.status.garment) });
+        }
       });
     });
     /* the checked records, every word matched in their brand and name */
-    const all = fold(words).split(' ').filter(Boolean);
+    const all = said.split(' ').filter(Boolean);
     anchors.forEach((a) => {
       const hay = fold(`${a.brand} ${a.name}`);
       if (!all.length || !all.every((w) => hay.includes(w))) return;
       if (found.some((f) => f.product.url === a.url)) return;
-      found.push({ from: 'record', brand: { id: null, name: a.brand }, product: { code: null, name: a.name, url: a.url, category: a.category, line: a.line } });
+      found.push({ from: 'record', brand: { id: null, name: a.brand }, product: { code: null, name: a.name, url: a.url, category: a.category, line: a.line }, readiness: 'verified' });
     });
-    return { found: found.slice(0, MAX), failed: failed === answers.length && !found.length, coverage };
+    /* a catalogue product Fynd also holds a record of: the record's own
+       answer is the authority on its measurements (the catalogue's status
+       is worked out once, when its list loads) */
+    found.forEach((f) => {
+      const r = f.from === 'catalogue' && records.find((x) => x.url === f.product.url);
+      if (r) f.readiness = readinessOf(r.garment);
+    });
+    /* every record Fynd holds, matched casually (casual only) */
+    records.forEach((r) => {
+      if (!casualMatch(words, r) || found.some((f) => f.product.url === r.url)) return;
+      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: { code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line }, readiness: readinessOf(r.garment) });
+    });
+    const noneAnswered = (answers.length === 0 || failed === answers.length) && !(casual && recordsKnown);
+    return { found: found.slice(0, max), failed: noneAnswered && !found.length, coverage };
   }
 
   /* ---------- one box's suggestions ----------
-     attach({ input, box, list, status, idPrefix, anchors, onPick,
+     attach({ input, box, list, status, idPrefix, anchors, casual, onPick,
               say: { unavailable, empty(text), ready(n) } })
      The box is a combobox (role, aria-expanded, aria-activedescendant);
      the host calls soon(text) as the words change and key(event) on
@@ -202,7 +263,7 @@
       timer = global.setTimeout(() => run(parsed, mine), WAIT);
     }
     async function run(q, mine) {
-      const got = await search(q.words, Boolean(o.anchors));
+      const got = await search(q.words, Boolean(o.anchors), Boolean(o.casual));
       if (mine !== ask) return;
       draw(got, q);
     }
@@ -219,7 +280,13 @@
         li.dataset.from = f.from;
         li.append(el('span', 'ff-suggest-name', f.product.name),
           el('span', 'ff-suggest-meta', [f.brand.name, f.product.categoryLabel, LINE_WORDS[f.product.line]].filter(Boolean).join(' · ')));
-        if (f.from === 'catalogue' && typeof f.product.holdsText === 'string' && f.product.holdsText) li.append(el('span', 'ff-suggest-holds', f.product.holdsText));
+        if (o.casual) {
+          /* one badge: what Fynd holds of the garment's own measurements */
+          const badge = el('span', 'ff-suggest-badge', READINESS[f.readiness] || READINESS.none);
+          badge.dataset.readiness = f.readiness || 'none';
+          li.dataset.readiness = badge.dataset.readiness;
+          li.append(badge);
+        } else if (f.from === 'catalogue' && typeof f.product.holdsText === 'string' && f.product.holdsText) li.append(el('span', 'ff-suggest-holds', f.product.holdsText));
         /* pressed, not clicked: the box keeps focus, so nothing closes first */
         li.addEventListener('mousedown', (event) => event.preventDefault());
         li.addEventListener('click', () => pick(i));
@@ -227,7 +294,8 @@
       }));
       o.input.setAttribute('aria-expanded', String(shown.length > 0));
       const size = q.size ? ` ${q.size.kind === 'waist-inseam' ? 'Waist and inseam' : 'Size'} ${q.size.label} read apart from the product’s name.` : '';
-      const covers = got.coverage.length ? ` Fynd’s list: ${got.coverage.join(' ')}` : '';
+      /* the item search keeps its dropdown short: its empty line says where else to look */
+      const covers = got.coverage.length && !o.casual ? ` Fynd’s list: ${got.coverage.join(' ')}` : '';
       if (got.failed) state(o.say.unavailable, 'error');
       else if (!shown.length) state(`${o.say.empty(q.words)}${size}${covers}`, 'empty');
       else state(`${o.say.ready(shown.length)}${size}${covers}`, 'ready');
@@ -269,6 +337,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, READINESS, readinessOf, casualMatch };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, READINESS, readinessOf, casualMatch };
 })(typeof window !== 'undefined' ? window : globalThis);

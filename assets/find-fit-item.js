@@ -231,7 +231,15 @@
       edit.type = 'button';
       edit.id = 'ffi-edit';
       edit.setAttribute('aria-label', 'Change the item you’re considering');
-      edit.addEventListener('click', () => { linkOpen = true; draw(); linkInput.focus(); linkInput.select(); });
+      edit.addEventListener('click', () => {
+        linkOpen = true;
+        draw();
+        /* back to whichever way the item was given: the link box if open, else the search */
+        const paste = $('ffi-paste');
+        const field = paste && paste.hidden && $('ffq-input') ? $('ffq-input') : linkInput;
+        field.focus();
+        field.select();
+      });
       head.append(edit);
     }
     card.push(head);
@@ -241,7 +249,7 @@
       status.textContent = 'Fynd holds this product’s checked garment measurements for every size. Nothing to enter: it compares every size with your garment.';
     } else if (state === 'assisted') {
       status.textContent = item.origin === 'fynd-record'
-        ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — not yet checked by Fynd. Check them against the chart on the product page, then compare.`
+        ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
         : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
     } else if (state === 'body-only') {
       status.textContent = 'Fynd holds only a body-size chart for this product — who each size is made for, not the garment’s own measurements — so it can’t compare it with your garment.';

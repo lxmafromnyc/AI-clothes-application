@@ -35,6 +35,13 @@
                                                        records that publish the finished
                                                        garment's (records.summary
                                                        comparable); public, read-only
+   GET ?records=1              -> { records }      every product Fynd holds a sizing
+                                                       record for, and what the record
+                                                       holds of the finished garment:
+                                                       'verified' (approved), 'unverified'
+                                                       (published, not approved) or
+                                                       'none' — for Find Fit's item
+                                                       search; public, read-only
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -463,6 +470,16 @@ async function handler(req, res) {
     const anchors = sizing.all().map(sizing.summary).filter((s) => s.comparable)
       .map(({ id, brand, name, category, line, region, sizes, url }) => ({ id, brand, name, category, line, region, sizes, url }));
     return res.status(200).json({ anchors });
+  }
+  /* Find Fit's item search: every record and what it holds of the
+     finished garment, in the catalogue status's own three words */
+  if (early.records !== undefined) {
+    const records = sizing.all().map((r) => {
+      const s = sizing.summary(r);
+      return { id: s.id, brand: s.brand, name: s.name, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
+        garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none' };
+    });
+    return res.status(200).json({ records });
   }
   if (early.brand !== undefined) {
     const brand = typeof early.brand === 'string' ? brands.get(early.brand) : null;

@@ -2924,11 +2924,54 @@ limits are folded under **How Fynd worked this out**, unchanged.
 
 **The item you're considering**
 
-One primary input: **Paste a product link** (with **Check link**; pasting runs
-it too). Beneath it: "Already shopping? Use the Fynd Chrome extension." No
-product search competes with the link here; the live search
-(`assets/find-fit-search.js`) is used only to find the garment the shopper
-owns. The page says plainly that not every shop's chart can be read.
+One primary input: a casual search, "Type an item casually, e.g. uniqlo
+hoodie". One line beneath it holds the fallbacks: **Or paste a product link**,
+which swaps in the existing link box with **Check link**, and **Use the Fynd
+Chrome extension**. A link typed or pasted into the search box goes to the link
+box's own lookup.
+
+*Why it searches only Fynd's own list.* As the shopper types, matches come
+from Fynd's catalogue (`GET ?brand=&q=`, prefix matching, any word order,
+product codes such as `471808`) and every sizing record (`GET ?records=1`,
+matched the same way in `FyndSuggest` casual mode, `assets/catalog-suggest.js`).
+Both are free and unmetered. The live product search (`/api/search`) is
+metered, at three searches a day on Free, so a search that ran on every
+keystroke would use up a day's searches in a few words. It stays the garment
+search's alone. Any brand named, even partly ("uniq"), narrows the catalogue
+to that brand.
+
+Each match shows one badge for what Fynd holds of the finished garment's
+measurements, in the server's own words (catalogue `status.garment`, record
+`garment`):
+
+- **Verified garment measurements**: only for a record approved in
+  `api/_sizing/approvals.json` (`schema.isVerified`). There are none today.
+- **Published garment measurements — unverified**: published, not approved.
+- **Size chart needed — open on store with Fynd extension**: no garment
+  measurements are held. When one of these is picked, the page says Fynd won't
+  guess and links the store page. It never makes up numbers.
+
+When the catalogue and a record list the same product, the record's own answer
+sets the badge, because the catalogue works out its status once, when its list
+loads. The dropdown line says the matches come "from Fynd's list — not every
+store yet".
+
+How a pick is compared (`api/_sizing/chart.js` `chartFor`): a record with
+garment measurements answers the link lookup by itself, and the product page is
+never fetched. An approved record takes the record path, compared on the
+server by its id. An unapproved one comes back as that record's own values and
+methods, with each value's provenance marked `fynd-record`. The shopper
+confirms them with one tick, and the server compares them as the shopper's
+numbers, never called verified. A record whose link carries no product code
+(the Nike and Carhartt records) can't be tied back to its link, so the lookup
+reports it as unreadable. It is never compared.
+
+A pick needs no confirmation. Its address goes straight to the link lookup
+below (`FindFitItem.lookUp`), which alone decides what can be compared. The
+badge is never used as data.
+
+Not built yet: live retailer listings in the item search, and searching
+retailers that Fynd's list doesn't cover.
 
 The link: `GET ?chart=<link>` (`api/_sizing/chart.js`)
 answers in one of these ways:

@@ -1098,7 +1098,8 @@
     prefill = null;
     redraw();
     /* on to the item, when it hasn't been given yet — never when restoring by itself */
-    const next = doc.getElementById('ffi-link');
+    const paste = doc.getElementById('ffi-paste');
+    const next = paste && paste.hidden && doc.getElementById('ffq-input') ? doc.getElementById('ffq-input') : doc.getElementById('ffi-link');
     if (!quiet && next && !next.value && !(global.FindFitItem && global.FindFitItem.state() !== 'none')) next.focus();
   }
 
