@@ -2948,8 +2948,8 @@ measurements, in the server's own words (catalogue `status.garment`, record
   `api/_sizing/approvals.json` (`schema.isVerified`). There are none today.
 - **Published garment measurements — unverified**: published, not approved.
 - **Size chart needed — open on store with Fynd extension**: no garment
-  measurements are held. When one of these is picked, the page says Fynd won't
-  guess and links the store page. It never makes up numbers.
+  measurements are held. Picking one never makes up numbers: the item's card
+  says what the lookup found (below).
 
 When the catalogue and a record list the same product, the record's own answer
 sets the badge, because the catalogue works out its status once, when its list
@@ -2968,7 +2968,20 @@ reports it as unreadable. It is never compared.
 
 A pick needs no confirmation. Its address goes straight to the link lookup
 below (`FindFitItem.lookUp`), which alone decides what can be compared. The
-badge is never used as data.
+badge is never used as data. What the catalogue holds of the picked product
+(its photo, style code and kind) is handed to the item's card
+(`FindFitItem.hint`) and shown only for that same link.
+
+*The item's card* (`assets/find-fit-item.js` `identityOf`) shows only what is
+known: the catalogue's own photo, or the garment's kind when there is none (a
+pasted link, a sizing record, a photo that fails to load); the product's full
+name (or "Product name not found"), its brand, the retailer where it differs,
+its kind, its style code, a colour where the answer gives one (none does today),
+and **View on store** with the product's own address. A provenance label says
+where it came from: **Fynd record — approved** (an approved record),
+**Fynd record — not yet approved**, **From Fynd's list — not verified** (a list
+pick the lookup couldn't tie to a record) or **From the link you gave — not
+verified**. Fynd fetches no photos of its own: a pasted link never has one.
 
 Not built yet: live retailer listings in the item search, and searching
 retailers that Fynd's list doesn't cover.
@@ -2980,7 +2993,7 @@ answers in one of these ways:
 |---|---|
 | **A checked record:** verified garment measurements | Nothing. Every size is compared at once (`?product=<id>&compare=1`). |
 | **A garment chart:** Fynd's own unchecked copy of the brand's page, or the page itself, with every column's measurement, method and unit known | One tick: "These match the size chart on the product page". The values are one click away. Every size is then compared in one request (`?compare=1&candidate=1` with `{ chart }`, the extension's batch endpoint), as the shopper's confirmed numbers, never verified. |
-| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today) | Said so, with the **extension** (which reads the page in the shopper's browser) or **hand entry** as the ways on. |
+| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says whether a chart was captured: "Size chart not yet captured for this item" (unreadable from the server, or the lookup failed), "Only a body-size chart was found for this item", or "Size chart found, but it can't be read reliably". Then one reason: the server's own (`REASONS` in `chart.js`, e.g. the retailer isn't cleared for reading, or the page is built by script), that the only chart measures the body, that the chart can't be read reliably (with each reason), or that the lookup failed. Then **Open product page** (a new tab, where the shopper clicks Fynd in Chrome) and **Enter measurements manually** (the existing hand entry). Above Compare, only a pointer to the card. |
 
 The kind of garment comes from Fynd's record or the product's name, is shown
 with **Change**, and is asked only when neither says. Units come with the chart. When both halves are ready,

@@ -1567,7 +1567,7 @@ const linkFromInbox = (pattern) => {
     await itemFound(page);
     /* found: the product, its sizes, Fynd's unchecked copy said so, the kind from its record — the one thing asked is the check */
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'assisted');
-    assert.match(await page.textContent('#ffi-found .ffi-name'), /UNIQLO · Sweat Oversized Pullover Hoodie/);
+    assert.deepStrictEqual([await page.textContent('#ffi-found .ffi-brand'), await page.textContent('#ffi-found .ffi-name')], ['UNIQLO', 'Sweat Oversized Pullover Hoodie']);
     assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-sizes li', (ls) => ls.map((l) => l.textContent)), OVERSIZED_SIZES);
     assert.match(await page.textContent('#ffi-found .ffi-status'), /from its own copy of the product page — unverified by Fynd\. Confirm they match the size chart/);
     assert.strictEqual(await page.$('#ffi-type'), null, 'the kind is not asked: Fynd’s record says it');
@@ -1737,7 +1737,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(charts.length, 1, 'one lookup for one paste');
     /* found: the box folds into the product Fynd read, a checkmark and Edit */
     assert.strictEqual(await page.isHidden('#ffi-link-box'), true);
-    assert.match(await page.textContent('#ffi-found .ffi-head'), /✓\s*UNIQLO · Sweat Pullover Hoodie\s*Edit/);
+    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Edit$/);
     assert.strictEqual(await page.isHidden('#ff-manual'), true, 'no hand entry offered for a link that worked');
     assert.strictEqual(compares.length, 0, 'no garment yet: nothing compared');
     /* the garment: one of Fynd's checked products, then its size — compared at once, once */
@@ -1837,7 +1837,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.inputValue('#ffi-link'), UQ_HOODIE_LINK);
     assert.strictEqual(charts.length, 1, 'one lookup');
     /* the confirmation: checkmark, name, sizes, Edit — the figures behind View measurements */
-    assert.match(await page.textContent('#ffi-found .ffi-head'), /✓\s*UNIQLO · Sweat Pullover Hoodie\s*Edit/);
+    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Edit$/);
     assert.ok((await page.$$eval('#ffi-found .ffi-sizes li', (ls) => ls.length)) > 0);
     assert.strictEqual((await page.textContent('#ffi-details > summary')).trim(), 'View measurements');
     assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), false);
@@ -2413,7 +2413,7 @@ const linkFromInbox = (pattern) => {
     await context.close();
   }));
 
-  await test('a link Fynd can’t read: an unreviewed retailer, or a body-only chart — said so, with the extension and hand entry as the ways on; nothing compared, no size made up', () => asChecked([], async () => {
+  await test('a link Fynd can’t read: an unreviewed retailer, or a body-only chart — said so in one card, with the product page and hand entry as the ways on; nothing compared, no size made up', () => asChecked([], async () => {
     const context = await openContext({ byHand: false });
     const page = await context.newPage();
     await open(page, 'index.html');
@@ -2425,9 +2425,10 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'unavailable');
-    assert.match(await page.textContent('#ffi-found .ffi-ways'), /Use the Fynd extension on the product page/);
-    assert.match(await page.textContent('#ff-progress'), /can’t be read from its link/);
-    await page.click('#ffi-found .ffi-ways button');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Size chart not yet captured for this item');
+    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^Fynd hasn’t confirmed that this retailer allows its pages to be read automatically/);
+    assert.match(await page.textContent('#ff-progress'), /can’t be compared yet/);
+    await page.click('#ffi-found .ffi-by-hand');
     assert.strictEqual(await page.$eval('#ff-manual', (d) => d.open), true, 'hand entry, one click away');
     await page.click('#ff-manual > summary');
     await openLinkBox(page);
@@ -2435,7 +2436,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    assert.match(await page.textContent('#ffi-found .ffi-status'), /only a body-size chart/);
+    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /measures the body each size is made for, not the garment itself/);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
     await context.close();
   }));

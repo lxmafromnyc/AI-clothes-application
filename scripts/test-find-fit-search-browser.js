@@ -332,9 +332,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(got[i].badge, 'Size chart needed — open on store with Fynd extension');
       await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
-      const said = (await page.textContent('#ffq-picked')).replace(/\s+/g, ' ').trim();
-      assert.match(said, /^Size chart needed — open on store with Fynd extension Fynd won’t guess its measurements\. Open it on the store and use the Fynd extension to read its size chart\.$/);
-      assert.match(await page.getAttribute('#ffq-picked a', 'href'), /^https:\/\/www\.uniqlo\.com\//);
+      /* one card, inside the item's card: the lookup's own reason (the retailer isn't cleared for reading), and the two ways on */
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card', (ns) => ns.length), 1);
+      assert.strictEqual(await page.getAttribute('#ffi-found .ffi-card', 'data-reason'), 'unreviewed');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Fynd hasn’t confirmed that this retailer allows its pages to be read automatically, so it didn’t fetch this one.');
       assert.ok(['unavailable', 'body-only', 'incomplete', 'error'].includes(await page.getAttribute('#ffi-found', 'data-state')));
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true, 'no measurements to compare');
@@ -348,6 +349,161 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), [], 'nothing compared');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    /* ---------- the item's card: who it is, where it came from, and one status card ---------- */
+    console.log('\nthe item’s card: its identity, and one status card when no chart can be compared');
+    const BRANDS = require('../api/_sizing/brands');
+    const catalogued = (code) => BRANDS.browse(BRANDS.get('uniqlo'), { q: code }).products.find((p) => p.code === code);
+    const pasteLink = async (page, url) => {
+      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', url);
+      await page.press('#ffi-link', 'Enter');
+      await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
+    };
+    const idOf = (page) => page.$eval('#ffi-found .ffi-id', (n) => ({
+      img: n.querySelector('.ffi-media img') ? n.querySelector('.ffi-media img').getAttribute('src') : null,
+      loaded: Boolean(n.querySelector('.ffi-media img') && n.querySelector('.ffi-media img').naturalWidth > 0),
+      fallback: n.querySelector('.ffi-media.is-empty .ffi-media-type') ? n.querySelector('.ffi-media-type').textContent : null,
+      brand: n.querySelector('.ffi-brand') ? n.querySelector('.ffi-brand').textContent : null,
+      name: n.querySelector('.ffi-name').textContent,
+      meta: n.querySelector('.ffi-meta') ? n.querySelector('.ffi-meta').textContent : null,
+      provenance: [n.querySelector('.ffi-provenance').dataset.provenance, n.querySelector('.ffi-provenance').textContent],
+      store: n.querySelector('.ffi-store') ? [n.querySelector('.ffi-store').getAttribute('href'), n.querySelector('.ffi-store').target, n.querySelector('.ffi-store').textContent] : null
+    }));
+
+    await test('a pick from Fynd’s list: its catalogue photo, full name, brand, kind, style code, provenance and store link — unapproved and approved records said apart', async () => {
+      const page = await openPage();
+      /* the catalogue's own photo address, served here (offline) */
+      await page.context().route('https://image.uniqlo.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+      const hoodie = catalogued('E475378-000');
+      assert.ok(/^https:\/\/image\.uniqlo\.com\//.test(hoodie.imageUrl), 'the catalogue holds a photo for it');
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#ffi-found[data-state="assisted"] .ffi-media img');
+      await page.waitForFunction(() => document.querySelector('#ffi-found .ffi-media img').complete);
+      const record = require('../api/_sizing/records').byId('uniqlo-e475378-sweat-pullover-hoodie-us');
+      assert.deepStrictEqual(await idOf(page), {
+        img: hoodie.imageUrl, loaded: true, fallback: null, brand: 'UNIQLO', name: 'Sweat Pullover Hoodie',
+        meta: `Hoodie · Style ${record.product.code}`,
+        provenance: ['record', 'Fynd record — not yet approved'],
+        store: [record.product.url, '_blank', 'View on store'] });
+      assert.strictEqual(await page.getAttribute('#ffi-found .ffi-store', 'rel'), 'noopener noreferrer');
+      /* nothing about the pick is shown under the search box any more: the card says it */
+      assert.strictEqual(await page.$('#ffq-picked'), null);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* the same product, approved (in memory only): said to be an approved record */
+      await asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+        const again = await openPage();
+        await typeQuery(again, 'uniqlo hoodie');
+        const j = (await options(again)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+        await again.click(`#ffq-list .ff-suggest-option >> nth=${j}`);
+        await again.waitForSelector('#ffi-found[data-state="automatic"]');
+        const id = await idOf(again);
+        assert.deepStrictEqual(id.provenance, ['approved-record', 'Fynd record — approved']);
+        /* its photo didn't load here: the garment's kind instead, never a broken image */
+        await again.waitForSelector('#ffi-found .ffi-media.is-empty');
+        assert.deepStrictEqual([(await idOf(again)).img, (await idOf(again)).fallback], [null, 'Hoodie']);
+        await again.context().close();
+      });
+    });
+
+    await test('a pasted link: no list photo (its kind instead) and only the details the answer gives; a link with no record is said to be from the link', async () => {
+      const page = await openPage();
+      await pasteLink(page, 'https://www.uniqlo.com/us/en/products/E475377-000/00');
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      const id = await idOf(page);
+      assert.deepStrictEqual([id.img, id.fallback, id.brand, id.name, id.meta], [null, 'Sweatshirt', 'UNIQLO', 'Sweatshirt', 'Sweatshirt · Style E475377-000']);
+      /* a link pasted: Fynd's record answers it, so the record (not yet approved) is its source */
+      assert.deepStrictEqual(id.provenance, ['record', 'Fynd record — not yet approved']);
+      assert.deepStrictEqual(id.store, ['https://www.uniqlo.com/us/en/products/E475377-000/00', '_blank', 'View on store']);
+      /* a list pick's photo never carries over to another link */
+      await page.click('#ffi-edit');
+      await pasteLink(page, 'https://www.uniqlo.com/us/en/products/E429066-000/00');
+      const other = await idOf(page);
+      assert.deepStrictEqual([other.img, other.fallback, other.brand, other.name], [null, 'Garment', 'UNIQLO', 'Product name not found']);
+      assert.deepStrictEqual(other.provenance, ['link', 'From the link you gave — not verified']);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    /* the lookup's answers for each way a link can fail, in the server's own shape and words */
+    const SHOP = 'https://shop.example.com/products';
+    const nike = require('../api/_sizing/records').byId('nike-fn3859-club-pullover-fleece-hoodie-us');
+    const withNote = (r) => Object.assign(r, { note: chart.noteFor(r) });
+    const ANSWERS = {
+      [`${SHOP}/body-only`]: withNote(chart.fromRecord(nike, null)),
+      [`${SHOP}/script-page`]: withNote({ status: 'unavailable', reason: 'needs-script', product: { brand: null, name: 'Plain Hoodie' }, retailer: 'shop.example.com', source: { title: null, url: `${SHOP}/script-page`, kind: 'product-page' }, guides: [], charts: [], sizes: [], verification: 'not-verified' }),
+      [`${SHOP}/unlabelled`]: { status: 'ok', product: { brand: 'Example Goods', name: 'Plain Hoodie' }, retailer: 'shop.example.com', source: { title: null, url: `${SHOP}/unlabelled`, kind: 'product-page' }, charts: [{ measures: 'not-stated', unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'S', values: ['50', '68'] }, { size: 'M', values: ['53', '70'] }] }], sizes: ['S', 'M'], verification: 'not-verified' }
+    };
+    const serveAnswers = (page) => page.route('**/api/size-recommendation?chart=*', (route) => {
+      const asked = new URL(route.request().url()).searchParams.get('chart');
+      if (asked === `${SHOP}/lookup-fails`) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server"}' });
+      return ANSWERS[asked] ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: ANSWERS[asked] }) }) : route.continue();
+    });
+    const card = (page) => page.$eval('#ffi-found', (box) => ({
+      state: box.dataset.state,
+      cards: box.querySelectorAll('.ffi-card').length,
+      title: box.querySelector('.ffi-card-title') ? box.querySelector('.ffi-card-title').textContent : null,
+      reason: box.querySelector('.ffi-card') ? box.querySelector('.ffi-card').dataset.reason : null,
+      said: box.querySelector('.ffi-card-reason') ? box.querySelector('.ffi-card-reason').textContent : null,
+      why: [...box.querySelectorAll('.ffi-why li')].map((li) => li.textContent),
+      open: box.querySelector('.ffi-open') ? box.querySelector('.ffi-open').getAttribute('href') : null,
+      byHand: box.querySelector('.ffi-by-hand') ? box.querySelector('.ffi-by-hand').textContent : null,
+      hint: box.querySelector('.ffi-card-hint') ? box.querySelector('.ffi-card-hint').textContent : null
+    }));
+    const TITLE = 'Size chart not yet captured for this item';
+    const HINT = 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.';
+    const BY_HAND = 'Enter measurements manually';
+
+    await test('each way a link can fail has one status card with its own reason: retailer not cleared, a page built by script, a body-only chart, an unlabelled chart, a failed lookup', async () => {
+      const page = await openPage();
+      await serveAnswers(page);
+      const cases = [
+        ['https://www.uniqlo.com/us/en/products/E429066-000/00', { state: 'unavailable', reason: 'unreviewed', said: 'Fynd hasn’t confirmed that this retailer allows its pages to be read automatically, so it didn’t fetch this one.', why: [], open: 'https://www.uniqlo.com/us/en/products/E429066-000/00' }],
+        [`${SHOP}/script-page`, { state: 'unavailable', reason: 'needs-script', said: 'This page builds its content with JavaScript after it loads, which Fynd doesn’t run, so no size table was in what it received.', why: [], open: `${SHOP}/script-page` }],
+        [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: 'Only a body-size chart was found for this item', said: 'The only chart Fynd found for this product measures the body each size is made for, not the garment itself, so it can’t be compared with your garment.', why: [], open: nike.product.url }],
+        [`${SHOP}/unlabelled`, { state: 'incomplete', reason: 'incomplete', title: 'Size chart found, but it can’t be read reliably', said: 'Fynd found a chart for this product, but can’t read it reliably enough to compare:', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'], open: `${SHOP}/unlabelled` }],
+        [`${SHOP}/lookup-fails`, { state: 'error', reason: 'lookup-failed', said: 'Fynd couldn’t look up this link just now. Try again in a moment.', why: [], open: `${SHOP}/lookup-fails` }]
+      ];
+      for (const [url, want] of cases) {
+        if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+        await pasteLink(page, url);
+        assert.deepStrictEqual(await card(page), Object.assign({ cards: 1, title: TITLE, byHand: BY_HAND, hint: HINT }, want), url);
+        /* said once: no second helper in the card, and only a pointer to it above Compare */
+        const text = await page.textContent('#ff-form');
+        assert.ok(!/Use the Fynd extension on the product page|enter one size by hand|Fynd won’t guess/.test(text), url);
+        assert.strictEqual(await page.textContent('#ff-submit-note'), 'The item can’t be compared yet: its card above says why.');
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+      }
+      /* the body-only chart is the brand's, but never shown as the garment's: nothing compared */
+      assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), []);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('the card’s two actions: Open product page opens the product’s own page in a new tab; Enter measurements manually opens the existing hand entry', async () => {
+      const page = await openPage();
+      await page.context().route('https://www.uniqlo.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Store page</title>' }));
+      await typeQuery(page, 'uniqlo merino crew');
+      const i = (await options(page)).findIndex((o) => o.readiness === 'none');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
+      assert.strictEqual(await page.getAttribute('#ffi-found .ffi-open', 'target'), '_blank');
+      assert.strictEqual(await page.getAttribute('#ffi-found .ffi-open', 'rel'), 'noopener noreferrer');
+      const [store] = await Promise.all([page.context().waitForEvent('page'), page.click('#ffi-found .ffi-open')]);
+      await store.waitForLoadState('domcontentloaded');
+      assert.strictEqual(store.url(), 'https://www.uniqlo.com/us/en/products/E429066-000/00');
+      await store.close();
+      /* the shopper's own numbers instead: the existing hand entry, opened and ready to type in */
+      assert.strictEqual(await page.evaluate(() => document.getElementById('ff-manual').open), false);
+      await page.click('#ffi-found .ffi-by-hand');
+      assert.strictEqual(await page.evaluate(() => document.getElementById('ff-manual').open), true);
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffc-size');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });

@@ -337,30 +337,9 @@
   const qInput = $('ffq-input');
   const qBox = $('ffq-box');
   const qWrap = $('ffq');
-  const picked = $('ffq-picked');
   const paste = $('ffi-paste');
   const toggle = $('ffi-paste-toggle');
   if (qInput && qBox && $('ffq-list') && $('ffq-status') && global.FyndSuggest && global.FyndSuggest.attach && global.SizeChart) {
-    const READINESS = global.FyndSuggest.READINESS;
-    const showPicked = (f) => {
-      if (!picked) return;
-      picked.replaceChildren();
-      if (!f) { picked.hidden = true; delete picked.dataset.readiness; return; }
-      const r = f.readiness || 'none';
-      picked.dataset.readiness = r;
-      const badge = el('span', 'ff-suggest-badge', READINESS[r]);
-      badge.dataset.readiness = r;
-      picked.append(badge);
-      if (r === 'none') {
-        picked.append(doc.createTextNode(' Fynd won’t guess its measurements. '));
-        const open = el('a', 'guide-link', 'Open it on the store');
-        open.href = f.product.url;
-        open.target = '_blank';
-        open.rel = 'noopener noreferrer';
-        picked.append(open, doc.createTextNode(' and use the Fynd extension to read its size chart.'));
-      }
-      picked.hidden = false;
-    };
     let pickedName = null;
     const suggest = global.FyndSuggest.attach({
       input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
@@ -372,12 +351,15 @@
       onPick: (f) => {
         pickedName = [f.brand && f.brand.name, f.product.name].filter(Boolean).join(' ');
         qInput.value = pickedName;
-        showPicked(f);
+        /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
+        if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
+          global.FindFitItem.hint({ url: f.product.url, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.name, brand: f.brand && f.brand.name });
+        }
         choose(f.product.url);
       }
     });
     qInput.addEventListener('input', () => {
-      if (pickedName !== null && qInput.value !== pickedName) { pickedName = null; showPicked(null); }
+      if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
       /* a product link typed or pasted here: the link box takes it, through its own lookup */
       const said = qInput.value.trim();
       if (/^https?:\/\/[^\s]+\.[^\s]+$/i.test(said) && global.FindFitItem && typeof global.FindFitItem.takeLink === 'function') {
@@ -397,7 +379,7 @@
       if (!paste || !toggle) return;
       paste.hidden = !open;
       if (qWrap) qWrap.hidden = open;
-      if (open) { suggest.close(); if (picked) picked.hidden = true; } else if (picked && picked.childNodes.length) picked.hidden = false;
+      if (open) suggest.close();
       toggle.setAttribute('aria-expanded', String(open));
       toggle.textContent = open ? 'Or search by name' : 'Or paste a product link';
       const f = open ? $('ffi-link') : qInput;
