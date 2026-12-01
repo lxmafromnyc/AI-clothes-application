@@ -349,7 +349,7 @@
     const byHand = el('button', page ? 'btn btn-secondary ffi-by-hand' : 'btn btn-primary ffi-by-hand', 'Enter measurements manually');
     byHand.type = 'button';
     byHand.hidden = Boolean(manual && manual.open);
-    byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; const f = $('ffc-size'); if (f) f.focus(); } });
+    byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
     actions.append(byHand);
     card.append(actions);
     if (page) card.append(el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
