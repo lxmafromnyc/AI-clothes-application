@@ -2998,6 +2998,56 @@ is. Its missing code
 matters only for tying a link to its sizing record (`schema.codeIn`), which
 stays a comparison safeguard: it never decides whether a store page is shown.
 
+*A chart from the Fynd extension* (`#fynd-chart=…`, `assets/fynd-payload.js`).
+The extension's side panel (on its review step, `syncFindFit` in
+`extension/sidepanel.js`) and its popup offer **Compare in Find Fit** only when
+`FyndPayload.readyForFindFit` holds: a finished-garment chart in cm or inches,
+the chest among its named measurements, each named once with a method its own
+words state, on an https product page that isn't a shop's home page. Each of
+"garment", the unit and every method must come from the chart itself: its own
+caption and column headings, or for the unit the size guide's own CM / IN switch
+(`FyndPayload.nearbyOnly`, the side panel's own grounding rule). The extension
+never offers a chart whose labels rest on words near the table alone. A press
+opens Find Fit in a new tab (`chrome.tabs.create`, no new permission) with the
+checked payload as base64url JSON in the address fragment, which never reaches
+a server. The payload the extension builds holds only the product's name, brand,
+code and SKU, its canonical page, its https photo (og:image, else its JSON-LD
+Product image), the page's title, and the chart's caption, columns, rows, unit
+and stated methods. It never holds page HTML, scripts, cookies or form values.
+From the panel it is the chart
+as the page gave it: the shopper's corrections there, an AI-assisted reading
+and measurements typed by hand are never handed on.
+
+Find Fit reads it once. An inline script in `index.html`'s head takes any
+`#fynd-chart` fragment into memory and removes it from the address at once
+(`history.replaceState`, keeping the path, query and history state), malformed
+or not. `find-fit-item.js` then checks it (`decode`, `validate`, `importable`)
+and makes it the item through `fromAnswer`, like any lookup's answer. It applies
+`nearbyOnly` again to whatever arrives: a garment chart whose payload doesn't
+carry its labels in its own caption and headings gets the "can't be read
+reliably" card, with each reason.
+
+*What the checks prove, and what they don't.* Every check is structural: a
+fragment is well formed, bounded, consistent with itself, and its chart is
+labelled by its own caption and headings. Nothing proves it came from the
+extension or from a real page. The fragment is unsigned JSON, and a secret
+shipped in the extension could be read out of it. Anyone can write a link whose
+caption, headings, unit, methods and values pass. So the rules stop an accidental
+bypass (a chart labelled only by nearby text, a truncated link, an http or home
+page, a body or unlabelled chart), not deliberate fabrication. What a fabricated
+link can do is bounded: every value must fall in the comparison's own plausible
+range (`assets/fit-candidate.js` `readChart`), the item is said to be
+unverified, nothing is compared until the shopper ticks that it matches the
+product page, and nothing is stored, approved or added to the catalogue. A body
+chart or one that doesn't say is set apart as usual, and a garment chart waits
+for the shopper's tick before anything is compared. It is then compared through
+the existing `candidate=1` path as the shopper's own numbers, never verified.
+The card says **Imported chart — not verified by Fynd**, and its status line
+says Fynd cannot confirm that the measurements came from the product page. The imported product
+lives only in the page's memory: nothing writes it to any store, and a reload
+has nothing to read. A payload that fails any check is said once
+(`#ffi-import-error`) and nothing is imported.
+
 Not built yet: live retailer listings in the item search, and searching
 retailers that Fynd's list doesn't cover.
 
@@ -3476,7 +3526,9 @@ things apart:
 - a validator check with scripted answers, which measures no model.
 
 The earlier popup page (`extension/popup.*`, no longer on the toolbar) still
-shows a page's chart and says to enter it in Find Fit's item form.
+shows a page's chart. For a garment chart Find Fit can set out it offers
+**Compare in Find Fit** (see "A chart from the Fynd extension" under Find
+Fit); otherwise it says to enter the chart in Find Fit's item form.
 `assets/fit-anchor.js` and `assets/fit-reference-data.js`, the browser-side
 reference model the panel used before, are no longer loaded by the extension
 or the site.

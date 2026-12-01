@@ -401,14 +401,113 @@ async function launch(extDir) {
     }
   });
 
-  section('nothing handed to Find Fit');
+  section('Compare in Find Fit: one handover, only of a garment chart Find Fit can set out (fixture pages, not real retailers)');
 
-  await test('with a chart read, the popup offers no handover to Find Fit — no button that would do nothing — and says to enter the measurements in its item form', async () => {
-    const { shop, popup } = await check('one-table.html');
-    assert.strictEqual(await popup.$('#open-fynd'), null);
-    assert.match(await popup.textContent('#open-note'), /^To compare a size with a garment you own, enter its finished-garment measurements from this chart in Find Fit’s item form, with how the chart measures each one\.$/);
+  const Payload = require('../assets/fynd-payload.js');
+  const collectIn = (popup) => popup.evaluate(async (tabId) => (await chrome.scripting.executeScript({ target: { tabId }, func: fyndCollect }))[0].result,
+    Number(new URL(popup.url()).searchParams.get('tab')));
+  const IMG = 'https://img.shop.example.test/harbour-fleece-hoodie/front.jpg';
+  const LD_IMG = 'https://img.shop.example.test/harbour-fleece-hoodie/ld.jpg';
+  const PRODUCT = 'https://shop.example.test/products/harbour-fleece-hoodie';
+
+  await test('the product as the page names it: title, brand, code, SKU, its canonical https address without tracking, and its og:image — https only, else its Product image, else none', async () => {
+    const { shop, popup } = await check('handoff-hoodie.html');
+    const got = await collectIn(popup);
+    assert.deepStrictEqual([got.product.name, got.product.brand, got.product.code, got.product.sku, got.product.imageUrl, got.product.from.image],
+      ['Harbour Fleece Hoodie', 'Illustrative Brand', 'IB-HFH-24', 'IB-HFH-24-NVY-M', IMG, 'meta']);
+    assert.strictEqual(Payload.pageUrl(got.canonical), PRODUCT);
+    /* an http og:image is never taken: the Product's own https image instead */
+    await shop.evaluate(() => document.querySelector('meta[property="og:image"]').setAttribute('content', 'http://img.shop.example.test/harbour-fleece-hoodie/front.jpg'));
+    const http = await collectIn(popup);
+    assert.deepStrictEqual([http.product.imageUrl, http.product.from.image], [LD_IMG, 'json-ld']);
+    /* neither https: no image at all, nothing made up */
+    await shop.evaluate(() => { const s = document.querySelector('script[type="application/ld+json"]'); const d = JSON.parse(s.textContent); d.image = 'http://img.shop.example.test/x.jpg'; s.textContent = JSON.stringify(d); });
+    assert.strictEqual((await collectIn(popup)).product.imageUrl, null);
     await shop.close();
     await popup.close();
+  });
+
+  await test('a garment chart with every method stated: Compare in Find Fit, and a press opens Find Fit with exactly that chart in #fynd-chart= — nothing else from the page', async () => {
+    const { shop, popup } = await check('handoff-hoodie.html');
+    let opened = null;
+    try {
+      assert.strictEqual(await popup.getAttribute('body', 'data-state'), 'result');
+      assert.strictEqual(await popup.isVisible('#open-findfit'), true);
+      assert.strictEqual((await popup.textContent('#open-findfit')).trim(), 'Compare in Find Fit');
+      assert.match(await popup.textContent('#open-note'), /for you to check against the product page before anything is compared\. Nothing is saved\./);
+      /* the address the press hands Chrome (recorded, then opened as asked) */
+      await popup.evaluate(() => {
+        const create = chrome.tabs.create.bind(chrome.tabs);
+        window.handedOn = [];
+        chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
+      });
+      [opened] = await Promise.all([context.waitForEvent('page'), popup.click('#open-findfit')]);
+      const handed = await popup.evaluate(() => window.handedOn);
+      assert.strictEqual(handed.length, 1, 'one tab, on one press');
+      const u = new URL(handed[0]);
+      assert.strictEqual(`${u.origin}${u.pathname}`, `${site}/index.html`, 'Find Fit, on the configured site');
+      assert.strictEqual(u.search, '');
+      const m = /^#fynd-chart=([A-Za-z0-9_-]+)$/.exec(u.hash);
+      assert.ok(m, handed[0].slice(0, 120));
+      /* the real Find Fit opened it: the fragment gone from its address at once, the item shown, nothing compared */
+      await opened.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.strictEqual(new URL(opened.url()).hash, '');
+      assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Imported chart — not verified by Fynd');
+      assert.strictEqual(await opened.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
+      const read = Payload.decode(m[1]);
+      assert.ok(read.payload, read.error);
+      const p = read.payload;
+      assert.deepStrictEqual(Object.keys(p).sort(), ['chart', 'fit', 'guide', 'kind', 'page', 'product', 'readAt', 'retailer', 'sizes', 'v']);
+      assert.deepStrictEqual(p.product, { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', code: 'IB-HFH-24', sku: 'IB-HFH-24-NVY-M', imageUrl: IMG });
+      assert.deepStrictEqual(p.page, { url: PRODUCT, title: 'Harbour Fleece Hoodie | Illustrative Shop' });
+      assert.deepStrictEqual(p.chart, {
+        where: 'product-page', measures: 'finished-garment', unit: 'cm', title: 'Garment measurements (cm)',
+        columns: ['Chest width (flat)', 'Length (from high point of shoulder)', 'Sleeve length (from shoulder seam)'],
+        rows: [{ size: 'S', values: ['54', '68', '60'] }, { size: 'M', values: ['57', '70', '61'] }, { size: 'L', values: ['60', '72', '62'] }],
+        methods: ['laid flat (said of the whole table)', 'high point of shoulder', 'from shoulder seam'],
+        caption: 'Garment measurements (cm)' });
+      assert.deepStrictEqual(Payload.nearbyOnly(p.chart), [], 'the chart itself says garment, its unit and every method');
+      assert.strictEqual(Payload.readyForFindFit(p), true);
+      /* no page HTML, scripts, cookies or form values travel with it */
+      assert.ok(!/<|script|cookie|FIXTURE/i.test(JSON.stringify(p)));
+    } finally {
+      /* closed even when an assertion fails, so no later test finds this tab instead of its own */
+      for (const tab of [opened, shop, popup]) if (tab) await tab.close().catch(() => {});
+    }
+  });
+
+  await test('no Compare in Find Fit for a body chart, a chart missing a stated method, a label only text near the table gives, a shop’s home page or an http product page — and none for a page without that chart (Check again forgets it)', async () => {
+    const { shop, popup } = await check('handoff-hoodie.html');
+    assert.strictEqual(await popup.isVisible('#open-findfit'), true);
+    const again = async (change) => {
+      await shop.evaluate(change);
+      /* the last result is no answer: wait for this read's own */
+      await popup.evaluate(() => { document.body.dataset.state = 'stale'; });
+      await popup.click('#again');
+      await popup.waitForFunction(() => document.body.dataset.state === 'result');
+      return popup.isVisible('#open-findfit');
+    };
+    /* a method no longer stated: Find Fit couldn't set it out without guessing */
+    assert.strictEqual(await again(() => { document.querySelector('th:nth-child(4)').textContent = 'Sleeve length'; }), false, 'a method not stated');
+    await shop.reload();
+    assert.strictEqual(await again(() => { document.querySelector('link[rel="canonical"]').setAttribute('href', 'https://shop.example.test/'); }), false, 'a home page');
+    await shop.reload();
+    assert.strictEqual(await again(() => { document.querySelector('link[rel="canonical"]').setAttribute('href', 'http://shop.example.test/products/harbour-fleece-hoodie'); }), false, 'http');
+    await shop.reload();
+    assert.strictEqual(await again(() => { document.querySelector('caption').textContent = 'Body measurements (cm)'; document.querySelector('p:not(.fixture-banner)').textContent = 'Measure your body.'; }), false, 'a body chart');
+    await shop.reload();
+    /* "garment" and the unit said only by a heading above the table, not by the chart itself */
+    assert.strictEqual(await again(() => { const c = document.querySelector('caption'); document.querySelector('h2').textContent = c.textContent; c.remove(); }), false, 'only text near the table');
+    await shop.close();
+    await popup.close();
+    /* invented pages already in the suite: a body chart, and a garment chart on an http page */
+    for (const page of ['multi-table.html', 'one-table.html']) {
+      const other = await check(page);
+      assert.strictEqual(await other.popup.isVisible('#open-findfit'), false, page);
+      assert.match(await other.popup.textContent('#open-note'), /enter its finished-garment measurements|no measurements to compare/, page);
+      await other.shop.close();
+      await other.popup.close();
+    }
   });
 
 

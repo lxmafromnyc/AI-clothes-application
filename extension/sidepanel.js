@@ -55,6 +55,7 @@
 
   const $ = (id) => document.getElementById(id);
   const X = window.FyndExtract;
+  const P = window.FyndPayload;
   const API = window.FyndApi;
   const SITE = String(typeof FYND_SITE !== 'undefined' ? FYND_SITE : '').replace(/\/$/, ''); // config.js: a global binding, not a window property
   const fixedTab = Number(new URLSearchParams(location.search).get('tab')) || null;
@@ -524,7 +525,25 @@
     const problems = drawReviewProblems();
     /* open when there's anything to check or enter; a clean automatic reading stays folded */
     $('review-details').open = manual || problems.length > 0 || !X.isAutomatic(r);
+    syncFindFit();
     ensureReferences();
+  }
+  /* "Compare in Find Fit": the chart the page gave (FyndPayload.build, the popup's own
+     payload), only when Find Fit can set it out for the shopper to confirm
+     (readyForFindFit) and it fits in an address. Never the shopper's corrections, an
+     AI-assisted reading, or a chart typed by hand. Nothing is stored or sent here:
+     a press opens Find Fit with it in the address fragment (#fynd-chart=…). */
+  let findFitHref = null;
+  function syncFindFit() {
+    findFitHref = null;
+    const r = state.review;
+    if (P && SITE && r && r.source === 'page-table' && r.interpretedBy !== 'ai' && typeof state.chartIndex === 'number' && state.raw) {
+      const checked = P.validate(P.build(state.raw, state.chartIndex));
+      const text = checked.payload && P.readyForFindFit(checked.payload) ? P.encode(checked.payload) : null;
+      if (text && text.length <= P.MAX_ENCODED) findFitHref = `${SITE}/index.html#fynd-chart=${text}`;
+    }
+    $('review-findfit-row').hidden = !findFitHref;
+    $('review-findfit-note').hidden = !findFitHref;
   }
   /* what was read, in one line: sizes, measurements and where the unit came from */
   function drawSummary(r) {
@@ -1048,6 +1067,8 @@
   });
   $('review-back').addEventListener('click', drawCharts);
   $('review-reread').addEventListener('click', () => read({ how: 'retry' }));
+  /* the shopper's own press: Find Fit, in a new tab, with the page's chart in its address fragment */
+  $('review-findfit').addEventListener('click', () => { if (findFitHref) chrome.tabs.create({ url: findFitHref }); });
   $('reference-retry').addEventListener('click', () => ensureReferences(true));
   $('references').addEventListener('change', (e) => { if (e.target && e.target.name === 'reference') { state.refKey = e.target.value; updateCompare(); } });
   $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-edit]'); if (b) openEditor(b.dataset.edit); });

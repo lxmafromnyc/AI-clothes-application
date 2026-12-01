@@ -20,6 +20,14 @@
      toChart(p)        the chart to draw: from the browser, its own words
                        for what it measures and its unit, and never
                        verified or comparable — reading is not checking
+     importable(p)     a checked payload Find Fit may take as the item:
+                       its product page an https address, never a shop's
+                       home page — or why not
+     readyForFindFit(p) importable, and a garment chart Find Fit can set
+                       out for the shopper to confirm (a unit, the chest,
+                       a stated method for every measurement it names) —
+                       the same rules as Find Fit's item card; the
+                       extension offers "Compare in Find Fit" only then
 
    Nothing here fetches, stores or runs anything. Used by Find Fit
    (index.html) and by the extension, which carries an identical copy in
@@ -28,9 +36,9 @@
    ========================================================= */
 
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sizing-tables'));
-  else root.FyndPayload = factory(root.FyndSizingTables);
-})(typeof self !== 'undefined' ? self : this, function (Tables) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sizing-tables'), require('./chart-reading'));
+  else root.FyndPayload = factory(root.FyndSizingTables, root.FyndChartReading);
+})(typeof self !== 'undefined' ? self : this, function (Tables, Reading) {
   'use strict';
 
   const VERSION = 1;
@@ -60,6 +68,15 @@
     [...u.searchParams.keys()].forEach((k) => { if (TRACKING.test(k)) u.searchParams.delete(k); });
     u.hash = '';
     return u.href;
+  }
+  /* the same, on a secure (https) address only: a product image, or the product page Find Fit opens */
+  const httpsUrl = (raw) => { const u = pageUrl(raw); return u && /^https:/.test(u) ? u : null; };
+  /* a page under a shop's home page: never the home page itself (no path, or only a market such as /us/en) */
+  function productPage(raw) {
+    const u = httpsUrl(raw);
+    if (!u) return null;
+    const parts = new URL(u).pathname.split('/').filter(Boolean);
+    return parts.length && !parts.every((x) => /^[a-z]{2}(?:[_-][a-z]{2})?$/i.test(x)) ? u : null;
   }
 
   /* ---------- the tables on the page ---------- */
@@ -125,7 +142,10 @@
       /* the moment it was read; shown as a date in the viewer's own time zone */
       readAt: new Date().toISOString(),
       page: { url, title: textOrNull(r.title) },
-      product: { name: textOrNull(r.product && r.product.name), brand: textOrNull(r.product && r.product.brand, 60), code: textOrNull(r.product && r.product.code, 60) },
+      product: Object.assign({ name: textOrNull(r.product && r.product.name), brand: textOrNull(r.product && r.product.brand, 60), code: textOrNull(r.product && r.product.code, 60) },
+        /* only what the page itself names: its SKU, and its own https photo (og:image or its Product's image) */
+        r.product && textOrNull(r.product.sku, 60) ? { sku: textOrNull(r.product.sku, 60) } : {},
+        r.product && httpsUrl(r.product.imageUrl) ? { imageUrl: httpsUrl(r.product.imageUrl) } : {}),
       retailer: textOrNull(r.retailer, 60),
       fit: textOrNull(r.fit, 60),
       sizes: ((r.product && r.product.sizes) || []).map((s) => clean(s, 20)).filter(Boolean).slice(0, MAX_SIZES),
@@ -137,7 +157,11 @@
         title: textOrNull(c.chart.title || c.heading),
         columns: c.chart.columns.slice(),
         rows: c.chart.rows.map((row) => ({ size: row.size, values: row.values.slice() }))
-      }, c.chart.methods ? { methods: c.chart.methods.slice() } : {}) : null
+      }, c.chart.methods ? { methods: c.chart.methods.slice() } : {},
+      /* the chart's own words apart from the text near it: its caption (labelTable's
+         title), and whether its unit is the size guide's own CM / IN switch */
+      textOrNull(c.chart.title) ? { caption: textOrNull(c.chart.title) } : {},
+      c.chart.unitFrom === 'selected-control' ? { unitFrom: 'selected-control' } : {}) : null
     };
   }
 
@@ -164,6 +188,18 @@
       chart: null
     };
     if ([out.page.title, out.product.name, out.product.brand, out.product.code, out.retailer, out.fit].includes(undefined)) return fail('a text field is not text, or too long');
+    /* optional: the product's SKU, and its photo — an https address only, never fetched here */
+    const prod = p.product || {};
+    if (prod.sku !== undefined && prod.sku !== null) {
+      const sku = str(prod.sku, 60);
+      if (sku === undefined) return fail('a text field is not text, or too long');
+      if (sku) out.product.sku = sku;
+    }
+    if (prod.imageUrl !== undefined && prod.imageUrl !== null) {
+      const img = httpsUrl(prod.imageUrl);
+      if (!img) return fail('bad image address');
+      out.product.imageUrl = img;
+    }
     if (p.sizes !== undefined) {
       if (!Array.isArray(p.sizes) || p.sizes.length > MAX_SIZES || p.sizes.some((s) => typeof s !== 'string' || !clean(s, 20) || s.length > 20)) return fail('bad sizes');
       out.sizes = p.sizes.map((s) => clean(s, 20));
@@ -187,6 +223,11 @@
       }
       const title = str(c.title, MAX_TEXT);
       if (title === undefined) return fail('bad chart title');
+      /* optional: the chart's own caption, and its unit as the guide's own switch has it */
+      const caption = c.caption === undefined ? null : str(c.caption, MAX_TEXT);
+      if (caption === undefined) return fail('bad chart caption');
+      if (c.unitFrom !== undefined && c.unitFrom !== 'selected-control') return fail('bad unit source');
+      if (c.unitFrom && c.unit !== 'cm' && c.unit !== 'in') return fail('bad unit source');
       /* how each column was measured, in the page's words: optional, one
          per column, only for a garment chart */
       if (c.methods !== undefined && (c.measures !== 'finished-garment' || !Array.isArray(c.methods) || c.methods.length !== c.columns.length
@@ -197,6 +238,8 @@
         rows: c.rows.map((row) => ({ size: clean(row.size, Tables.MAX_CELL), values: row.values.map((v) => clean(v, Tables.MAX_CELL)) }))
       };
       if (c.methods) out.chart.methods = c.methods.map((m) => (m === null ? null : clean(m, Tables.MAX_CELL)));
+      if (caption) out.chart.caption = caption;
+      if (c.unitFrom) out.chart.unitFrom = c.unitFrom;
     }
     return { payload: out };
   }
@@ -271,5 +314,55 @@
     };
   }
 
-  return { VERSION, KIND, MAX_ENCODED, pageUrl, candidates, build, validate, encode, decode, toChart, notesFor };
+  /* ---------- what Find Fit may take ---------- */
+
+  /* A checked payload Find Fit may take as the item: { payload } or { error }.
+     Its product page must be an https address that isn't a shop's home page,
+     and it must carry a chart. What the chart measures is not decided here:
+     Find Fit's item card sets a body chart or one that doesn't say apart, as
+     for any lookup. */
+  function importable(p) {
+    if (!p || !p.page || !productPage(p.page.url)) return { error: 'not-a-product-page' };
+    if (!p.chart) return { error: 'no-chart' };
+    return { payload: p };
+  }
+
+  /* What, in a garment chart, rests on text near the table rather than on the
+     chart itself — its caption and its column headings, or for the unit the
+     size guide's own CM / IN switch (the side panel's rule, extension/extract.js
+     grounding). A caption written at software counts for nothing. Each as the
+     shopper would read it; [] when the chart itself says all of it. */
+  function nearbyOnly(c) {
+    if (!Reading) return ['The chart can’t be checked here.'];
+    const caption = c.caption && !Reading.aimedAtSoftware(c.caption) ? c.caption : '';
+    const own = `${caption} ${c.columns.join(' ')}`;
+    const out = [];
+    if (Tables.kindOf(own, c.columns) !== 'finished-garment') out.push('The chart’s own caption and headings don’t say these are the garment’s measurements; only text near it does.');
+    if (Tables.unitOf(own) !== c.unit && c.unitFrom !== 'selected-control') out.push('The chart itself doesn’t give its unit; only text near it does.');
+    const methods = Tables.methodsOf(c.columns, caption) || [];
+    c.columns.forEach((h, i) => {
+      const dim = Reading.dimOf(h);
+      if (dim && !Reading.methodSaid(dim, `${h} ${methods[i] || ''}`)) out.push(`The chart’s own heading doesn’t say how “${h}” is measured.`);
+    });
+    return out;
+  }
+
+  /* importable, and a garment chart Find Fit can set out for the shopper to
+     confirm — the same rules as its item card (assets/find-fit-item.js
+     fromAnswer): finished-garment, in cm or inches, the chest among the
+     measurements its headings name, each named once, each with a method its
+     own words state, and a number for at least one size — and every one of
+     those said by the chart itself, never only by text near it (nearbyOnly). */
+  function readyForFindFit(p) {
+    if (importable(p).error || !Reading) return false;
+    const c = p.chart;
+    if (c.measures !== 'finished-garment' || (c.unit !== 'cm' && c.unit !== 'in')) return false;
+    const cols = c.columns.map((h, i) => ({ i, dim: Reading.dimOf(h), words: `${h} ${(c.methods && c.methods[i]) || ''}` })).filter((x) => x.dim);
+    if (!cols.some((x) => x.dim === 'chestWidth') || new Set(cols.map((x) => x.dim)).size !== cols.length) return false;
+    if (!cols.every((x) => Reading.methodSaid(x.dim, x.words))) return false;
+    if (nearbyOnly(c).length) return false;
+    return c.rows.some((r) => cols.some((x) => typeof Reading.parseCell(r.values[x.i]).value === 'number'));
+  }
+
+  return { VERSION, KIND, MAX_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, toChart, notesFor, importable, readyForFindFit, nearbyOnly };
 });

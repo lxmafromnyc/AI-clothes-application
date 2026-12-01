@@ -185,7 +185,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     return;
   }
 
-  async function openPage(viewport) {
+  /* at: the address under the site (a fragment from the extension, say); before(context): run before it opens */
+  async function openPage(viewport, at, before) {
     const context = await browser.newContext({ viewport: viewport || { width: 1440, height: 900 } });
     context.setDefaultTimeout(8000);
     await context.addInitScript((origin) => {
@@ -196,12 +197,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     await context.route((u) => !String(u).startsWith(ORIGIN), (route) => (/^https:\/\/img\.shop\.example\//.test(route.request().url())
       ? route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL })
       : route.abort()));
+    if (before) await before(context);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (err) => errors.push(err && err.message));
     page.errors = errors;
-    await page.goto(`${ORIGIN}/index.html`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#ffq-input');
+    await page.goto(`${ORIGIN}/${at || 'index.html'}`, { waitUntil: 'domcontentloaded' });
+    /* in the page: an item already found (from the extension) folds the search away */
+    await page.waitForSelector('#ffq-input', { state: at ? 'attached' : 'visible' });
     return page;
   }
   try {
@@ -548,6 +551,176 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-by-hand, #ff-manual > summary', (ns) => ns.filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim())), ['Enter its measurements yourself']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
+    });
+
+    /* ---------- a chart from the Fynd extension (#fynd-chart=…) ---------- */
+    console.log('\na chart from the Fynd extension: read once, scrubbed from the address, kept in memory only, compared only once confirmed');
+    const Payload = require('../assets/fynd-payload.js');
+    const EXT_URL = 'https://shop.example.test/products/harbour-fleece-hoodie';
+    const EXT_IMG = 'https://img.shop.example/harbour-fleece-hoodie/front.jpg';
+    /* what the extension builds from a page (FyndPayload.build), as an invented product */
+    const extRaw = (over) => Object.assign({
+      url: `${EXT_URL}?utm_source=x`, canonical: EXT_URL, title: 'Harbour Fleece Hoodie | Illustrative Shop', retailer: 'Illustrative Shop',
+      product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', code: 'IB-HFH-24', sku: 'IB-HFH-24-NVY-M', imageUrl: EXT_IMG, sizes: ['S', 'M', 'L'] },
+      tables: [{ rows: [['Size', 'Chest width (flat)', 'Length (from high point of shoulder)', 'Sleeve length (from shoulder seam)'], ['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']],
+        caption: 'Garment measurements (cm)', before: '', visible: true }]
+    }, over || {});
+    const extFragment = (raw) => Payload.encode(Payload.build(raw || extRaw(), 0));
+    /* any payload, tampered with after the extension built it */
+    const tampered = (change) => { const p = Payload.build(extRaw(), 0); change(p); return Payload.encode(p); };
+    /* every write to the browser's stores, recorded */
+    const spyStores = (context) => context.addInitScript(() => {
+      window.storeWrites = [];
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { window.storeWrites.push([this === window.localStorage ? 'local' : 'session', k, String(v)]); return set.call(this, k, v); };
+      if (window.indexedDB) { const open = window.indexedDB.open.bind(window.indexedDB); window.indexedDB.open = (...a) => { window.storeWrites.push(['indexedDB', a[0], '']); return open(...a); }; }
+    });
+    const sizingFiles = () => require('fs').readdirSync(require('path').join(__dirname, '..', 'api', '_sizing', 'records')).concat(require('fs').readFileSync(require('path').join(__dirname, '..', 'api', '_sizing', 'approvals.json'), 'utf8'));
+    const sizingBefore = JSON.stringify(sizingFiles());
+
+    await test('a chart from the extension: the address scrubbed at once (path, query and history kept), the product as the page named it, and the extension’s own provenance', async () => {
+      /* how many history entries a plain visit leaves: the scrub replaces, never adds */
+      const plain = await openPage(null, 'index.html?keep=1');
+      const entries = await plain.evaluate(() => history.length);
+      await plain.context().close();
+      const page = await openPage(null, `index.html?keep=1#fynd-chart=${extFragment()}`, spyStores);
+      /* gone from the address before anything else ran — and the rest of the address as it was */
+      const at = await page.evaluate(() => ({ hash: location.hash, search: location.search, path: location.pathname, entries: history.length, state: history.state, held: typeof window.FyndChartFragment }));
+      assert.deepStrictEqual(at, { hash: '', search: '?keep=1', path: '/index.html', entries, state: null, held: 'undefined' });
+      await page.waitForSelector('#ffi-found[data-state="assisted"] .ffi-media img');
+      await page.waitForFunction(() => document.querySelector('#ffi-found .ffi-media img').complete);
+      assert.deepStrictEqual(await idOf(page), {
+        img: EXT_IMG, loaded: true, fallback: null, brand: 'Illustrative Brand', name: 'Harbour Fleece Hoodie',
+        meta: 'at Illustrative Shop · Hoodie · Style IB-HFH-24',
+        provenance: ['extension', 'Imported chart — not verified by Fynd'],
+        store: [EXT_URL, '_blank', 'View on store'] });
+      /* the shopper confirms what the extension read, against the page; nothing claims Fynd checked it */
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-status'), 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.');
+      assert.strictEqual((await page.textContent('#ffi-found .ffi-confirm')).trim(), 'These match the size chart on the product page');
+      assert.ok(!/verified by Fynd(?! )|checked by Fynd/.test((await page.textContent('#ffi-found')).replace('not verified by Fynd', '')));
+      /* its values and how each is measured, one click away */
+      await page.click('#ffi-details > summary');
+      assert.deepStrictEqual(await page.$$eval('#ffi-details thead th', (ths) => ths.map((t) => t.textContent)),
+        ['Size', 'Chest widthFlat, armpit to armpit', 'Body lengthTop of the shoulder to hem', 'Sleeve lengthShoulder seam to cuff']);
+      assert.deepStrictEqual(await page.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']]);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, 'not until the shopper confirms it');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('nothing is compared until the shopper ticks; then the existing comparison, as their own numbers, never verified — and nothing of it is stored, nor survives a reload', async () => {
+      const page = await openPage(null, `index.html#fynd-chart=${extFragment()}`, spyStores);
+      const posted = [];
+      page.on('request', (r) => { if (/size-recommendation\?compare=1/.test(r.url())) posted.push(r.postDataJSON()); });
+      /* the shopper's own garment, measured the same ways */
+      await page.waitForSelector('#ff-reference .ffr-form #ffr-manual-link');
+      await page.click('#ffr-manual-link');
+      await page.selectOption('#ffr-type', 'hoodies');
+      await page.selectOption('#ffr-size', 'M');
+      await page.check('input[name="ff-unit"][value="cm"]');
+      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await page.fill(`#ffr-m-${k}`, String(v));
+      await page.click('#ffr-use');
+      await page.waitForSelector('.ff-ref--visit');
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      await page.waitForTimeout(300);
+      assert.deepStrictEqual(posted, [], 'nothing compared before the tick');
+      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
+      await page.check('#ffi-confirm');
+      const got = await (await answer).json();
+      assert.strictEqual(posted.length, 1);
+      const sent = posted[0].chart;
+      assert.deepStrictEqual([sent.measures, sent.unit, sent.url, sent.brand, sent.name], ['finished-garment', 'cm', EXT_URL, 'Illustrative Brand', 'Harbour Fleece Hoodie']);
+      assert.deepStrictEqual(sent.methods, { registry: sent.methods.registry, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', sleeveLength: 'shoulder-seam-to-cuff' });
+      assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements]), [['S', { chestWidth: 54, bodyLength: 68, sleeveLength: 60 }], ['M', { chestWidth: 57, bodyLength: 70, sleeveLength: 61 }], ['L', { chestWidth: 60, bodyLength: 72, sleeveLength: 62 }]]);
+      assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'page-table')));
+      /* the server took it as the shopper's candidate (never a record of Fynd's), each of its
+         measurements the shopper's own — here too few in common with this garment, said so */
+      assert.strictEqual(got.comparison.productId, 'your-candidate');
+      assert.ok(['OK', 'NO_MATCH', 'INSUFFICIENT_DATA'].includes(got.decision.outcome));
+      const targets = got.decision.dimensions.filter((d) => d.target).map((d) => d.target.status);
+      assert.ok(targets.length && targets.every((s) => s === 'shopper-entered'), JSON.stringify(targets));
+      assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)));
+      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
+      /* nothing of the product or its chart was written to any of the browser's stores */
+      const writes = await page.evaluate(() => window.storeWrites);
+      assert.ok(writes.every(([where]) => where !== 'indexedDB'), JSON.stringify(writes));
+      assert.ok(!writes.some(([, k, v]) => /Harbour|IB-HFH|harbour-fleece|fynd-chart|Illustrative Brand/i.test(`${k} ${v}`)), JSON.stringify(writes));
+      /* a reload has nothing to read: no item, no fragment */
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#ffq-input');
+      assert.strictEqual(await page.isHidden('#ffi-found'), true);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('a malformed, truncated or tampered fragment is scrubbed too, said once, and Find Fit works as ever: http image or product page, a shop’s home page, a bad chart', async () => {
+      const COULD_NOT = /^The chart from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects\. Nothing was imported/;
+      const NOT_PAGE = /^The chart from the Fynd extension wasn’t used: its product link isn’t a product page on a secure \(https\) address\. Nothing was imported/;
+      const cases = [
+        ['#fynd-chart', COULD_NOT],
+        ['#fynd-chart=', COULD_NOT],
+        ['#fynd-chart=%%%not-base64', COULD_NOT],
+        [`#fynd-chart=${extFragment().slice(0, 120)}`, COULD_NOT],
+        [`#fynd-chart=${tampered((p) => { p.product.imageUrl = 'http://img.shop.example/x.jpg'; })}`, COULD_NOT],
+        [`#fynd-chart=${tampered((p) => { p.chart.rows[0].values.pop(); })}`, COULD_NOT],
+        [`#fynd-chart=${tampered((p) => { p.v = 2; })}`, COULD_NOT],
+        [`#fynd-chart=${tampered((p) => { p.page.url = 'javascript:alert(1)'; })}`, COULD_NOT],
+        [`#fynd-chart=${tampered((p) => { p.page.url = 'http://shop.example.test/products/harbour-fleece-hoodie'; })}`, NOT_PAGE],
+        [`#fynd-chart=${tampered((p) => { p.page.url = 'https://shop.example.test/'; })}`, NOT_PAGE],
+        [`#fynd-chart=${tampered((p) => { p.page.url = 'https://shop.example.test/us/en/'; })}`, NOT_PAGE],
+        [`#fynd-chart=${tampered((p) => { p.chart = null; })}`, COULD_NOT]
+      ];
+      for (const [hash, said] of cases) {
+        const page = await openPage(null, `index.html?q=1${hash}`);
+        assert.deepStrictEqual(await page.evaluate(() => [location.hash, location.search]), ['', '?q=1'], hash.slice(0, 40));
+        assert.match(await page.textContent('#ffi-import-error'), said, hash.slice(0, 40));
+        assert.strictEqual(await page.$$eval('[role="alert"]#ffi-import-error', (ns) => ns.length), 1);
+        assert.strictEqual(await page.isHidden('#ffi-found'), true, 'nothing imported');
+        assert.deepStrictEqual(page.errors, [], hash.slice(0, 40));
+        await page.context().close();
+      }
+      /* and the ordinary search still works, the message going once another item is found */
+      const page = await openPage(null, 'index.html#fynd-chart=junk');
+      await typeQuery(page, 'uniqlo hoodie');
+      await page.click('#ffq-list .ff-suggest-option >> nth=0');
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.strictEqual(await page.$('#ffi-import-error'), null);
+      await page.context().close();
+    });
+
+    await test('no image: the garment outline; and a body chart, a chart that doesn’t say what it measures, or one missing a method, is set apart exactly as for any link — never compared', async () => {
+      let page = await openPage(null, `index.html#fynd-chart=${tampered((p) => { delete p.product.imageUrl; })}`);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.deepStrictEqual((await idOf(page)).fallback, [true, 'Hoodie']);
+      await page.context().close();
+      const body = { where: 'product-page', measures: 'body', unit: 'cm', title: null, columns: ['Chest', 'Waist'], rows: [{ size: 'S', values: ['88-92', '72-76'] }, { size: 'M', values: ['96-100', '80-84'] }] };
+      const unsaid = { where: 'product-page', measures: 'not-stated', unit: 'cm', title: null, columns: ['Chest', 'Length'], rows: [{ size: 'S', values: ['54', '68'] }, { size: 'M', values: ['57', '70'] }] };
+      const cases = [
+        [tampered((p) => { p.chart = body; }), 'body-only', 'Only a body-size chart was found for this item'],
+        [tampered((p) => { p.chart = unsaid; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
+        [tampered((p) => { p.chart.columns[2] = 'Sleeve length'; p.chart.methods[2] = null; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
+        /* "garment" and its unit said only by text near the table (no caption of its own): never confirmed as found */
+        [tampered((p) => { delete p.chart.caption; }), 'incomplete', 'Size chart found, but it can’t be read reliably', [
+          'The chart’s own caption and headings don’t say these are the garment’s measurements; only text near it does.',
+          'The chart itself doesn’t give its unit; only text near it does.']]
+      ];
+      for (const [fragment, state, title, why] of cases) {
+        page = await openPage(null, `index.html#fynd-chart=${fragment}`);
+        hits.length = 0;
+        await page.waitForSelector(`#ffi-found[data-state="${state}"]`);
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), title);
+        if (why) assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), why);
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-provenance'), 'Imported chart — not verified by Fynd');
+        assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to confirm');
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
+        await page.waitForTimeout(200);
+        assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), [], state);
+        await page.context().close();
+      }
+      /* the suite wrote no sizing record and no approval */
+      assert.strictEqual(JSON.stringify(sizingFiles()), sizingBefore);
     });
 
     /* ---------- audit: what a pick carries, and what the server lists ---------- */

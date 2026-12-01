@@ -11,6 +11,9 @@
      * the page's address, its canonical address and title
      * the product's name, brand, code and sizes from the page's own
        structured data (JSON-LD), or its og: tags and main heading
+     * the address of the product's photo, as the page names it (its
+       og:image, else its JSON-LD Product image), https only — read as
+       text, never fetched
      * a fit the page states under a "Fit" label
      * up to 12 tables (<table>, or ARIA role="table"/"grid" built from
        other elements): their cells, caption and the words just before
@@ -68,6 +71,7 @@ function fyndCollect() {
     const x = str(v);
     if (x && x.length <= 20 && !product.sizes.includes(x)) { product.sizes.push(x); product.from.sizes = product.from.sizes || from; }
   };
+  let ldImage = null;
   const scripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).slice(0, 20);
   for (const s of scripts) {
     const raw = s.textContent || '';
@@ -83,6 +87,9 @@ function fyndCollect() {
     product.sku = product.sku || str(found.sku);
     product.color = product.color || str(found.color);
     product.url = product.url || (typeof found.url === 'string' ? webUrl(found.url) : null);
+    /* the Product's own photo, as its structured data names it: an address, never fetched */
+    const pic = [].concat(found.image || []).map((x) => (x && typeof x === 'object' ? x.url || x.contentUrl : x)).find((x) => typeof x === 'string');
+    if (!ldImage && pic) ldImage = webUrl(pic);
     [].concat(found.size || []).forEach((v) => addSize(v, 'json-ld'));
     /* each variant: its own size, colour, code and whether it's in stock */
     const variants = [].concat(found.hasVariant || []).filter((v) => v && typeof v === 'object').slice(0, 60);
@@ -102,6 +109,14 @@ function fyndCollect() {
   }
   product.variants = product.variants.slice(0, 60);
   if (product.code) product.from.code = 'json-ld';
+  /* the product's photo, only as the page names it: its og:image, else its
+     Product's image — an https address only, read as text and never fetched */
+  const ogTag = document.querySelector('meta[property="og:image:secure_url"]') || document.querySelector('meta[property="og:image"]');
+  const ogRaw = ogTag ? String(ogTag.getAttribute('content') || '').trim() : '';
+  const og = ogRaw && ogRaw.length <= 2000 ? webUrl(ogRaw) : null;
+  const photo = [og, ldImage].find((u) => u && /^https:/.test(u)) || null;
+  product.imageUrl = photo && photo.length <= 2000 ? photo : null;
+  if (product.imageUrl) product.from.image = product.imageUrl === og ? 'meta' : 'json-ld';
   if (!product.name) {
     const og = meta('meta[property="og:title"]');
     const h1 = text(document.querySelector('h1'), 160);

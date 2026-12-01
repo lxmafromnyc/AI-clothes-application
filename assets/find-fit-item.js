@@ -116,7 +116,13 @@
     go.textContent = loading ? 'Checking…' : GO_TEXT;
     go.setAttribute('aria-busy', String(loading));
   }
-  function set(next, by) { state = next; syncGo(); draw(); changed(by); }
+  function set(next, by) {
+    state = next;
+    /* a chart from the extension that couldn't be used: said until another item is given */
+    const failedImport = doc.getElementById('ffi-import-error');
+    if (failedImport && next !== 'none') failedImport.remove();
+    syncGo(); draw(); changed(by);
+  }
 
   /* ---------- from the server's chart answer to what can be compared ---------- */
   /* the product as shown on its card: from the server's answer (empty when the
@@ -240,7 +246,8 @@
     'approved-record': 'Fynd record — approved',
     record: 'Fynd record — not yet approved',
     list: 'From Fynd’s list — not verified',
-    link: 'From the link you gave — not verified'
+    link: 'From the link you gave — not verified',
+    extension: 'Imported chart — not verified by Fynd'
   };
   /* a plain garment outline (a sweatshirt's), drawn inline: no image is fetched */
   const SVG = 'http://www.w3.org/2000/svg';
@@ -408,7 +415,9 @@
       } else {
         status.textContent = item.origin === 'fynd-record'
           ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
-          : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
+          : item.importedFrom === 'extension'
+            ? 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.'
+            : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
       }
       status.dataset.state = state;
       card.push(status);
@@ -618,4 +627,53 @@
     destroy: () => { if (pageWatch) pageWatch.abort(); },
     syncStrip
   };
+
+  /* ---------- a chart from the Fynd extension ----------
+     index.html's head took #fynd-chart=… out of the address as the page
+     opened and left it here, in memory, once. It is checked
+     (FyndPayload.decode: the format, every string bounded, every link a
+     plain web page, every row as wide as its columns; importable: an https
+     product page, never a shop's home page, and a chart) and becomes the
+     item the same way a lookup's answer does (fromAnswer): a body chart or
+     one that doesn't say what it measures is set apart as for any link,
+     and a garment chart waits for the shopper's tick before anything is
+     compared — as their own confirmed numbers, never verified. It lives
+     only in this page's memory: nothing here writes it anywhere, and a
+     reload has nothing to read. */
+  const fromExtension = typeof global.FyndChartFragment === 'string' ? global.FyndChartFragment : null;
+  try { delete global.FyndChartFragment; } catch (err) { global.FyndChartFragment = undefined; }
+  if (fromExtension !== null) {
+    const P = global.FyndPayload;
+    const read = P ? P.decode(fromExtension) : { error: 'unavailable' };
+    const usable = read.payload ? P.importable(read.payload) : read;
+    if (usable.error) {
+      const said = el('p', 'form-error show ffi-import-error', usable.error === 'not-a-product-page'
+        ? 'The chart from the Fynd extension wasn’t used: its product link isn’t a product page on a secure (https) address. Nothing was imported — find the item here, or open the extension on the product page again.'
+        : 'The chart from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects. Nothing was imported — find the item here, or open the extension on the product page again.');
+      said.id = 'ffi-import-error';
+      said.setAttribute('role', 'alert');
+      if (linkBox && linkBox.parentNode) linkBox.parentNode.insertBefore(said, linkBox);
+    } else {
+      const p = usable.payload;
+      const url = p.page.url;
+      item = fromAnswer(P.toChart(p), url);
+      /* what the page itself said of the product, and where it came from */
+      Object.assign(item.product, {
+        name: item.product.name || p.page.title || null,
+        code: item.product.code || p.product.sku || null,
+        imageUrl: p.product.imageUrl || null,
+        provenance: 'extension'
+      });
+      if (!item.type) { item.type = guessType(item.product.name); item.typeFrom = item.type ? 'name' : null; }
+      /* a garment chart only as the chart itself says it: whatever rests on text near
+         the table alone (FyndPayload.nearbyOnly) leaves it to be entered, not confirmed */
+      const nearby = item.state === 'assisted' && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart) : [];
+      if (nearby.length) item = Object.assign(item, { state: 'incomplete', why: nearby, source: undefined, summary: undefined });
+      item.importedFrom = 'extension';
+      askedUrl = url;
+      linkInput.value = url;
+      linkOpen = false;
+      set(item.state, 'page');
+    }
+  }
 })(typeof window !== 'undefined' ? window : globalThis);
