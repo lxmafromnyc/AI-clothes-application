@@ -1474,9 +1474,11 @@ const linkFromInbox = (pattern) => {
     await page.fill('#ffi-link', 'https://shop.example.com/products/heavy-hood');
     await page.press('#ffi-link', 'Enter');
     await page.waitForSelector('#ffi-found[data-state="unavailable"]');
-    await page.waitForSelector('#ff-manual:not([hidden])');
+    /* one way to it: the status card's button; the form (and its own toggle) waits until then */
+    await page.waitForSelector('#ffi-found .ffi-by-hand');
+    assert.strictEqual(await page.isHidden('#ff-manual'), true);
+    await page.click('#ffi-found .ffi-by-hand');
     assert.strictEqual((await page.textContent('#ff-manual > summary')).trim(), 'Enter its measurements yourself');
-    await page.click('#ff-manual > summary');
     /* the unit, for what is typed: shown once the fallback is open, inside it, and not chosen for the shopper */
     await page.waitForSelector('#ff-units-strip:not([hidden])');
     assert.strictEqual(await page.evaluate(() => document.getElementById('ff-units-strip').parentElement.id), 'ff-manual');
@@ -2425,7 +2427,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'unavailable');
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Size chart not yet captured for this item');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Size chart not yet captured');
     assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^Fynd hasn’t confirmed that this retailer allows its pages to be read automatically/);
     assert.match(await page.textContent('#ff-progress'), /can’t be compared yet/);
     await page.click('#ffi-found .ffi-by-hand');
@@ -2476,8 +2478,8 @@ const linkFromInbox = (pattern) => {
     await openLinkBox(page);
     await page.fill('#ffi-link', 'https://shop.example.com/products/centre-back-hoodie');
     await page.press('#ffi-link', 'Enter');
-    await page.waitForSelector('#ff-manual:not([hidden])');
-    await page.click('#ff-manual > summary');
+    await page.waitForSelector('#ffi-found .ffi-by-hand');
+    await page.click('#ffi-found .ffi-by-hand');
     await page.check('input[name="ff-type"][value="hoodies"]');
     await page.fill('#ffc-size', 'L');
     await page.check('input[name="ff-unit"][value="in"]');

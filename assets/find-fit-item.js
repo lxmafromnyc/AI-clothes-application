@@ -85,6 +85,17 @@
   function setHint(h) {
     hint = h && webLink(h.url) ? { url: h.url, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80) } : null;
   }
+  /* A link to a page under the shop's home page, or null: never the home page
+     itself (no path, or only a market such as /us/en). A product page needn't
+     carry its code (Nike's /t/<name>-<id> pages don't). Nothing is substituted
+     when there is none. */
+  function productPageOf(u) {
+    const link = webLink(u);
+    if (!link) return null;
+    let parts;
+    try { parts = new URL(link).pathname.split('/').filter(Boolean); } catch (e) { return null; }
+    return parts.length && !parts.every((x) => /^[a-z]{2}(?:[_-][a-z]{2})?$/i.test(x)) ? link : null;
+  }
 
   /* the kind of garment, only from the product's own name (as the extension reads it) */
   function guessType(name) {
@@ -120,6 +131,8 @@
       name: (c.product && c.product.name) || (h && h.name) || null,
       url,
       canonical,
+      /* the store page to open: never a shop's home page (productPageOf) */
+      store: productPageOf(canonical) || productPageOf(url),
       /* what is shown of the product, each part only where the answer or Fynd's list gives it */
       retailer: words(c.retailer, 80),
       code: words(c.product && c.product.code, 40) || (h && h.code) || null,
@@ -229,11 +242,28 @@
     list: 'From Fynd’s list — not verified',
     link: 'From the link you gave — not verified'
   };
+  /* a plain garment outline (a sweatshirt's), drawn inline: no image is fetched */
+  const SVG = 'http://www.w3.org/2000/svg';
+  function silhouette() {
+    const svg = doc.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('class', 'ffi-silhouette');
+    svg.setAttribute('focusable', 'false');
+    const path = doc.createElementNS(SVG, 'path');
+    path.setAttribute('d', 'M17 6 L10 9 L3 20 L9 24 L12 20 L12 42 L36 42 L36 20 L39 24 L45 20 L38 9 L31 6 Q24 12 17 6 Z');
+    svg.append(path);
+    return svg;
+  }
   function identityOf() {
     const p = item.product;
     const wrap = el('div', 'ffi-id');
     const media = el('div', 'ffi-media');
-    const fallback = () => { media.replaceChildren(el('span', 'ffi-media-type', item.type ? TYPE_WORDS[item.type] : 'Garment')); media.classList.add('is-empty'); };
+    /* no photo: a garment's outline, with its kind when known */
+    const fallback = () => {
+      media.replaceChildren(silhouette());
+      if (item.type) media.append(el('span', 'ffi-media-type', TYPE_WORDS[item.type]));
+      media.classList.add('is-empty');
+    };
     if (p.imageUrl) {
       const img = el('img');
       img.src = p.imageUrl;
@@ -245,7 +275,8 @@
     } else fallback();
     media.setAttribute('aria-hidden', 'true');
     const text = el('div', 'ffi-id-text');
-    if (p.brand) text.append(el('p', 'ffi-brand', p.brand));
+    /* the brand once: not over a name that already starts with it ("Nike Club") */
+    if (p.brand && !(p.name && p.name.toLowerCase().startsWith(p.brand.toLowerCase()))) text.append(el('p', 'ffi-brand', p.brand));
     text.append(el('p', 'ffi-name', p.name || 'Product name not found'));
     const meta = [];
     if (p.retailer && (!p.brand || p.retailer.toLowerCase() !== p.brand.toLowerCase())) meta.push(`at ${p.retailer}`);
@@ -258,7 +289,7 @@
     prov.dataset.provenance = p.provenance || 'link';
     const line = el('p', 'ffi-id-line');
     line.append(prov);
-    const store = webLink(p.canonical) || webLink(p.url);
+    const store = p.store;
     if (store) {
       const a = el('a', 'guide-link ffi-store', 'View on store');
       a.href = store;
@@ -289,7 +320,7 @@
     /* not captured (unreadable from the server, or the lookup failed) is said apart from captured but not comparable */
     const title = el('h3', 'ffi-card-title', state === 'body-only' ? 'Only a body-size chart was found for this item'
       : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
-        : 'Size chart not yet captured for this item');
+        : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
     const reason = el('p', 'ffi-status ffi-card-reason', reasonOf());
     reason.dataset.state = state;
@@ -300,7 +331,7 @@
       card.append(ul);
     }
     const actions = el('div', 'ffi-card-actions');
-    const page = !NO_PAGE.includes(item.reason) ? webLink(item.product.canonical) || webLink(item.product.url) : null;
+    const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
     if (page) {
       const open = el('a', 'btn btn-primary ffi-open', 'Open product page');
       open.href = page;
@@ -310,6 +341,7 @@
     }
     const byHand = el('button', page ? 'btn btn-secondary ffi-by-hand' : 'btn btn-primary ffi-by-hand', 'Enter measurements manually');
     byHand.type = 'button';
+    byHand.hidden = Boolean(manual && manual.open);
     byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; const f = $('ffc-size'); if (f) f.focus(); } });
     actions.append(byHand);
     card.append(actions);
@@ -324,7 +356,10 @@
   const FAILED = ['error', 'unavailable', 'body-only', 'incomplete'];
   function syncChrome() {
     if (linkBox) linkBox.hidden = found() && !linkOpen;
-    if (manual) manual.hidden = !(FAILED.includes(state) || manual.open);
+    /* the hand entry is opened from the status card's one button; its own toggle shows only once open */
+    if (manual) manual.hidden = !manual.open;
+    const byHand = box.querySelector('.ffi-by-hand');
+    if (byHand) byHand.hidden = Boolean(manual && manual.open);
   }
 
   function draw() {

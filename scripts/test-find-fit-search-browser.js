@@ -346,6 +346,22 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(nike.map((o) => [o.name, o.readiness]), [[require('../api/_sizing/records').byId('nike-fn3859-club-pullover-fleece-hoodie-us').product.name, 'none']], JSON.stringify(nike));
       await page.click('#ffq-list .ff-suggest-option >> nth=0');
       await page.waitForSelector('#ffi-found:is([data-state="body-only"], [data-state="unavailable"])');
+      /* FN3859: the full title its record holds (the product page's own, without ". Nike.com"), the
+         brand once (never "Nike Nike Club"), the garment outline for its missing photo, and its exact
+         stored link: a product page (/t/…), though it carries no style code — that code matters only for
+         tying a link to the record (schema.codeIn), never for offering the store page */
+      const fn3859 = require('../api/_sizing/records').byId('nike-fn3859-club-pullover-fleece-hoodie-us');
+      const FN3859_URL = 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD';
+      assert.deepStrictEqual([fn3859.product.name, fn3859.product.code, fn3859.product.pageTitle, fn3859.product.url], ['Nike Club', 'FN3859', 'Nike Club Men' + "'" + 's Pullover Fleece Hoodie. Nike.com', FN3859_URL]);
+      assert.strictEqual(require('../api/_sizing/schema').codeIn(new URL(FN3859_URL).pathname, 'Nike', 'FN3859'), false, 'not tied to the record by its link');
+      assert.strictEqual(await page.inputValue('#ffq-input'), 'Nike Club');
+      assert.strictEqual(await page.$('#ffi-found .ffi-brand'), null);
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Nike Club Men' + "'" + 's Pullover Fleece Hoodie');
+      /* its kind read from that title ("… Hoodie"), as for any product's own name */
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-meta'), 'at nike.com · Hoodie · Style FN3859');
+      assert.ok(await page.$('#ffi-found .ffi-media.is-empty svg.ffi-silhouette path'), 'the garment outline');
+      assert.deepStrictEqual([await page.getAttribute('#ffi-found .ffi-store', 'href'), await page.getAttribute('#ffi-found .ffi-open', 'href')], [FN3859_URL, FN3859_URL]);
+      assert.ok(!(await page.$$eval('#ffi-found a', (as) => as.map((a) => a.href))).some((h) => /^https:\/\/www\.nike\.com\/?$/.test(h)), 'never Nike' + "'" + 's home page');
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), [], 'nothing compared');
@@ -366,7 +382,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const idOf = (page) => page.$eval('#ffi-found .ffi-id', (n) => ({
       img: n.querySelector('.ffi-media img') ? n.querySelector('.ffi-media img').getAttribute('src') : null,
       loaded: Boolean(n.querySelector('.ffi-media img') && n.querySelector('.ffi-media img').naturalWidth > 0),
-      fallback: n.querySelector('.ffi-media.is-empty .ffi-media-type') ? n.querySelector('.ffi-media-type').textContent : null,
+      /* no photo: the garment outline, with its kind when known */
+      fallback: n.querySelector('.ffi-media.is-empty') ? [Boolean(n.querySelector('.ffi-media svg.ffi-silhouette path')), n.querySelector('.ffi-media-type') ? n.querySelector('.ffi-media-type').textContent : null] : null,
       brand: n.querySelector('.ffi-brand') ? n.querySelector('.ffi-brand').textContent : null,
       name: n.querySelector('.ffi-name').textContent,
       meta: n.querySelector('.ffi-meta') ? n.querySelector('.ffi-meta').textContent : null,
@@ -407,7 +424,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual(id.provenance, ['approved-record', 'Fynd record — approved']);
         /* its photo didn't load here: the garment's kind instead, never a broken image */
         await again.waitForSelector('#ffi-found .ffi-media.is-empty');
-        assert.deepStrictEqual([(await idOf(again)).img, (await idOf(again)).fallback], [null, 'Hoodie']);
+        assert.deepStrictEqual([(await idOf(again)).img, (await idOf(again)).fallback], [null, [true, 'Hoodie']]);
         await again.context().close();
       });
     });
@@ -417,7 +434,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await pasteLink(page, 'https://www.uniqlo.com/us/en/products/E475377-000/00');
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
       const id = await idOf(page);
-      assert.deepStrictEqual([id.img, id.fallback, id.brand, id.name, id.meta], [null, 'Sweatshirt', 'UNIQLO', 'Sweatshirt', 'Sweatshirt · Style E475377-000']);
+      assert.deepStrictEqual([id.img, id.fallback, id.brand, id.name, id.meta], [null, [true, 'Sweatshirt'], 'UNIQLO', 'Sweatshirt', 'Sweatshirt · Style E475377-000']);
       /* a link pasted: Fynd's record answers it, so the record (not yet approved) is its source */
       assert.deepStrictEqual(id.provenance, ['record', 'Fynd record — not yet approved']);
       assert.deepStrictEqual(id.store, ['https://www.uniqlo.com/us/en/products/E475377-000/00', '_blank', 'View on store']);
@@ -425,7 +442,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffi-edit');
       await pasteLink(page, 'https://www.uniqlo.com/us/en/products/E429066-000/00');
       const other = await idOf(page);
-      assert.deepStrictEqual([other.img, other.fallback, other.brand, other.name], [null, 'Garment', 'UNIQLO', 'Product name not found']);
+      assert.deepStrictEqual([other.img, other.fallback, other.brand, other.name], [null, [true, null], 'UNIQLO', 'Product name not found']);
       assert.deepStrictEqual(other.provenance, ['link', 'From the link you gave — not verified']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
@@ -433,7 +450,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
     /* the lookup's answers for each way a link can fail, in the server's own shape and words */
     const SHOP = 'https://shop.example.com/products';
-    const nike = require('../api/_sizing/records').byId('nike-fn3859-club-pullover-fleece-hoodie-us');
+    /* a Nike record holding only a body chart, its link naming the product (FN3886-010) */
+    const nike = require('../api/_sizing/records').byId('nike-fn3886-club-fleece-crew-us');
     const withNote = (r) => Object.assign(r, { note: chart.noteFor(r) });
     const ANSWERS = {
       [`${SHOP}/body-only`]: withNote(chart.fromRecord(nike, null)),
@@ -456,7 +474,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       byHand: box.querySelector('.ffi-by-hand') ? box.querySelector('.ffi-by-hand').textContent : null,
       hint: box.querySelector('.ffi-card-hint') ? box.querySelector('.ffi-card-hint').textContent : null
     }));
-    const TITLE = 'Size chart not yet captured for this item';
+    const TITLE = 'Size chart not yet captured';
     const HINT = 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.';
     const BY_HAND = 'Enter measurements manually';
 
@@ -479,9 +497,31 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.ok(!/Use the Fynd extension on the product page|enter one size by hand|Fynd won’t guess/.test(text), url);
         assert.strictEqual(await page.textContent('#ff-submit-note'), 'The item can’t be compared yet: its card above says why.');
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+        /* one way to enter the measurements by hand: the card's button, not the form's own toggle as well */
+        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-by-hand, #ff-manual > summary', (ns) => ns.filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim())), [BY_HAND], url);
       }
       /* the body-only chart is the brand's, but never shown as the garment's: nothing compared */
       assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), []);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('a shop’s home page is never offered as the product: no View on store, no Open product page — hand entry is the way on', async () => {
+      const page = await openPage();
+      for (const home of ['https://www.nike.com/', 'https://www.uniqlo.com/us/en/']) {
+        if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+        await pasteLink(page, home);
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Size chart not yet captured', home);
+        assert.deepStrictEqual([await page.$('#ffi-found .ffi-store'), await page.$('#ffi-found .ffi-open'), await page.$('#ffi-found .ffi-card-hint')], [null, null, null], home);
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-by-hand.btn-primary'), BY_HAND, home);
+        assert.ok(await page.$('#ffi-found .ffi-media.is-empty svg.ffi-silhouette'), home);
+      }
+      /* while a product page on the same shop, FN3859's exact link (no style code in it), is offered as itself */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD');
+      assert.deepStrictEqual([await page.getAttribute('#ffi-found .ffi-store', 'href'), await page.getAttribute('#ffi-found .ffi-open', 'href')],
+        ['https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD', 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD']);
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-hint'), HINT);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -504,6 +544,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffi-found .ffi-by-hand');
       assert.strictEqual(await page.evaluate(() => document.getElementById('ff-manual').open), true);
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffc-size');
+      /* open: the form's own heading is the one hand-entry control left, the card's button gone */
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-by-hand, #ff-manual > summary', (ns) => ns.filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim())), ['Enter its measurements yourself']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -518,7 +560,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const { records } = await getJson('/api/size-recommendation?records=1');
       assert.strictEqual(records.length, RECORDS.all().length);
       records.forEach((r) => {
-        assert.deepStrictEqual(Object.keys(r).sort(), ['brand', 'category', 'code', 'garment', 'id', 'line', 'name', 'url'], r.id);
+        assert.deepStrictEqual(Object.keys(r).sort(), ['brand', 'category', 'code', 'garment', 'id', 'line', 'name', 'title', 'url'], r.id);
+        /* the record's own page title, with only the shop's name after it taken off — or null when it holds none */
+        const page = RECORDS.byId(r.id).product.pageTitle;
+        if (typeof page === 'string') assert.ok(r.title && page.startsWith(r.title) && /^(\s*\|\s*[^|]*|\.\s+[\w-]+\.com)$/i.test(page.slice(r.title.length)), `${r.id}: ${r.title}`);
+        else assert.strictEqual(r.title, null, r.id);
         assert.ok(['verified', 'unverified', 'none'].includes(r.garment));
         const s = RECORDS.summary(RECORDS.byId(r.id));
         assert.strictEqual(r.garment, s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', r.id);
@@ -640,12 +686,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         how: Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.dimensions[d].method])) };
     };
     const compareWithItem = async (page, it) => {
-      /* the item's hand entry is offered once a link has failed to give it */
+      /* the item's hand entry is offered once a link has failed to give it: the status card's button */
       await page.click('#ffi-paste-toggle');
       await page.fill('#ffi-link', 'https://shop.example.com/products/plain-hoodie');
       await page.press('#ffi-link', 'Enter');
-      await page.waitForSelector('#ff-manual:not([hidden])');
-      await page.click('#ff-manual > summary');
+      await page.waitForSelector('#ffi-found .ffi-by-hand');
+      await page.click('#ffi-found .ffi-by-hand');
       await page.waitForSelector('#ffc-form');
       await page.check(`input[name="ff-type"][value="${it.type}"]`);
       await page.fill('#ffc-size', it.size);

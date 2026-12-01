@@ -41,7 +41,9 @@
                                                        'verified' (approved), 'unverified'
                                                        (published, not approved) or
                                                        'none' — for Find Fit's item
-                                                       search; public, read-only
+                                                       search; public, read-only.
+                                                       title: the product page's own
+                                                       title the record holds, if any
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -476,7 +478,10 @@ async function handler(req, res) {
   if (early.records !== undefined) {
     const records = sizing.all().map((r) => {
       const s = sizing.summary(r);
-      return { id: s.id, brand: s.brand, name: s.name, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
+      /* the product page's own title as the record copied it, without the shop's name
+         after it ("… | UNIQLO US", "…. Nike.com"); null when the record has none */
+      const page = typeof r.product.pageTitle === 'string' ? r.product.pageTitle.replace(/\s*\|\s*[^|]*$/, '').replace(/\.\s+[\w-]+\.com$/i, '').trim() : '';
+      return { id: s.id, brand: s.brand, name: s.name, title: page || null, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
         garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none' };
     });
     return res.status(200).json({ records });
