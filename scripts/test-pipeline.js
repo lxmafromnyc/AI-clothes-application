@@ -1699,6 +1699,5 @@ function twoEndpointStub(searchPayload, offersByProductId) {
     }
   });
 
-  console.log(`\n${passed} passed, ${failures.length} failed\n`);
-  process.exit(failures.length ? 1 : 0);
+  process.stdout.write(`\n${passed} passed, ${failures.length} failed\n\n`, () => process.exit(failures.length ? 1 : 0));
 })();
