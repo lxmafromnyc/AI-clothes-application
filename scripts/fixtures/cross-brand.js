@@ -166,7 +166,8 @@ function everlaneRecord(fixture, methods) {
     sizingVersion: sizingSchema.SIZING_VERSION,
     id: 'fixture-everlane-illustrative-crew',
     brand: 'Everlane',
-    product: { name: fixture.product, url: page, garmentType: 'crewneck-sweatshirt' },
+    /* a made-up code, named as such: an approval names the product it identifies (schema.reviewProblems) */
+    product: { name: fixture.product, code: 'FIXTURE-ILLUSTRATIVE-CREW', url: page, garmentType: 'crewneck-sweatshirt' },
     category: fixture.category,
     region: 'US',
     line: fixture.line,
