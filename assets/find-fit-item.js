@@ -35,6 +35,12 @@
      FindFitItem.type()     the kind of garment, once known
      FindFitItem.product()  { brand, name } as Fynd read them
      FindFitItem.automatic() true for the automatic path (no check needed)
+     FindFitItem.hint(h)    what Fynd's list holds of a product about to be
+                            looked up (photo, code, kind), for its card only
+
+   The card shows the product (identityOf) and, when no chart can be
+   compared, one status card (statusCard) with the lookup's own reason,
+   Open product page and Enter measurements manually.
    Fires "fynd:item-change" (detail: { type, state, by }) whenever any of
    that changes, so the reference half can pick the matching garment and
    the controller (assets/find-fit-manual.js) can compare.
@@ -69,6 +75,16 @@
   /* the link box reopened over a found item (Edit) */
   let linkOpen = false;
   const linkBox = $('ffi-link-box');
+  /* What a pick from Fynd's own list already says about a product (its photo,
+     code and category, as the catalogue holds them): shown on the item's card
+     only when the lookup is for that same link. Never what can be compared —
+     that is the lookup's alone. */
+  let hint = null;
+  const webLink = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
+  const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max || 160) : null);
+  function setHint(h) {
+    hint = h && webLink(h.url) ? { url: h.url, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80) } : null;
+  }
 
   /* the kind of garment, only from the product's own name (as the extension reads it) */
   function guessType(name) {
@@ -92,16 +108,36 @@
   function set(next, by) { state = next; syncGo(); draw(); changed(by); }
 
   /* ---------- from the server's chart answer to what can be compared ---------- */
-  function fromAnswer(c, url) {
+  /* the product as shown on its card: from the server's answer (empty when the
+     lookup failed) and, for the same link, what Fynd's list said of it */
+  function productOf(c, url) {
     /* the address the server read, cleaned (api/_sizing/chart.js checkUrl): the
        item's identity when Fynd holds no product id for it */
     const canonical = c.source && typeof c.source.url === 'string' && /^https?:/.test(c.source.url) ? c.source.url : url;
-    const product = { brand: (c.product && c.product.brand) || c.retailer || null, name: (c.product && c.product.name) || null, url, canonical };
+    const h = hint && hint.url === url ? hint : null;
+    const product = {
+      brand: (c.product && c.product.brand) || c.retailer || (h && h.brand) || null,
+      name: (c.product && c.product.name) || (h && h.name) || null,
+      url,
+      canonical,
+      /* what is shown of the product, each part only where the answer or Fynd's list gives it */
+      retailer: words(c.retailer, 80),
+      code: words(c.product && c.product.code, 40) || (h && h.code) || null,
+      color: words(c.product && c.product.color, 40),
+      imageUrl: h ? h.imageUrl : null,
+      category: h ? h.category : null,
+      /* where the item came from: a Fynd record (approved or not), Fynd's list, or a link */
+      provenance: c.from === 'fynd-record' ? (c.verification === 'verified' ? 'approved-record' : 'record') : h ? 'list' : 'link'
+    };
+    return product;
+  }
+  function fromAnswer(c, url) {
+    const product = productOf(c, url);
     const charts = Array.isArray(c.charts) ? c.charts : [];
     const garment = charts.find((x) => x.measures === 'finished-garment');
     const type = TYPES.includes(c.category) ? c.category : guessType(product.name);
     const base = { product, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
-    if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null });
+    if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null, reason: typeof c.reason === 'string' ? c.reason : null });
     if (!garment) return Object.assign(base, { state: charts.some((x) => x.measures === 'not-stated') ? 'incomplete' : 'body-only', why: charts.some((x) => x.measures === 'not-stated') ? ['The page’s chart doesn’t say whether it measures the garment or the body.'] : [] });
     /* the record path: checked measurements for this exact product */
     if (c.from === 'fynd-record' && c.comparable && c.productId) {
@@ -184,13 +220,101 @@
     wrap.append(label, w);
     return wrap;
   }
-  function ways() {
-    const p = el('p', 'ffi-ways');
-    const open = el('button', 'link-btn', 'enter one size by hand');
-    open.type = 'button';
-    open.addEventListener('click', () => { if (manual) { manual.open = true; const f = $('ffc-size'); if (f) f.focus(); } });
-    p.append(doc.createTextNode('Use the Fynd extension on the product page — it reads the page in your browser — or '), open, doc.createTextNode('.'));
-    return p;
+  /* The product itself: its photo (only one Fynd's list holds for it) or its
+     kind of garment, its name, where it's sold, its code, where it came from
+     and its store page. Nothing here is filled in when it isn't known. */
+  const PROVENANCE = {
+    'approved-record': 'Fynd record — approved',
+    record: 'Fynd record — not yet approved',
+    list: 'From Fynd’s list — not verified',
+    link: 'From the link you gave — not verified'
+  };
+  function identityOf() {
+    const p = item.product;
+    const wrap = el('div', 'ffi-id');
+    const media = el('div', 'ffi-media');
+    const fallback = () => { media.replaceChildren(el('span', 'ffi-media-type', item.type ? TYPE_WORDS[item.type] : 'Garment')); media.classList.add('is-empty'); };
+    if (p.imageUrl) {
+      const img = el('img');
+      img.src = p.imageUrl;
+      img.alt = '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', fallback);
+      media.append(img);
+    } else fallback();
+    media.setAttribute('aria-hidden', 'true');
+    const text = el('div', 'ffi-id-text');
+    if (p.brand) text.append(el('p', 'ffi-brand', p.brand));
+    text.append(el('p', 'ffi-name', p.name || 'Product name not found'));
+    const meta = [];
+    if (p.retailer && (!p.brand || p.retailer.toLowerCase() !== p.brand.toLowerCase())) meta.push(`at ${p.retailer}`);
+    const category = item.type ? TYPE_WORDS[item.type] : p.category;
+    if (category) meta.push(category);
+    if (p.code) meta.push(`Style ${p.code}`);
+    if (p.color) meta.push(p.color);
+    if (meta.length) text.append(el('p', 'ffi-meta', meta.join(' · ')));
+    const prov = el('span', 'ffi-provenance', PROVENANCE[p.provenance] || PROVENANCE.link);
+    prov.dataset.provenance = p.provenance || 'link';
+    const line = el('p', 'ffi-id-line');
+    line.append(prov);
+    const store = webLink(p.canonical) || webLink(p.url);
+    if (store) {
+      const a = el('a', 'guide-link ffi-store', 'View on store');
+      a.href = store;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      line.append(doc.createTextNode(' · '), a);
+    }
+    text.append(line);
+    wrap.append(media, text);
+    return wrap;
+  }
+
+  /* When the link doesn't give a chart to compare: one card, its reason the
+     lookup's own, and the two ways on. */
+  const NO_PAGE = ['invalid-url', 'blocked-address', 'redirected-away', 'bad-redirect', 'not-html'];
+  function reasonOf() {
+    if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
+    if (state === 'body-only') return 'The only chart Fynd found for this product measures the body each size is made for, not the garment itself, so it can’t be compared with your garment.';
+    if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
+    /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
+    const first = Array.isArray(item.note) ? item.note.find((t) => typeof t === 'string') : typeof item.note === 'string' ? item.note : null;
+    return first || 'Fynd couldn’t get a size chart for this product from its server.';
+  }
+  function statusCard() {
+    const card = el('section', 'ffi-card');
+    card.setAttribute('aria-labelledby', 'ffi-card-title');
+    card.dataset.reason = state === 'unavailable' ? item.reason || 'unavailable' : state === 'error' ? 'lookup-failed' : state;
+    /* not captured (unreadable from the server, or the lookup failed) is said apart from captured but not comparable */
+    const title = el('h3', 'ffi-card-title', state === 'body-only' ? 'Only a body-size chart was found for this item'
+      : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
+        : 'Size chart not yet captured for this item');
+    title.id = 'ffi-card-title';
+    const reason = el('p', 'ffi-status ffi-card-reason', reasonOf());
+    reason.dataset.state = state;
+    card.append(title, reason);
+    if (state === 'incomplete') {
+      const ul = el('ul', 'ffi-why');
+      (item.why || []).forEach((t) => ul.append(el('li', null, t)));
+      card.append(ul);
+    }
+    const actions = el('div', 'ffi-card-actions');
+    const page = !NO_PAGE.includes(item.reason) ? webLink(item.product.canonical) || webLink(item.product.url) : null;
+    if (page) {
+      const open = el('a', 'btn btn-primary ffi-open', 'Open product page');
+      open.href = page;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      actions.append(open);
+    }
+    const byHand = el('button', page ? 'btn btn-secondary ffi-by-hand' : 'btn btn-primary ffi-by-hand', 'Enter measurements manually');
+    byHand.type = 'button';
+    byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; const f = $('ffc-size'); if (f) f.focus(); } });
+    actions.append(byHand);
+    card.append(actions);
+    if (page) card.append(el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
+    return card;
   }
 
   /* found: the item compares from what was found, so the link box folds away */
@@ -214,9 +338,7 @@
       box.replaceChildren(p);
       return;
     }
-    if (state === 'error') { box.replaceChildren(el('p', 'ffi-status', 'Fynd couldn’t look up that link just now. Try again in a moment.'), ways()); return; }
     const card = [];
-    const name = [item.product.brand, item.product.name].filter(Boolean).join(' · ');
     const head = el('div', 'ffi-head');
     /* found: a compact confirmation — checkmark, the name Fynd read, Edit */
     if (found()) {
@@ -225,7 +347,7 @@
       head.append(tick);
       head.dataset.found = 'true';
     }
-    head.append(el('p', 'ffi-name', name || 'This product'));
+    head.append(identityOf());
     if (!linkOpen) {
       const edit = el('button', 'link-btn ffi-edit', 'Edit');
       edit.type = 'button';
@@ -244,28 +366,18 @@
     }
     card.push(head);
     if (item.sizes.length) card.push(chips(item.sizes));
-    const status = el('p', 'ffi-status');
-    if (state === 'automatic') {
-      status.textContent = 'Fynd holds this product’s checked garment measurements for every size. Nothing to enter: it compares every size with your garment.';
-    } else if (state === 'assisted') {
-      status.textContent = item.origin === 'fynd-record'
-        ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
-        : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
-    } else if (state === 'body-only') {
-      status.textContent = 'Fynd holds only a body-size chart for this product — who each size is made for, not the garment’s own measurements — so it can’t compare it with your garment.';
-    } else if (state === 'incomplete') {
-      status.textContent = 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
-    } else {
-      /* the server's note may come as several sentences */
-      status.textContent = (Array.isArray(item.note) ? item.note.filter((t) => typeof t === 'string').join(' ') : item.note) || 'Fynd can’t read this product’s page from its server.';
-    }
-    status.dataset.state = state;
-    card.push(status);
-    if (state === 'incomplete') {
-      const ul = el('ul', 'ffi-why');
-      (item.why || []).forEach((t) => ul.append(el('li', null, t)));
-      card.push(ul);
-    }
+    if (found()) {
+      const status = el('p', 'ffi-status');
+      if (state === 'automatic') {
+        status.textContent = 'Fynd holds this product’s checked garment measurements for every size. Nothing to enter: it compares every size with your garment.';
+      } else {
+        status.textContent = item.origin === 'fynd-record'
+          ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
+          : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
+      }
+      status.dataset.state = state;
+      card.push(status);
+    } else card.push(statusCard());
     if ((state === 'automatic' || state === 'assisted') && item.summary) {
       const d = el('details', 'ffi-details');
       d.id = 'ffi-details';
@@ -297,7 +409,6 @@
       label.append(cb, doc.createTextNode(' These match the size chart on the product page'));
       card.push(label);
     }
-    if (['unavailable', 'body-only', 'incomplete'].includes(state)) card.push(ways());
     box.replaceChildren(...card.filter(Boolean));
   }
 
@@ -343,7 +454,12 @@
     /* a newer link, or a reset, since: this answer is for something no longer asked */
     if (mine !== ask || linkInput.value.trim() !== url) return;
     const c = got && got.ok && got.data && got.data.chart;
-    if (!c || typeof c !== 'object') { set('error', 'shopper'); metrics.event('extraction_unavailable'); return; }
+    if (!c || typeof c !== 'object') {
+      /* the lookup itself failed: the card shows only what the link and Fynd's list say */
+      const product = productOf({}, url);
+      const type = guessType(product.name);
+      item = { state: 'error', product, sizes: [], type, typeFrom: type ? 'name' : null, checked: false };
+      set('error', 'shopper'); metrics.event('extraction_unavailable'); return; }
     item = fromAnswer(c, url);
     metrics.event({ automatic: 'extraction_automatic', assisted: 'extraction_assisted', 'body-only': 'extraction_body_only' }[item.state] || 'extraction_unavailable');
     if (item.state === 'automatic' || item.state === 'assisted') { metrics.event('candidate_ready_link'); linkOpen = false; }
@@ -461,6 +577,8 @@
     version: () => (item && item.source ? [item.source.mode, item.origin || 'record', item.retrievedAt || null, item.checked ? 'confirmed' : 'as-found'].join('|') : null),
     lookUp,
     takeLink,
+    /* what Fynd's list says of a product about to be looked up (its photo, code, category) */
+    hint: setHint,
     /* the page-wide paste listener and its page-hide listener, removed */
     destroy: () => { if (pageWatch) pageWatch.abort(); },
     syncStrip

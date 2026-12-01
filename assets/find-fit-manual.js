@@ -267,7 +267,7 @@
     progressBox.dataset.item = item;
     progressBox.dataset.garment = garment === 'empty' ? 'empty' : 'ready';
     setPill('ff-progress-garment', garment === 'saved' ? 'Your garment: from your fit profile' : garment === 'mismatch' ? 'Your garment: none of this kind saved' : garment === 'ready' ? 'Your garment: added' : garment === 'filled' ? 'Your garment: being entered' : 'Your garment: not added yet');
-    setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be read from its link' }[item]);
+    setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
     const ready = garment !== 'empty' && garment !== 'mismatch' && item === 'ready';
     submit.textContent = busy ? submit.textContent : BUTTON_TEXT;
     let next;
@@ -276,7 +276,7 @@
     else if (item === 'looking') next = 'Checking the link…';
     else if (item === 'needs-check') next = 'Tick the box once the measurements match the size chart on the product page.';
     else if (item === 'needs-type') next = 'Say whether the item is a hoodie or a sweatshirt.';
-    else if (item === 'cannot') next = 'Fynd can’t read this item from its link. Use the Fynd extension on its page, or enter the measurements yourself.';
+    else if (item === 'cannot') next = 'The item can’t be compared yet: its card above says why.';
     else if (ready && !result.hidden && result.dataset.state === 'error') next = 'The comparison didn’t go through. Press Compare sizes to try again.';
     else if (ready) next = !result.hidden && result.dataset.state === 'done' ? 'Your comparison is below.' : 'Ready to compare.';
     else if (garment === 'empty' && item !== 'ready') next = 'Find the item, then your garment.';
