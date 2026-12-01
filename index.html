@@ -24,6 +24,19 @@
     window.addEventListener('hashchange', go);
   })();
 </script>
+<!-- A chart from the Fynd extension (#fynd-chart=…, assets/fynd-payload.js):
+     read once into this page's memory, then taken out of the address at
+     once — malformed or not — keeping the path, query and history state.
+     A fragment never reaches a server; assets/find-fit-item.js checks it,
+     and a reload never brings it back. -->
+<script>
+  (function () {
+    var hash = window.location.hash || '';
+    if (!/^#fynd-chart(=|$)/.test(hash)) return;
+    window.FyndChartFragment = hash.slice('#fynd-chart='.length);
+    try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { window.location.hash = ''; }
+  })();
+</script>
 </head>
 <body>
 
@@ -362,6 +375,7 @@
 <script src="assets/catalog-suggest.js"></script>
 <script src="assets/fit-candidate.js"></script>
 <script src="assets/chart-reading.js"></script>
+<script src="assets/fynd-payload.js"></script>
 <script src="assets/fit-metrics.js"></script>
 <script src="assets/find-fit-reference.js"></script>
 <script src="assets/find-fit-save.js"></script>

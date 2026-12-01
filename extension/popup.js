@@ -14,10 +14,14 @@
      4  the chart is drawn by Fynd's own renderer (assets/size-chart.js):
         values, units and what it measures as the page gave them, read
         from the browser and not checked by Fynd
-     5  nothing is handed to Find Fit: Find Fit takes the item's
-        measurements by hand, so the popup says to copy them into its
-        item form (the old "Open in Fynd" handover is gone until the
-        extension is brought to the new form)
+     5  "Compare in Find Fit", only for a garment chart Find Fit can set
+        out for the shopper to confirm (FyndPayload.readyForFindFit): a
+        press opens Find Fit in a new tab with the checked payload in its
+        address fragment (#fynd-chart=…, FyndPayload.encode), which never
+        reaches a server. Find Fit reads it once, removes it from the
+        address and keeps it in the page's memory only; the shopper checks
+        the values against the product page before anything is compared.
+        Nothing else is handed on, and nothing is stored
 
    The popup makes no network request of its own.
 
@@ -30,13 +34,15 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const { candidates, build, validate, encode, toChart } = window.FyndPayload;
+  const { candidates, build, validate, encode, toChart, readyForFindFit, MAX_ENCODED } = window.FyndPayload;
+  const SITE = String(typeof FYND_SITE !== 'undefined' ? FYND_SITE : '').replace(/\/$/, ''); // config.js
   const { render, headingFor, safeLink, el } = window.SizeChart;
   const SECTIONS = ['start', 'busy', 'problem', 'choose', 'result'];
 
   let collected = null;
   let found = null;
   let payload = null;
+  let handoff = null;
 
   function show(id) {
     SECTIONS.forEach((s) => { $(s).hidden = s !== id; });
@@ -57,6 +63,9 @@
   }
 
   async function check() {
+    /* a new read: nothing from the last one is handed on */
+    handoff = null;
+    $('open-findfit').hidden = true;
     show('busy');
     let tab;
     try { tab = await activeTab(); } catch (err) { tab = null; }
@@ -117,9 +126,15 @@
     $('result-body').replaceChildren(...render(chart, payload.page.url, { linked: true }));
     $('other').hidden = !(found && found.list.length > 1);
     const hasChart = Boolean(payload.chart || payload.sizes.length);
-    $('open-note').textContent = hasChart
-      ? 'To compare a size with a garment you own, enter its finished-garment measurements from this chart in Find Fit’s item form, with how the chart measures each one.'
-      : 'This page shows no measurements to compare. Find Fit needs a size’s finished-garment measurements, entered by hand from the product’s chart.';
+    /* Find Fit takes this chart only when it can set it out for the shopper to confirm, and the link isn't too long */
+    const fragment = readyForFindFit(payload) ? encode(payload) : null;
+    handoff = fragment && fragment.length <= MAX_ENCODED && SITE ? `${SITE}/index.html#fynd-chart=${fragment}` : null;
+    $('open-findfit').hidden = !handoff;
+    $('open-note').textContent = handoff
+      ? 'Compare in Find Fit opens this chart there, in a new tab, for you to check against the product page before anything is compared. Nothing is saved.'
+      : hasChart
+        ? 'To compare a size with a garment you own, enter its finished-garment measurements from this chart in Find Fit’s item form, with how the chart measures each one.'
+        : 'This page shows no measurements to compare. Find Fit needs a size’s finished-garment measurements, entered by hand from the product’s chart.';
     document.body.dataset.result = chart.status;
     show('result');
   }
@@ -128,5 +143,7 @@
   $('retry').addEventListener('click', check);
   $('again').addEventListener('click', check);
   $('other-button').addEventListener('click', choose);
+  /* the shopper's own press: Find Fit, in a new tab, with this chart in its address fragment */
+  $('open-findfit').addEventListener('click', () => { if (handoff) chrome.tabs.create({ url: handoff }); });
   show('start');
 })();

@@ -1068,6 +1068,61 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
+  section('Compare in Find Fit, from the panel (fixture pages, not real retailers)');
+
+  const Payload = require('../assets/fynd-payload.js');
+  await test('a garment chart with every method stated: Compare in Find Fit, and one press opens Find Fit with the page’s own chart in #fynd-chart= — as read, never the panel’s corrections', async () => {
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    assert.strictEqual(await panel.isVisible('#review-findfit'), true);
+    assert.strictEqual((await text(panel, '#review-findfit')).trim(), 'Compare in Find Fit');
+    assert.match(await text(panel, '#review-findfit-note'), /as read from the page, in Find Fit in a new tab, for you to check against the product page there before anything is compared\. Corrections made here aren’t carried over\. Nothing is saved\./);
+    /* a correction in the panel stays in the panel */
+    await panel.evaluate(() => { document.getElementById('review-details').open = true; });
+    await panel.fill('input[data-role="value"][data-row="0"][data-col="0"]', '99');
+    await panel.evaluate(() => {
+      const create = chrome.tabs.create.bind(chrome.tabs);
+      window.handedOn = [];
+      chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
+    });
+    const before = asked.length;
+    const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
+    await opened.close();
+    const handed = await panel.evaluate(() => window.handedOn);
+    assert.strictEqual(handed.length, 1, 'one tab, on one press');
+    const u = new URL(handed[0]);
+    assert.strictEqual(`${u.origin}${u.pathname}`, `${API}/index.html`);
+    const m = /^#fynd-chart=([A-Za-z0-9_-]+)$/.exec(u.hash);
+    assert.ok(m, handed[0].slice(0, 100));
+    const p = Payload.decode(m[1]).payload;
+    assert.ok(p && Payload.readyForFindFit(p), 'a chart Find Fit can set out');
+    assert.strictEqual(p.page.url, 'https://shop.example.test/products/heavyweight-hoodie', 'the canonical page, without tracking');
+    assert.strictEqual(p.chart.measures, 'finished-garment');
+    assert.notStrictEqual(p.chart.rows[0].values[0], '99', 'the page’s own value, not the panel’s correction');
+    assert.strictEqual(asked.length, before, 'the press itself asked nothing of any server');
+    await close();
+  });
+
+  await test('no Compare in Find Fit for a chart that doesn’t say what it measures, one with a value or method to fix, or measurements typed by hand', async () => {
+    for (const file of ['unlabelled.html', 'html-only-tee.html']) {
+      const { panel, close } = await open(file);
+      await toReview(panel);
+      assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, file);
+      assert.strictEqual(await panel.isHidden('#review-findfit-note'), true, file);
+      await close();
+    }
+    /* no chart on the page: the measurements typed by hand are never handed on */
+    const { panel, close } = await open('no-chart.html');
+    await view(panel, 'product');
+    await panel.selectOption('#p-type', 'tshirts');
+    await panel.click('#confirm-product');
+    await view(panel, 'measure');
+    await panel.click('#manual-entry');
+    await view(panel, 'review');
+    assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, 'typed by hand');
+    await close();
+  });
+
   section('what the panel asks of the network');
 
   await test('every request the panel made went to Fynd’s API, and only to its endpoints — the anonymous counters carrying nothing but event names and two numbers', async () => {

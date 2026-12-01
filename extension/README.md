@@ -302,10 +302,10 @@ ever called checked.
 | `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables |
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
 | `api.js` | The three requests (saved garments, the comparison, the AI-assisted reading), their timeouts, and the failures they name |
-| `sidepanel.html` / `.js` / `.css` | The panel and its states |
+| `sidepanel.html` / `.js` / `.css` | The panel and its states. Its review step offers **Compare in Find Fit** under the same rule as the popup (`syncFindFit`) |
 | `retailers.js` | Recognises known shops' product addresses and where their chart is kept. These are hints only, and no measurements are stored |
 | `vendor/` | Copies of the site's shared table reader and payload code (`scripts/sync-extension.js` keeps them identical) |
-| `popup.*` | The earlier chart check that hands a chart to Find Fit on the site |
+| `popup.*` | The earlier chart check. It offers **Compare in Find Fit** for a garment chart Find Fit can set out (`FyndPayload.readyForFindFit`), opening Find Fit in a new tab with the chart in its `#fynd-chart=` fragment. The toolbar opens the side panel, which offers the same button on its review step, so the popup isn't reachable from the toolbar |
 
 ## Tests
 
@@ -315,9 +315,9 @@ ever called checked.
 | `node scripts/test-chart-ai.js` | The AI-assisted reading offline, with Gemini scripted: the fast path, the validator on right, wrong, injected and malformed answers, provider failures, caching, sign-in, the rate limit and the AI allowance |
 | `node scripts/eval-chart-extraction.js [--live]` | Accuracy against hand-checked readings of 13 invented charts, scored separately for:<br>• the deterministic reading<br>• the live AI-assisted reading (only with `--live` and a key)<br>• a validator check with scripted answers, which is **not** a model measurement<br>Every reading is split into automatic and needs-confirmation |
 | `node scripts/test-extension-extract.js` | Reading, corrections and provenance in Node. The batch request through the real handler: per-size results equal to comparing each size alone, the server's refusals, saved garments by session (401/404), the rate limit, the extension's CORS origin, and every `api.js` failure |
-| `node scripts/test-fit-panel-browser.js` | The panel in headless Chromium against Fynd's real handlers on this machine: every state and failure above, on fixture pages (`scripts/fixtures/extension-panel/`, `scripts/fixtures/fit-panel/`) |
+| `node scripts/test-fit-panel-browser.js` | The panel in headless Chromium against Fynd's real handlers on this machine: every state and failure above, on fixture pages (`scripts/fixtures/extension-panel/`, `scripts/fixtures/fit-panel/`). Includes **Compare in Find Fit**: shown only for a ready garment chart, one press opening Find Fit with the page's own chart, never the panel's corrections |
 | `node scripts/test-fit-panel-real-chrome.js` | A visible Chrome on Xvfb, the extension as shipped, a real toolbar click, and Fynd's handlers answering under the production API name over TLS with a real session cookie |
-| `node scripts/test-extension-browser.js` | The popup's chart hand-off to Find Fit |
+| `node scripts/test-extension-browser.js` | The popup in Chromium on fixture pages: the product's name, brand, code, SKU, canonical page and https photo; **Compare in Find Fit** only for a ready garment chart, never for a body chart, a missing method, a shop's home page or an http page; one press opens the real Find Fit with exactly that chart |
 
 ## Check it on a real shop page
 
@@ -350,6 +350,11 @@ five minutes:
   work; anything else is untested.
 - **Sign-in:** happens on Fynd's site, in the same Chrome profile. The panel
   links there.
+- **Compare in Find Fit** hands on the chart as the page gave it, never the
+  panel's corrections or an AI-assisted reading. Find Fit asks the shopper to
+  confirm it again there. It's offered only when the chart itself (its caption
+  and headings, or the guide's unit switch) says it is the garment's, its unit
+  and every method; a chart labelled only by nearby text isn't handed on.
 - **Size of a chart:** up to 30 sizes. Vercel parses the request before Fynd
   sees it. On a host that streams it to `api/_body.js`, a request over
   10,000 characters is cut off; a full 30-size chart with provenance is about
