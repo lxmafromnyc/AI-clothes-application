@@ -2238,9 +2238,66 @@ second list of rules.
      `approvedAt`). A name that reads as an automated check (an audit, a script,
      a bot, CI, an extractor, an AI model) is refused;
    - lists `evidence[]` of `{ url, archive, sha256 }`, with each archive saved
-     under `api/_sizing/evidence/`.
+     under `api/_sizing/evidence/` and listed in
+     `api/_sizing/evidence/manifest.json` with the same path, sha256 and source
+     URL, for this brand and product;
+   - records the review behind it (`review`, checked by
+     `schema.reviewProblems`), described below.
 
    No review may be pending.
+
+**The evidence manifest.** `api/_sizing/evidence/manifest.json` lists every
+archived file: `id` (unique), `brand`, `productCode` (null only for a brand-wide
+method guide), `sourceUrl` (the URL the record cites) and `finalUrl` (after
+redirects), both on the brand's own site, `capturedAt`, `capturedBy` (a person),
+`type` (`screenshot-png`, `screenshot-jpeg`, `rendered-html`, `pdf`, `mhtml`),
+`path`, the full `sha256`, `page` (`product-page`, `size-guide`, `method-guide`),
+`tab` (`product`, `body` or null) and `unit` (`in`, `cm` or null). By
+convention, files go under `api/_sizing/evidence/<brand>/<product code>/<capture
+date>/`. The code only requires a path under `api/_sizing/evidence/`. Each file
+name must carry the first 12 hex digits of its own sha256
+(`size-product-in.<sha12>.png`), so a file whose bytes change no longer matches
+its name or its manifest hash. A new capture should be a new file and a new
+entry. Rewriting an existing entry together with its file isn't detected
+automatically, because nothing checks history, so that is left to review of the
+change. `schema.js` reads only the manifest. The archived
+files are never loaded at run time, so they stay out of the deployment.
+`test-sizing` re-hashes every file and refuses the following:
+- duplicate ids or paths;
+- a missing file, a wrong hash, or a name whose sha prefix isn't the file's own;
+- a file the manifest doesn't list;
+- fixture evidence or a fixture approver;
+- a `none:` archive.
+
+A matching hash proves the file is the one reviewed. It does not prove that the
+page it shows is authentic.
+
+**The review an approval records** (`review`). Each item names its archived
+artifact by manifest `id`, and that artifact must also be among the approval's
+own `evidence`:
+- `identity`: `{ productCode, productId, title, artifact }`. The record's own
+  code and page title, and a `product-page` archived for this product.
+- `sizes`: the size labels, exactly the record's, in its order.
+- `cells`: `{ inches, centimetres }`, the cells checked in each unit. The
+  record's own unit covers every cell it stores, across all of its charts.
+- `methods`: `{ <chart>: { <dimension>: { heading, basis, quote, artifact } } }`
+  for every dimension of every chart.
+  - `heading` is exactly as the chart prints it, which is the record's `label`.
+  - `basis` is `stated` when this product's own page or chart says how,
+    quoted, from an artifact archived for this product. A generic measuring
+    guide never counts.
+  - `basis` is `not-stated` when it doesn't. The record then says
+    `not-stated`, and the measurement is never compared.
+  - `basis` is `inferred` when the method was worked out from values,
+    diagrams or a generic guide. That is refused.
+
+  A heading such as "Chest" therefore never establishes a method on its own.
+- `construction`: `{ sleeve, basis, quote, artifact }`. If the record names a
+  sleeve construction, which seam measurements rely on, it must be `stated`
+  with the source's words. Otherwise it is `not-stated`, and those
+  measurements stay out (`garmentEligibility`).
+- `conflicts`: whatever the source and the record disagree on. It must be empty.
+  Resolve each conflict in the record first.
 
 **The approver name is not authentication.** `approvedBy` is a string anyone
 with write access to the repository can type. Fynd checks that it isn't blank
@@ -2249,15 +2306,19 @@ it. An approval is only as good as the review behind it, so **a real person must
 review the archived source evidence before an entry is added**:
 
 1. Save each source page the record cites (every chart `source` and every
-   `methodSource.url`) under `api/_sizing/evidence/`, as it was read.
+   `methodSource.url`), and the product page, under `api/_sizing/evidence/`, as
+   it was read: inches and centimetres, product and body tabs. Add each file to
+   the manifest.
 2. Open each archive and compare every value, unit, size label and method in the
    record with it, cell by cell. Confirm that the chart describes the finished
    garment and not the body. Confirm the sleeve construction wherever a seam
-   measurement relies on it.
+   measurement relies on it. Mark each method `stated` only where this product's
+   own page says it.
 3. Only then add the entry to `approvals.json`, with `contentHash` worked out
-   from the record as reviewed and each archive's sha256. Set the record's
-   `verification`, and update the pinned list in `scripts/test-sizing.js`,
-   which re-hashes every archive.
+   from the record as reviewed, each archive's sha256 and the `review`. Set the
+   record's `verification`, and update the pinned lists in
+   `scripts/test-sizing.js` (approvals and manifest), which re-hashes every
+   archive.
 4. Do all of this in its own change, for another person to review. An automated
    audit, a script, a test, an extractor or an AI assistant may help collect
    evidence, but must never add an entry or mark a record verified.
@@ -2269,7 +2330,11 @@ separate, visible change, bound to the exact record content and its archived
 sources. It cannot ensure the review happened.
 
 **Tests** reach the logic past this gate with in-memory approvals
-(`scripts/fixtures/as-checked.js`), never on disk:
+(`scripts/fixtures/as-checked.js`), never on disk. Their evidence is synthetic:
+manifest entries made up in memory under `api/_sizing/evidence/fixture/`, with
+no file behind them, and a review that marks each method stated with the
+record's own quoted words, labelled `FIXTURE`. `test-sizing` refuses any such
+entry in the committed files.
 - A copy keeps the record's own construction. A test whose subject needs seam
   measurements compared states one explicitly
   (`asChecked(ids, fn, { construction: 'set-in' })`), labelled
@@ -2286,8 +2351,14 @@ sources. It cannot ensure the review happened.
   unchanged objects before, during and after.
 
 Not built yet:
-- No archived evidence exists for any record. `api/_sizing/evidence/` is
-  empty, so no record can be approved until someone saves its sources there.
+- No archived evidence exists for any record. The manifest
+  (`api/_sizing/evidence/manifest.json`) is empty, so no record can be approved
+  until someone saves its sources there and reviews them.
+- No tool captures a page or drafts a manifest entry. Capturing, hashing and
+  naming are done by hand.
+- The four UNIQLO garment charts say "Chest" without a method. Under these rules
+  they could be approved only with the chest recorded as `not-stated`, which
+  leaves them too few measurements to compare.
 - No product evidence for construction is read from any page, so link and
   extension comparisons never use seam-to-seam shoulders or sleeves from the
   shoulder seam. Those comparisons rest on chest, length and the

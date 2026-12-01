@@ -3200,33 +3200,71 @@ const checkedCandidate = (edit, id) => {
   if (edit) edit(r);
   return r;
 };
-const approvalFor = (r, extra) => Object.assign({
-  recordId: r.id, contentHash: sizingSchema.contentHash(r), approvedBy: PERSON, approvedAt: '2026-11-26',
-  evidence: sizingSchema.citedUrls(r).map((url) => ({ url, archive: 'api/_sizing/evidence/test-fixture.html', sha256: 'a'.repeat(64) }))
-}, extra || {});
+/* an approval by a person, with synthetic in-memory evidence and review (fixtures/as-checked.js
+   fixtureApproval); `extra` replaces any field. Its in-memory manifest entries stand with it. */
+const { fixtureApproval, standInMemory, FIXTURE_DIR } = require('./fixtures/as-checked');
+const approvalFor = (r, extra) => Object.assign(fixtureApproval(r, PERSON), extra || {});
 const withApprovals = (entries, fn) => {
-  entries.forEach((e) => sizingSchema.APPROVALS.push(e));
-  try { return fn(); } finally { entries.forEach((e) => sizingSchema.APPROVALS.splice(sizingSchema.APPROVALS.indexOf(e), 1)); }
+  const release = standInMemory(entries);
+  try { return fn(); } finally { release(); }
 };
 const eligibleDims = (r) => DIMS4.filter((d) => sizingSchema.measurementStatus(r, d) === 'verified');
 const reasonCodes = (r, d) => sizingSchema.garmentEligibility(r, d).reasons.map((x) => x.code);
 
-await test('the committed approvals: none yet; each would need a person, the record\'s current content and archived evidence with its hash; only the schema reads them, nothing writes them', () => {
+/* The committed archive, file by file (test time only: the deployment never loads an archived file).
+   Every problem with an evidence folder, its manifest and the approvals resting on it; [] when sound.
+   A matching hash says a file is the one reviewed, never that the page it shows is authentic. */
+const FIXTURE_NAME = /fixture|\btest\b/i;
+function evidenceIntegrity(root, manifest, approvals) {
   const fs = require('fs');
   const path = require('path');
   const crypto = require('crypto');
+  const p = [];
+  const dir = path.join(root, ...sizingSchema.EVIDENCE_DIR.split('/').filter(Boolean));
+  const seen = (key) => { const s = new Set(); return (v) => { if (s.has(v)) p.push(`duplicate manifest ${key}: ${v}`); s.add(v); }; };
+  const id = seen('id');
+  const at = seen('path');
+  manifest.forEach((m) => {
+    id(m.id);
+    at(m.path);
+    sizingSchema.manifestEntryProblems(m).forEach((x) => p.push(`${m.id}: ${x}`));
+    if (typeof m.path === 'string' && m.path.startsWith(`${sizingSchema.EVIDENCE_DIR}fixture/`)) p.push(`${m.id}: fixture evidence in the committed manifest`);
+    if (FIXTURE_NAME.test(String(m.capturedBy))) p.push(`${m.id}: captured by a fixture`);
+    const file = typeof m.path === 'string' ? path.join(root, ...m.path.split('/')) : null;
+    if (!file || !fs.existsSync(file)) { p.push(`${m.id}: no archived file at ${m.path}`); return; }
+    const sha = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    if (sha !== m.sha256) p.push(`${m.id}: the file's sha256 is not the manifest's`);
+    if (!path.basename(file).includes(`.${sha.slice(0, 12)}.`)) p.push(`${m.id}: the file name's sha256 prefix is not the file's own`);
+  });
+  /* every archived file is in the manifest (the manifest itself apart) */
+  const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])) : []);
+  const listed = new Set(manifest.map((m) => String(m.path)));
+  walk(dir).map((f) => path.relative(root, f).split(path.sep).join('/'))
+    .filter((f) => f !== `${sizingSchema.EVIDENCE_DIR}manifest.json` && !listed.has(f))
+    .forEach((f) => p.push(`orphaned archive file: ${f}`));
+  approvals.forEach((a) => {
+    if (FIXTURE_NAME.test(String(a.approvedBy))) p.push(`${a.recordId}: approved by a fixture`);
+    (Array.isArray(a.evidence) ? a.evidence : []).forEach((e) => {
+      if (/^\s*none:/i.test(String(e.archive))) p.push(`${a.recordId}: archive "${e.archive}"`);
+      if (!manifest.some((m) => m.path === e.archive && m.sha256 === e.sha256)) p.push(`${a.recordId}: ${e.archive} is not in the manifest with that sha256`);
+    });
+  });
+  return p;
+}
+
+await test('the committed approvals: none yet; each would need a person, the record\'s current content and archived evidence with its hash; only the schema reads them, nothing writes them', () => {
+  const fs = require('fs');
+  const path = require('path');
   const root = path.join(__dirname, '..');
   const committed = JSON.parse(fs.readFileSync(path.join(root, 'api', '_sizing', 'approvals.json'), 'utf8'));
   assert.deepStrictEqual(committed.approvals, [], 'no record is approved yet: adding one is a deliberate, reviewed change to this line');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'api', '_sizing', 'evidence', 'manifest.json'), 'utf8')).artifacts;
+  assert.deepStrictEqual(manifest, [], 'nothing archived yet: each artifact is added by hand, beside its file');
+  assert.deepStrictEqual(evidenceIntegrity(root, manifest, committed.approvals), []);
   committed.approvals.forEach((a) => {
     const rec = sizing.byId(a.recordId);
     assert.ok(rec, a.recordId);
     assert.deepStrictEqual(sizingSchema.approvalProblems(rec, a), [], a.recordId);
-    a.evidence.forEach((e) => {
-      const file = path.join(root, e.archive);
-      assert.ok(file.startsWith(path.join(root, 'api', '_sizing', 'evidence') + path.sep), `${e.archive}: archived under api/_sizing/evidence`);
-      assert.strictEqual(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), e.sha256, `${e.archive}: its hash`);
-    });
   });
   const scan = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
     ? (['node_modules', 'fixtures'].includes(e.name) ? [] : scan(path.join(dir, e.name))) : [path.join(dir, e.name)]));
@@ -3237,6 +3275,161 @@ await test('the committed approvals: none yet; each would need a person, the rec
     .map((f) => path.relative(root, f).replace(/\\/g, '/'));
   assert.deepStrictEqual(mentions, ['api/_sizing/schema.js'], 'only the schema reads the approvals');
   assert.ok(!/writeFile|appendFile|createWriteStream/.test(fs.readFileSync(path.join(root, 'api', '_sizing', 'schema.js'), 'utf8')), 'and it writes nothing');
+});
+
+await test('the archive check refuses duplicate ids and paths, a missing file, a wrong hash, a file name whose sha prefix isn\'t its own, an orphaned file, fixture evidence or approvers, and a "none:" archive', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const crypto = require('crypto');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fynd-evidence-'));
+  try {
+    const dir = path.join(root, ...sizingSchema.EVIDENCE_DIR.split('/').filter(Boolean), 'uniqlo', 'E475378-000');
+    fs.mkdirSync(dir, { recursive: true });
+    const save = (name, bytes) => {
+      const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+      const file = name.replace('{sha}', sha.slice(0, 12));
+      fs.writeFileSync(path.join(dir, file), bytes);
+      return { sha, rel: `${sizingSchema.EVIDENCE_DIR}uniqlo/E475378-000/${file}` };
+    };
+    const artifact = (id, saved, extra) => Object.assign({
+      id, brand: 'UNIQLO', productCode: 'E475378-000',
+      sourceUrl: 'https://www.uniqlo.com/us/en/products/E475378-000/00', finalUrl: 'https://www.uniqlo.com/us/en/products/E475378-000/00?colorDisplayCode=55',
+      capturedAt: '2026-12-01', capturedBy: PERSON, type: 'rendered-html', path: saved.rel, sha256: saved.sha, page: 'product-page', tab: null, unit: null
+    }, extra || {});
+    const a = save('product-page.{sha}.html', 'the product page, as captured');
+    const good = artifact('uq-e475378-product-page', a);
+    assert.deepStrictEqual(evidenceIntegrity(root, [good], []), [], 'one file, listed once, its hash and name its own');
+    const has = (manifest, approvals, text) => assert.ok(evidenceIntegrity(root, manifest, approvals).some((x) => x.includes(text)), text);
+    has([good, Object.assign({}, good, { path: `${sizingSchema.EVIDENCE_DIR}uniqlo/other.${a.sha.slice(0, 12)}.html` })], [], 'duplicate manifest id');
+    has([good, Object.assign({}, good, { id: 'another' })], [], 'duplicate manifest path');
+    has([artifact('gone', { rel: `${sizingSchema.EVIDENCE_DIR}uniqlo/E475378-000/gone.${'b'.repeat(12)}.html`, sha: 'b'.repeat(64) })], [], 'no archived file');
+    has([Object.assign({}, good, { sha256: 'c'.repeat(64) })], [], 'sha256 is not the manifest\'s');
+    /* a file renamed onto another's hash prefix: listed with its true hash, its name says otherwise */
+    const b = save(`renamed.${'d'.repeat(12)}.html`, 'other bytes');
+    has([good, artifact('renamed', b)], [], 'the file name\'s sha256 prefix is not the file\'s own');
+    fs.unlinkSync(path.join(root, ...b.rel.split('/')));
+    save('stray.{sha}.png', 'a file nobody listed');
+    has([good], [], 'orphaned archive file');
+    has([good, artifact('fx', a, { id: 'fx', path: `${sizingSchema.EVIDENCE_DIR}fixture/x.${a.sha.slice(0, 12)}.html` })], [], 'fixture evidence in the committed manifest');
+    has([artifact('by-fixture', a, { capturedBy: FIXTURE_APPROVER })], [], 'captured by a fixture');
+    const approval = (extra) => Object.assign({ recordId: UQ_HOODIE, approvedBy: PERSON, evidence: [{ url: good.sourceUrl, archive: good.path, sha256: good.sha256 }] }, extra);
+    has([good], [approval({ approvedBy: FIXTURE_APPROVER })], 'approved by a fixture');
+    has([good], [approval({ approvedBy: 'Test reviewer' })], 'approved by a fixture');
+    has([good], [approval({ evidence: [{ url: good.sourceUrl, archive: 'none: in-memory test fixture', sha256: '0'.repeat(64) }] })], 'archive "none:');
+    has([good], [approval({ evidence: [{ url: good.sourceUrl, archive: good.path, sha256: 'e'.repeat(64) }] })], 'is not in the manifest with that sha256');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test('an approval rests on manifest entries: each archive listed, with the same hash, for the source it cites, of this brand and product, and the entry itself complete', () => {
+  const r = checkedCandidate();
+  const base = approvalFor(r);
+  withApprovals([base], () => assert.deepStrictEqual(sizingSchema.approvalProblems(r, base), [], 'the fixture approval stands'));
+  const first = base.evidence[0];
+  const art = base.manifest.find((m) => m.path === first.archive);
+  /* the approval's evidence, against one changed manifest entry */
+  const withEntry = (change, text) => {
+    const entry = approvalFor(r);
+    const changed = entry.manifest.map((m) => (m.path === first.archive ? Object.assign({}, m, change) : m));
+    Object.defineProperty(entry, 'manifest', { value: changed, enumerable: false });
+    withApprovals([entry], () => {
+      assert.ok(sizingSchema.approvalProblems(r, entry).some((x) => x.includes(text)), `${text}: ${JSON.stringify(sizingSchema.approvalProblems(r, entry))}`);
+      assert.ok(!sizingSchema.isVerified(r), text);
+    });
+  };
+  withEntry({ path: `${sizingSchema.EVIDENCE_DIR}elsewhere.${art.sha256.slice(0, 12)}.html` }, 'is not in the evidence manifest');
+  withEntry({ sha256: 'f'.repeat(64), path: art.path.replace(art.sha256.slice(0, 12), 'f'.repeat(12)) }, 'is not in the evidence manifest');
+  withEntry({ sourceUrl: 'https://www.zara.com/us/en/other-p00000000.html' }, 'the manifest archives');
+  withEntry({ brand: 'Nike' }, 'archived for Nike');
+  withEntry({ productCode: '00000000' }, 'archived for product 00000000');
+  withEntry({ capturedBy: 'claude-code-source-audit' }, 'captured by an automated check');
+  withEntry({ finalUrl: 'https://example.com/copy' }, 'final URL not on the brand');
+  withEntry({ type: 'photo' }, 'type is not one of');
+  withEntry({ capturedAt: 'today' }, 'no capture date');
+  /* the same path, a different hash in the approval than in the manifest */
+  const swapped = approvalFor(r);
+  swapped.evidence = swapped.evidence.map((e, i) => (i === 0 ? Object.assign({}, e, { sha256: 'f'.repeat(64) }) : e));
+  Object.defineProperty(swapped, 'manifest', { value: approvalFor(r).manifest, enumerable: false });
+  withApprovals([swapped], () => assert.ok(sizingSchema.approvalProblems(r, swapped).some((x) => x.includes('its sha256 is not the manifest\'s'))));
+  /* a file name not carrying its own hash: refused on the entry itself */
+  assert.ok(sizingSchema.manifestEntryProblems(Object.assign({}, art, { path: `${sizingSchema.EVIDENCE_DIR}zara/page.html` })).includes('file name does not carry its sha256\'s first 12 digits'));
+  assert.ok(sizingSchema.manifestEntryProblems(Object.assign({}, art, { path: 'api/_sizing/../secrets.html' })).some((x) => x.startsWith('path not under')));
+  assert.ok(sizingSchema.manifestEntryProblems(Object.assign({}, art, { productCode: null })).includes('only a brand-wide method guide may name no product'));
+});
+
+await test('an approval records its review: the product\'s identity, its exact size labels, every cell, each heading and how its method is known, the construction, and no open conflict', () => {
+  /* UNIQLO's hoodie: an approved copy with fixture set-in sleeves, so every rule below has something to check */
+  const r = checkedCandidate((x) => { x.construction = Object.assign({}, SET_IN); }, UQ_HOODIE);
+  const refused = (edit, text) => {
+    const entry = approvalFor(r);
+    edit(entry.review, entry);
+    withApprovals([entry], () => {
+      const got = sizingSchema.approvalProblems(r, entry);
+      assert.ok(got.some((x) => x.includes(text)), `${text}: ${JSON.stringify(got)}`);
+      assert.ok(!sizingSchema.isVerified(r), text);
+      assert.deepStrictEqual(eligibleDims(r), [], text);
+    });
+  };
+  withApprovals([approvalFor(r)], () => assert.ok(sizingSchema.isVerified(r), 'the fixture review stands'));
+  refused((rv, e) => { delete e.review; }, 'no review recorded');
+  /* identity: the record's product, its page title, its own archived product page */
+  refused((rv) => { rv.identity.productCode = 'E475377-000'; }, 'identity: product code E475377-000 is not the record\'s E475378-000');
+  refused((rv) => { rv.identity.title = 'Men\'s Sweatshirt | UNIQLO US'; }, 'identity: the page title is not the record\'s');
+  refused((rv) => { rv.identity.productId = ''; }, 'identity: no product ID');
+  refused((rv, e) => { rv.identity.artifact = e.manifest.find((m) => m.page === 'method-guide').id; }, 'is not archived for this product');
+  refused((rv, e) => { rv.identity.artifact = e.manifest.find((m) => m.page === 'size-guide').id; }, 'is not a product page');
+  refused((rv) => { rv.identity.artifact = 'never-archived'; }, 'identity: no archived artifact named');
+  /* an artifact archived but not among this approval's evidence */
+  refused((rv, e) => { e.evidence = e.evidence.filter((x) => x.archive !== e.manifest.find((m) => m.id === rv.identity.artifact).path); }, 'is not among this approval\'s evidence');
+  /* size labels and cells */
+  refused((rv) => { rv.sizes = rv.sizes.slice(1); }, 'sizes: the labels reviewed are not exactly the record\'s');
+  refused((rv) => { rv.sizes = rv.sizes.slice().reverse(); }, 'sizes: the labels reviewed are not exactly the record\'s');
+  refused((rv) => { rv.cells.inches -= 1; }, 'cells: 39 of 40 checked');
+  refused((rv) => { delete rv.cells.centimetres; }, 'cells: say how many were checked in inches and in centimetres');
+  /* methods: an inferred chest, a stated method with no quote or no product artifact, a heading not the chart's */
+  refused((rv) => { rv.methods.garment.chestWidth.basis = 'inferred'; }, 'garment.chestWidth: method inferred, not stated by the source');
+  refused((rv) => { rv.methods.garment.chestWidth.quote = ''; }, 'garment.chestWidth: a stated method without the source\'s words');
+  refused((rv, e) => { rv.methods.garment.chestWidth.artifact = e.manifest.find((m) => m.page === 'method-guide').id; }, 'garment.chestWidth: artifact');
+  refused((rv) => { rv.methods.garment.shoulderWidth.heading = 'Shoulder width'; }, 'heading "Shoulder width" is not the record\'s "Shoulder width (seam to seam)"');
+  refused((rv) => { delete rv.methods.garment.sleeveLength; }, 'garment.sleeveLength: not reviewed');
+  refused((rv) => { rv.methods.garment.inseam = { heading: 'Inseam', basis: 'stated' }; }, 'garment.inseam: reviewed, but not in the record');
+  refused((rv) => { rv.methods.garment.chestWidth.basis = 'guessed'; }, 'basis is not stated, not-stated or inferred');
+  /* not-stated: only for a record that says not-stated, and still with the chart's exact heading */
+  refused((rv) => { rv.methods.garment.chestWidth = { heading: 'Chest', basis: 'not-stated', artifact: rv.methods.garment.chestWidth.artifact }; }, 'garment.chestWidth: reviewed as not stated, but the record names flat-width-armpit-to-armpit');
+  const unstated = checkedCandidate((x) => { x.construction = Object.assign({}, SET_IN); x.charts.garment.dimensions.chestWidth.method = 'not-stated'; delete x.charts.garment.dimensions.chestWidth.derivedCircumference; }, UQ_HOODIE);
+  const honest = approvalFor(unstated);
+  assert.strictEqual(honest.review.methods.garment.chestWidth.basis, 'not-stated');
+  withApprovals([honest], () => {
+    assert.deepStrictEqual(sizingSchema.approvalProblems(unstated, honest), [], 'a chest honestly recorded as not stated can be approved');
+    assert.deepStrictEqual(reasonCodes(unstated, 'chestWidth'), ['method-not-stated'], '…and is still never compared');
+    tooFewGate(engine.compare(hoodieRef({ measurements: REF_CM }), unstated), ['shoulderWidth']);
+  });
+  const misread = approvalFor(unstated);
+  misread.review.methods.garment.chestWidth.heading = 'Chest width (flat)';
+  withApprovals([misread], () => assert.ok(sizingSchema.approvalProblems(unstated, misread).some((x) => x.includes('heading "Chest width (flat)" is not the record\'s "Chest"'))));
+  const claimed = approvalFor(unstated);
+  claimed.review.methods.garment.chestWidth = { heading: 'Chest', basis: 'stated', quote: 'Chest', artifact: claimed.review.identity.artifact };
+  withApprovals([claimed], () => assert.ok(sizingSchema.approvalProblems(unstated, claimed).includes('garment.chestWidth: reviewed as stated, but the record says not-stated')));
+  /* construction: a sleeve the record names needs the source's words for it */
+  refused((rv) => { rv.construction.basis = 'not-stated'; }, 'construction: the record names set-in sleeves, unsupported by the source');
+  refused((rv) => { rv.construction.basis = 'inferred'; }, 'construction: inferred, not stated by the source');
+  refused((rv) => { rv.construction.quote = ' '; }, 'construction: stated without the source\'s words');
+  refused((rv) => { rv.construction.sleeve = 'raglan'; }, 'construction: reviewed as raglan, but the record names set-in');
+  refused((rv) => { delete rv.construction; }, 'construction: not reviewed');
+  const noSleeve = checkedCandidate((x) => { delete x.construction; }, UQ_HOODIE);
+  const overclaimed = approvalFor(noSleeve);
+  overclaimed.review.construction = { sleeve: 'set-in', basis: 'stated', quote: 'x', artifact: overclaimed.review.identity.artifact };
+  withApprovals([overclaimed], () => assert.ok(sizingSchema.approvalProblems(noSleeve, overclaimed).includes('construction: reviewed as stated, but the record names none')));
+  /* unknown construction, reviewed as such: approvable, and its seam measurements stay out as before */
+  withApprovals([approvalFor(noSleeve)], () => {
+    assert.ok(sizingSchema.isVerified(noSleeve));
+    assert.deepStrictEqual(reasonCodes(noSleeve, 'shoulderWidth'), ['construction']);
+  });
+  /* conflicts */
+  refused((rv) => { rv.conflicts = ['E471808: the record says broadest part; the chart says seam to seam']; }, 'conflicts: 1 unresolved');
+  refused((rv) => { delete rv.conflicts; }, 'conflicts: not recorded');
 });
 
 await test('an approved, fully evidenced finished-garment record qualifies, measurement by measurement, and is compared garment to garment', () => {

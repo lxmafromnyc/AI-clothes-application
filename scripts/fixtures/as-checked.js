@@ -31,29 +31,96 @@
    callback's duration. Nothing is written to a file; test-sizing proves
    the shared list and every production record are unchanged throughout.
 
-   The approval's approver names a fixture, and its evidence points at no
-   archive: it exists only so a test can reach the logic past the gate.
-   test-sizing proves the committed approvals list holds no such entry.
+   The approval's approver names a fixture, its "archives" are manifest
+   entries made up in memory (fixtureEvidence: paths under
+   api/_sizing/evidence/fixture/, no file behind any of them), and its
+   review is synthetic: every method marked stated with the record's own
+   quoted words. None of it is evidence about any product; it exists only
+   so a test can reach the logic past the gate. test-sizing proves the
+   committed approvals list and the committed manifest hold no such entry.
    ========================================================= */
 
 'use strict';
 
+const crypto = require('crypto');
 const sizing = require('../../api/_sizing/records');
 const schema = require('../../api/_sizing/schema');
 
 const UQ_PAIR = ['uniqlo-e475378-sweat-pullover-hoodie-us', 'uniqlo-e475377-sweatshirt-us'];
 const FIXTURE_APPROVER = 'Fixture reviewer (in-memory, test only)';
+const FIXTURE_DIR = `${schema.EVIDENCE_DIR}fixture/`;
+
+/* Synthetic, in-memory evidence for a record: a manifest entry for its
+   product page and one for each URL it cites, the approval's evidence
+   pointing at them, and a review that names them. Never written to disk. */
+function fixtureEvidence(record, approvedBy) {
+  const code = record.product.code;
+  const artifacts = [];
+  const add = (url, page, productCode) => {
+    const sha = crypto.createHash('sha256').update(`fixture|${record.id}|${artifacts.length}|${url}`).digest('hex');
+    const a = {
+      id: `fixture-${record.id}-${artifacts.length}`, brand: record.brand, productCode, sourceUrl: url, finalUrl: url,
+      capturedAt: '2026-11-26', capturedBy: approvedBy || FIXTURE_APPROVER, type: 'rendered-html',
+      path: `${FIXTURE_DIR}${record.id}/${artifacts.length}.${sha.slice(0, 12)}.html`, sha256: sha,
+      page, tab: page === 'size-guide' ? 'product' : null, unit: page === 'size-guide' ? record.units : null
+    };
+    artifacts.push(a);
+    return a;
+  };
+  const productPage = add(record.product.url, 'product-page', code);
+  const byUrl = {};
+  /* a chart's source is this product's page; a method source on another page is the brand's guide */
+  const charts = Object.values(record.charts || {});
+  charts.forEach((c) => { if (c.source && !byUrl[c.source]) byUrl[c.source] = add(c.source, 'size-guide', code); });
+  schema.citedUrls(record).forEach((url) => { if (!byUrl[url]) byUrl[url] = add(url, 'method-guide', null); });
+  const methods = {};
+  Object.entries(record.charts || {}).forEach(([kind, chart]) => {
+    methods[kind] = {};
+    const shown = byUrl[chart.source] || productPage;
+    Object.entries(chart.dimensions || {}).forEach(([dim, spec]) => {
+      /* the record's own label; a made-up test record without one gets a heading named as fixture data */
+      const heading = spec.label || `FIXTURE heading: ${dim}`;
+      methods[kind][dim] = spec.method === 'not-stated'
+        ? { heading, basis: 'not-stated', artifact: shown.id }
+        : { heading, basis: 'stated', quote: `FIXTURE: ${spec.methodSource ? spec.methodSource.says : ''}`, artifact: shown.id };
+    });
+  });
+  const sleeve = record.construction && schema.SLEEVE_TYPES.includes(record.construction.sleeve) ? record.construction.sleeve : null;
+  const stored = charts.reduce((n, c) => n + Object.values(c.sizes || {}).reduce((k, row) => k + Object.keys(row || {}).length, 0), 0);
+  const review = {
+    identity: { productCode: code, productId: 'FIXTURE', title: record.product.pageTitle || record.product.name, artifact: productPage.id },
+    sizes: record.sizes.slice(),
+    cells: record.units === 'cm' ? { inches: 0, centimetres: stored } : { inches: stored, centimetres: 0 },
+    methods,
+    construction: sleeve ? { sleeve, basis: 'stated', quote: `FIXTURE: ${record.construction.source}`, artifact: productPage.id } : { sleeve: null, basis: 'not-stated' },
+    conflicts: []
+  };
+  const evidence = artifacts.map((a) => ({ url: a.sourceUrl, archive: a.path, sha256: a.sha256 }));
+  return { artifacts, evidence, review };
+}
+
+/* An approval entry for a record, with its synthetic evidence; `manifest` (not enumerable) holds the
+   artifacts to put in the schema's manifest, in memory, while the entry stands */
+function fixtureApproval(record, approvedBy) {
+  const { artifacts, evidence, review } = fixtureEvidence(record, approvedBy);
+  const entry = { recordId: record.id, contentHash: schema.contentHash(record), approvedBy: approvedBy || FIXTURE_APPROVER, approvedAt: '2026-11-26', evidence, review };
+  Object.defineProperty(entry, 'manifest', { value: artifacts, enumerable: false, writable: true, configurable: true });
+  return entry;
+}
+
+/* puts entries (and their in-memory artifacts) in the schema's lists; returns a function that takes them out again */
+function standInMemory(entries) {
+  const artifacts = entries.flatMap((e) => e.manifest || []);
+  artifacts.forEach((a) => schema.MANIFEST.push(a));
+  entries.forEach((e) => schema.APPROVALS.push(e));
+  return () => {
+    entries.forEach((e) => { const i = schema.APPROVALS.indexOf(e); if (i >= 0) schema.APPROVALS.splice(i, 1); });
+    artifacts.forEach((a) => { const i = schema.MANIFEST.indexOf(a); if (i >= 0) schema.MANIFEST.splice(i, 1); });
+  };
+}
 
 function approveInMemory(record) {
-  const entry = {
-    recordId: record.id,
-    contentHash: schema.contentHash(record),
-    approvedBy: FIXTURE_APPROVER,
-    approvedAt: '2026-11-26',
-    evidence: schema.citedUrls(record).map((url) => ({ url, archive: 'none: in-memory test fixture', sha256: '0'.repeat(64) }))
-  };
-  schema.APPROVALS.push(entry);
-  return () => { const i = schema.APPROVALS.indexOf(entry); if (i >= 0) schema.APPROVALS.splice(i, 1); };
+  return standInMemory([fixtureApproval(record)]);
 }
 
 /* How a test states a garment's sleeves, when its subject needs seam measurements compared: test
@@ -88,4 +155,4 @@ function asChecked(ids, fn, opts) {
   return out;
 }
 
-module.exports = { asChecked, approvedCopy, approveInMemory, UQ_PAIR, FIXTURE_APPROVER, FIXTURE_CONSTRUCTION };
+module.exports = { asChecked, approvedCopy, approveInMemory, fixtureApproval, fixtureEvidence, standInMemory, UQ_PAIR, FIXTURE_APPROVER, FIXTURE_CONSTRUCTION, FIXTURE_DIR };

@@ -41,8 +41,11 @@
    it names who checked it and when, no review is pending, AND a human
    approval in ./approvals.json names it (approvalOf, below): approved
    by a named person — never an automated audit, script or test —
-   bound to the record's current content by its hash, and listing
-   archived evidence for every source the record cites. A field on the
+   bound to the record's current content by its hash, listing archived
+   evidence for every source the record cites (each archive an entry in
+   ./evidence/manifest.json), and recording the review behind it
+   (reviewProblems: identity, sizes, every cell, each method as stated
+   by the product's own page, construction, no open conflict). A field on the
    record itself ("approvedBy" or any other) is never an approval. Only
    a check against the record's sources, approved by the people who own
    this data, sets either; the code never does.
@@ -95,6 +98,9 @@ const crypto = require('crypto');
 const methods = require('./methods');
 /* the human approvals (see the header); an array the code only reads */
 const APPROVALS = require('./approvals.json').approvals;
+/* the archived copies that evidence points at (./evidence/manifest.json): the
+   list only — the archived files themselves are never loaded here */
+const MANIFEST = require('./evidence/manifest.json').artifacts;
 
 const SIZING_VERSION = 2;
 
@@ -421,7 +427,164 @@ function approvalProblems(record, entry) {
   const missing = citedUrls(record).filter((u) => !covered.has(u));
   if (!evidence.length) problems.push('no archived evidence');
   else if (missing.length) problems.push(`no archived evidence for ${missing.join(', ')}`);
+  /* each archive is one the manifest lists, for exactly this source, hash and brand */
+  valid.forEach((e) => {
+    const m = MANIFEST.find((a) => isPlainObject(a) && a.path === e.archive);
+    if (!m) { problems.push(`evidence ${e.archive} is not in the evidence manifest`); return; }
+    if (m.sha256 !== e.sha256) problems.push(`evidence ${e.archive}: its sha256 is not the manifest's`);
+    if (m.sourceUrl !== e.url) problems.push(`evidence ${e.archive}: the manifest archives ${m.sourceUrl}, not ${e.url}`);
+    if (m.brand !== record.brand) problems.push(`evidence ${e.archive}: archived for ${m.brand}, not ${record.brand}`);
+    if (m.productCode !== null && record.product && m.productCode !== record.product.code) problems.push(`evidence ${e.archive}: archived for product ${m.productCode}, not ${record.product.code}`);
+    manifestEntryProblems(m).forEach((p) => problems.push(`evidence ${e.archive}: ${p}`));
+  });
+  reviewProblems(record, entry, valid).forEach((p) => problems.push(p));
   return problems;
+}
+
+/* ---------------------------------------------------------
+   The evidence manifest (./evidence/manifest.json)
+   ---------------------------------------------------------
+   One entry per archived file. The file's own name carries the first 12
+   hex digits of its sha256, so a file whose bytes change no longer matches
+   its name or its entry; a new capture should be a new file (rewriting an
+   entry with its file is left to review of the change). A matching hash proves the file is
+   the one reviewed — never that the page it shows is authentic. */
+const ARTIFACT_TYPES = ['screenshot-png', 'screenshot-jpeg', 'rendered-html', 'pdf', 'mhtml'];
+const PAGE_TYPES = ['product-page', 'size-guide', 'method-guide'];
+const CHART_TABS = ['product', 'body', null];
+const ARTIFACT_UNITS = ['in', 'cm', null];
+const EVIDENCE_DIR = 'api/_sizing/evidence/';
+
+/* Every problem with one manifest entry ([] when it is complete). */
+function manifestEntryProblems(m) {
+  if (!isPlainObject(m)) return ['not a manifest entry'];
+  const p = [];
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  if (!text(m.id)) p.push('no id');
+  if (!OFFICIAL_HOSTS[m.brand]) p.push('no known brand');
+  if (m.productCode !== null && !text(m.productCode)) p.push('no product code');
+  if (m.productCode === null && m.page !== 'method-guide') p.push('only a brand-wide method guide may name no product');
+  if (!officialUrl(m.brand, m.sourceUrl)) p.push('source URL not on the brand\'s own site');
+  if (!officialUrl(m.brand, m.finalUrl)) p.push('final URL not on the brand\'s own site');
+  if (!isDate(m.capturedAt)) p.push('no capture date');
+  if (!text(m.capturedBy)) p.push('names no one who captured it');
+  else if (AUTOMATED_APPROVER.test(m.capturedBy)) p.push('captured by an automated check, not a person');
+  if (!ARTIFACT_TYPES.includes(m.type)) p.push(`type is not one of ${ARTIFACT_TYPES.join(', ')}`);
+  if (!SHA256.test(String(m.sha256))) p.push('no full sha256');
+  if (!text(m.path) || !m.path.startsWith(EVIDENCE_DIR) || m.path.split('/').includes('..') || m.path.includes('\\')) p.push(`path not under ${EVIDENCE_DIR}`);
+  else if (SHA256.test(String(m.sha256)) && !m.path.split('/').pop().includes(`.${m.sha256.slice(0, 12)}.`)) p.push('file name does not carry its sha256\'s first 12 digits');
+  if (!PAGE_TYPES.includes(m.page)) p.push(`page is not one of ${PAGE_TYPES.join(', ')}`);
+  if (!CHART_TABS.includes(m.tab)) p.push('tab is not product, body or null');
+  if (!ARTIFACT_UNITS.includes(m.unit)) p.push('unit is not in, cm or null');
+  return p;
+}
+
+/* ---------------------------------------------------------
+   The review an approval records (entry.review)
+   ---------------------------------------------------------
+   What the person checked, against which archived artifact (by manifest
+   id; each one also among the approval's own evidence):
+     identity      { productCode, productId, title, artifact }: the
+                   product page archived for this very product
+     sizes         the size labels, exactly the record's, in its order
+     cells         { inches, centimetres }: cells checked in each unit;
+                   the record's own unit covers every cell it stores
+     methods       { <chart>: { <dimension>: { heading, basis, quote,
+                   artifact } } } for every dimension of every chart:
+                   heading exactly as the chart prints it (the record's
+                   label); basis "stated" (the product's own page or
+                   chart says how, quoted), "not-stated" (it doesn't, and
+                   the record says not-stated) or "inferred" (refused)
+     construction  { sleeve, basis, quote, artifact }: "stated" whenever
+                   the record names a sleeve construction, which seam
+                   measurements rely on; otherwise "not-stated", and
+                   those measurements stay out (garmentEligibility)
+     conflicts     what the source and the record disagree on: empty
+   A generic measuring guide is never "stated" for a product: a stated
+   basis cites an artifact archived for this product. */
+const METHOD_BASES = ['stated', 'not-stated', 'inferred'];
+
+function reviewProblems(record, entry, evidence) {
+  const rv = entry.review;
+  if (!isPlainObject(rv)) return ['no review recorded'];
+  const p = [];
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  const code = record.product && record.product.code;
+  /* an artifact the approval itself archives: by manifest id, with the same path and hash */
+  const artifact = (id, what) => {
+    const m = text(id) ? MANIFEST.find((a) => isPlainObject(a) && a.id === id) : null;
+    if (!m) { p.push(`${what}: no archived artifact named`); return null; }
+    if (!evidence.some((e) => e.archive === m.path && e.sha256 === m.sha256)) { p.push(`${what}: artifact ${id} is not among this approval's evidence`); return null; }
+    return m;
+  };
+  const ownArtifact = (id, what) => {
+    const m = artifact(id, what);
+    if (m && (m.brand !== record.brand || m.productCode !== code)) { p.push(`${what}: artifact ${id} is not archived for this product`); return null; }
+    return m;
+  };
+
+  /* identity */
+  const id = isPlainObject(rv.identity) ? rv.identity : {};
+  if (id.productCode !== code) p.push(`identity: product code ${id.productCode} is not the record's ${code}`);
+  if (!text(id.productId)) p.push('identity: no product ID');
+  if (!text(id.title)) p.push('identity: no page title');
+  else if (record.product && record.product.pageTitle !== undefined && id.title !== record.product.pageTitle) p.push('identity: the page title is not the record\'s');
+  const page = ownArtifact(id.artifact, 'identity');
+  if (page && page.page !== 'product-page') p.push(`identity: artifact ${id.artifact} is not a product page`);
+
+  /* size labels */
+  if (!Array.isArray(rv.sizes) || JSON.stringify(rv.sizes) !== JSON.stringify(record.sizes)) p.push('sizes: the labels reviewed are not exactly the record\'s');
+
+  /* every stored cell, in the record's own unit; the other unit counted too */
+  const stored = Object.values(record.charts || {}).reduce((n, c) => n + Object.values((c && c.sizes) || {}).reduce((k, row) => k + Object.keys(row || {}).length, 0), 0);
+  const cells = isPlainObject(rv.cells) ? rv.cells : {};
+  const count = (v) => Number.isInteger(v) && v >= 0;
+  if (!count(cells.inches) || !count(cells.centimetres)) p.push('cells: say how many were checked in inches and in centimetres');
+  else if (cells[record.units === 'cm' ? 'centimetres' : 'inches'] !== stored) p.push(`cells: ${cells[record.units === 'cm' ? 'centimetres' : 'inches']} of ${stored} checked in the record's own unit`);
+
+  /* every dimension of every chart, its heading and how its method is known */
+  const reviewed = isPlainObject(rv.methods) ? rv.methods : {};
+  Object.entries(record.charts || {}).forEach(([kind, chart]) => {
+    const dims = (isPlainObject(chart) && chart.dimensions) || {};
+    const got = isPlainObject(reviewed[kind]) ? reviewed[kind] : {};
+    Object.keys(got).filter((d) => !dims[d]).forEach((d) => p.push(`${kind}.${d}: reviewed, but not in the record`));
+    Object.entries(dims).forEach(([dim, spec]) => {
+      const at = `${kind}.${dim}`;
+      const r = got[dim];
+      if (!isPlainObject(r)) { p.push(`${at}: not reviewed`); return; }
+      if (!text(r.heading)) p.push(`${at}: no chart heading`);
+      else if (spec.label !== undefined && r.heading !== spec.label) p.push(`${at}: heading "${r.heading}" is not the record's "${spec.label}"`);
+      if (!METHOD_BASES.includes(r.basis)) { p.push(`${at}: basis is not stated, not-stated or inferred`); return; }
+      if (r.basis === 'inferred') { p.push(`${at}: method inferred, not stated by the source`); return; }
+      if (r.basis === 'stated') {
+        if (spec.method === methods.NOT_STATED) p.push(`${at}: reviewed as stated, but the record says not-stated`);
+        if (!text(r.quote)) p.push(`${at}: a stated method without the source's words`);
+        ownArtifact(r.artifact, at);
+        return;
+      }
+      /* not-stated: the record must say so, and the heading is still read off this product's own chart */
+      if (spec.method !== methods.NOT_STATED) p.push(`${at}: reviewed as not stated, but the record names ${spec.method}`);
+      ownArtifact(r.artifact, at);
+    });
+  });
+
+  /* construction: what seam measurements rely on */
+  const c = isPlainObject(rv.construction) ? rv.construction : null;
+  const sleeve = isPlainObject(record.construction) && SLEEVE_TYPES.includes(record.construction.sleeve) ? record.construction.sleeve : null;
+  if (!c || !METHOD_BASES.includes(c.basis)) p.push('construction: not reviewed');
+  else if (c.basis === 'inferred') p.push('construction: inferred, not stated by the source');
+  else if (sleeve) {
+    if (c.basis !== 'stated') p.push(`construction: the record names ${sleeve} sleeves, unsupported by the source`);
+    else {
+      if (c.sleeve !== sleeve) p.push(`construction: reviewed as ${c.sleeve}, but the record names ${sleeve}`);
+      if (!text(c.quote)) p.push('construction: stated without the source\'s words');
+      ownArtifact(c.artifact, 'construction');
+    }
+  } else if (c.basis === 'stated') p.push('construction: reviewed as stated, but the record names none');
+
+  if (!Array.isArray(rv.conflicts)) p.push('conflicts: not recorded');
+  else if (rv.conflicts.length) p.push(`conflicts: ${rv.conflicts.length} unresolved`);
+  return p;
 }
 
 /* The human approval that stands for this record, or null. */
@@ -526,6 +689,11 @@ module.exports = {
   approvalProblems,
   citedUrls,
   APPROVALS,
+  MANIFEST,
+  manifestEntryProblems,
+  ARTIFACT_TYPES,
+  PAGE_TYPES,
+  EVIDENCE_DIR,
   AUTOMATED_APPROVER,
   SEAM_METHODS,
   isSeamMethod,
