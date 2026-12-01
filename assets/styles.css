@@ -2059,7 +2059,9 @@ strong { font-weight: 600; }
 .ff .ffi-head .ffi-id { display: flex; align-items: flex-start; gap: 12px; flex: 1; min-width: 0; }
 .ff .ffi-media { flex: none; width: 64px; aspect-ratio: 3 / 4; border-radius: var(--r-sm); overflow: hidden; background: var(--color-surface-2); display: grid; place-items: center; }
 .ff .ffi-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.ff .ffi-media-type { padding: 0 4px; font-size: 11.5px; font-weight: 600; text-align: center; color: var(--color-text-2); }
+.ff .ffi-media.is-empty { align-content: center; gap: 2px; }
+.ff .ffi-silhouette { width: 30px; height: 30px; fill: var(--color-surface-3); stroke: var(--color-text-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.ff .ffi-media-type { padding: 0 4px; font-size: 11px; font-weight: 600; text-align: center; color: var(--color-text-2); }
 .ff .ffi-id-text { display: grid; gap: 2px; min-width: 0; }
 .ff .ffi-id-text p { margin: 0; }
 .ff .ffi-brand { font-size: 13px; font-weight: 600; color: var(--color-text-2); }
@@ -2072,6 +2074,7 @@ strong { font-weight: 600; }
 .ff .ffi-card-reason, .ff .ffi-card-hint { margin: 0; }
 .ff .ffi-card-hint { font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ff .ffi-card-actions .btn[hidden] { display: none; }
 .ff .ffi-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-details > summary, .ff .ffr-more > summary, .ff .ff-manual > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-values { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; background: var(--color-bg); }

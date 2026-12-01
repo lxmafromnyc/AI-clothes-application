@@ -349,11 +349,13 @@
         ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
       },
       onPick: (f) => {
-        pickedName = [f.brand && f.brand.name, f.product.name].filter(Boolean).join(' ');
+        /* the brand once: "Nike Club" is Nike's own name for it, never "Nike Nike Club" */
+        const brandName = f.brand && f.brand.name;
+        pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
         qInput.value = pickedName;
         /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
         if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
-          global.FindFitItem.hint({ url: f.product.url, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.name, brand: f.brand && f.brand.name });
+          global.FindFitItem.hint({ url: f.product.url, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
         }
         choose(f.product.url);
       }

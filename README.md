@@ -2973,15 +2973,30 @@ badge is never used as data. What the catalogue holds of the picked product
 (`FindFitItem.hint`) and shown only for that same link.
 
 *The item's card* (`assets/find-fit-item.js` `identityOf`) shows only what is
-known: the catalogue's own photo, or the garment's kind when there is none (a
-pasted link, a sizing record, a photo that fails to load); the product's full
-name (or "Product name not found"), its brand, the retailer where it differs,
-its kind, its style code, a colour where the answer gives one (none does today),
-and **View on store** with the product's own address. A provenance label says
+known: the catalogue's own photo, or a garment outline (an inline SVG, with the
+garment's kind when known) when there is none (a pasted link, a sizing record,
+a photo that fails to load); the product's full name as its source gives it:
+the lookup's own name, else the product page's title the picked record holds
+(`title` in `GET ?records=1`, its `pageTitle` without the shop's name after
+it), else the list's name (or "Product name not found"). Its brand is shown
+unless the name already starts with it: FN3859 reads "Nike Club Men's Pullover
+Fleece Hoodie", never "Nike Nike Club". Then the retailer
+where it differs, its kind, its style code, a colour where the answer gives one
+(none does today), and **View on store**. A provenance label says
 where it came from: **Fynd record — approved** (an approved record),
 **Fynd record — not yet approved**, **From Fynd's list — not verified** (a list
 pick the lookup couldn't tie to a record) or **From the link you gave — not
 verified**. Fynd fetches no photos of its own: a pasted link never has one.
+
+*Store links* (`productPageOf`): **View on store** and **Open product page** are
+never offered for a shop's home page (no path, or only a market such as
+`/us/en/`). Nothing is substituted: with no product page, hand entry is the way
+on. A product page needn't carry its code. FN3859's stored link,
+`https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD`, opened
+Nike's page for it (style FN3859-503) in a manual check, and is offered as it
+is. Its missing code
+matters only for tying a link to its sizing record (`schema.codeIn`), which
+stays a comparison safeguard: it never decides whether a store page is shown.
 
 Not built yet: live retailer listings in the item search, and searching
 retailers that Fynd's list doesn't cover.
@@ -2993,7 +3008,7 @@ answers in one of these ways:
 |---|---|
 | **A checked record:** verified garment measurements | Nothing. Every size is compared at once (`?product=<id>&compare=1`). |
 | **A garment chart:** Fynd's own unchecked copy of the brand's page, or the page itself, with every column's measurement, method and unit known | One tick: "These match the size chart on the product page". The values are one click away. Every size is then compared in one request (`?compare=1&candidate=1` with `{ chart }`, the extension's batch endpoint), as the shopper's confirmed numbers, never verified. |
-| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says whether a chart was captured: "Size chart not yet captured for this item" (unreadable from the server, or the lookup failed), "Only a body-size chart was found for this item", or "Size chart found, but it can't be read reliably". Then one reason: the server's own (`REASONS` in `chart.js`, e.g. the retailer isn't cleared for reading, or the page is built by script), that the only chart measures the body, that the chart can't be read reliably (with each reason), or that the lookup failed. Then **Open product page** (a new tab, where the shopper clicks Fynd in Chrome) and **Enter measurements manually** (the existing hand entry). Above Compare, only a pointer to the card. |
+| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says whether a chart was captured: "Size chart not yet captured" (unreadable from the server, or the lookup failed), "Only a body-size chart was found for this item", or "Size chart found, but it can't be read reliably". Then one reason: the server's own (`REASONS` in `chart.js`, e.g. the retailer isn't cleared for reading, or the page is built by script), that the only chart measures the body, that the chart can't be read reliably (with each reason), or that the lookup failed. Then **Open product page** (a new tab, where the shopper clicks Fynd in Chrome; only for a link that names the product) and **Enter measurements manually**, the one way to the existing hand entry (its own toggle shows only once it is open). Above Compare, only a pointer to the card. |
 
 The kind of garment comes from Fynd's record or the product's name, is shown
 with **Change**, and is asked only when neither says. Units come with the chart. When both halves are ready,
