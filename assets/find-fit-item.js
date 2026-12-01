@@ -157,7 +157,10 @@
     const type = TYPES.includes(c.category) ? c.category : guessType(product.name);
     const base = { product, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
     if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null, reason: typeof c.reason === 'string' ? c.reason : null });
-    if (!garment) return Object.assign(base, { state: charts.some((x) => x.measures === 'not-stated') ? 'incomplete' : 'body-only', why: charts.some((x) => x.measures === 'not-stated') ? ['The page’s chart doesn’t say whether it measures the garment or the body.'] : [] });
+    if (!garment && charts.some((x) => x.measures === 'not-stated')) return Object.assign(base, { state: 'incomplete', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'] });
+    /* body-only: the lookup's own answer is kept as it came, to show (SizeChart.render) — never
+       read into garment measurements, never a source to compare (no `source`) */
+    if (!garment) return Object.assign(base, { state: 'body-only', why: [], bodyChart: c, chartOpen: false });
     /* the record path: checked measurements for this exact product */
     if (c.from === 'fynd-record' && c.comparable && c.productId) {
       return Object.assign(base, { state: 'automatic', source: { mode: 'record', productId: c.productId }, unit: garment.unit, summary: summarise(garment), retrievedAt: garment.retrievedAt || null });
@@ -332,6 +335,7 @@
     const reason = el('p', 'ffi-status ffi-card-reason', reasonOf());
     reason.dataset.state = state;
     card.append(title, reason);
+    if (state === 'body-only' && item.bodyChart) card.append(...bodyChartViewer());
     if (state === 'incomplete') {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
@@ -354,6 +358,34 @@
     card.append(actions);
     if (page) card.append(el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
     return card;
+  }
+
+  /* A body-only item's chart, shown on request: the lookup's own answer drawn by the size
+     chart's renderer (each table named "Body measurements", in its own units, its rows as
+     published). Open or closed stays with the item, so a redraw keeps it. Nothing is fetched. */
+  function bodyChartViewer() {
+    const open = Boolean(item.chartOpen);
+    const toggle = el('button', 'link-btn ffi-body-chart-toggle', open ? 'Hide size chart' : 'View size chart');
+    toggle.type = 'button';
+    toggle.id = 'ffi-body-chart-toggle';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-controls', 'ffi-body-chart');
+    const region = el('div', 'ffi-body-chart');
+    region.id = 'ffi-body-chart';
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-label', 'Body measurements');
+    region.hidden = !open;
+    if (open) {
+      region.append(el('p', 'ffi-body-chart-note', 'Body measurements: the body each size is designed for. They can’t be compared directly with a garment measured flat.'));
+      region.append(...global.SizeChart.render(item.bodyChart, item.product.url, { linked: true }));
+    }
+    toggle.addEventListener('click', () => {
+      item.chartOpen = !item.chartOpen;
+      draw();
+      const again = $('ffi-body-chart-toggle');
+      if (again) again.focus();
+    });
+    return [toggle, region];
   }
 
   /* found: the item compares from what was found, so the link box folds away */
