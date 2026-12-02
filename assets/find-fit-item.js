@@ -143,7 +143,8 @@
       retailer: words(c.retailer, 80),
       code: words(c.product && c.product.code, 40) || (h && h.code) || null,
       color: words(c.product && c.product.color, 40),
-      imageUrl: h ? h.imageUrl : null,
+      /* the photo of the record the lookup matched (the server's, https only), else the list's for this link */
+      imageUrl: webLink(c.imageUrl) || (h ? h.imageUrl : null),
       category: h ? h.category : null,
       /* where the item came from: a Fynd record (approved or not), Fynd's list, or a link */
       provenance: c.from === 'fynd-record' ? (c.verification === 'verified' ? 'approved-record' : 'record') : h ? 'list' : 'link'

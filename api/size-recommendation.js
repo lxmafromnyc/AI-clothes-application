@@ -25,7 +25,11 @@
    GET ?chart=<listing link>   -> { chart }           that product's sizing chart,
                                                        read from its brand's own page
                                                        (api/_sizing/chart.js); needs
-                                                       no account and reads no profile
+                                                       no account and reads no profile.
+                                                       chart.imageUrl, only when the lookup
+                                                       matched a record, or the link is exactly
+                                                       a record's stored product link: that
+                                                       record's photo (recordPhoto, below) or null
    POST ?metrics=1 { events }  -> { ok }             anonymous daily counters of how much
                                                        work a comparison took (api/_metrics.js)
    GET ?brands=1               -> { brands, planned } the brands Find Fit can browse
@@ -543,7 +547,17 @@ async function handler(req, res) {
     }
     await limits.note('sizing:chart', address);
     try {
-      const chart = await charts.chartFor(typeof early.chart === 'string' ? early.chart : '');
+      const asked = typeof early.chart === 'string' ? early.chart : '';
+      const chart = await charts.chartFor(asked);
+      /* The record this lookup itself matched (chart.js recordFor: its brand's site and its
+         whole code in the link) names its photo, or null. For the photo only, a link that is
+         exactly a record's stored product link (as the server cleans it: chart.checkUrl) is
+         that record too — FN3859's own link names no style code. It changes nothing else in
+         the answer: no product id, no measurements, no comparison. No match, no photo. */
+      const cleaned = charts.checkUrl(asked);
+      const byLink = cleaned && !cleaned.error ? sizing.all().filter((r) => r.product && r.product.url === cleaned.url) : [];
+      const matched = chart && typeof chart.productId === 'string' ? sizing.byId(chart.productId) : byLink.length === 1 ? byLink[0] : null;
+      if (matched) chart.imageUrl = recordPhoto(matched);
       return res.status(200).json({ chart });
     } catch (err) {
       console.error('Sizing chart failed', err && err.message);
