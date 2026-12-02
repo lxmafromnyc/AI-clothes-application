@@ -318,7 +318,7 @@
   const NO_PAGE = ['invalid-url', 'blocked-address', 'redirected-away', 'bad-redirect', 'not-html'];
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
-    if (state === 'body-only') return 'The only chart Fynd found for this product measures the body each size is made for, not the garment itself, so it can’t be compared with your garment.';
+    if (state === 'body-only') return 'This chart shows the body measurements each size is designed for, not the garment’s measurements, so it can’t be compared directly with a piece you own.';
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
     const first = Array.isArray(item.note) ? item.note.find((t) => typeof t === 'string') : typeof item.note === 'string' ? item.note : null;
@@ -329,7 +329,7 @@
     card.setAttribute('aria-labelledby', 'ffi-card-title');
     card.dataset.reason = state === 'unavailable' ? item.reason || 'unavailable' : state === 'error' ? 'lookup-failed' : state;
     /* not captured (unreadable from the server, or the lookup failed) is said apart from captured but not comparable */
-    const title = el('h3', 'ffi-card-title', state === 'body-only' ? 'Only a body-size chart was found for this item'
+    const title = el('h3', 'ffi-card-title', state === 'body-only' ? 'Body measurements only'
       : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
         : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
@@ -366,7 +366,7 @@
      published). Open or closed stays with the item, so a redraw keeps it. Nothing is fetched. */
   function bodyChartViewer() {
     const open = Boolean(item.chartOpen);
-    const toggle = el('button', 'link-btn ffi-body-chart-toggle', open ? 'Hide size chart' : 'View size chart');
+    const toggle = el('button', 'btn btn-secondary ffi-body-chart-toggle', open ? 'Hide size chart' : 'View size chart');
     toggle.type = 'button';
     toggle.id = 'ffi-body-chart-toggle';
     toggle.setAttribute('aria-expanded', String(open));
@@ -376,10 +376,8 @@
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', 'Body measurements');
     region.hidden = !open;
-    if (open) {
-      region.append(el('p', 'ffi-body-chart-note', 'Body measurements: the body each size is designed for. They can’t be compared directly with a garment measured flat.'));
-      region.append(...global.SizeChart.render(item.bodyChart, item.product.url, { linked: true }));
-    }
+    /* the card's one sentence already says why it can't be compared; the chart names itself as body measurements */
+    if (open) region.append(...global.SizeChart.render(item.bodyChart, item.product.url, { linked: true }));
     toggle.addEventListener('click', () => {
       item.chartOpen = !item.chartOpen;
       draw();

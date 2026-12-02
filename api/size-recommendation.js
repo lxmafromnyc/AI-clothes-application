@@ -49,10 +49,11 @@
                                                        title: the product page's own
                                                        title the record holds, if any;
                                                        imageUrl: the product's photo from
-                                                       its brand's photo file (Nike:
-                                                       _sizing/brands/nike-photos.json),
-                                                       https on static.nike.com only,
-                                                       else null — never from the record
+                                                       its brand's photo file
+                                                       (_sizing/brands/<brand>-photos.json),
+                                                       https on that brand's own image
+                                                       host only (RECORD_PHOTOS), else
+                                                       null — never from the record
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -152,11 +153,17 @@ const engine = require('./_sizing/engine');
 /* the one place a size is decided: the engine's answers held to one policy */
 const decision = require('./_sizing/decision');
 const selectMeasurements = require('./_sizing/select-measurements');
-/* A photo for a record Fynd's list doesn't carry (Nike), by its product code, from the brand's
-   own photo file (_sizing/brands/nike-photos.json, each with where it was read) — only an https
-   address on the brand's own image host, else none. A photo identifies the product: it never
-   touches the record, its hash or whether it is verified. UNIQLO's photos stay with its list. */
-const RECORD_PHOTOS = { Nike: { hosts: ['static.nike.com'], photos: require('./_sizing/brands/nike-photos.json').photos } };
+/* A photo for a record Fynd's list doesn't carry, by its product code, from the brand's own photo
+   file (_sizing/brands/<brand>-photos.json, each with where it was read) — only an https address
+   on that brand's own image host, the one its official product pages name, else none. A photo
+   identifies the product: it never touches the record, its hash or whether it is verified.
+   UNIQLO's photos stay with its list. */
+const RECORD_PHOTOS = {
+  Nike: { hosts: ['static.nike.com'], photos: require('./_sizing/brands/nike-photos.json').photos },
+  Carhartt: { hosts: ['imgcdn.carhartt.com'], photos: require('./_sizing/brands/carhartt-photos.json').photos },
+  'H&M': { hosts: ['image.hm.com'], photos: require('./_sizing/brands/hm-photos.json').photos },
+  Zara: { hosts: ['static.zara.net'], photos: require('./_sizing/brands/zara-photos.json').photos }
+};
 function recordPhoto(r) {
   const brand = RECORD_PHOTOS[r.brand];
   const url = brand && r.product && r.product.code ? brand.photos[r.product.code] : null;

@@ -3044,16 +3044,20 @@ badge is never used as data. What the catalogue holds of the picked product
 (`FindFitItem.hint`) and shown only for that same link.
 
 *The item's card* (`assets/find-fit-item.js` `identityOf`) shows only what is
-known: the catalogue's own photo, a picked Nike record's photo, or a garment
-outline (an inline SVG, with the garment's kind when known) when there is none
-(a pasted link, any other sizing record, a photo that fails to load).
+known: the catalogue's own photo, a sizing record's photo, or a garment outline
+(an inline SVG, with the garment's kind when known) when there is none (a
+pasted link to a product Fynd holds no record of, a photo that fails to load).
 
-Nike's photos come from `api/_sizing/brands/nike-photos.json`, keyed by the
-record's product code. That file says where each photo was read: the official
-product page the record links, its colourway, and the date. `GET ?records=1`
-carries a photo as `imageUrl` only when it is an https address on Nike's own
-image host (`static.nike.com`), and `catalog-suggest.js` passes it into the
-pick's hint. `GET ?chart=` also carries the photo, as `chart.imageUrl`, but
+Record photos come from one file per brand, keyed by the record's product code:
+`api/_sizing/brands/nike-photos.json`, `carhartt-photos.json`, `hm-photos.json`
+and `zara-photos.json`. Each file says where each photo was read: the official
+product page the record links, the colourway, the page data it came from
+(`og:image` or the page's schema.org product data), and the date.
+`GET ?records=1` carries a photo as `imageUrl` only when it is an https address
+on that brand's own image host. The hosts are listed in `RECORD_PHOTOS` in
+`api/size-recommendation.js`: `static.nike.com`, `imgcdn.carhartt.com`,
+`image.hm.com` and `static.zara.net`. `catalog-suggest.js` passes the photo into
+the pick's hint. `GET ?chart=` also carries the photo, as `chart.imageUrl`, but
 only for a matched record. A record matches in one of two ways:
 - the lookup itself matched it, by the record's own style code in the link
   (`chart.js` `recordFor`);
@@ -3066,8 +3070,10 @@ as another slug or a trailing slash, matches nothing. A record without a photo
 gets `null`, and an unmatched link gets nothing. So a pasted product link shows
 the photo without any hint, and the item card prefers that https photo over the
 list's. The sizing records themselves hold no photo, and a photo changes
-nothing about a record's hash or verification. Today IH1121 and FN3859 have
-photos. The card then gives the product's full name as its source gives it:
+nothing about a record's hash or verification. Today every Nike, Carhartt, H&M
+and Zara record has a photo, each checked on its official page on 2026-12-01
+or 2026-12-02. UNIQLO's records take theirs from Fynd's list as before. The card
+then gives the product's full name as its source gives it:
 the lookup's own name, else the product page's title the picked record holds
 (`title` in `GET ?records=1`, its `pageTitle` without the shop's name after
 it), else the list's name (or "Product name not found"). Its brand is shown
@@ -3150,7 +3156,7 @@ answers in one of these ways:
 |---|---|
 | **A checked record:** verified garment measurements | Nothing. Every size is compared at once (`?product=<id>&compare=1`). |
 | **A garment chart:** Fynd's own unchecked copy of the brand's page, or the page itself, with every column's measurement, method and unit known | One tick: "These match the size chart on the product page". The values are one click away. Every size is then compared in one request (`?compare=1&candidate=1` with `{ chart }`, the extension's batch endpoint), as the shopper's confirmed numbers, never verified. |
-| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says whether a chart was captured: "Size chart not yet captured" (unreadable from the server, or the lookup failed), "Only a body-size chart was found for this item", or "Size chart found, but it can't be read reliably". Then one reason: the server's own (`REASONS` in `chart.js`, e.g. the retailer isn't cleared for reading, or the page is built by script), that the only chart measures the body, that the chart can't be read reliably (with each reason), or that the lookup failed. A body-only card also has **View size chart**. It opens the chart the lookup already returned, kept as it came and drawn by `SizeChart.render`: each table is named "Body measurements", in its own units, with every row as published and a note that body measurements can't be compared directly with a garment measured flat. Its label then reads **Hide size chart**. `aria-expanded` follows the state, which stays with the item across redraws. Nothing is fetched again, and the chart never becomes a source to compare. Then **Open product page** (a new tab, where the shopper clicks Fynd in Chrome; only for a link that names the product) and **Enter measurements manually**, the one way to the existing hand entry (its own toggle shows only once it is open). Above Compare, only a pointer to the card. |
+| **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says whether a chart was captured: "Size chart not yet captured" (unreadable from the server, or the lookup failed), "Body measurements only", or "Size chart found, but it can't be read reliably". Then one reason: the server's own (`REASONS` in `chart.js`, e.g. the retailer isn't cleared for reading, or the page is built by script), for a body-only chart "This chart shows the body measurements each size is designed for, not the garment's measurements, so it can't be compared directly with a piece you own.", that the chart can't be read reliably (with each reason), or that the lookup failed. A body-only card also has **View size chart**, a button of its own under that sentence. It opens the chart the lookup already returned, kept as it came and drawn by `SizeChart.render`: each table is named "Body measurements", in its own units, with every row as published. No second explanation is added inside it. Its label then reads **Hide size chart**. `aria-expanded` follows the state, which stays with the item across redraws. Nothing is fetched again, and the chart never becomes a source to compare. Then **Open product page** (a new tab, where the shopper clicks Fynd in Chrome; only for a link that names the product) and **Enter measurements manually**, the one way to the existing hand entry (its own toggle shows only once it is open). Above Compare, only a pointer to the card. |
 
 The kind of garment comes from Fynd's record or the product's name, is shown
 with **Change**, and is asked only when neither says. Units come with the chart. When both halves are ready,

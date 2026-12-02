@@ -2347,6 +2347,11 @@ strong { font-weight: 600; }
   color: var(--color-text); text-decoration: none;
 }
 .ff .ffi-head > .ffi-edit:hover { border-color: var(--color-text-2); color: var(--color-text); text-decoration: none; }
+/* a body-only card: View size chart as a plain button of its own, the chart right under it,
+   then the two ways on, side by side where there is room and evenly stacked where there isn't */
+.ff .ffi-card .ffi-body-chart-toggle { justify-self: start; }
+.ff .ffi-card .ffi-body-chart:not([hidden]) { padding-top: 4px; }
+.ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex: 1 1 200px; }
 /* the sizes it is sold in, as the answer lists them: labels, not choices */
 .ff .ffi-sizes { gap: 8px; }
 .ff .ffi-sizes li {

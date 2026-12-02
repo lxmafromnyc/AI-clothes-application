@@ -1,0 +1,17 @@
+{
+  "about": "Photos for Zara products Fynd holds a sizing record of, by the record's product code, read in a browser on 2026-12-02 from each product's official page on www.zara.com, the address the record itself links. Each is the page's og:image (also its schema.org ProductGroup image), on Zara's own image host (static.zara.net), its file named for the product's code and the colour the page shows (e.g. 00761350401 for 0761/350/401, Navy blue). Each answered as an image (563x845). A photo identifies the product only: it says nothing about its sizing, and its record stays as verified or unverified as it was.",
+  "photos": {
+    "00761350": "https://static.zara.net/assets/public/4850/6065/d949429195f1/423322157984/00761350401-p/00761350401-p.jpg?ts=1793620705916&w=560",
+    "00761810": "https://static.zara.net/assets/public/8759/c6e5/7bb149a99048/f1006cc73375/00761810800-p/00761810800-p.jpg?ts=1794914720289&w=560",
+    "08054370": "https://static.zara.net/assets/public/c71a/dff7/c30243a6a46a/bc8fd7e7e504/08054370610-p/08054370610-p.jpg?ts=1791988964242&w=560",
+    "08054350": "https://static.zara.net/assets/public/ff46/d940/f0d94c719291/7de8305b9f0f/08054350811-p/08054350811-p.jpg?ts=1788514171408&w=560",
+    "01887411": "https://static.zara.net/assets/public/76d2/9ee5/f68c49a4a371/46a054e18a3e/01887411060-p/01887411060-p.jpg?ts=1785853972079&w=560"
+  },
+  "sources": {
+    "00761350": { "page": "https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html", "colourway": "0761/350/401 Navy blue (the page's default)", "from": "the page's og:image", "checkedAt": "2026-12-02" },
+    "00761810": { "page": "https://www.zara.com/us/en/basic-heavyweight-hoodie-p00761810.html", "colourway": "0761/810/800 Black (the page's default)", "from": "the page's og:image", "checkedAt": "2026-12-02" },
+    "08054370": { "page": "https://www.zara.com/us/en/compact-boxy-fit-hoodie-p08054370.html", "colourway": "8054/370/610 Eggplant (the page's default)", "from": "the page's og:image", "checkedAt": "2026-12-02" },
+    "08054350": { "page": "https://www.zara.com/us/en/relaxed-fit-hoodie-sweatshirt-p08054350.html", "colourway": "8054/350/811 Light gray (the page's default)", "from": "the page's og:image", "checkedAt": "2026-12-02" },
+    "01887411": { "page": "https://www.zara.com/us/en/basic-medium-weight-t-shirt--02-p01887411.html", "colourway": "1887/411/060 White / Navy (the page's default; also the colour the record's page title names)", "from": "the page's og:image", "checkedAt": "2026-12-02" }
+  }
+}
