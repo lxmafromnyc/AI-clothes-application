@@ -1,0 +1,21 @@
+{
+  "about": "Photos for Carhartt products Fynd holds a sizing record of, by the record's product code, read in a browser on 2026-12-02 from each product's official page on www.carhartt.com, the address the record itself links. Each page names its product with schema.org Product data (sku K121 or K124) whose image is this one, on Carhartt's own image host (imgcdn.carhartt.com), its file named for the product's code; the same image is the page's og:image. Carhartt's colour code 026 is the page's default colour; the page did not print that colour's name. Each answered as an image (400x400). A photo identifies the product only: it says nothing about its sizing, and its record stays as verified or unverified as it was.",
+  "photos": {
+    "K121": "https://imgcdn.carhartt.com/is/image/Carhartt/K121_026?$400L2$",
+    "K124": "https://imgcdn.carhartt.com/is/image/Carhartt/K124_026?$400L2$"
+  },
+  "sources": {
+    "K121": {
+      "page": "https://www.carhartt.com/product/K121/loose-fit-midweight-sweatshirt",
+      "colourway": "Carhartt colour code 026 (the page's default; its name not shown)",
+      "from": "the page's og:image; its schema.org Product (sku K121, 'Marquette Sweatshirt') names image K121_026",
+      "checkedAt": "2026-12-02"
+    },
+    "K124": {
+      "page": "https://www.carhartt.com/Men%27s-Clothing-%26-Gear/Men%27s-Hoodies-%26-Sweatshirts/Marquette-Crewneck-Sweatshirt/p/K124",
+      "colourway": "Carhartt colour code 026 (the page's default; its name not shown)",
+      "from": "the page's og:image; its schema.org Product (sku K124, 'Marquette Crewneck Sweatshirt') names image K124_026",
+      "checkedAt": "2026-12-02"
+    }
+  }
+}

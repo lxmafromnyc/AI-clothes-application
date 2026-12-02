@@ -1,0 +1,14 @@
+{
+  "about": "Photos for H&M products Fynd holds a sizing record of, by the record's product code, read in a browser on 2026-12-02 from the product's official page on www2.hm.com, the address the record itself links. The page's schema.org ProductGroup 0685816 lists article 0685816001 (White), the link the record holds, with this image on H&M's own image host (image.hm.com); the same image is the page's og:image. It answered as an image (1260x1889). A photo identifies the product only: it says nothing about its sizing, and its record stays as verified or unverified as it was.",
+  "photos": {
+    "0685816": "https://image.hm.com/assets/hm/fe/4b/fe4bc3765fc41e4b116394a8e6c0f83a6597d5ff.jpg?imwidth=1260"
+  },
+  "sources": {
+    "0685816": {
+      "page": "https://www2.hm.com/en_us/productpage.0685816001.html",
+      "colourway": "0685816001 White (the article the record links)",
+      "from": "the page's og:image; its schema.org ProductGroup 0685816 lists variants 0685816001… (White) with this image",
+      "checkedAt": "2026-12-02"
+    }
+  }
+}

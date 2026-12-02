@@ -487,7 +487,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const cases = [
         ['https://www.uniqlo.com/us/en/products/E429066-000/00', { state: 'unavailable', reason: 'unreviewed', said: 'Fynd hasn’t confirmed that this retailer allows its pages to be read automatically, so it didn’t fetch this one.', why: [], open: 'https://www.uniqlo.com/us/en/products/E429066-000/00' }],
         [`${SHOP}/script-page`, { state: 'unavailable', reason: 'needs-script', said: 'This page builds its content with JavaScript after it loads, which Fynd doesn’t run, so no size table was in what it received.', why: [], open: `${SHOP}/script-page` }],
-        [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: 'Only a body-size chart was found for this item', said: 'The only chart Fynd found for this product measures the body each size is made for, not the garment itself, so it can’t be compared with your garment.', why: [], open: nike.product.url }],
+        [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: 'Body measurements only', said: 'This chart shows the body measurements each size is designed for, not the garment’s measurements, so it can’t be compared directly with a piece you own.', why: [], open: nike.product.url }],
         [`${SHOP}/unlabelled`, { state: 'incomplete', reason: 'incomplete', title: 'Size chart found, but it can’t be read reliably', said: 'Fynd found a chart for this product, but can’t read it reliably enough to compare:', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'], open: `${SHOP}/unlabelled` }],
         [`${SHOP}/lookup-fails`, { state: 'error', reason: 'lookup-failed', said: 'Fynd couldn’t look up this link just now. Try again in a moment.', why: [], open: `${SHOP}/lookup-fails` }]
       ];
@@ -545,7 +545,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
         await pasteLink(page, url);
         assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only', url);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'The only chart Fynd found for this product measures the body each size is made for, not the garment itself, so it can’t be compared with your garment.');
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'This chart shows the body measurements each size is designed for, not the garment’s measurements, so it can’t be compared directly with a piece you own.');
         /* the chart the lookup returned is the record's body chart, as published: its heading, unit and rows */
         const body = answers[url].charts;
         assert.deepStrictEqual(body.map((c) => [c.measures, c.unit]), [['body', 'in']], url);
@@ -567,7 +567,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(await page.textContent('#ffi-body-chart .size-chart-name .size-chart-pending'), 'Pending review');
         assert.match(open.kind, /^Body measurements — the body each size fits, not the garment/);
         assert.strictEqual(open.unit, 'Units: inches, as published');
-        assert.strictEqual(open.note, 'Body measurements: the body each size is designed for. They can’t be compared directly with a garment measured flat.');
+        /* the card's one sentence says why it can't be compared: no second, longer note inside the chart */
+        assert.strictEqual(open.note, null);
         /* an ordinary redraw keeps it open: Edit redraws the card (shown for the first item; it leaves
            the link box open, so the second item is drawn without it) */
         if (url === `${SHOP}/ih1121`) {
@@ -780,7 +781,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const body = { where: 'product-page', measures: 'body', unit: 'cm', title: null, columns: ['Chest', 'Waist'], rows: [{ size: 'S', values: ['88-92', '72-76'] }, { size: 'M', values: ['96-100', '80-84'] }] };
       const unsaid = { where: 'product-page', measures: 'not-stated', unit: 'cm', title: null, columns: ['Chest', 'Length'], rows: [{ size: 'S', values: ['54', '68'] }, { size: 'M', values: ['57', '70'] }] };
       const cases = [
-        [tampered((p) => { p.chart = body; }), 'body-only', 'Only a body-size chart was found for this item'],
+        [tampered((p) => { p.chart = body; }), 'body-only', 'Body measurements only'],
         [tampered((p) => { p.chart = unsaid; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
         [tampered((p) => { p.chart.columns[2] = 'Sleeve length'; p.chart.methods[2] = null; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
         /* "garment" and its unit said only by text near the table (no caption of its own): never confirmed as found */
@@ -810,6 +811,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const RECORDS = require('../api/_sizing/records');
     /* Nike's photos, by product code (api/_sizing/brands/nike-photos.json) */
     const NIKE_PHOTOS = require('../api/_sizing/brands/nike-photos.json').photos;
+    /* every brand's photo file, and the one image host each may name (api/size-recommendation.js RECORD_PHOTOS) */
+    const BRAND_PHOTOS = {
+      Nike: ['static.nike.com', NIKE_PHOTOS],
+      Carhartt: ['imgcdn.carhartt.com', require('../api/_sizing/brands/carhartt-photos.json').photos],
+      'H&M': ['image.hm.com', require('../api/_sizing/brands/hm-photos.json').photos],
+      Zara: ['static.zara.net', require('../api/_sizing/brands/zara-photos.json').photos]
+    };
     const getJson = (p) => new Promise((resolve, reject) => {
       http.get(`${ORIGIN}${p}`, (res) => { let raw = ''; res.on('data', (c) => { raw += c; }); res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { reject(e); } }); }).on('error', reject);
     });
@@ -819,10 +827,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(records.length, RECORDS.all().length);
       records.forEach((r) => {
         assert.deepStrictEqual(Object.keys(r).sort(), ['brand', 'category', 'code', 'garment', 'id', 'imageUrl', 'line', 'name', 'title', 'url'], r.id);
-        /* a photo only where the brand's photo file holds one for its code (Nike), on Nike's own image host; every other record none */
-        const mapped = RECORDS.byId(r.id).brand === 'Nike' ? NIKE_PHOTOS[RECORDS.byId(r.id).product.code] || null : null;
+        /* a photo only where its brand's photo file holds one for its code, on that brand's own image host; UNIQLO none (its photos stay with its list) */
+        const own = BRAND_PHOTOS[RECORDS.byId(r.id).brand];
+        const mapped = own ? own[1][RECORDS.byId(r.id).product.code] || null : null;
         assert.strictEqual(r.imageUrl, mapped, r.id);
-        if (r.imageUrl) assert.match(r.imageUrl, /^https:\/\/static\.nike\.com\//, r.id);
+        if (r.imageUrl) assert.strictEqual(new URL(r.imageUrl).hostname, own[0], r.id);
+        if (r.imageUrl) assert.strictEqual(new URL(r.imageUrl).protocol, 'https:', r.id);
         /* the record's own page title, with only the shop's name after it taken off — or null when it holds none */
         const page = RECORDS.byId(r.id).product.pageTitle;
         if (typeof page === 'string') assert.ok(r.title && page.startsWith(r.title) && /^(\s*\|\s*[^|]*|\.\s+[\w-]+\.com)$/i.test(page.slice(r.title.length)), `${r.id}: ${r.title}`);
@@ -832,12 +842,22 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(r.garment, s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', r.id);
       });
       assert.ok(!/archive|sha256|approv|evidence|sources|"charts"|"value"|capture|reviewer/i.test(JSON.stringify(records)));
+      /* the server's own check: a photo on any other host, or not https, is never sent (this process shares the
+         server's loaded photo file; the entry is put back however the check ends) */
+      const kept = NIKE_PHOTOS.FN3859;
+      try {
+        for (const bad of ['https://evil.example/fn3859.png', 'http://static.nike.com/fn3859.png', 'https://static.nike.com.evil.example/x.png', 'not a url']) {
+          NIKE_PHOTOS.FN3859 = bad;
+          const again = (await getJson('/api/size-recommendation?records=1')).records.find((r) => r.id === 'nike-fn3859-club-pullover-fleece-hoodie-us');
+          assert.strictEqual(again.imageUrl, null, bad);
+        }
+      } finally { NIKE_PHOTOS.FN3859 = kept; }
     });
 
     await test('Nike records show their official photo (nike-photos.json): picked from Fynd’s list, FN3859 and IH1121 carry it into the item card; a photo that fails to load, or a record with none, keeps the garment outline; still unverified, pending review, never compared', async () => {
       const IH1121 = 'nike-ih1121-premium-essentials-tshirt-us';
       const FN3859 = 'nike-fn3859-club-pullover-fleece-hoodie-us';
-      assert.deepStrictEqual(Object.keys(NIKE_PHOTOS).sort(), ['FN3859', 'IH1121']);
+      assert.deepStrictEqual(Object.keys(NIKE_PHOTOS).sort(), ['FN3859', 'FN3886', 'IH1121']);
       /* the records themselves are untouched: unverified, with no photo of their own */
       [IH1121, FN3859].forEach((id) => {
         const r = RECORDS.byId(id);
@@ -893,7 +913,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await offline.click(`#ffq-list .ff-suggest-option >> nth=${j}`);
       await offline.waitForSelector('#ffi-found .ffi-media.is-empty svg.ffi-silhouette');
       assert.strictEqual((await idOf(offline)).img, null, 'the failed photo is replaced by the outline');
-      /* a record with no photo in any file (Carhartt K121): the outline, as before */
+      /* Carhartt K121's photo, its host unreachable here too: the outline */
       await typeQuery(offline, 'carhartt marquette');
       const k = (await options(offline)).findIndex((o) => o.name === RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.name);
       assert.ok(k >= 0);
@@ -929,7 +949,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual([n.productId, 'imageUrl' in n], [undefined, false], near);
       }
       const k121 = await lookup(K121_URL);
-      assert.deepStrictEqual([k121.productId, k121.imageUrl], ['carhartt-k121-loose-fit-midweight-hoodie-us', null], 'a matched record with no photo: null');
+      assert.deepStrictEqual([k121.productId, k121.imageUrl], ['carhartt-k121-loose-fit-midweight-hoodie-us', BRAND_PHOTOS.Carhartt[1].K121], 'a matched Carhartt record: its own photo, on Carhartt’s image host');
       const uq = await lookup('https://www.uniqlo.com/us/en/products/E475377-000/00');
       assert.deepStrictEqual([uq.productId, uq.imageUrl], ['uniqlo-e475377-sweatshirt-us', null], 'UNIQLO’s photos stay with its list');
       const other = await lookup('https://www.shop.example/p/0-0-0');
@@ -980,7 +1000,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
       /* a near miss and a matched record without a photo: the outline */
-      for (const [u, how] of [[FN_BARE.replace('00eeWNwD', '00eeWNwX'), 'a near-miss Nike link'], [K121_URL, 'Carhartt K121']]) {
+      for (const [u, how] of [[FN_BARE.replace('00eeWNwD', '00eeWNwX'), 'a near-miss Nike link'], [K121_URL, 'Carhartt K121, its photo host unreachable here']]) {
         if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
         await pasteLink(page, u);
         await settled();

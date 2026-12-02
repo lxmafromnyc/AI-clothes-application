@@ -2438,7 +2438,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /measures the body each size is made for, not the garment itself/);
+    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /shows the body measurements each size is designed for, not the garment’s measurements/);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
     await context.close();
   }));
