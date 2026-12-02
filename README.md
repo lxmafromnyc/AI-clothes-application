@@ -3053,7 +3053,19 @@ record's product code. That file says where each photo was read: the official
 product page the record links, its colourway, and the date. `GET ?records=1`
 carries a photo as `imageUrl` only when it is an https address on Nike's own
 image host (`static.nike.com`), and `catalog-suggest.js` passes it into the
-pick's hint. The sizing records themselves hold no photo, and a photo changes
+pick's hint. `GET ?chart=` also carries the photo, as `chart.imageUrl`, but
+only for a matched record. A record matches in one of two ways:
+- the lookup itself matched it, by the record's own style code in the link
+  (`chart.js` `recordFor`);
+- for the photo only, the link is exactly the record's stored product link, as
+  the server cleans it (`chart.checkUrl`).
+
+The second way exists for FN3859, whose own link names no style code. It adds
+nothing else: no product id, no measurements, no comparison. A near miss, such
+as another slug or a trailing slash, matches nothing. A record without a photo
+gets `null`, and an unmatched link gets nothing. So a pasted product link shows
+the photo without any hint, and the item card prefers that https photo over the
+list's. The sizing records themselves hold no photo, and a photo changes
 nothing about a record's hash or verification. Today IH1121 and FN3859 have
 photos. The card then gives the product's full name as its source gives it:
 the lookup's own name, else the product page's title the picked record holds

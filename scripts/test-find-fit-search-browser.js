@@ -903,6 +903,114 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await offline.context().close();
     });
 
+    await test('a chart lookup that matches a record, or a record’s exact stored link, carries that record’s photo (chart.imageUrl), with no hint: pasted links and a listing’s link show it; a near-miss link, an unmapped record, a non-https or failed photo keep the outline; Nike stays body-only, unverified, never compared', async () => {
+      const IH1121 = 'nike-ih1121-premium-essentials-tshirt-us';
+      const FN3859 = 'nike-fn3859-club-pullover-fleece-hoodie-us';
+      const IH_URL = RECORDS.byId(IH1121).product.url;
+      /* FN3859's official page for one colourway: its style code in the link, so the lookup ties it to the record */
+      const FN_COLOUR = 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD/FN3859-503';
+      /* the link FN3859's record holds names no style code: the lookup matches no record, but the link is
+         exactly the record's own, so it carries the record's photo — and nothing else of the record */
+      const FN_BARE = RECORDS.byId(FN3859).product.url;
+      const K121_URL = RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url;
+      const lookup = async (u) => (await getJson(`/api/size-recommendation?chart=${encodeURIComponent(u)}`)).chart;
+      /* the server: a photo only on the record the lookup itself matched, by that record's own code */
+      const ih = await lookup(IH_URL);
+      assert.deepStrictEqual([ih.from, ih.productId, ih.imageUrl], ['fynd-record', IH1121, NIKE_PHOTOS.IH1121]);
+      const fn = await lookup(FN_COLOUR);
+      assert.deepStrictEqual([ih.status, fn.from, fn.productId, fn.imageUrl], ['ok', 'fynd-record', FN3859, NIKE_PHOTOS.FN3859]);
+      const bare = await lookup(FN_BARE);
+      assert.deepStrictEqual([bare.from === 'fynd-record', bare.productId, bare.imageUrl], [false, undefined, NIKE_PHOTOS.FN3859], 'the record’s exact stored link: its photo, and no record match');
+      /* the same link with a tracking parameter is the same link as the server cleans it (chart.checkUrl) */
+      assert.strictEqual((await lookup(`${FN_BARE}?utm_source=x`)).imageUrl, NIKE_PHOTOS.FN3859);
+      /* near misses carry no photo, not even a similar product’s */
+      for (const near of [`${FN_BARE}/`, FN_BARE.replace('00eeWNwD', '00eeWNwX'), 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie']) {
+        const n = await lookup(near);
+        assert.deepStrictEqual([n.productId, 'imageUrl' in n], [undefined, false], near);
+      }
+      const k121 = await lookup(K121_URL);
+      assert.deepStrictEqual([k121.productId, k121.imageUrl], ['carhartt-k121-loose-fit-midweight-hoodie-us', null], 'a matched record with no photo: null');
+      const uq = await lookup('https://www.uniqlo.com/us/en/products/E475377-000/00');
+      assert.deepStrictEqual([uq.productId, uq.imageUrl], ['uniqlo-e475377-sweatshirt-us', null], 'UNIQLO’s photos stay with its list');
+      const other = await lookup('https://www.shop.example/p/0-0-0');
+      assert.strictEqual('imageUrl' in other, false);
+      /* the photos never touch the records */
+      [IH1121, FN3859].forEach((id) => assert.deepStrictEqual(RECORDS.byId(id).verification, { status: 'unverified', checkedBy: null, checkedAt: null }, id));
+
+      /* the page: no list pick, so no hint — the photo comes from the lookup's own answer */
+      const page = await openPage();
+      await page.context().route('https://static.nike.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+      hits.length = 0;
+      const settled = async () => {
+        await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
+        await page.waitForFunction(() => { const img = document.querySelector('#ffi-found .ffi-media img'); return !img || img.complete; });
+      };
+      const shows = async (want, how) => {
+        const id = await idOf(page);
+        assert.deepStrictEqual([id.img, id.loaded, id.fallback, id.provenance], [want, true, null, ['record', 'Fynd record — not yet approved']], how);
+        assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only', how);
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, how);
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true, how);
+      };
+      await pasteLink(page, IH_URL);
+      await settled();
+      await shows(NIKE_PHOTOS.IH1121, 'IH1121 pasted');
+      /* the body-chart viewer, unchanged beside the photo */
+      await page.click('#ffi-body-chart-toggle');
+      assert.deepStrictEqual([await page.textContent('#ffi-body-chart-toggle'), await page.getAttribute('#ffi-body-chart-toggle', 'aria-expanded')], ['Hide size chart', 'true']);
+      assert.strictEqual(await page.textContent('#ffi-body-chart .size-chart-name .size-chart-pending'), 'Pending review');
+      await page.click('#ffi-body-chart-toggle');
+      assert.strictEqual(await page.isHidden('#ffi-body-chart'), true);
+      await page.click('#ffi-edit');
+      await pasteLink(page, FN_COLOUR);
+      await settled();
+      await shows(NIKE_PHOTOS.FN3859, 'FN3859 colourway pasted');
+      /* a listing's link, picked as a listing is (find-fit-search.js choose: the link box set, lookUp(true)) — no hint */
+      await page.evaluate((u) => { document.getElementById('ffi-link').value = u; window.FindFitItem.lookUp(true); }, IH_URL);
+      await settled();
+      await shows(NIKE_PHOTOS.IH1121, 'IH1121 picked as a listing');
+      /* FN3859's own stored link: no record match (the lookup can't read Nike's page, so it is said to be
+         unavailable, from the link) — but its photo shows, and nothing else changes */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, FN_BARE);
+      await settled();
+      const own = await idOf(page);
+      assert.deepStrictEqual([own.img, own.loaded, own.fallback, own.provenance], [NIKE_PHOTOS.FN3859, true, null, ['link', 'From the link you gave — not verified']]);
+      assert.ok(['unavailable', 'body-only'].includes(await page.getAttribute('#ffi-found', 'data-state')));
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
+      /* a near miss and a matched record without a photo: the outline */
+      for (const [u, how] of [[FN_BARE.replace('00eeWNwD', '00eeWNwX'), 'a near-miss Nike link'], [K121_URL, 'Carhartt K121']]) {
+        if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+        await pasteLink(page, u);
+        await settled();
+        assert.strictEqual((await idOf(page)).img, null, how);
+        assert.ok((await idOf(page)).fallback, how);
+      }
+      assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1|decision/.test(h)), [], 'nothing compared');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+
+      /* a photo that isn't https is never used; one that fails to load falls back */
+      const odd = await openPage();
+      await odd.route('**/api/size-recommendation?chart=*', (route) => {
+        const answer = withNote(chart.fromRecord(RECORDS.byId(IH1121), null));
+        answer.imageUrl = 'http://static.nike.com/not-https.png';
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: answer }) });
+      });
+      await pasteLink(odd, IH_URL);
+      await odd.waitForSelector('#ffi-found .ffi-media.is-empty svg.ffi-silhouette');
+      assert.strictEqual((await idOf(odd)).img, null, 'not https: not shown');
+      await odd.unroute('**/api/size-recommendation?chart=*');
+      /* the real answer, its photo host unreachable (openPage refuses every outside request) */
+      await odd.click('#ffi-edit');
+      await pasteLink(odd, FN_COLOUR);
+      await odd.waitForSelector('#ffi-found .ffi-media.is-empty svg.ffi-silhouette');
+      assert.strictEqual((await idOf(odd)).img, null, 'a failed photo is replaced by the outline');
+      assert.deepStrictEqual(odd.errors, []);
+      await odd.context().close();
+    });
+
     await test('an approved record (in memory, approvals.json untouched) is badged verified and picked onto the record path: its own measurements, compared server-side', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       const page = await openPage();
       hits.length = 0;
