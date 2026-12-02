@@ -207,7 +207,9 @@
     /* every record Fynd holds, matched casually (casual only) */
     records.forEach((r) => {
       if (!casualMatch(words, r) || found.some((f) => f.product.url === r.url)) return;
-      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: { code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null }, readiness: readinessOf(r.garment) });
+      /* the record's photo, when the server names one (an https address only) */
+      const imageUrl = typeof r.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(r.imageUrl) ? r.imageUrl : null;
+      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: { code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, readiness: readinessOf(r.garment) });
     });
     const noneAnswered = (answers.length === 0 || failed === answers.length) && !(casual && recordsKnown);
     return { found: found.slice(0, max), failed: noneAnswered && !found.length, coverage };

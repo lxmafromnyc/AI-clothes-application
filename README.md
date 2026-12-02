@@ -3044,9 +3044,18 @@ badge is never used as data. What the catalogue holds of the picked product
 (`FindFitItem.hint`) and shown only for that same link.
 
 *The item's card* (`assets/find-fit-item.js` `identityOf`) shows only what is
-known: the catalogue's own photo, or a garment outline (an inline SVG, with the
-garment's kind when known) when there is none (a pasted link, a sizing record,
-a photo that fails to load); the product's full name as its source gives it:
+known: the catalogue's own photo, a picked Nike record's photo, or a garment
+outline (an inline SVG, with the garment's kind when known) when there is none
+(a pasted link, any other sizing record, a photo that fails to load).
+
+Nike's photos come from `api/_sizing/brands/nike-photos.json`, keyed by the
+record's product code. That file says where each photo was read: the official
+product page the record links, its colourway, and the date. `GET ?records=1`
+carries a photo as `imageUrl` only when it is an https address on Nike's own
+image host (`static.nike.com`), and `catalog-suggest.js` passes it into the
+pick's hint. The sizing records themselves hold no photo, and a photo changes
+nothing about a record's hash or verification. Today IH1121 and FN3859 have
+photos. The card then gives the product's full name as its source gives it:
 the lookup's own name, else the product page's title the picked record holds
 (`title` in `GET ?records=1`, its `pageTitle` without the shop's name after
 it), else the list's name (or "Product name not found"). Its brand is shown
