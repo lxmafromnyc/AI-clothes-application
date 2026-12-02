@@ -808,6 +808,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
     /* ---------- audit: what a pick carries, and what the server lists ---------- */
     const RECORDS = require('../api/_sizing/records');
+    /* Nike's photos, by product code (api/_sizing/brands/nike-photos.json) */
+    const NIKE_PHOTOS = require('../api/_sizing/brands/nike-photos.json').photos;
     const getJson = (p) => new Promise((resolve, reject) => {
       http.get(`${ORIGIN}${p}`, (res) => { let raw = ''; res.on('data', (c) => { raw += c; }); res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { reject(e); } }); }).on('error', reject);
     });
@@ -816,7 +818,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const { records } = await getJson('/api/size-recommendation?records=1');
       assert.strictEqual(records.length, RECORDS.all().length);
       records.forEach((r) => {
-        assert.deepStrictEqual(Object.keys(r).sort(), ['brand', 'category', 'code', 'garment', 'id', 'line', 'name', 'title', 'url'], r.id);
+        assert.deepStrictEqual(Object.keys(r).sort(), ['brand', 'category', 'code', 'garment', 'id', 'imageUrl', 'line', 'name', 'title', 'url'], r.id);
+        /* a photo only where the brand's photo file holds one for its code (Nike), on Nike's own image host; every other record none */
+        const mapped = RECORDS.byId(r.id).brand === 'Nike' ? NIKE_PHOTOS[RECORDS.byId(r.id).product.code] || null : null;
+        assert.strictEqual(r.imageUrl, mapped, r.id);
+        if (r.imageUrl) assert.match(r.imageUrl, /^https:\/\/static\.nike\.com\//, r.id);
         /* the record's own page title, with only the shop's name after it taken off — or null when it holds none */
         const page = RECORDS.byId(r.id).product.pageTitle;
         if (typeof page === 'string') assert.ok(r.title && page.startsWith(r.title) && /^(\s*\|\s*[^|]*|\.\s+[\w-]+\.com)$/i.test(page.slice(r.title.length)), `${r.id}: ${r.title}`);
@@ -826,6 +832,75 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(r.garment, s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', r.id);
       });
       assert.ok(!/archive|sha256|approv|evidence|sources|"charts"|"value"|capture|reviewer/i.test(JSON.stringify(records)));
+    });
+
+    await test('Nike records show their official photo (nike-photos.json): picked from Fynd’s list, FN3859 and IH1121 carry it into the item card; a photo that fails to load, or a record with none, keeps the garment outline; still unverified, pending review, never compared', async () => {
+      const IH1121 = 'nike-ih1121-premium-essentials-tshirt-us';
+      const FN3859 = 'nike-fn3859-club-pullover-fleece-hoodie-us';
+      assert.deepStrictEqual(Object.keys(NIKE_PHOTOS).sort(), ['FN3859', 'IH1121']);
+      /* the records themselves are untouched: unverified, with no photo of their own */
+      [IH1121, FN3859].forEach((id) => {
+        const r = RECORDS.byId(id);
+        assert.deepStrictEqual(r.verification, { status: 'unverified', checkedBy: null, checkedAt: null }, id);
+        assert.ok(!/image|photo/i.test(JSON.stringify(Object.keys(r).concat(Object.keys(r.product)))), `${id}: no image field on the record`);
+      });
+      const page = await openPage();
+      /* Nike's image host, served here (offline): a small image */
+      const photoHits = [];
+      await page.context().route('https://static.nike.com/**', (route) => { photoHits.push(route.request().url()); return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }); });
+      hits.length = 0;
+      const pick = async (words, id) => {
+        await typeQuery(page, words);
+        const got = await options(page);
+        const i = got.findIndex((o) => o.name === RECORDS.byId(id).product.name);
+        assert.ok(i >= 0, `${words}: ${JSON.stringify(got)}`);
+        await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+        await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
+        await page.waitForFunction(() => { const img = document.querySelector('#ffi-found .ffi-media img'); return !img || img.complete; });
+      };
+      /* FN3859: its link names no style code, so the lookup can't tie it to the record — the photo still identifies it */
+      await pick('nike club hoodie', FN3859);
+      const fn = await idOf(page);
+      assert.deepStrictEqual([fn.img, fn.loaded, fn.fallback], [NIKE_PHOTOS.FN3859, true, null]);
+      assert.ok(['body-only', 'unavailable'].includes(await page.getAttribute('#ffi-found', 'data-state')));
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
+      /* IH1121: its link carries the style code, so it is the record's body-only chart — with its photo, and the viewer as before */
+      await pick('nike premium essentials', IH1121);
+      const ih = await idOf(page);
+      assert.deepStrictEqual([ih.img, ih.loaded, ih.fallback], [NIKE_PHOTOS.IH1121, true, null]);
+      assert.deepStrictEqual(ih.provenance, ['record', 'Fynd record — not yet approved']);
+      assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
+      assert.strictEqual(await page.textContent('#ffi-body-chart-toggle'), 'View size chart');
+      await page.click('#ffi-body-chart-toggle');
+      assert.deepStrictEqual([await page.textContent('#ffi-body-chart-toggle'), await page.getAttribute('#ffi-body-chart-toggle', 'aria-expanded')], ['Hide size chart', 'true']);
+      assert.strictEqual(await page.textContent('#ffi-body-chart .size-chart-name .size-chart-pending'), 'Pending review');
+      assert.deepStrictEqual(await page.$$eval('#ffi-body-chart tbody th', (ns) => ns.map((n) => n.textContent)), Object.keys(RECORDS.byId(IH1121).charts.body.sizes));
+      await page.click('#ffi-body-chart-toggle');
+      assert.deepStrictEqual([await page.textContent('#ffi-body-chart-toggle'), await page.getAttribute('#ffi-body-chart-toggle', 'aria-expanded'), await page.isHidden('#ffi-body-chart')], ['View size chart', 'false', true]);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
+      /* only the two mapped photos were asked for, and nothing was compared */
+      assert.deepStrictEqual([...new Set(photoHits)].sort(), [NIKE_PHOTOS.FN3859, NIKE_PHOTOS.IH1121].sort());
+      assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1|decision/.test(h)), [], 'nothing compared');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+
+      /* the photo host unreachable (every outside request refused, as openPage does): the garment outline, nothing broken */
+      const offline = await openPage();
+      await typeQuery(offline, 'nike premium essentials');
+      const j = (await options(offline)).findIndex((o) => o.name === RECORDS.byId(IH1121).product.name);
+      await offline.click(`#ffq-list .ff-suggest-option >> nth=${j}`);
+      await offline.waitForSelector('#ffi-found .ffi-media.is-empty svg.ffi-silhouette');
+      assert.strictEqual((await idOf(offline)).img, null, 'the failed photo is replaced by the outline');
+      /* a record with no photo in any file (Carhartt K121): the outline, as before */
+      await typeQuery(offline, 'carhartt marquette');
+      const k = (await options(offline)).findIndex((o) => o.name === RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.name);
+      assert.ok(k >= 0);
+      await offline.click(`#ffq-list .ff-suggest-option >> nth=${k}`);
+      await offline.waitForSelector('#ffi-found:not([data-state="loading"])[data-state] .ffi-media.is-empty svg.ffi-silhouette');
+      assert.deepStrictEqual(offline.errors, []);
+      await offline.context().close();
     });
 
     await test('an approved record (in memory, approvals.json untouched) is badged verified and picked onto the record path: its own measurements, compared server-side', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {

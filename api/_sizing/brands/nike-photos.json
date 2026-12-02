@@ -1,0 +1,22 @@
+{
+  "about": "Photos for Nike products Fynd holds a sizing record of, by the record's product code, read in a browser on 2026-12-01 from each product's official page on www.nike.com, the address the record itself links. Each photo is on Nike's own image host (static.nike.com) and is the one that page names for the record's link: for IH1121, the page's own product data (schema.org ProductGroup KvYyYtT6) lists colourway IH1121-491 ('Diffused Blue'), the link the record holds, with this image; FN3859's record links the product without a colourway, and the page at that link shows style FN3859-503 ('Light Magenta/Light Magenta/Midnight Navy') and names this image as its og:image. Both answered as images (PNG, 400x400 and 320x400). A photo identifies the product only: it says nothing about its sizing, and its record stays as verified or unverified as it was.",
+  "photos": {
+    "IH1121": "https://static.nike.com/a/images/t_default/u_9ddf04c7-2a9a-4d76-add1-d15af8f0263d,c_scale,fl_relative,w_1.0,h_1.0,fl_layer_apply/488eccb3-3463-4ffd-a105-3d7390228cd8/M+NSW+TEE+LSE+PREM+ESS+SUST.png",
+    "FN3859": "https://static.nike.com/a/images/t_default/u_9ddf04c7-2a9a-4d76-add1-d15af8f0263d,c_scale,fl_relative,w_1.0,h_1.0,fl_layer_apply/c0fa30c6-2881-4998-866b-e512a3548d98/M+NK+CLUB+BB+PO+HOODIE.png"
+  },
+  "sources": {
+    "IH1121": {
+      "page": "https://www.nike.com/t/sportswear-premium-essentials-mens-t-shirt-KvYyYtT6/IH1121-491",
+      "colourway": "IH1121-491 Diffused Blue",
+      "from": "the page's schema.org ProductGroup hasVariant entry for IH1121-491",
+      "note": "On 2026-12-01 Nike redirected this link to the product's default colourway (IH1121-212, Dark Hazel); the page's own product data still listed IH1121-491 as Diffused Blue with this image, and that entry is the source.",
+      "checkedAt": "2026-12-01"
+    },
+    "FN3859": {
+      "page": "https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD",
+      "colourway": "FN3859-503 Light Magenta/Light Magenta/Midnight Navy (the page's default for this link)",
+      "from": "the page's og:image",
+      "checkedAt": "2026-12-01"
+    }
+  }
+}

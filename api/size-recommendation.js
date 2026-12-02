@@ -43,7 +43,12 @@
                                                        'none' — for Find Fit's item
                                                        search; public, read-only.
                                                        title: the product page's own
-                                                       title the record holds, if any
+                                                       title the record holds, if any;
+                                                       imageUrl: the product's photo from
+                                                       its brand's photo file (Nike:
+                                                       _sizing/brands/nike-photos.json),
+                                                       https on static.nike.com only,
+                                                       else null — never from the record
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -143,6 +148,20 @@ const engine = require('./_sizing/engine');
 /* the one place a size is decided: the engine's answers held to one policy */
 const decision = require('./_sizing/decision');
 const selectMeasurements = require('./_sizing/select-measurements');
+/* A photo for a record Fynd's list doesn't carry (Nike), by its product code, from the brand's
+   own photo file (_sizing/brands/nike-photos.json, each with where it was read) — only an https
+   address on the brand's own image host, else none. A photo identifies the product: it never
+   touches the record, its hash or whether it is verified. UNIQLO's photos stay with its list. */
+const RECORD_PHOTOS = { Nike: { hosts: ['static.nike.com'], photos: require('./_sizing/brands/nike-photos.json').photos } };
+function recordPhoto(r) {
+  const brand = RECORD_PHOTOS[r.brand];
+  const url = brand && r.product && r.product.code ? brand.photos[r.product.code] : null;
+  if (typeof url !== 'string') return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && brand.hosts.includes(u.hostname) ? url : null;
+  } catch (err) { return null; }
+}
 const Candidate = require('../assets/fit-candidate.js');
 const brands = require('./_sizing/brands');
 
@@ -482,7 +501,7 @@ async function handler(req, res) {
          after it ("… | UNIQLO US", "…. Nike.com"); null when the record has none */
       const page = typeof r.product.pageTitle === 'string' ? r.product.pageTitle.replace(/\s*\|\s*[^|]*$/, '').replace(/\.\s+[\w-]+\.com$/i, '').trim() : '';
       return { id: s.id, brand: s.brand, name: s.name, title: page || null, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
-        garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none' };
+        garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', imageUrl: recordPhoto(r) };
     });
     return res.status(200).json({ records });
   }
