@@ -2311,6 +2311,61 @@ strong { font-weight: 600; }
 .ff .ffi-edit, .ff .ff-ref-edit { font-size: 14px; font-weight: 600; }
 .ff .ffi-loading { color: var(--color-text-2); }
 
+/* The selected item as a product preview: a larger photo, whole and uncropped, then
+   the name, what it is, and where it came from. Same tokens, badges and brand line
+   as the live listings' cards (.ffs-card) — only the layout is the card's own. */
+.ff .ffi-head, .ff .ffi-head[data-found="true"] { align-items: flex-start; justify-content: flex-start; gap: 12px; }
+.ff .ffi-head .ffi-id { gap: 16px; }
+.ff .ffi-tick { margin-top: 2px; }
+.ff .ffi-media {
+  width: 112px; height: 128px; aspect-ratio: auto;
+  border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface);
+}
+.ff .ffi-media img { padding: 6px; box-sizing: border-box; object-fit: contain; }
+.ff .ffi-media.is-empty { gap: 6px; justify-items: center; background: var(--color-surface-2); }
+.ff .ffi-silhouette { width: 40px; height: 40px; }
+.ff .ffi-id-text { gap: 4px; padding-top: 2px; }
+.ff .ffi-brand { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); }
+.ff .ffi-name, .ff .ffi-head[data-found="true"] .ffi-name { font-size: 17px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+.ff .ffi-meta { font-size: 13.5px; }
+/* the badge and View on store side by side, wrapping cleanly; the " · " between them (a bare
+   text node, kept for screen readers) takes no room: the line's own font size is 0 */
+.ff .ffi-id-line { margin-top: 6px; font-size: 0; line-height: 0; }
+.ff .ffi-id-line > * { display: inline-block; margin: 2px 12px 2px 0; font-size: 13.5px; line-height: 1.5; vertical-align: middle; }
+/* where it came from, as a badge: approved, a Fynd record not yet approved, or a link / list / extension */
+.ff .ffi-provenance {
+  display: inline-block; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: var(--r-sm);
+  max-width: 100%; background: var(--color-surface); font-size: 12px; line-height: 1.6; color: var(--color-text-2);
+}
+.ff .ffi-provenance[data-provenance="approved-record"] { border-color: var(--color-success); color: var(--color-success-ink); }
+.ff .ffi-provenance[data-provenance="record"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); color: var(--color-warning-ink); }
+.ff .ffi-store { font-weight: 500; }
+/* Edit: one place, top right, a button of its own beside the title — never crowding it */
+.ff .ffi-head > .ffi-edit {
+  flex: none; margin-left: auto; min-height: 36px; padding: 0 14px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface);
+  color: var(--color-text); text-decoration: none;
+}
+.ff .ffi-head > .ffi-edit:hover { border-color: var(--color-text-2); color: var(--color-text); text-decoration: none; }
+/* the sizes it is sold in, as the answer lists them: labels, not choices */
+.ff .ffi-sizes { gap: 8px; }
+.ff .ffi-sizes li {
+  min-width: 44px; padding: 5px 10px; border-color: var(--color-border-strong); border-radius: var(--r-sm);
+  background: var(--color-surface); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  /* narrow: Edit (and the tick) on a row of their own above, so the product has the full width */
+  .ff .ffi-head, .ff .ffi-head[data-found="true"] { flex-wrap: wrap; row-gap: 10px; }
+  .ff .ffi-head .ffi-id { order: 2; flex-basis: 100%; gap: 12px; }
+  .ff .ffi-head > .ffi-edit { order: 1; }
+  .ff .ffi-media { width: 88px; height: 100px; }
+  .ff .ffi-silhouette { width: 32px; height: 32px; }
+  .ff .ffi-name, .ff .ffi-head[data-found="true"] .ffi-name { font-size: 16px; }
+  .ff .ffi-head > .ffi-edit { min-height: 32px; padding: 0 12px; font-size: 13.5px; }
+  .ff .ffi-sizes { gap: 6px; }
+  .ff .ffi-sizes li { min-width: 40px; padding: 4px 8px; }
+}
+
 /* the garment: one search, then the sizes it comes in */
 .ff .ffr-form { display: flex; flex-direction: column; gap: 14px; }
 .ff .ffr-find .ff-smart .profile-input { min-height: 52px; font-size: 16px; border-radius: 14px; }
