@@ -127,6 +127,36 @@
         <button type="button" class="btn btn-secondary" id="review-findfit">Compare in Find Fit</button>
       </div>
       <p class="fp-small" id="review-findfit-note" hidden>Opens this chart, as read from the page, in Find Fit in a new tab, for you to check against the product page there before anything is compared. Corrections made here aren’t carried over. Nothing is saved.</p>
+      <div class="fp-actions" id="review-share-row" hidden>
+        <button type="button" class="link-button" id="review-share">Share this chart with Fynd</button>
+      </div>
+    </section>
+
+    <!-- ===== sharing the chart with Fynd: exactly what would be sent, sent only on a press ===== -->
+    <section id="v-share" class="fp-card" hidden aria-labelledby="share-title">
+      <h2 class="fp-h2" id="share-title">Share this chart with Fynd</h2>
+      <p class="pop-text">Fynd keeps it to check against the brand’s own page. It isn’t used for anyone’s size until a person at Fynd has checked it there. Your name and email aren’t attached, and nothing else from your browsing is sent.</p>
+      <ul class="fp-list" id="share-summary"></ul>
+      <p class="fp-label">The chart, as the page shows it</p>
+      <div class="fp-table-wrap"><table class="fp-edit-table" id="share-table"></table></div>
+      <p class="fp-label" id="share-yours-label">What you confirmed or corrected</p>
+      <ul class="fp-list" id="share-yours" aria-labelledby="share-yours-label"></ul>
+      <p class="pop-text" id="share-signin" hidden>Sign in to Fynd in this browser to share a chart.</p>
+      <label class="fp-check" id="share-consent-row"><input type="checkbox" id="share-consent"> I’ve checked what will be sent, and I want to share it with Fynd</label>
+      <p class="form-error fp-error" id="share-error" role="alert"></p>
+      <div class="fp-actions">
+        <button type="button" class="btn btn-primary" id="share-send" disabled>Share</button>
+        <button type="button" class="btn btn-secondary" id="share-cancel">Back</button>
+      </div>
+    </section>
+
+    <section id="v-shared" class="fp-card" hidden aria-live="polite" aria-labelledby="shared-title">
+      <h2 class="fp-h2" id="shared-title">Shared — awaiting review</h2>
+      <p class="pop-text" id="shared-text"></p>
+      <p class="fp-small" id="shared-id"></p>
+      <div class="fp-actions">
+        <button type="button" class="btn btn-secondary" id="shared-back">Back to the measurements</button>
+      </div>
     </section>
 
     <!-- ===== your garment: saved in this browser, or on the Fynd profile, or added here ===== -->

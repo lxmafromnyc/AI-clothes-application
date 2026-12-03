@@ -96,6 +96,8 @@
         message: said || (kind === 'server' ? 'Fynd couldn’t answer just now.' : 'Fynd couldn’t do that.'),
         reason: data && typeof data.reason === 'string' ? data.reason : null,
         errors: data && Array.isArray(data.errors) ? data.errors.filter((e) => e && typeof e.message === 'string') : [],
+        /* a shared chart whose outcome Fynd couldn't confirm: its reference, to look up later */
+        submissionId: data && typeof data.submissionId === 'string' ? data.submissionId : null,
         retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null
       }
     };
@@ -170,5 +172,31 @@
      server validates and merges it into that garment only. */
   const addAlternates = (type, alternates) => changeProfile({ action: 'alternates', type, alternates });
 
-  return { request, savedGarments, compareChart, interpretChart, metrics, metricsOff, feedback, addAlternates, TIMEOUT_MS, AI_TIMEOUT_MS, base };
+  /* Sharing a chart with Fynd, only when the shopper presses Share after
+     seeing exactly what will be sent: POST /api/size-recommendation?submit=1
+     { payload, review } with the signed-in session's CSRF token. Fynd keeps
+     it pending review (api/_intake.js): never verified, never compared.
+     status(id) reads back one the shopper shared themselves. */
+  async function share(body) {
+    if (!csrf) await account();
+    if (!csrf) return { ok: false, status: 401, problem: { kind: 'sign-in', message: 'Sign in to Fynd to share a chart.', reason: null, errors: [], retryAfter: null } };
+    const send = () => request('/api/size-recommendation?submit=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Fynd-CSRF': csrf },
+      body: JSON.stringify(body)
+    });
+    let got = await send();
+    if (!got.ok && got.status === 403 && got.problem.reason === 'csrf') {
+      await account();
+      if (csrf) got = await send();
+    }
+    return got;
+  }
+  const shared = {
+    signedIn,
+    share,
+    status: (id) => request(`/api/size-recommendation?submission=${encodeURIComponent(id)}`, { method: 'GET' })
+  };
+
+  return { request, savedGarments, compareChart, interpretChart, metrics, metricsOff, feedback, addAlternates, shared, TIMEOUT_MS, AI_TIMEOUT_MS, base };
 });

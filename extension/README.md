@@ -164,6 +164,24 @@ AI-assisted reading (next section):
   401 `sign-in-required`. For a garment type you haven't saved it answers
   404 `reference-not-found`.
 
+**Sharing a chart with Fynd** is separate, and happens only when you choose
+it. Under the measurements, for a chart read from the page's own table (not an
+AI reading, not one typed by hand), "Share this chart with Fynd" opens a view
+of exactly what would be sent:
+
+- the page address;
+- the product's name, brand and code, and its photo address;
+- the chart as the page shows it;
+- apart from the chart, what you confirmed or corrected.
+
+The box starts unticked, and nothing is sent until you tick it and press
+Share. Sharing needs you to be signed in. It goes to
+`POST /api/size-recommendation?submit=1` with your session's CSRF token, and
+Fynd keeps it pending review. It is never verified or used to recommend a size
+until a person has checked it against the brand's page. The panel keeps
+nothing about it: the reference Fynd answers with is shown, not stored. See
+the main README, "Sharing a chart with Fynd".
+
 ## Automatic, or checked by you
 
 A reading is **automatic** only when Fynd read everything from the chart
