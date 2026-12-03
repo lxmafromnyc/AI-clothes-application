@@ -304,6 +304,9 @@ and the function share an origin, `/api/interpret` resolves by default, and
 | `EMAIL_FROM` | for verification | The sending address, on a domain the provider has verified. |
 | `EMAIL_PROVIDER`, `EMAIL_REPLY_TO`, `POSTMARK_MESSAGE_STREAM` | no | Pick a provider explicitly; set a reply-to; name a Postmark stream. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | for billing | Where accounts, subscriptions and usage counters are kept. Vercel KV sets these when a database is attached; `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are read too. Without either, state is held in memory and lost on restart. |
+| `INTAKE_GLOBAL_DAILY_CAP` | for chart sharing | How many new shared charts Fynd admits a day, across everyone. It counts admission attempts of charts not already shared, including attempts that then fail. Unset or `0` keeps intake off. See [Sharing a chart with Fynd](#sharing-a-chart-with-fynd-pending-review). |
+| `INTAKE_CLIENT_IP_HEADER` | for chart sharing, deployed | The one header that carries the caller's own address, as a live request through the production path showed: `x-vercel-forwarded-for`, `x-forwarded-for` or `x-real-ip`. No other header is read and there is no fallback. Unset in a deployment keeps intake off. |
+| `INTAKE_STORE_PROBE_FINGERPRINT` | for chart sharing | The value `scripts/probe-store-atomic.js` prints once it has shown that this store runs intake's atomic scripts. A different store or token no longer matches, which turns intake off until the probe is run again. |
 
 See [Accounts and signing in](#accounts-and-signing-in) and
 [Plans, payments and subscriptions](#plans-payments-and-subscriptions) for the
@@ -3718,6 +3721,130 @@ Not built yet:
 
 Its `--live` mode reads real retailer pages. None has been run yet, because
 the environment it was built in could not reach them.
+
+### Sharing a chart with Fynd (pending review)
+
+A shopper who has read a product's chart in the Fit panel can share it with
+Fynd, so that product can be checked and, one day, added as a record. A shared
+chart is a lead for a person to follow up. It is never evidence, never
+verified, and never compared or used to recommend a size.
+
+**In the panel.** "Share this chart with Fynd" appears under the
+measurements for a chart read from the page's own table. It does not appear
+for an AI reading or for a chart typed by hand. It opens a view of exactly what
+will be sent: the page address, product, code, photo address and the chart as
+the page shows it, with the shopper's confirmations and corrections listed
+separately. The consent box starts unticked. Nothing is sent until it is ticked
+and Share is pressed, and a signed-out shopper is asked to sign in instead. The
+panel keeps nothing about a shared chart. The reference Fynd answers with is
+shown, not stored.
+
+**On the server** (`POST /api/size-recommendation?submit=1`,
+`api/_intake.js`):
+
+- **What it requires:** a signed-in session, the CSRF token, and a body of at
+  most 32 KB.
+- **The page's chart:** it is checked with `FyndPayload.validate` and kept
+  unchanged as `extracted`. Ambiguous cells are listed apart from it.
+- **The shopper's answers:** kept separately as `shopperConfirmed`. A body
+  chart stays a body chart. The shopper can't confirm it as the garment's or
+  give it garment dimensions, and every method must be one `methods.js`
+  allows.
+- **Fields only Fynd writes:** ID, status, provenance, timestamps, hashes,
+  `submitterHmac` and `cleanupKeys`. If any of them comes from the client, the
+  request is refused with 400. `submitterHmac` is the server's own HMAC of the
+  account, and it is what lets a shopper's duplicate and
+  `GET ?submission=<id>` answer only that shopper.
+- **The page address:** `chart.checkUrl` cleans it.
+- **The photo:** kept as `imageUrl` only on its brand's own image host (the
+  hosts the photo files above use). Any other address is kept as
+  `untrustedImageUrl` text, never fetched or shown.
+- **Duplicates:** a chart is recognised by its product page and the page's
+  chart. Its own submitter gets the reference back; anyone else gets only
+  "already shared".
+
+**Limits.** These are UTC-day counters that last 48 hours and are never
+decremented:
+
+| Counter | Limit | Counts |
+|---|---|---|
+| Per account | 20 | Every valid request, duplicates included |
+| Per address | 60 | Every valid request, duplicates included |
+| Global | `INTAKE_GLOBAL_DAILY_CAP` | Admission attempts of charts not already shared, including attempts that later fail. Duplicates don't count. |
+
+The per-account and per-address keys are HMACs. A 429 says, in `Retry-After`,
+the seconds left until UTC midnight.
+
+**What keeps it correct.** Nothing bounds how long a serverless function runs,
+and a Redis command given up on may still run later, so `timeoutMs` only bounds
+waiting. Correctness rests on atomic scripts in Redis (`api/_store.js`):
+
+1. A reservation (`SET NX`, 300 s) carries a unique token. The request keeps
+   the exact string it wrote.
+2. Every index pointer is written by `setRawIfReservation`. This is one script
+   that writes only while the dedup key still holds that exact reservation, and
+   only where the pointer is absent or already exactly this value. It answers
+   `written`, `unchanged` (expiry kept), `collision` or `reservation-lost`.
+3. The submission is committed by `compareAndSet` against the reservation,
+   with a 90-day expiry.
+
+Once a reservation expires or changes hands, every delayed write from the old
+request is refused inside Redis. Nothing is deleted unconditionally; release
+and cleanup compare first. If the outcome can't be established because Redis
+isn't answering, the answer is 503 `outcome-unknown` and nothing is touched.
+
+**Keys and expiries.**
+
+| Key | Expiry |
+|---|---|
+| Queue slot counter `intake:qcount:<day>` | 92 days |
+| Queue slot | 91 days |
+| URL and submitter slot counters | 91 days |
+| ID, URL and submitter pointers | 90 days |
+| Committed submission and its dedup value | 90 days |
+
+A counter's expiry starts at its first increment. A day's last slot is written
+less than 24 hours later, so every counter outlives the slots it numbered.
+Pointers are written in a fixed order: queue, ID (recording the others), URL,
+submitter. Cleanup goes in the reverse order, URL, submitter, ID, with the
+queue slot last, so whatever is left over can still be found without `SCAN`.
+
+**Reviewing** (`scripts/review-intake.js`, run by hand against the deployed
+store): it lists the last 92 UTC dates and flags product pages with
+conflicting charts. It cleans pointers left by submissions that never
+committed, and never touches a dedup key it doesn't own. It closes a reviewed
+submission by compare-and-delete. Promoting one doesn't make a record. That
+remains a person's reviewed change:
+
+1. Check the brand's page.
+2. Archive the evidence and add its sha256 to the manifest.
+3. Check the methods.
+4. Add a new unverified record.
+5. In a separate change, have a named person add an entry to `approvals.json`.
+
+**Switched off until both live checks pass.** Intake answers 503 unless the
+store is Redis, `INTAKE_GLOBAL_DAILY_CAP` is set, and
+`INTAKE_STORE_PROBE_FINGERPRINT` matches this store. In a deployment,
+`INTAKE_CLIENT_IP_HEADER` must also be set. That takes two live checks:
+
+- `scripts/probe-store-atomic.js` against the deployed credentials. It refuses
+  the memory driver. It checks EVAL, compare-and-set, compare-and-delete, all
+  four `setRawIfReservation` answers and expiries, and that exactly one of
+  several concurrent attempts wins.
+- One live request through the production path, to confirm which header
+  carries the caller's address.
+
+Neither has been run. Any store error while answering is a 503: a probe that
+passed once says nothing about Redis now.
+
+`scripts/test-intake.js` covers this offline, on a Redis stand-in and on the
+memory driver. None of it is a live check.
+
+**Not built yet:**
+
+- previews of pending charts in Find Fit;
+- a status kept after review;
+- sharing from Find Fit's own manual entry.
 
 ## Compare before buying (hoodies and sweatshirts)
 

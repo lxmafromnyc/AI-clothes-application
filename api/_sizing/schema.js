@@ -684,6 +684,7 @@ module.exports = {
   marketOf,
   validate,
   isVerified,
+  canonical,
   contentHash,
   approvalOf,
   approvalProblems,

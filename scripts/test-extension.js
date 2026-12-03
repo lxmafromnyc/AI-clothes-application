@@ -120,7 +120,13 @@ const raw = (tables, extra) => Object.assign({
     const api = fs.readFileSync(path.join(EXT, 'api.js'), 'utf8');
     assert.strictEqual((api.match(/\bfetchFn\(/g) || []).length, 1);
     assert.match(api, /fetchFn\(`\$\{base\}\$\{path\}`/);
-    assert.deepStrictEqual((api.match(/request\('([^']+)'/g) || []).map((x) => x.slice(9, -1)), ['/api/fit-profile', '/api/size-recommendation?compare=1&candidate=1', '/api/size-recommendation?parse=1', '/api/size-recommendation?metrics=1', '/api/account', '/api/fit-profile', '/api/fit-profile?part=feedback']);
+    assert.deepStrictEqual((api.match(/request\('([^']+)'/g) || []).map((x) => x.slice(9, -1)), ['/api/fit-profile', '/api/size-recommendation?compare=1&candidate=1', '/api/size-recommendation?parse=1', '/api/size-recommendation?metrics=1', '/api/account', '/api/fit-profile', '/api/fit-profile?part=feedback', '/api/size-recommendation?submit=1']);
+    /* a shared chart's status: its own submitter's, read with their session (api/_intake.js) */
+    assert.ok(api.includes("request(`/api/size-recommendation?submission=${encodeURIComponent(id)}`, { method: 'GET' })"));
+    /* sharing is sent only with the session's CSRF token, and only from the Share press */
+    assert.ok(/'\/api\/size-recommendation\?submit=1', \{\s*method: 'POST',\s*headers: \{ 'Content-Type': 'application\/json', 'X-Fynd-CSRF': csrf \}/.test(api));
+    assert.strictEqual((src.replace(/\/\*[\s\S]*?\*\//g, '').match(/API\.shared\.share\(/g) || []).length, 1, 'one call to share');
+    assert.ok(/async function sendShare\(\) \{\s*if \(!sharing \|\| !\$\('share-consent'\)\.checked\) return;/.test(src), 'nothing is sent without the box ticked');
     /* the feedback form it shares with the site makes no request of its own */
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML/.test(fs.readFileSync(path.join(EXT, 'vendor/fit-feedback-form.js'), 'utf8')));
     /* the AI-assisted reading goes through Fynd's server: no model, provider or key in the extension */

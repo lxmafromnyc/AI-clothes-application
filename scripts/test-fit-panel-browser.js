@@ -1125,12 +1125,65 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
 
   section('what the panel asks of the network');
 
+  section('sharing a chart with Fynd (pending review)');
+
+  await test('Share this chart with Fynd: exactly what is sent is shown first — the page’s chart as read, the shopper’s corrections apart — and nothing is sent until the box is ticked and Share pressed', async () => {
+    await signIn();
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    assert.strictEqual(await panel.isVisible('#review-share'), true);
+    await panel.evaluate(() => { document.getElementById('review-details').open = true; });
+    await panel.fill('input[data-role="value"][data-row="0"][data-col="0"]', '99');
+    const before = hits.length;
+    await panel.click('#review-share');
+    await view(panel, 'share');
+    await panel.waitForFunction(() => !document.getElementById('share-consent-row').hidden && document.getElementById('share-signin').hidden, null, { timeout: 8000 });
+    assert.strictEqual(await panel.isChecked('#share-consent'), false, 'not ticked for the shopper');
+    assert.strictEqual(await panel.isDisabled('#share-send'), true);
+    assert.match((await texts(panel, '#share-summary li')).join('\n'), /Page: https:\/\/shop\.example\.test\/products\/heavyweight-hoodie/);
+    assert.notStrictEqual((await texts(panel, '#share-table tr:nth-child(2) td'))[0], '99', 'the page’s own value in the chart shown');
+    assert.ok((await texts(panel, '#share-yours li')).some((t) => /^Corrected .*→ 99$/.test(t)), 'the correction listed apart');
+    assert.ok(!hits.slice(before).some((h) => h.search === '?submit=1'), 'nothing sent on opening');
+    await panel.check('#share-consent');
+    assert.strictEqual(await panel.isDisabled('#share-send'), false);
+    faults.push({ path: '/api/size-recommendation', method: 'POST', status: 201, body: { ok: true, submissionId: 'sub_' + 'a'.repeat(26), status: 'pending_review' } });
+    await panel.click('#share-send');
+    await view(panel, 'shared');
+    assert.match(await text(panel, '#shared-text'), /A person at Fynd will check it against the brand’s own page\. Until then it isn’t used for anyone’s size\./);
+    assert.strictEqual((await text(panel, '#shared-id')).trim(), 'Reference: sub_' + 'a'.repeat(26));
+    const sent = hits.slice(before).filter((h) => h.search === '?submit=1');
+    assert.strictEqual(sent.length, 1, 'one request, on the press');
+    assert.deepStrictEqual(Object.keys(sent[0].body).sort(), ['payload', 'review']);
+    assert.strictEqual(sent[0].body.payload.chart.measures, 'finished-garment');
+    assert.notStrictEqual(sent[0].body.payload.chart.rows[0].values[0], '99', 'the page’s chart as read');
+    assert.deepStrictEqual(sent[0].body.review.corrections, [{ row: 0, col: 0, value: '99' }], 'the correction apart');
+    assert.ok(!JSON.stringify(sent[0].body).match(/submitterHmac|"status"|verification|approv/), 'no field only Fynd sets');
+    assert.strictEqual(await panel.evaluate(() => new Promise((r) => chrome.storage.local.get(null, (all) => r(Object.keys(all).filter((k) => /share/i.test(k)))))).then((x) => x.length), 0, 'nothing about it kept in the browser');
+    await close();
+  });
+
+  await test('Share signed out: says to sign in, and sends nothing', async () => {
+    await context.clearCookies();
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    const before = hits.length;
+    await panel.click('#review-share');
+    await view(panel, 'share');
+    await panel.waitForFunction(() => !document.getElementById('share-signin').hidden, null, { timeout: 8000 });
+    assert.strictEqual(await panel.isVisible('#share-consent-row'), false);
+    assert.strictEqual(await panel.isDisabled('#share-send'), true);
+    assert.ok(!hits.slice(before).some((h) => h.search === '?submit=1'));
+    await panel.click('#share-cancel');
+    await view(panel, 'review');
+    await close();
+  });
+
   await test('every request the panel made went to Fynd’s API, and only to its endpoints — the anonymous counters carrying nothing but event names and two numbers', async () => {
     assert.ok(counted.length > 0, 'the panel counts its work');
     counted.forEach((h) => (h.body.events || []).forEach((e) => assert.deepStrictEqual(Object.keys(e).filter((k) => !['name', 'surface', 'value'].includes(k)), [])));
     assert.ok(counted.some((h) => h.body.events.some((e) => e.name === 'manual_inputs' && e.surface === 'extension')));
     assert.ok(asked.length > 0);
-    const off = asked.filter((u) => !u.startsWith(`${API}/api/fit-profile`) && u !== `${API}/api/account` && !u.startsWith(`${API}/api/size-recommendation?compare=1&candidate=1`) && u !== `${API}/api/size-recommendation?parse=1` && u !== `${API}/api/size-recommendation?metrics=1`);
+    const off = asked.filter((u) => !u.startsWith(`${API}/api/fit-profile`) && u !== `${API}/api/account` && !u.startsWith(`${API}/api/size-recommendation?compare=1&candidate=1`) && u !== `${API}/api/size-recommendation?parse=1` && u !== `${API}/api/size-recommendation?metrics=1` && u !== `${API}/api/size-recommendation?submit=1`);
     assert.deepStrictEqual(off, []);
     assert.ok(!hits.some((h) => h.path === '/api/size-recommendation' && h.method === 'GET'), 'never the catalogue lookup');
   });

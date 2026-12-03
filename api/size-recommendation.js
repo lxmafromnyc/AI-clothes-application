@@ -32,6 +32,12 @@
                                                        record's photo (recordPhoto, below) or null
    POST ?metrics=1 { events }  -> { ok }             anonymous daily counters of how much
                                                        work a comparison took (api/_metrics.js)
+   POST ?submit=1 { payload, review } -> 201/200/4xx/503  a shopper sharing a chart read by
+                                                       the extension, kept pending review:
+                                                       never verified, never compared; off
+                                                       until switched on (api/_intake.js)
+   GET ?submission=<id>        -> { submissionId, status }  that shared chart's status, for
+                                                       its own submitter only, else 404
    GET ?brands=1               -> { brands, planned } the brands Find Fit can browse
    GET ?anchors=1              -> { anchors }      the products a shopper can name as
                                                        the garment they own and have Fynd
@@ -144,7 +150,9 @@
 'use strict';
 
 const { handledPreflight } = require('./_cors');
-const { identify } = require('./_auth');
+const { identify, csrfOk } = require('./_auth');
+/* shared product and chart intake: POST ?submit=1, GET ?submission= (api/_intake.js) */
+const intake = require('./_intake');
 const users = require('./_users');
 const fitProfiles = require('./_fit-profile');
 const sizing = require('./_sizing/records');
@@ -480,6 +488,7 @@ async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const q = req.query || Object.fromEntries(new URL(req.url || '/', 'http://fynd.local').searchParams);
+      if (q.submit === '1') return await intake.submit(req, res, { identify: (r, w) => identify(r, w, users), csrfOk });
       if (q.parse === '1') return await parseChart(req, res);
       if (q.metrics === '1') return await metrics.handler(req, res);
       if (q.check === '1') return await checkFirst(req, res);
@@ -492,6 +501,8 @@ async function handler(req, res) {
   }
 
   const early = req.query || Object.fromEntries(new URL(req.url || '/', 'http://fynd.local').searchParams);
+  /* a shared chart's status, for its own submitter only (api/_intake.js) */
+  if (early.submission !== undefined) return intake.status(req, res, { identify: (r, w) => identify(r, w, users) });
   /* the brands and products Find Fit browses: public, read-only */
   if (early.brands !== undefined) {
     return res.status(200).json({ brands: brands.list(), planned: brands.PLANNED });

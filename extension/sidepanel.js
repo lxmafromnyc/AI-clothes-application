@@ -39,7 +39,9 @@
    Steps 1–4 are one page once the chart is read: the product, its
    measurements (details behind a fold) and your garment, with Compare
    as the one action; the result shows the size first, the differences
-   behind a fold. A garment saved in this browser stays in this browser
+   behind a fold. Separately, a chart read from the page can be shared
+   with Fynd for review (v-share): only on the shopper's press, after
+   seeing exactly what is sent. A garment saved in this browser stays in this browser
    (chrome.storage.local): it is sent to Fynd only inside a comparison
    request, and never saved to an account. Nothing else is stored: no
    browsing, no product measurements. The tab Fynd was pressed on is
@@ -108,7 +110,7 @@
     if (text !== undefined && text !== null) n.textContent = String(text);
     return n;
   }
-  const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error'];
+  const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared'];
   /* one page: once the chart is read, the product, its measurements and your garment show together */
   const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'] };
   function show(view) {
@@ -544,6 +546,115 @@
     }
     $('review-findfit-row').hidden = !findFitHref;
     $('review-findfit-note').hidden = !findFitHref;
+    $('review-share-row').hidden = !shareBody();
+  }
+
+  /* ---------- sharing the chart with Fynd (api/_intake.js) ----------
+     Offered for a chart read from the page's own table (not an AI reading,
+     not one typed by hand), whose columns and rows are still the page's.
+     What is sent: the page's chart exactly as read (FyndPayload.build) and,
+     apart from it, what the shopper confirmed or corrected — a body chart
+     stays a body chart. Nothing is sent until the shopper has seen it all,
+     ticked the box and pressed Share. Nothing about it is kept in this
+     browser: the reference Fynd answers with is shown, not stored. */
+  const SHARE_TYPES = ['hoodies', 'sweatshirts', 'tshirts'];
+  function shareBody() {
+    const r = state.review;
+    if (!P || !API.shared || !r || r.source !== 'page-table' || r.interpretedBy === 'ai' || typeof state.chartIndex !== 'number' || !state.raw) return null;
+    const checked = P.validate(P.build(state.raw, state.chartIndex));
+    const payload = checked.payload;
+    if (!payload || !payload.chart || !P.productPage(payload.page.url)) return null;
+    const c = payload.chart;
+    if (c.rows.length !== r.rows.length || r.columns.some((col) => c.columns[col.index] !== col.header)) return null;
+    const body = c.measures === 'body';
+    const columns = c.columns.map((header, i) => {
+      const col = r.columns.find((x) => x.index === i);
+      if (body || !col || !col.dim) return { dimension: null, method: null };
+      return { dimension: col.dim, method: col.method || null };
+    });
+    const corrections = [];
+    r.rows.forEach((row, i) => r.columns.forEach((col) => {
+      const cell = row.cells[col.index];
+      if (cell && cell.corrected) corrections.push({ row: i, col: col.index, value: cell.value === null || cell.value === undefined ? '' : String(cell.value) });
+    }));
+    return {
+      payload,
+      review: {
+        category: SHARE_TYPES.includes(state.type) ? state.type : null,
+        measures: body ? 'body' : r.measuresConfirmed ? 'finished-garment' : null,
+        unit: r.unit === 'in' || r.unit === 'cm' ? r.unit : null,
+        columns,
+        corrections: body ? [] : corrections
+      }
+    };
+  }
+  let sharing = null;
+  async function openShare() {
+    sharing = shareBody();
+    if (!sharing) return;
+    const { payload, review } = sharing;
+    const c = payload.chart;
+    const summary = $('share-summary');
+    summary.replaceChildren();
+    [
+      ['Page', payload.page.url],
+      ['Product', [payload.product.brand, payload.product.name].filter(Boolean).join(' · ') || 'not named on the page'],
+      ['Product code', payload.product.code || 'not on the page'],
+      ['Photo address', payload.product.imageUrl || 'none'],
+      ['What the chart measures', c.measures === 'body' ? 'the body each size is for' : c.measures === 'finished-garment' ? 'the garment itself' : 'not stated by the page'],
+      ['Unit on the page', c.unit || 'not stated']
+    ].forEach(([k, v]) => summary.append(el('li', null, `${k}: ${v}`)));
+    const table = $('share-table');
+    table.replaceChildren();
+    const head = el('tr');
+    head.append(el('th', null, 'Size'));
+    c.columns.forEach((h) => head.append(el('th', null, h)));
+    table.append(head);
+    c.rows.forEach((row) => {
+      const tr = el('tr');
+      tr.append(el('th', null, row.size));
+      row.values.forEach((v) => tr.append(el('td', null, v)));
+      table.append(tr);
+    });
+    const yours = $('share-yours');
+    yours.replaceChildren();
+    if (review.category) yours.append(el('li', null, `Type: ${X.TYPES ? X.TYPES[review.category] || review.category : review.category}`));
+    yours.append(el('li', null, `Measures: ${review.measures === 'body' ? 'the body' : review.measures === 'finished-garment' ? 'the garment itself (you confirmed)' : 'not confirmed'}`));
+    if (review.unit) yours.append(el('li', null, `Unit: ${review.unit === 'cm' ? 'centimetres' : 'inches'}`));
+    review.columns.forEach((col, i) => { if (col.dimension) yours.append(el('li', null, `“${c.columns[i]}”: ${X.LABELS[col.dimension] || col.dimension}${col.method ? ` — ${col.method}` : ''}`)); });
+    review.corrections.forEach((x) => yours.append(el('li', null, `Corrected ${c.rows[x.row].size}, “${c.columns[x.col]}”: ${c.rows[x.row].values[x.col]} → ${x.value || '(blank)'}`)));
+    $('share-consent').checked = false;
+    $('share-send').disabled = true;
+    $('share-error').textContent = '';
+    $('share-signin').hidden = true;
+    $('share-consent-row').hidden = false;
+    show('share');
+    const signed = await API.shared.signedIn().catch(() => false);
+    if (!signed) { $('share-signin').hidden = false; $('share-consent-row').hidden = true; $('share-send').disabled = true; }
+  }
+  async function sendShare() {
+    if (!sharing || !$('share-consent').checked) return;
+    $('share-send').disabled = true;
+    $('share-error').textContent = '';
+    const got = await API.shared.share(sharing);
+    if (got.ok) {
+      const d = got.data || {};
+      $('shared-title').textContent = 'Shared — awaiting review';
+      $('shared-text').textContent = d.duplicate
+        ? 'This chart had already been shared with Fynd, and is awaiting review. It isn’t used for anyone’s size until a person at Fynd has checked it against the brand’s page.'
+        : 'Thank you. A person at Fynd will check it against the brand’s own page. Until then it isn’t used for anyone’s size.';
+      $('shared-id').textContent = d.submissionId ? `Reference: ${d.submissionId}` : '';
+      sharing = null;
+      show('shared');
+      return;
+    }
+    const p = got.problem || {};
+    $('share-error').textContent = p.reason === 'outcome-unknown'
+      ? `Fynd couldn’t confirm whether this chart was saved. Sharing it again is safe: a chart already saved isn’t saved twice.${p.submissionId ? ` Reference: ${p.submissionId}` : ''}`
+      : p.kind === 'sign-in' ? 'Sign in to Fynd in this browser to share a chart.'
+      : p.kind === 'rate-limited' ? 'That’s as many charts as Fynd can take for now. Try again tomorrow.'
+        : p.message || 'Fynd couldn’t take this chart just now. Nothing was saved.';
+    $('share-send').disabled = !$('share-consent').checked;
   }
   /* what was read, in one line: sizes, measurements and where the unit came from */
   function drawSummary(r) {
@@ -1069,6 +1180,11 @@
   $('review-reread').addEventListener('click', () => read({ how: 'retry' }));
   /* the shopper's own press: Find Fit, in a new tab, with the page's chart in its address fragment */
   $('review-findfit').addEventListener('click', () => { if (findFitHref) chrome.tabs.create({ url: findFitHref }); });
+  $('review-share').addEventListener('click', openShare);
+  $('share-consent').addEventListener('change', () => { $('share-send').disabled = !$('share-consent').checked || $('share-consent-row').hidden; });
+  $('share-send').addEventListener('click', sendShare);
+  $('share-cancel').addEventListener('click', () => { sharing = null; show('review'); });
+  $('shared-back').addEventListener('click', () => show('review'));
   $('reference-retry').addEventListener('click', () => ensureReferences(true));
   $('references').addEventListener('change', (e) => { if (e.target && e.target.name === 'reference') { state.refKey = e.target.value; updateCompare(); } });
   $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-edit]'); if (b) openEditor(b.dataset.edit); });
