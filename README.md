@@ -2253,7 +2253,9 @@ second list of rules.
 archived file: `id` (unique), `brand`, `productCode` (null only for a brand-wide
 method guide), `sourceUrl` (the URL the record cites) and `finalUrl` (after
 redirects), both on the brand's own site, `capturedAt`, `capturedBy` (a person),
-`type` (`screenshot-png`, `screenshot-jpeg`, `rendered-html`, `pdf`, `mhtml`),
+`type` (`screenshot-png`, `screenshot-jpeg`, `rendered-html`, `pdf`, `mhtml`,
+`dom-snapshot-html` — a DOM serialised by a browser after rendering, never the
+raw HTTP response),
 `path`, the full `sha256`, `page` (`product-page`, `size-guide`, `method-guide`),
 `tab` (`product`, `body` or null) and `unit` (`in`, `cm` or null). By
 convention, files go under `api/_sizing/evidence/<brand>/<product code>/<capture
@@ -2274,6 +2276,23 @@ files are never loaded at run time, so they stay out of the deployment.
 
 A matching hash proves the file is the one reviewed. It does not prove that the
 page it shows is authentic.
+
+**How each file was captured** (`captureMethod`). Absent reads as
+`manual-browser`, a person saving the page from a browser they operated.
+`automated-browser` means a tool drove the browser
+(`scripts/capture-evidence.js`). `capturedBy` is always the person who ran
+the capture, never the tool, and still may not read as an automated check. An
+automated entry must also name `captureTool`, `captureToolVersion`, `browser`,
+`browserVersion` and `capturedAtTime` (ISO 8601 with its offset, on the date
+`capturedAt` gives). `manifestEntryProblems` checks all of it.
+
+**Independent approval.** `approvalProblems` refuses an approval whose
+`approvedBy` is the `capturedBy` of any artifact the approval cites, the
+`captureTool` of one, or the record's own `capture.by` (whoever supplied its
+values). Names are compared after Unicode NFKC normalisation, trimming,
+collapsing whitespace and folding case. This is a name-based safeguard, not
+identity: two people can share a name and one person can write theirs two ways,
+so the review of the change is still what knows who is who.
 
 **The review an approval records** (`review`). Each item names its archived
 artifact by manifest `id`, and that artifact must also be among the approval's
@@ -2353,12 +2372,63 @@ entry in the committed files.
 - `test-sizing` proves the shared list is frozen and keeps the same
   unchanged objects before, during and after.
 
+**Local evidence capture** (`scripts/capture-evidence.js`,
+`extract-evidence.js`, `compare-evidence.js`). A person runs these on their
+own machine, never in CI or on Vercel. They collect and read evidence, and
+approve nothing.
+
+1. `node scripts/capture-evidence.js --record <id> --operator "<name>"` drives
+   a fresh Chromium through a retailer adapter (`scripts/evidence-adapters.js`;
+   only `uniqlo-us` exists, its selectors taken from UNIQLO's own drawer). For
+   E455365 it covers five states: the product page, and Product Size and Body
+   Size, each in inches and in centimetres.
+   - A chart state is saved only when the live page proves it: the tab asked
+     for is selected and says what that tab says, the unit asked for is on and
+     the other off, and the table lists exactly the record's sizes in order.
+   - Each state is saved as MHTML, a full-page PNG and a `dom-snapshot-html`,
+     each named `<state>.<sha12>.<ext>`. The sha256 comes from the bytes on
+     disk, and an existing file is never overwritten with different bytes.
+   - Files are written outside the repository, with `capture-log.json` and
+     draft manifest entries. Nothing is written to the manifest.
+   - Every request the browser makes is intercepted and fetched by Node
+     through `chart.js`'s guarded transport. Each one carries the
+     `FyndSizing` User-Agent and must pass `page-access.check()`: the
+     domain's reviewed terms, then robots.txt.
+   - The browser has no network of its own; it is pointed at a dead proxy.
+     Playwright doesn't intercept the request that a fulfilled redirect leads
+     to, so redirects are never handed to the browser. The tool follows the
+     main page's redirects itself after `redirectProblem()`, `check()` and an
+     identity check (same product code, market and official host), and refuses
+     subresource redirects.
+   - GET only, no sign-in, no CAPTCHA or bot-defence workaround. A 401, 403 or
+     429 stops the capture.
+   - With `DOMAINS` empty, every retailer is refused before a browser starts.
+2. `extract-evidence.js` re-hashes every file and reads each DOM snapshot in a
+   Chromium page with JavaScript disabled and every request refused, using
+   `extension/collect.js` and `extract.js`. Values come from the cells through
+   `parseCell`. Methods are stated only by the chart's own words, otherwise
+   `not-stated`. It makes no model requests. An AI proposal passed with
+   `--ai-proposal` is checked by `chart-ai.js` `validate()` and never
+   supplies a value.
+3. `compare-evidence.js` sets the extraction beside the record and writes
+   `review-report.md`, `draft-manifest.json`, a blank `review-form.json` and
+   `unresolved.json`, all outside the repository.
+
+Unit evidence: a DOM snapshot keeps the live radio state, written into the copy
+only. The capture's live check of the switch is reported separately as its own
+evidence.
+
 Not built yet:
 - No archived evidence exists for any record. The manifest
   (`api/_sizing/evidence/manifest.json`) is empty, so no record can be approved
   until someone saves its sources there and reviews them.
-- No tool captures a page or drafts a manifest entry. Capturing, hashing and
-  naming are done by hand.
+- No retailer domain is permitted, so the capture tool refuses every real
+  product, UNIQLO included. It has run only against an invented offline shop
+  (`test-evidence-capture`). Live capture first needs a person to review
+  UNIQLO's terms into `DOMAINS`, and the adapter will need checking against
+  the live drawer.
+- The brand-wide How-to-Measure page isn't captured by the tool. Saving it is
+  still manual, and it can never make a method stated for a product.
 - The four UNIQLO garment charts say "Chest" without a method. Under these rules
   they could be approved only with the chest recorded as `not-stated`, which
   leaves them too few measurements to compare.
@@ -2790,6 +2860,14 @@ only when both hold, for the page, every redirect and every size guide:
 robots.txt is never taken as permission on its own: it can only narrow what a
 reviewed domain allows. To permit a domain, record its review in `DOMAINS` and
 add a test to `scripts/test-page-access.js`.
+
+**Redirects** are checked before they are followed, by one rule
+(`redirectProblem`). The address must be http(s) with no user name or password.
+An https-to-http downgrade is refused. The destination's host must itself be
+permitted, so a redirect to another domain is followed only where that domain
+is. The page reader then checks the destination's robots.txt before asking for
+it. robots.txt redirects follow the same rule (at most 5). A refused robots.txt
+redirect means robots.txt is unavailable, so nothing is fetched.
 
 A broader UNIQLO US list needs an authorized catalogue feed (below). Nothing
 here falls back to another paid search or reads UNIQLO's site to build a list.

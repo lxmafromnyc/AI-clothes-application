@@ -228,26 +228,34 @@ function request(url, init, lookup) {
       const inflate = encoding === 'br' ? zlib.createBrotliDecompress() : encoding === 'gzip' ? zlib.createGunzip() : encoding === 'deflate' ? zlib.createInflate() : null;
       const stream = inflate ? res.pipe(inflate) : res;
       if (inflate) res.on('error', (err) => inflate.destroy(err));
+      /* the body as it inflates, up to `limit` bytes: null past it (cut off) */
+      const bytes = (limit) => new Promise((done, fail) => {
+        const cap = limit || MAX_BYTES;
+        const chunks = [];
+        let total = 0;
+        let over = false;
+        stream.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > cap) { over = true; res.destroy(); stream.destroy(); done(null); return; }
+          chunks.push(chunk);
+        });
+        let ended = false;
+        stream.on('end', () => { ended = true; if (!over) done(Buffer.concat(chunks)); });
+        stream.on('error', (err) => { if (!over) fail(err); });
+        /* cut off part-way (an abort, a dropped connection) */
+        stream.on('close', () => { if (!ended && !over) fail(Object.assign(new Error('the page stopped arriving'), { name: init.signal && init.signal.aborted ? 'AbortError' : 'Error' })); });
+      });
       resolve({
         status: res.statusCode,
         ok: res.statusCode >= 200 && res.statusCode < 300,
-        headers: { get: (name) => { const v = res.headers[String(name).toLowerCase()]; return Array.isArray(v) ? v.join(', ') : (v || null); } },
+        headers: {
+          get: (name) => { const v = res.headers[String(name).toLowerCase()]; return Array.isArray(v) ? v.join(', ') : (v || null); },
+          /* every header, as received (scripts/capture-evidence.js hands them to its browser) */
+          all: () => Object.assign({}, res.headers)
+        },
         /* null: the body ran past MAX_BYTES and was cut off */
-        text: () => new Promise((done, fail) => {
-          const chunks = [];
-          let total = 0;
-          let over = false;
-          stream.on('data', (chunk) => {
-            total += chunk.length;
-            if (total > MAX_BYTES) { over = true; res.destroy(); stream.destroy(); done(null); return; }
-            chunks.push(chunk);
-          });
-          let ended = false;
-          stream.on('end', () => { ended = true; if (!over) done(Buffer.concat(chunks).toString('utf8')); });
-          stream.on('error', (err) => { if (!over) fail(err); });
-          /* cut off part-way (an abort, a dropped connection) */
-          stream.on('close', () => { if (!ended && !over) fail(Object.assign(new Error('the page stopped arriving'), { name: init.signal && init.signal.aborted ? 'AbortError' : 'Error' })); });
-        }),
+        text: () => bytes(MAX_BYTES).then((b) => (b === null ? null : b.toString('utf8'))),
+        bytes,
         /* nothing more is wanted from this answer */
         discard: () => { res.destroy(); }
       });
@@ -320,6 +328,12 @@ async function fetchPage(checked, fetchImpl, budget, options) {
         if (!location) return finish({ failed: 'bad-redirect' });
         let next;
         try { next = checkUrl(new URL(location, url).toString()); } catch (err) { return finish({ failed: 'bad-redirect' }); }
+        /* https to http is a downgrade: never followed (the destination's
+           permission and robots.txt are checked at the top of the next hop) */
+        if (!next.error && pageAccess.redirectProblem(url, next.url) === 'insecure-redirect') {
+          trace.redirects.push({ status: response.status, to: next.url });
+          return finish({ failed: 'redirected-away' });
+        }
         trace.redirects.push({ status: response.status, to: next.error ? String(location).slice(0, 200) : next.url });
         if (next.error) return finish({ failed: 'redirected-away' });
         url = next.url;
@@ -947,4 +961,4 @@ function recordFor(checked) {
   return null;
 }
 
-module.exports = { request, liveFor, recordFor, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
+module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };

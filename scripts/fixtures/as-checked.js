@@ -48,6 +48,9 @@ const schema = require('../../api/_sizing/schema');
 
 const UQ_PAIR = ['uniqlo-e475378-sweat-pullover-hoodie-us', 'uniqlo-e475377-sweatshirt-us'];
 const FIXTURE_APPROVER = 'Fixture reviewer (in-memory, test only)';
+/* who "captured" the synthetic evidence: never the approver (schema.approvalProblems
+   refuses an approval by whoever captured its evidence) */
+const FIXTURE_CAPTURER = 'Fixture capturer (in-memory, test only)';
 const FIXTURE_DIR = `${schema.EVIDENCE_DIR}fixture/`;
 
 /* Synthetic, in-memory evidence for a record: a manifest entry for its
@@ -60,7 +63,7 @@ function fixtureEvidence(record, approvedBy) {
     const sha = crypto.createHash('sha256').update(`fixture|${record.id}|${artifacts.length}|${url}`).digest('hex');
     const a = {
       id: `fixture-${record.id}-${artifacts.length}`, brand: record.brand, productCode, sourceUrl: url, finalUrl: url,
-      capturedAt: '2026-11-26', capturedBy: approvedBy || FIXTURE_APPROVER, type: 'rendered-html',
+      capturedAt: '2026-11-26', capturedBy: FIXTURE_CAPTURER, type: 'rendered-html',
       path: `${FIXTURE_DIR}${record.id}/${artifacts.length}.${sha.slice(0, 12)}.html`, sha256: sha,
       page, tab: page === 'size-guide' ? 'product' : null, unit: page === 'size-guide' ? record.units : null
     };
@@ -155,4 +158,4 @@ function asChecked(ids, fn, opts) {
   return out;
 }
 
-module.exports = { asChecked, approvedCopy, approveInMemory, fixtureApproval, fixtureEvidence, standInMemory, UQ_PAIR, FIXTURE_APPROVER, FIXTURE_CONSTRUCTION, FIXTURE_DIR };
+module.exports = { asChecked, approvedCopy, approveInMemory, fixtureApproval, fixtureEvidence, standInMemory, UQ_PAIR, FIXTURE_APPROVER, FIXTURE_CAPTURER, FIXTURE_CONSTRUCTION, FIXTURE_DIR };
