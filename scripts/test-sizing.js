@@ -3359,6 +3359,63 @@ await test('an approval rests on manifest entries: each archive listed, with the
   assert.ok(sizingSchema.manifestEntryProblems(Object.assign({}, art, { productCode: null })).includes('only a brand-wide method guide may name no product'));
 });
 
+await test('how an artifact was captured: manual by default; an automated capture names its tool, version, browser, browser version and moment, beside the person who ran it; a DOM snapshot is its own type', () => {
+  const r = checkedCandidate();
+  const art = approvalFor(r).manifest[0];
+  const ok = (extra) => sizingSchema.manifestEntryProblems(Object.assign({}, art, extra));
+  assert.deepStrictEqual(ok({}), [], 'an entry with no captureMethod reads as manual-browser');
+  assert.deepStrictEqual(ok({ captureMethod: 'manual-browser' }), []);
+  const AUTO = { captureMethod: 'automated-browser', captureTool: 'scripts/capture-evidence.js (automated capture)', captureToolVersion: '1.0.0', browser: 'chromium', browserVersion: '153.0.8010.12', capturedAtTime: `${art.capturedAt}T14:03:07.120Z` };
+  assert.deepStrictEqual(ok(AUTO), [], 'a complete automated capture');
+  ['captureTool', 'captureToolVersion', 'browser', 'browserVersion'].forEach((k) => assert.ok(ok(Object.assign({}, AUTO, { [k]: undefined })).includes(`an automated capture names its ${k}`), k));
+  assert.ok(ok(Object.assign({}, AUTO, { capturedAtTime: undefined })).includes('an automated capture gives capturedAtTime'));
+  assert.ok(ok(Object.assign({}, AUTO, { capturedAtTime: '2026-11-26 14:03' })).includes('capturedAtTime is not an ISO 8601 time with its offset'));
+  assert.ok(ok(Object.assign({}, AUTO, { capturedAtTime: '2026-11-26T14:03:07' })).includes('capturedAtTime is not an ISO 8601 time with its offset'), 'no offset');
+  assert.ok(ok(Object.assign({}, AUTO, { capturedAtTime: '2026-11-27T00:10:00+01:00' })).includes('capturedAtTime is not on capturedAt'));
+  assert.ok(ok({ captureMethod: 'robot' }).some((x) => x.startsWith('capture method is not one of')));
+  assert.ok(ok(Object.assign({}, AUTO, { capturedBy: 'SCRIPTS/capture-evidence.js  (automated capture) ' })).includes('capturedBy names the tool, not the person who ran it'));
+  /* the person, never the tool: an automated-looking name is still refused in capturedBy */
+  assert.ok(ok(Object.assign({}, AUTO, { capturedBy: 'capture script' })).includes('captured by an automated check, not a person'));
+  assert.deepStrictEqual(ok(Object.assign({}, AUTO, { type: 'dom-snapshot-html' })), [], 'a serialised DOM is its own artifact type');
+  assert.ok(sizingSchema.ARTIFACT_TYPES.includes('dom-snapshot-html') && sizingSchema.ARTIFACT_TYPES.includes('rendered-html'));
+  /* the approver rule is unchanged: a tool is never an approver */
+  const entry = approvalFor(r, { approvedBy: AUTO.captureTool });
+  withApprovals([entry], () => assert.ok(sizingSchema.approvalProblems(r, entry).includes('approver is an automated check, not a person')));
+  /* and an approver who is named as the tool that captured a cited artifact, whatever the tool is called */
+  const byTool = approvalFor(r, { approvedBy: 'Capture Helper' });
+  const changed = byTool.manifest.map((m, i) => (i === 0 ? Object.assign({}, m, AUTO, { captureTool: 'capture helper' }) : m));
+  Object.defineProperty(byTool, 'manifest', { value: changed, enumerable: false });
+  withApprovals([byTool], () => assert.ok(sizingSchema.approvalProblems(r, byTool).some((x) => /approver is the tool that captured/.test(x))));
+});
+
+await test('an approval is independent of the capture: refused when the approver captured any artifact it cites, or supplied the record\'s values — names compared after Unicode normalisation, trimming, whitespace and case', () => {
+  const r = checkedCandidate();
+  const capturedAs = (name) => {
+    const entry = approvalFor(r);
+    const changed = entry.manifest.map((m, i) => (i === 0 ? Object.assign({}, m, { capturedBy: name }) : m));
+    Object.defineProperty(entry, 'manifest', { value: changed, enumerable: false });
+    return entry;
+  };
+  const refused = (entry, rec) => withApprovals([entry], () => sizingSchema.approvalProblems(rec || r, entry).some((x) => /must be independent of the capture/.test(x)));
+  assert.strictEqual(refused(capturedAs('Grace Capturer')), false, 'a distinct capturer: accepted');
+  withApprovals([capturedAs('Grace Capturer')], () => assert.deepStrictEqual(sizingSchema.approvalProblems(r, capturedAs('Grace Capturer')), []));
+  [PERSON, PERSON.toUpperCase(), `  ${PERSON}  `, PERSON.replace(' ', '   '), PERSON.replace(' ', ' '), 'Ａｄａ Reviewer'].forEach((name) => {
+    assert.strictEqual(refused(capturedAs(name)), true, `captured by ${JSON.stringify(name)}, approved by ${PERSON}`);
+  });
+  /* the record's own supplier (capture.by) */
+  const supplied = copy('uniqlo-e471808-sweat-oversized-pullover-hoodie-us');
+  supplied.construction = Object.assign({}, SET_IN);
+  supplied.verification = { status: 'verified', checkedBy: PERSON, checkedAt: '2026-11-26' };
+  supplied.review.status = 'done';
+  supplied.capture = Object.assign({}, supplied.capture, { by: ' ada  REVIEWER ' });
+  assert.strictEqual(refused(approvalFor(supplied), supplied), true, 'approved by whoever supplied the transcription');
+  supplied.capture.by = 'the product owner';
+  assert.strictEqual(refused(approvalFor(supplied), supplied), false);
+  /* name-based only: a different spelling is a different name */
+  assert.strictEqual(sizingSchema.sameHuman('Ada Reviewer', 'A. Reviewer'), false);
+  assert.strictEqual(sizingSchema.normaliseName('  Ｇrace\tHOPPER '), 'grace hopper');
+});
+
 await test('an approval records its review: the product\'s identity, its exact size labels, every cell, each heading and how its method is known, the construction, and no open conflict', () => {
   /* UNIQLO's hoodie: an approved copy with fixture set-in sleeves, so every rule below has something to check */
   const r = checkedCandidate((x) => { x.construction = Object.assign({}, SET_IN); }, UQ_HOODIE);

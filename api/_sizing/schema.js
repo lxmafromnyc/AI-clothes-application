@@ -436,7 +436,12 @@ function approvalProblems(record, entry) {
     if (m.brand !== record.brand) problems.push(`evidence ${e.archive}: archived for ${m.brand}, not ${record.brand}`);
     if (m.productCode !== null && record.product && m.productCode !== record.product.code) problems.push(`evidence ${e.archive}: archived for product ${m.productCode}, not ${record.product.code}`);
     manifestEntryProblems(m).forEach((p) => problems.push(`evidence ${e.archive}: ${p}`));
+    /* independent: whoever captured the evidence doesn't approve it (by name; see normaliseName) */
+    if (by && sameHuman(by, m.capturedBy)) problems.push(`approver captured evidence ${e.archive}: the approval must be independent of the capture`);
+    if (by && sameHuman(by, m.captureTool)) problems.push(`approver is the tool that captured ${e.archive}, not a person`);
   });
+  /* nor whoever supplied the record's values */
+  if (by && isPlainObject(record.capture) && sameHuman(by, record.capture.by)) problems.push('approver supplied the record\'s values (capture.by): the approval must be independent of the capture');
   reviewProblems(record, entry, valid).forEach((p) => problems.push(p));
   return problems;
 }
@@ -449,7 +454,21 @@ function approvalProblems(record, entry) {
    its name or its entry; a new capture should be a new file (rewriting an
    entry with its file is left to review of the change). A matching hash proves the file is
    the one reviewed — never that the page it shows is authentic. */
-const ARTIFACT_TYPES = ['screenshot-png', 'screenshot-jpeg', 'rendered-html', 'pdf', 'mhtml'];
+/* 'dom-snapshot-html': the page's (or one element's) DOM serialised by a
+   browser after it had rendered — never the raw HTTP response. */
+const ARTIFACT_TYPES = ['screenshot-png', 'screenshot-jpeg', 'rendered-html', 'pdf', 'mhtml', 'dom-snapshot-html'];
+/* How an artifact was captured (captureMethod; absent reads as
+   'manual-browser', how every entry before it was made):
+     manual-browser     a person saved it from a browser they operated
+     automated-browser  a tool drove the browser (scripts/capture-evidence.js),
+                        started by the person named in capturedBy
+   capturedBy is always that person, never the tool: the tool is named in
+   captureTool and captureToolVersion, the browser in browser and
+   browserVersion, and the moment in capturedAtTime (ISO 8601 with its
+   offset, whose date is capturedAt). An automated capture names all of
+   them. A tool can collect evidence; it is never an approver. */
+const CAPTURE_METHODS = ['manual-browser', 'automated-browser'];
+const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const PAGE_TYPES = ['product-page', 'size-guide', 'method-guide'];
 const CHART_TABS = ['product', 'body', null];
 const ARTIFACT_UNITS = ['in', 'cm', null];
@@ -476,8 +495,48 @@ function manifestEntryProblems(m) {
   if (!PAGE_TYPES.includes(m.page)) p.push(`page is not one of ${PAGE_TYPES.join(', ')}`);
   if (!CHART_TABS.includes(m.tab)) p.push('tab is not product, body or null');
   if (!ARTIFACT_UNITS.includes(m.unit)) p.push('unit is not in, cm or null');
+  captureProblems(m).forEach((x) => p.push(x));
   return p;
 }
+
+/* How it was captured (CAPTURE_METHODS): each field, when given, well
+   formed; an automated capture names its tool, version, browser, browser
+   version and moment, beside the person in capturedBy. */
+function captureProblems(m) {
+  const p = [];
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  const method = m.captureMethod === undefined ? 'manual-browser' : m.captureMethod;
+  if (!CAPTURE_METHODS.includes(method)) { p.push(`capture method is not one of ${CAPTURE_METHODS.join(', ')}`); return p; }
+  const automated = method === 'automated-browser';
+  ['captureTool', 'captureToolVersion', 'browser', 'browserVersion'].forEach((k) => {
+    if (m[k] === undefined || m[k] === null) { if (automated) p.push(`an automated capture names its ${k}`); }
+    else if (!text(m[k]) || m[k].length > 120) p.push(`${k} is not a short text`);
+  });
+  if (m.capturedAtTime === undefined || m.capturedAtTime === null) {
+    if (automated) p.push('an automated capture gives capturedAtTime');
+  } else {
+    const t = ISO_TIME.exec(String(m.capturedAtTime));
+    if (!t || Number.isNaN(Date.parse(m.capturedAtTime))) p.push('capturedAtTime is not an ISO 8601 time with its offset');
+    else if (t[1] !== m.capturedAt) p.push('capturedAtTime is not on capturedAt');
+  }
+  /* the tool's name is never the person's */
+  if (text(m.captureTool) && text(m.capturedBy) && sameHuman(m.captureTool, m.capturedBy)) p.push('capturedBy names the tool, not the person who ran it');
+  return p;
+}
+
+/* ---------------------------------------------------------
+   Independent approval: names compared as written
+   ---------------------------------------------------------
+   A person's name as a comparable form: Unicode NFKC, trimmed, runs of
+   whitespace one space, case folded. This is a name-based safeguard,
+   not identity: two people may share a name, and one person may write
+   theirs two ways. It catches the plain case — the same name capturing
+   evidence (or supplying the record's values) and approving it — and
+   nothing more; the review of the change is what knows who is who. */
+function normaliseName(v) {
+  return String(v === undefined || v === null ? '' : v).normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
+}
+const sameHuman = (a, b) => normaliseName(a) !== '' && normaliseName(a) === normaliseName(b);
 
 /* ---------------------------------------------------------
    The review an approval records (entry.review)
@@ -693,6 +752,10 @@ module.exports = {
   MANIFEST,
   manifestEntryProblems,
   ARTIFACT_TYPES,
+  CAPTURE_METHODS,
+  captureProblems,
+  normaliseName,
+  sameHuman,
   PAGE_TYPES,
   EVIDENCE_DIR,
   AUTOMATED_APPROVER,

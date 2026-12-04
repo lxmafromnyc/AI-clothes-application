@@ -196,6 +196,117 @@ Allow: /products/E1
     assert.match(r.note[0], /hasn’t confirmed that this retailer allows its pages to be read automatically/);
   });
 
+  console.log('\nredirects, checked before they are followed');
+
+  access.setPolicy(PERMITTED);
+  const robotsAt = (routes) => shop(routes);
+  const PAGE = 'https://www.reviewed.example/p/1';
+
+  await test('robots.txt redirected to another, unreviewed domain: not followed (nothing asked of it), and the page is not fetched', async () => {
+    const s = robotsAt({ 'https://www.reviewed.example/robots.txt': { status: 301, headers: { location: 'https://cdn.unreviewed.example/robots.txt' } }, 'https://cdn.unreviewed.example/robots.txt': { body: 'User-agent: *\nAllow: /\n' } });
+    const r = await access.check(PAGE, s.fetch, {}, null, { noCache: true });
+    assert.deepStrictEqual([r.allowed, r.reason, r.why], [false, 'robots-unavailable', 'redirect-not-permitted']);
+    assert.deepStrictEqual(s.asked, ['https://www.reviewed.example/robots.txt']);
+    const page = shop(Object.assign({}, { 'https://www.reviewed.example/robots.txt': { status: 301, headers: { location: 'https://cdn.unreviewed.example/robots.txt' } } }, { [PAGE]: { body: GARMENT } }));
+    const shown = await charts.chartFor(PAGE, { noCache: true, fetch: page.fetch });
+    assert.strictEqual(shown.reason, 'robots-unavailable');
+    assert.ok(!page.asked.includes(PAGE), 'the page itself never asked for');
+  });
+
+  await test('robots.txt redirected to a forbidden domain: not followed', async () => {
+    const s = robotsAt({ 'https://www.reviewed.example/robots.txt': { status: 302, headers: { location: 'https://www.forbidden.example/robots.txt' } } });
+    const r = await access.check(PAGE, s.fetch, {}, null, { noCache: true });
+    assert.deepStrictEqual([r.allowed, r.why, s.asked.length], [false, 'redirect-not-permitted', 1]);
+  });
+
+  await test('robots.txt redirected from https to http, or to another scheme: not followed', async () => {
+    for (const location of ['http://www.reviewed.example/robots.txt', 'ftp://www.reviewed.example/robots.txt', 'javascript:alert(1)', 'https://user:pw@www.reviewed.example/robots.txt']) {
+      const s = robotsAt({ 'https://www.reviewed.example/robots.txt': { status: 301, headers: { location } } });
+      const r = await access.check(PAGE, s.fetch, {}, null, { noCache: true });
+      assert.strictEqual(r.allowed, false, location);
+      assert.ok(['insecure-redirect', 'bad-redirect'].includes(r.why), `${location}: ${r.why}`);
+      assert.strictEqual(s.asked.length, 1, location);
+    }
+  });
+
+  await test('robots.txt redirected within the permitted domain (www to its apex, or a subdomain): followed, and its rules applied', async () => {
+    const s = robotsAt({ 'https://www.reviewed.example/robots.txt': { status: 301, headers: { location: 'https://reviewed.example/robots.txt' } }, 'https://reviewed.example/robots.txt': { body: 'User-agent: *\nDisallow: /p/\n' } });
+    const r = await access.check(PAGE, s.fetch, {}, null, { noCache: true });
+    assert.deepStrictEqual([r.allowed, r.reason], [false, 'robots-disallowed'], 'the redirected robots.txt is the one obeyed');
+    assert.deepStrictEqual(s.asked, ['https://www.reviewed.example/robots.txt', 'https://reviewed.example/robots.txt']);
+  });
+
+  await test('robots.txt redirect limit: past it, nothing is fetched (fail closed)', async () => {
+    const routes = {};
+    for (let i = 0; i <= access.ROBOTS_MAX_REDIRECTS + 1; i += 1) routes[i ? `https://www.reviewed.example/r${i}` : 'https://www.reviewed.example/robots.txt'] = { status: 302, headers: { location: `https://www.reviewed.example/r${i + 1}` } };
+    const s = robotsAt(routes);
+    const r = await access.check(PAGE, s.fetch, {}, null, { noCache: true });
+    assert.deepStrictEqual([r.allowed, r.why], [false, 'too-many-redirects']);
+    assert.strictEqual(s.asked.length, access.ROBOTS_MAX_REDIRECTS + 1);
+  });
+
+  await test('redirectProblem: the one rule for a redirect before it is followed', () => {
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', '/b'), null, 'relative, same host');
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', 'https://shop.reviewed.example/b'), null, 'a subdomain of the permitted domain');
+    assert.strictEqual(access.redirectProblem('http://www.reviewed.example/a', 'https://www.reviewed.example/a'), null, 'an upgrade');
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', 'http://www.reviewed.example/a'), 'insecure-redirect');
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', 'https://www.unreviewed.example/a'), 'redirect-not-permitted');
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', 'https://reviewed.example.evil.test/a'), 'redirect-not-permitted', 'a look-alike');
+    assert.strictEqual(access.redirectProblem('https://www.reviewed.example/a', 'data:text/html,x'), 'bad-redirect');
+    assert.strictEqual(access.redirectProblem('not a url', '/b'), 'bad-redirect');
+  });
+
+  await test('a page redirect to an unapproved domain is never fetched — nor its robots.txt — whatever the status code', async () => {
+    for (const status of [301, 302, 303, 307, 308]) {
+      const s = shop({ [PAGE]: { status, headers: { location: 'https://www.unreviewed.example/p/1' } }, 'https://www.unreviewed.example/p/1': { body: GARMENT } });
+      const r = await charts.chartFor(PAGE, { noCache: true, fetch: s.fetch });
+      assert.strictEqual(r.status, 'unavailable', String(status));
+      assert.ok(!s.asked.some((u) => u.includes('unreviewed.example')), `${status}: ${s.asked.join(', ')}`);
+    }
+  });
+
+  await test('a page redirect from https to http is not followed, even on the same permitted host', async () => {
+    const s = shop({ [PAGE]: { status: 301, headers: { location: 'http://www.reviewed.example/p/1' } }, 'http://www.reviewed.example/p/1': { body: GARMENT } });
+    const r = await charts.chartFor(PAGE, { noCache: true, fetch: s.fetch });
+    assert.strictEqual(r.status, 'unavailable');
+    assert.ok(!s.asked.includes('http://www.reviewed.example/p/1'));
+    assert.ok(!s.asked.includes('http://www.reviewed.example/robots.txt'));
+  });
+
+  await test('page redirect limit: past it, nothing more is fetched', async () => {
+    const routes = { [PAGE]: { status: 302, headers: { location: 'https://www.reviewed.example/h1' } } };
+    for (let i = 1; i <= charts.MAX_REDIRECTS + 2; i += 1) routes[`https://www.reviewed.example/h${i}`] = { status: 302, headers: { location: `https://www.reviewed.example/h${i + 1}` } };
+    const s = shop(routes);
+    const r = await charts.chartFor(PAGE, { noCache: true, fetch: s.fetch });
+    assert.strictEqual(r.status, 'unavailable');
+    const pages = s.asked.filter((u) => !u.endsWith('/robots.txt'));
+    assert.strictEqual(pages.length, charts.MAX_REDIRECTS + 1, pages.join(', '));
+  });
+
+  await test('an approved redirect within the permitted domain is still followed, its robots.txt checked first', async () => {
+    const s = shop({ [PAGE]: { status: 301, headers: { location: '/p/1-new' } }, 'https://www.reviewed.example/p/1-new': { body: GARMENT } });
+    const r = await charts.chartFor(PAGE, { noCache: true, fetch: s.fetch });
+    assert.strictEqual(r.status, 'ok');
+    /* uncached here, so robots.txt is read again before the redirected address */
+    assert.deepStrictEqual(s.asked, ['https://www.reviewed.example/robots.txt', PAGE, 'https://www.reviewed.example/robots.txt', 'https://www.reviewed.example/p/1-new']);
+  });
+
+  await test('the reader identifies itself as FyndSizing on every request, robots.txt included', async () => {
+    const seen = [];
+    const s = shop({ [PAGE]: { body: GARMENT } });
+    const spy = async (url, init) => { seen.push([url, init && init.headers && init.headers['User-Agent']]); return s.fetch(url, init); };
+    await charts.chartFor(PAGE, { noCache: true, fetch: spy });
+    assert.ok(seen.length >= 2);
+    seen.forEach(([url, ua]) => assert.ok(/FyndSizing\//.test(ua || ''), `${url}: ${ua}`));
+    assert.strictEqual(charts.UA, seen[0][1]);
+  });
+
+  access.setPolicy(null);
+  await test('as deployed, still no retailer domain is permitted after these checks', () => {
+    assert.deepStrictEqual(Object.keys(access.DOMAINS), []);
+    assert.strictEqual(access.redirectProblem('https://www.uniqlo.com/us/en/', 'https://www.uniqlo.com/us/en/x'), 'redirect-not-permitted');
+  });
+
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exit(1);
 })();

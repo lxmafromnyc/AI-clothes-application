@@ -81,6 +81,29 @@ function permission(host) {
   return { allowed: true, domain: entry.domain };
 }
 
+/* Whether one redirect may be followed, before anything is asked of
+   its destination: null when it may, or why not —
+     'bad-redirect'            not an http(s) address, or carries a user
+                               name or password
+     'insecure-redirect'       https to http: a downgrade, never followed
+     'redirect-not-permitted'  its host's terms haven't been reviewed and
+                               found to permit it (permission(), the one
+                               policy) — a redirect to another domain is
+                               followed only where that domain is itself
+                               permitted
+   The destination's robots.txt is still checked (check()) before the
+   page is asked for; this is the step before that. */
+function redirectProblem(from, to) {
+  let a;
+  let b;
+  try { a = new URL(from); b = new URL(to, from); } catch (err) { return 'bad-redirect'; }
+  if (b.protocol !== 'https:' && b.protocol !== 'http:') return 'bad-redirect';
+  if (b.username || b.password) return 'bad-redirect';
+  if (a.protocol === 'https:' && b.protocol === 'http:') return 'insecure-redirect';
+  if (!permission(b.hostname).allowed) return 'redirect-not-permitted';
+  return null;
+}
+
 /* ---------- robots.txt (RFC 9309) ---------- */
 
 /* The groups of a robots.txt, each { agents: [...], rules: [{ allow, path }] }.
@@ -182,7 +205,10 @@ async function readRobots(origin, doFetch, headers, clock) {
         if (!location) return { state: 'unavailable', why: 'bad-redirect' };
         let next;
         try { next = new URL(location, url); } catch (err) { return { state: 'unavailable', why: 'bad-redirect' }; }
-        if (next.protocol !== 'https:' && next.protocol !== 'http:') return { state: 'unavailable', why: 'bad-redirect' };
+        /* checked before it is followed: the scheme, no downgrade, and the
+           destination's own permission — never asked for otherwise */
+        const problem = redirectProblem(url, next.toString());
+        if (problem) return { state: 'unavailable', why: problem };
         url = next.toString();
         continue;
       }
@@ -218,4 +244,4 @@ async function check(url, doFetch, headers, clock, options) {
   return { allowed: true, domain: may.domain };
 }
 
-module.exports = { DOMAINS, PRODUCT_TOKEN, setPolicy, entryFor, permission, parseRobots, rulesFor, allowedBy, robotsFor, check };
+module.exports = { DOMAINS, PRODUCT_TOKEN, ROBOTS_MAX_REDIRECTS, setPolicy, entryFor, permission, redirectProblem, parseRobots, rulesFor, allowedBy, robotsFor, check };
