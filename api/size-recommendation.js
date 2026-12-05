@@ -566,7 +566,9 @@ async function handler(req, res) {
     await limits.note('sizing:chart', address);
     try {
       const asked = typeof early.chart === 'string' ? early.chart : '';
-      const chart = await charts.chartFor(asked);
+      /* a pick from Fynd's own list names its record: used only when this link is that record's own (chart.recordById) */
+      const recordId = typeof early.record === 'string' && /^[a-z0-9-]{1,120}$/.test(early.record) ? early.record : undefined;
+      const chart = await charts.chartFor(asked, recordId ? { recordId } : undefined);
       /* The record this lookup itself matched (chart.js recordFor: its brand's site and its
          whole code in the link) names its photo, or null. For the photo only, a link that is
          exactly a record's stored product link (as the server cleans it: chart.checkUrl) is

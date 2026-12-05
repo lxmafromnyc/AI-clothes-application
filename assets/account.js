@@ -274,8 +274,9 @@
        profile: only what the listings themselves say travels */
     fit: (type, items) => call(`size-recommendation?fit=${encodeURIComponent(type)}&items=${encodeURIComponent(JSON.stringify(items))}`),
     /* one listing's sizing chart, from its brand's own page: only the
-       listing's link travels, and no account is needed */
-    chart: (url) => call(`size-recommendation?chart=${encodeURIComponent(url)}`),
+       listing's link travels (with the id of Fynd's own record, for a pick
+       from Fynd's list), and no account is needed */
+    chart: (url, record) => call(`size-recommendation?chart=${encodeURIComponent(url)}${typeof record === 'string' && record ? `&record=${encodeURIComponent(record)}` : ''}`),
     /* the brands Find Fit browses, one brand's products, and a chosen
        product's chart — only the brand and the product's code travel */
     brands: () => call('size-recommendation?brands=1'),

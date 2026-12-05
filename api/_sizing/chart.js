@@ -906,7 +906,7 @@ async function chartFor(rawUrl, options) {
     const result = unavailable(null, checked.error);
     return Object.assign(result, { note: noteFor(result) });
   }
-  const record = checked.brand ? recordFor(checked) : null;
+  const record = (checked.brand ? recordFor(checked) : null) || recordById(opts.recordId, checked);
   const finish = (result) => Object.assign(result, { note: noteFor(result) });
   /* 1: a record of exactly this product with the garment's own
      measurements answers without reading anything */
@@ -961,4 +961,18 @@ function recordFor(checked) {
   return null;
 }
 
-module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
+/* Fynd's record named by id (a pick from Fynd's own list), only when the link
+   asked for is exactly that record's stored product link, as checkUrl cleans
+   both — and, when the link names a market, that market. FN3859's own Nike
+   link names no style code, so recordFor can't find it. An id with any other
+   link answers nothing: never another product's measurements. */
+function recordById(id, checked) {
+  const record = typeof id === 'string' && id ? sizingRecords.byId(id) : null;
+  if (!record || !record.product || typeof record.product.url !== 'string') return null;
+  const stored = checkUrl(record.product.url);
+  if (stored.error || stored.url !== checked.url) return null;
+  if (checked.market && record.region !== checked.market) return null;
+  return record;
+}
+
+module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, recordById, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };

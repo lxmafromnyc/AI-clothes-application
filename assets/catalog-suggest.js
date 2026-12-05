@@ -195,7 +195,7 @@
       const hay = fold(`${a.brand} ${a.name}`);
       if (!all.length || !all.every((w) => hay.includes(w))) return;
       if (found.some((f) => f.product.url === a.url)) return;
-      found.push({ from: 'record', brand: { id: null, name: a.brand }, product: { code: null, name: a.name, url: a.url, category: a.category, line: a.line }, readiness: 'verified' });
+      found.push({ from: 'record', brand: { id: null, name: a.brand }, product: { recordId: a.id, code: null, name: a.name, url: a.url, category: a.category, line: a.line }, readiness: 'verified' });
     });
     /* a catalogue product Fynd also holds a record of: the record's own
        answer is the authority on its measurements (the catalogue's status
@@ -209,7 +209,7 @@
       if (!casualMatch(words, r) || found.some((f) => f.product.url === r.url)) return;
       /* the record's photo, when the server names one (an https address only) */
       const imageUrl = typeof r.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(r.imageUrl) ? r.imageUrl : null;
-      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: { code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, readiness: readinessOf(r.garment) });
+      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: { recordId: r.id, code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, readiness: readinessOf(r.garment) });
     });
     const noneAnswered = (answers.length === 0 || failed === answers.length) && !(casual && recordsKnown);
     return { found: found.slice(0, max), failed: noneAnswered && !found.length, coverage };
