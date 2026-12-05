@@ -2442,7 +2442,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^These numbers describe the body measurements the brand uses for its size guide\. They are not measurements of the .+ itself, so they cannot tell us how the garment will measure when laid flat\.$/);
+    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^(?:.+’s|This) chart lists body measurements, not garment measurements; Fynd can’t auto-match\.$/);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
     await context.close();
   }));
