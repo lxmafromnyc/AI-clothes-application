@@ -2097,7 +2097,8 @@ strong { font-weight: 600; }
 .ff .ffi-body-size-values dd { margin: 0; font-weight: 600; color: var(--color-text); }
 @media (max-width: 480px) {
   .ff .ffi-media { width: 72px; }
-  .ff .ffi-ext-callout .btn, .ff .ffi-card-actions .btn { width: 100%; justify-content: center; }
+  /* a label too long for the card (wider fonts) wraps inside its button instead of widening the card */
+  .ff .ffi-ext-callout .btn, .ff .ffi-card-actions .btn { width: 100%; height: auto; min-height: 48px; justify-content: center; white-space: normal; text-align: center; }
 }
 .ff .ffi-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-details > summary, .ff .ffr-more > summary, .ff .ff-manual > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }

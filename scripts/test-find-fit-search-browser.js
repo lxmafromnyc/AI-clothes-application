@@ -742,7 +742,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         /* 10: no feedback or "ask the team" action anywhere on the card */
         assert.deepStrictEqual(await page.$$eval('#ffi-found button, #ffi-found a', (ns) => ns.map((n) => n.textContent).filter((t) => /ask|team|request|feedback|suggest/i.test(t))), []);
         /* 11: nothing wider than the card, every control reachable */
-        assert.ok(await page.$eval('#ffi-found', (b) => b.scrollWidth <= b.clientWidth + 1), 'no sideways scroll');
+        const fit = await page.$eval('#ffi-found', (b) => {
+          const right = b.getBoundingClientRect().left + b.clientLeft + b.clientWidth;
+          const over = [...b.querySelectorAll('*')].filter((n) => n.getBoundingClientRect().right > right + 1).slice(0, 5).map((n) => `${n.tagName.toLowerCase()}.${n.className} (${Math.round(n.getBoundingClientRect().width)}px)`);
+          return { scrollWidth: b.scrollWidth, clientWidth: b.clientWidth, over, viewport: `${innerWidth}×${innerHeight}` };
+        });
+        assert.ok(fit.scrollWidth <= fit.clientWidth + 1, `no sideways scroll: ${JSON.stringify(fit)}`);
         assert.ok(await page.$$eval('#ffi-found .ffi-size-pill', (bs) => bs.every((b) => b.getBoundingClientRect().height >= 36 && b.tabIndex === 0)));
 
         /* 5: a size whose cells the chart leaves empty: not a pill, nothing shown for it */
