@@ -2048,7 +2048,8 @@ strong { font-weight: 600; }
 .ff .ffi-found { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-bg-subtle); }
 .ff .ffi-found[hidden] { display: none; }
 .ff .ffi-found[data-state="automatic"], .ff .ffi-found[data-state="assisted"] { border-color: var(--color-accent-line); background: var(--color-accent-soft); }
-.ff .ffi-found[data-state="unavailable"], .ff .ffi-found[data-state="body-only"], .ff .ffi-found[data-state="incomplete"], .ff .ffi-found[data-state="error"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); }
+/* not comparable: a calm card, the status said by its inner card's title and accent, not a whole box in warning colours */
+.ff .ffi-found[data-state="unavailable"], .ff .ffi-found[data-state="body-only"], .ff .ffi-found[data-state="incomplete"], .ff .ffi-found[data-state="error"] { border-color: var(--color-border); background: var(--color-bg-subtle); }
 .ff .ffi-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .ff .ffi-name { font-size: 16px; font-weight: 600; color: var(--color-text); overflow-wrap: anywhere; }
 .ff .ffi-status { font-size: 14px; color: var(--color-text-2); }
@@ -2057,7 +2058,7 @@ strong { font-weight: 600; }
 .ff .ffi-why { margin: 0; padding-left: 18px; font-size: 14px; color: var(--color-warning-ink); }
 /* the item's identity: photo or its kind, name, where it's sold, code, provenance, store link */
 .ff .ffi-head .ffi-id { display: flex; align-items: flex-start; gap: 12px; flex: 1; min-width: 0; }
-.ff .ffi-media { flex: none; width: 64px; aspect-ratio: 3 / 4; border-radius: var(--r-sm); overflow: hidden; background: var(--color-surface-2); display: grid; place-items: center; }
+.ff .ffi-media { flex: none; width: 88px; aspect-ratio: 3 / 4; margin-right: 4px; border-radius: var(--r-sm); overflow: hidden; background: var(--color-surface-2); display: grid; place-items: center; }
 .ff .ffi-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ff .ffi-media.is-empty { align-content: center; gap: 2px; }
 .ff .ffi-silhouette { width: 30px; height: 30px; fill: var(--color-surface-3); stroke: var(--color-text-muted); stroke-width: 1.5; stroke-linejoin: round; }
@@ -2069,12 +2070,35 @@ strong { font-weight: 600; }
 .ff .ffi-provenance { font-weight: 600; }
 .ff .ffi-provenance[data-provenance="approved-record"] { color: var(--color-success-ink); }
 /* one status card when the link gives no chart to compare */
-.ff .ffi-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--color-warning-line); border-radius: var(--r-sm); background: var(--color-bg); }
+.ff .ffi-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning); border-radius: var(--r-sm); background: var(--color-bg); }
 .ff .ffi-card-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-card-reason, .ff .ffi-card-hint { margin: 0; }
 .ff .ffi-card-hint { font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ff .ffi-card-actions .btn[hidden] { display: none; }
+/* the product page and what to do there, as one callout */
+.ff .ffi-ext-callout { display: grid; justify-items: start; gap: 6px; padding: 12px 14px; border: 1px solid var(--color-accent-line); border-radius: var(--r-sm); background: var(--color-accent-soft); }
+.ff .ffi-ext-callout .ffi-card-hint { color: var(--color-text-2); }
+/* the shopper's own garment, named above the item */
+.ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
+.ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }
+/* a body-only item's sizes: each a button showing the brand's body-size guide for it */
+.ff .ffi-sizes .ffi-size-pill { min-width: 44px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-bg); font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text); cursor: pointer; }
+.ff .ffi-sizes li:has(> .ffi-size-pill) { padding: 0; border: 0; background: none; }
+.ff .ffi-size-pill:hover { border-color: var(--color-text-muted); }
+.ff .ffi-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ffi-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
+.ff .ffi-body-size p { margin: 0; }
+.ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }
+.ff .ffi-body-size-lead { font-size: 14px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-body-size-values { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
+.ff .ffi-body-size-values dt { color: var(--color-text-2); }
+.ff .ffi-body-size-values dd { margin: 0; font-weight: 600; color: var(--color-text); }
+@media (max-width: 480px) {
+  .ff .ffi-media { width: 72px; }
+  .ff .ffi-ext-callout .btn, .ff .ffi-card-actions .btn { width: 100%; justify-content: center; }
+}
 .ff .ffi-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-details > summary, .ff .ffr-more > summary, .ff .ff-manual > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-values { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; background: var(--color-bg); }

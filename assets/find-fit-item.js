@@ -134,6 +134,8 @@
     const h = hint && hint.url === url ? hint : null;
     const product = {
       brand: (c.product && c.product.brand) || c.retailer || (h && h.brand) || null,
+      /* the brand only as the product (or the list) named it: never the shop or host name */
+      brandSaid: (c.product && c.product.brand) || (h && h.brand) || null,
       name: (c.product && c.product.name) || (h && h.name) || null,
       url,
       canonical,
@@ -210,6 +212,101 @@
     sizes.slice(0, 30).forEach((s) => ul.append(el('li', null, s)));
     return ul;
   }
+  /* ---------- a body-only item: its sizes as pills, each showing the brand's own body-size guide ----------
+     Informational only. A pick redraws this card and nothing else: no
+     "fynd:item-change", no source, never ready — nothing is compared, ranked
+     or recommended. Each value is the guide's own text under its own heading,
+     in the unit the chart gives; a cell the chart leaves empty is not shown. */
+  const bodyTables = () => (item && item.bodyChart && Array.isArray(item.bodyChart.charts)
+    ? item.bodyChart.charts.filter((c) => c && c.measures === 'body' && Array.isArray(c.columns) && Array.isArray(c.rows))
+    : []);
+  const filled = (v) => typeof v === 'string' && v.trim() !== '';
+  /* the published body measurements for one size: [{ heading, text, unit }] */
+  function bodyValues(size) {
+    const out = [];
+    bodyTables().forEach((t) => {
+      const row = t.rows.find((r) => r && String(r.size) === size);
+      if (!row || !Array.isArray(row.values)) return;
+      t.columns.forEach((heading, i) => {
+        const text = row.values[i];
+        if (!filled(text)) return;
+        out.push({ heading: String(heading), text: text.trim(), unit: t.unit === 'in' || t.unit === 'cm' ? t.unit : null });
+      });
+    });
+    return out;
+  }
+  function bodyPills(sizes) {
+    const ul = el('ul', 'ffi-sizes ffi-body-sizes');
+    ul.setAttribute('aria-label', 'Sizes in the body-size guide');
+    sizes.slice(0, 30).forEach((s) => {
+      const li = el('li');
+      if (!bodyValues(String(s)).length) { li.textContent = s; ul.append(li); return; }
+      const b = el('button', 'ffi-size-pill', s);
+      b.type = 'button';
+      b.dataset.size = s;
+      const on = item.bodySize === s;
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-controls', 'ffi-body-size');
+      b.addEventListener('click', () => {
+        item.bodySize = item.bodySize === s ? null : s;
+        draw();
+        const again = box.querySelector(`.ffi-size-pill[data-size="${CSS.escape(String(s))}"]`);
+        if (again) again.focus();
+      });
+      li.append(b);
+      ul.append(li);
+    });
+    return ul;
+  }
+  function bodySizePanel() {
+    const panel = el('div', 'ffi-body-size');
+    panel.id = 'ffi-body-size';
+    panel.setAttribute('aria-live', 'polite');
+    const size = item.bodySize;
+    const values = size ? bodyValues(size) : [];
+    if (!size || !values.length) {
+      panel.append(el('p', 'ffi-body-size-prompt', 'Choose a size to see what the brand’s body-size guide lists for it.'));
+      return panel;
+    }
+    const brand = item.product && item.product.brandSaid;
+    panel.append(el('p', 'ffi-body-size-lead', `${brand ? `${brand}’s` : 'The published'} body-size guide lists these measurements for size ${size}.`));
+    const dl = el('dl', 'ffi-body-size-values');
+    values.forEach((v) => {
+      /* the guide's own words; its unit added only where the cell doesn't already say it */
+      const says = /\d\s*(?:cm|in|inch|inches|")\s*$/i.test(v.text);
+      dl.append(el('dt', null, v.heading), el('dd', null, v.unit && !says ? `${v.text} ${v.unit}` : v.text));
+    });
+    panel.append(dl);
+    if (values.some((v) => !v.unit)) panel.append(el('p', 'ffi-body-size-note', 'The chart doesn’t say which unit these are in.'));
+    panel.append(el('p', 'ffi-body-size-note', 'These describe a body, not the garment, and aren’t a size recommendation.'));
+    return panel;
+  }
+
+  /* the shopper's own garment, named at the top of the item's card (FindFitReference.choice) */
+  function referenceLine() {
+    const R = global.FindFitReference;
+    let c = null;
+    try { c = R && typeof R.choice === 'function' ? R.choice() : null; } catch (err) { c = null; }
+    if (!c || !c.garment) return null;
+    const S = global.FitProfileSchema;
+    const g = S && typeof S.garmentOf === 'function' ? S.garmentOf(c.type) : null;
+    const a = c.garment.anchor || {};
+    const p = el('p', 'ffi-ref');
+    p.append(el('span', 'ffi-ref-label', `Your ${(g && g.one) || 'garment'}`));
+    const detail = [a.brand, a.size ? `size ${a.size}` : null].filter(Boolean).join(' · ');
+    if (detail) p.append(el('span', 'ffi-ref-detail', detail));
+    return p;
+  }
+  function syncReference() {
+    if (box.hidden || state === 'loading') return;
+    const now = box.querySelector('.ffi-ref');
+    const next = referenceLine();
+    if (now && next) now.replaceWith(next);
+    else if (now) now.remove();
+    else if (next) box.prepend(next);
+  }
+  doc.addEventListener('fynd:reference-change', syncReference);
+
   function valuesTable(summary) {
     const t = el('table', 'ffi-values');
     const cap = el('caption', null, `In ${summary.unit === 'in' ? 'inches' : 'centimetres'}, each measured as the chart says`);
@@ -248,11 +345,26 @@
      and its store page. Nothing here is filled in when it isn't known. */
   const PROVENANCE = {
     'approved-record': 'Fynd record — approved',
-    record: 'Fynd record — not yet approved',
+    /* a record no person has checked yet: said plainly, its meaning one click away (UNVERIFIED_HELP) */
+    record: 'Unverified chart',
     list: 'From Fynd’s list — not verified',
     link: 'From the link you gave — not verified',
     extension: 'Imported chart — not verified by Fynd'
   };
+  const UNVERIFIED_HELP = 'A person has not yet checked this chart against the brand’s source.';
+  /* a short explanation behind a small info button: the page's own pattern
+     (.ff-info, opened and closed by assets/find-fit-manual.js) */
+  function info(id, label, text) {
+    const b = el('button', 'ff-info', 'i');
+    b.type = 'button';
+    b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-controls', id);
+    b.setAttribute('aria-label', label);
+    const p = el('p', 'ff-info-text', text);
+    p.id = id;
+    p.hidden = true;
+    return [b, p];
+  }
   /* a plain garment outline (a sweatshirt's), drawn inline: no image is fetched */
   const SVG = 'http://www.w3.org/2000/svg';
   function silhouette() {
@@ -300,6 +412,14 @@
     prov.dataset.provenance = p.provenance || 'link';
     const line = el('p', 'ffi-id-line');
     line.append(prov);
+    /* what "unverified" means, behind an info button: the status itself is unchanged */
+    let help = null;
+    if (p.provenance === 'record') {
+      const [b, text] = info('ffi-unverified-help', 'What does unverified chart mean?', UNVERIFIED_HELP);
+      line.append(doc.createTextNode(' '), b);
+      prov.setAttribute('aria-describedby', 'ffi-unverified-help');
+      help = text;
+    }
     const store = p.store;
     if (store) {
       const a = el('a', 'guide-link ffi-store', 'View on store');
@@ -309,6 +429,7 @@
       line.append(doc.createTextNode(' · '), a);
     }
     text.append(line);
+    if (help) text.append(help);
     wrap.append(media, text);
     return wrap;
   }
@@ -318,7 +439,11 @@
   const NO_PAGE = ['invalid-url', 'blocked-address', 'redirected-away', 'bad-redirect', 'not-html'];
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
-    if (state === 'body-only') return 'This chart shows the body measurements each size is designed for, not the garment’s measurements, so it can’t be compared directly with a piece you own.';
+    if (state === 'body-only') {
+      /* the item's own kind when known; never a kind it isn't */
+      const thing = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
+      return `These numbers describe the body measurements the brand uses for its size guide. They are not measurements of the ${thing} itself, so they cannot tell us how the garment will measure when laid flat.`;
+    }
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
     const first = Array.isArray(item.note) ? item.note.find((t) => typeof t === 'string') : typeof item.note === 'string' ? item.note : null;
@@ -329,7 +454,9 @@
     card.setAttribute('aria-labelledby', 'ffi-card-title');
     card.dataset.reason = state === 'unavailable' ? item.reason || 'unavailable' : state === 'error' ? 'lookup-failed' : state;
     /* not captured (unreadable from the server, or the lookup failed) is said apart from captured but not comparable */
-    const title = el('h3', 'ffi-card-title', state === 'body-only' ? 'Body measurements only'
+    /* the brand only as the product named it; a shop or host name is never shown as one */
+    const brand = item.product && item.product.brandSaid;
+    const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} only shared body sizes` : 'Only body sizes were shared')
       : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
         : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
@@ -342,22 +469,24 @@
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
       card.append(ul);
     }
-    const actions = el('div', 'ffi-card-actions');
     const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
+    /* the product page and what to do there, together: one callout */
     if (page) {
+      const callout = el('div', 'ffi-ext-callout');
       const open = el('a', 'btn btn-primary ffi-open', 'Open product page');
       open.href = page;
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
-      actions.append(open);
+      callout.append(open, el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
+      card.append(callout);
     }
+    const actions = el('div', 'ffi-card-actions');
     const byHand = el('button', page ? 'btn btn-secondary ffi-by-hand' : 'btn btn-primary ffi-by-hand', 'Enter measurements manually');
     byHand.type = 'button';
     byHand.hidden = Boolean(manual && manual.open);
     byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
     actions.append(byHand);
     card.append(actions);
-    if (page) card.append(el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
     return card;
   }
 
@@ -437,8 +566,9 @@
       });
       head.append(edit);
     }
-    card.push(head);
-    if (item.sizes.length) card.push(chips(item.sizes));
+    card.push(referenceLine(), head);
+    if (state === 'body-only' && item.sizes.length && bodyTables().length) card.push(bodyPills(item.sizes), bodySizePanel());
+    else if (item.sizes.length) card.push(chips(item.sizes));
     if (found()) {
       const status = el('p', 'ffi-status');
       if (state === 'automatic') {
