@@ -2093,11 +2093,9 @@ strong { font-weight: 600; }
 .ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
 .ff .ffi-body-size p { margin: 0; }
 .ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }
-.ff .ffi-body-size-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
-.ff .ffi-body-size-lead { font-size: 14px; color: var(--color-text); }
-.ff .ffi-body-size-values { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
-.ff .ffi-body-size-values dt { color: var(--color-text-2); }
-.ff .ffi-body-size-values dd { margin: 0; font-weight: 600; color: var(--color-text); }
+/* the chosen size's body values, read at a glance: a small label over one bold line */
+.ff .ffi-body-size-label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-2); }
+.ff .ffi-body-size-readout { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--color-text); overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .ff .ffi-media { width: 72px; }
   /* a label too long for the card (wider fonts) wraps inside its button instead of widening the card */
@@ -2375,11 +2373,12 @@ strong { font-weight: 600; }
   color: var(--color-text); text-decoration: none;
 }
 .ff .ffi-head > .ffi-edit:hover { border-color: var(--color-text-2); color: var(--color-text); text-decoration: none; }
-/* a body-only card: View size chart as a plain button of its own, the chart right under it,
-   then the two ways on, side by side where there is room and evenly stacked where there isn't */
-.ff .ffi-card .ffi-body-chart-toggle { justify-self: start; }
+/* a body-only card: the chart (when open), then one footer row — View size chart and hand entry,
+   side by side where there is room and evenly stacked where there isn't */
 .ff .ffi-card .ffi-body-chart:not([hidden]) { padding-top: 4px; }
-.ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex: 1 1 200px; }
+.ff .ffi-body-actions { margin-top: 2px; }
+.ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex: 1 1 0; min-width: 0; height: auto; min-height: 44px; padding: 8px 14px; font-size: 14px; white-space: normal; text-align: center; }
+@media (max-width: 480px) { .ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex-basis: 100%; } }
 /* the sizes it is sold in, as the answer lists them: labels, not choices */
 .ff .ffi-sizes { gap: 8px; }
 .ff .ffi-sizes li {

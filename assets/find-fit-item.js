@@ -260,6 +260,9 @@
     });
     return ul;
   }
+  /* The chosen size's published body values, read at a glance: "L · Chest: 41–44 in".
+     Each value is the chart's own text under its own dimension, in the chart's unit:
+     a body measurement, never a garment's, never a recommendation. */
   function bodySizePanel() {
     const panel = el('div', 'ffi-body-size');
     panel.id = 'ffi-body-size';
@@ -267,37 +270,28 @@
     const size = item.bodySize;
     const values = size ? bodyValues(size) : [];
     if (!size || !values.length) {
-      panel.append(el('p', 'ffi-body-size-prompt', 'Choose a size to see what the brand’s body-size guide lists for it.'));
+      panel.append(el('p', 'ffi-body-size-prompt', 'Tap a size above to see its body measurements.'));
       return panel;
     }
-    const brand = item.product && item.product.brandSaid;
-    panel.append(el('h4', 'ffi-body-size-title', `${brand ? `${brand}’s` : 'The published'} size guide for ${size}`));
-    panel.append(el('p', 'ffi-body-size-lead', storedSentence(brand, size, values)
-      || `${brand ? `${brand}’s` : 'The published'} body-size guide lists these measurements for size ${size}.`));
-    const dl = el('dl', 'ffi-body-size-values');
-    values.forEach((v) => {
-      /* the guide's own words; its unit added only where the cell doesn't already say it */
-      const says = /\d\s*(?:cm|in|inch|inches|")\s*$/i.test(v.text);
-      dl.append(el('dt', null, v.heading), el('dd', null, v.unit && !says ? `${v.text} ${v.unit}` : v.text));
-    });
-    panel.append(dl);
+    panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
+    panel.append(el('p', 'ffi-body-size-readout', [size].concat(values.map(bodyValueText)).join(' · ')));
     if (values.some((v) => !v.unit)) panel.append(el('p', 'ffi-body-size-note', 'The chart doesn’t say which unit these are in.'));
-    const thing = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
-    panel.append(el('p', 'ffi-body-size-note', `These are body measurements, not measurements of the ${thing} laid flat. They cannot be compared directly with your own garment.`));
-    if (item.bodySizeBy === 'saved') panel.append(el('p', 'ffi-body-size-note ffi-body-size-saved', `${size} is shown because it’s the size of your saved ${brand} garment. It isn’t a size recommendation.`));
+    if (item.bodySizeBy === 'saved') {
+      const brand = item.product && item.product.brandSaid;
+      panel.append(el('p', 'ffi-body-size-note ffi-body-size-saved', `Pre-selected from your saved ${brand} size (not a fit recommendation).`));
+    }
     return panel;
   }
-  /* Fynd's own stored chart, said in one sentence — only where every value is a plain
-     number or range under a body dimension the record names, in the chart's unit.
-     Anything else keeps the guide's own headings alone (null here). */
-  const BODY_DIM_WORDS = { chest: 'body-chest', waist: 'body-waist', hips: 'body-hip', hip: 'body-hip' };
+  /* one value as "Chest: 41–44 in": the record's own body dimension where it names one,
+     else the chart's heading as published (a bracketed unit dropped: the unit is said once, after) */
+  const BODY_DIM_LABELS = { chest: 'Chest', waist: 'Waist', hips: 'Hips', hip: 'Hip' };
   const PLAIN = /^\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$/;
-  function storedSentence(brand, size, values) {
-    if (!item.bodyChart || item.bodyChart.from !== 'fynd-record' || !values.length) return null;
-    if (!values.every((v) => v.unit && BODY_DIM_WORDS[v.dim] && PLAIN.test(v.text))) return null;
-    const unitWord = (u) => (u === 'in' ? 'inches' : 'cm');
-    const parts = values.map((v) => `a ${BODY_DIM_WORDS[v.dim]} measurement of ${v.text.replace(/\s*[-–]\s*/, '–')} ${unitWord(v.unit)}`);
-    return `${brand ? `${brand}’s` : 'The'} stored chart lists ${size} for ${parts.join(' and ')}.`;
+  function bodyValueText(v) {
+    const name = BODY_DIM_LABELS[v.dim] || v.heading.replace(/\s*\((?:cm|in|inch|inches)\)\s*$/i, '') || v.heading;
+    const text = PLAIN.test(v.text) ? v.text.replace(/\s*[-–]\s*/, '–') : v.text;
+    /* its unit added only where the cell doesn't already say it */
+    const says = /\d\s*(?:cm|in|inch|inches|")\s*$/i.test(text);
+    return `${name}: ${v.unit && !says ? `${text} ${v.unit}` : text}`;
   }
   /* The shopper's saved size, picked for them only when their saved garment names a
      brand, it is this chart's brand, and that exact size has values in the chart.
@@ -481,9 +475,9 @@
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
     if (state === 'body-only') {
-      /* the item's own kind when known; never a kind it isn't */
-      const thing = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
-      return `These numbers describe the body measurements the brand uses for its size guide. They are not measurements of the ${thing} itself, so they cannot tell us how the garment will measure when laid flat.`;
+      /* one line, said once on the card: what the chart lists, and that Fynd can't match it */
+      const brand = item.product && item.product.brandSaid;
+      return `${brand ? `${brand}’s` : 'This'} chart lists body measurements, not garment measurements; Fynd can’t auto-match.`;
     }
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
@@ -500,7 +494,7 @@
     /* never fetched (api/_sizing/chart.js NOT_FETCHED): said plainly, without the server's policy words */
     const notFetched = state === 'unavailable' && NOT_FETCHED.includes(item.reason);
     const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
-    const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} only shared body sizes` : 'Only body sizes were shared')
+    const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} body-size chart` : 'Body-size chart')
       : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
         : notFetched ? 'We don’t have this product’s size chart yet'
           : 'Size chart not yet captured');
@@ -510,7 +504,6 @@
       : reasonOf());
     reason.dataset.state = state;
     card.append(title, reason);
-    if (state === 'body-only' && item.bodyChart) card.append(...bodyChartViewer());
     if (state === 'incomplete') {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
@@ -531,9 +524,21 @@
       p.hidden = Boolean(manual && manual.open);
       return p;
     };
-    /* a body chart Fynd holds: its sizes are above; the one way on is the shopper's own flat measurements */
+    /* a body chart Fynd holds: its sizes are above; the chart (when open), then one footer row:
+       the chart's toggle and the shopper's own flat measurements, side by side */
     if (state === 'body-only') {
-      card.append(quiet('Have the flat measurements? ', 'Enter them manually'));
+      const actions = el('div', 'ffi-card-actions ffi-body-actions');
+      let region = null;
+      if (item.bodyChart) {
+        const [toggle, chartRegion] = bodyChartViewer();
+        region = chartRegion;
+        actions.append(toggle);
+      }
+      const byHand = byHandButton('btn btn-secondary', 'Enter flat measurements manually');
+      byHand.hidden = Boolean(manual && manual.open);
+      actions.append(byHand);
+      if (region) card.append(region);
+      card.append(actions);
       return card;
     }
     if (page) {
