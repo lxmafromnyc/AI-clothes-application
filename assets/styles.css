@@ -2076,9 +2076,11 @@ strong { font-weight: 600; }
 .ff .ffi-card-hint { font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ff .ffi-card-actions .btn[hidden] { display: none; }
-/* the product page and what to do there, as one callout */
-.ff .ffi-ext-callout { display: grid; justify-items: start; gap: 6px; padding: 12px 14px; border: 1px solid var(--color-accent-line); border-radius: var(--r-sm); background: var(--color-accent-soft); }
-.ff .ffi-ext-callout .ffi-card-hint { color: var(--color-text-2); }
+/* a body chart Fynd holds is information, not a warning: no warning accent */
+.ff .ffi-card[data-reason="body-only"] { border-left: 1px solid var(--color-border); }
+/* the one quiet way on: the hand entry as a link-like button */
+.ff .ffi-card-alt { margin: 0; font-size: 14px; color: var(--color-text-2); }
+.ff .ffi-card-alt .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 /* the shopper's own garment, named above the item */
 .ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
 .ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }
@@ -2091,14 +2093,15 @@ strong { font-weight: 600; }
 .ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
 .ff .ffi-body-size p { margin: 0; }
 .ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }
-.ff .ffi-body-size-lead { font-size: 14px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-body-size-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-body-size-lead { font-size: 14px; color: var(--color-text); }
 .ff .ffi-body-size-values { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
 .ff .ffi-body-size-values dt { color: var(--color-text-2); }
 .ff .ffi-body-size-values dd { margin: 0; font-weight: 600; color: var(--color-text); }
 @media (max-width: 480px) {
   .ff .ffi-media { width: 72px; }
   /* a label too long for the card (wider fonts) wraps inside its button instead of widening the card */
-  .ff .ffi-ext-callout .btn, .ff .ffi-card-actions .btn { width: 100%; height: auto; min-height: 48px; justify-content: center; white-space: normal; text-align: center; }
+  .ff .ffi-card-actions .btn { width: 100%; height: auto; min-height: 48px; justify-content: center; white-space: normal; text-align: center; }
 }
 .ff .ffi-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-details > summary, .ff .ffr-more > summary, .ff .ff-manual > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }

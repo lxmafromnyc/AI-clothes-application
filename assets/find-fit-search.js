@@ -355,7 +355,7 @@
         qInput.value = pickedName;
         /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
         if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
-          global.FindFitItem.hint({ url: f.product.url, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
+          global.FindFitItem.hint({ url: f.product.url, recordId: f.from === 'record' ? f.product.recordId : null, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
         }
         choose(f.product.url);
       }

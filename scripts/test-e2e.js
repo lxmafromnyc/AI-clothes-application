@@ -2427,8 +2427,12 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'unavailable');
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Size chart not yet captured');
-    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^Fynd hasn’t confirmed that this retailer allows its pages to be read automatically/);
+    /* never fetched: said plainly (the server's reason kept as the card's data-reason), the product's own page, hand entry */
+    assert.strictEqual(await page.getAttribute('#ffi-found .ffi-card', 'data-reason'), 'unreviewed');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'We don’t have this product’s size chart yet');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-open'), 'Open on Shop.example.com ↗');
+    assert.strictEqual(await page.getAttribute('#ffi-found .ffi-open', 'href'), 'https://shop.example.com/products/plain-hoodie');
     assert.match(await page.textContent('#ff-progress'), /can’t be compared yet/);
     await page.click('#ffi-found .ffi-by-hand');
     assert.strictEqual(await page.$eval('#ff-manual', (d) => d.open), true, 'hand entry, one click away');

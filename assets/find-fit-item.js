@@ -83,7 +83,7 @@
   const webLink = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
   const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max || 160) : null);
   function setHint(h) {
-    hint = h && webLink(h.url) ? { url: h.url, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80) } : null;
+    hint = h && webLink(h.url) ? { url: h.url, recordId: typeof h.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(h.recordId) ? h.recordId : null, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80) } : null;
   }
   /* A link to a page under the shop's home page, or null: never the home page
      itself (no path, or only a market such as /us/en). A product page needn't
@@ -136,7 +136,8 @@
       brand: (c.product && c.product.brand) || c.retailer || (h && h.brand) || null,
       /* the brand only as the product (or the list) named it: never the shop or host name */
       brandSaid: (c.product && c.product.brand) || (h && h.brand) || null,
-      name: (c.product && c.product.name) || (h && h.name) || null,
+      /* a pick from Fynd's list that the answer ties to the same record: the list's title (the record's own page title) */
+      name: (h && h.recordId && h.recordId === c.productId && h.name) || (c.product && c.product.name) || (h && h.name) || null,
       url,
       canonical,
       /* the store page to open: never a shop's home page (productPageOf) */
@@ -230,7 +231,7 @@
       t.columns.forEach((heading, i) => {
         const text = row.values[i];
         if (!filled(text)) return;
-        out.push({ heading: String(heading), text: text.trim(), unit: t.unit === 'in' || t.unit === 'cm' ? t.unit : null });
+        out.push({ heading: String(heading), text: text.trim(), unit: t.unit === 'in' || t.unit === 'cm' ? t.unit : null, dim: Array.isArray(t.dims) && typeof t.dims[i] === 'string' ? t.dims[i] : null });
       });
     });
     return out;
@@ -249,6 +250,7 @@
       b.setAttribute('aria-controls', 'ffi-body-size');
       b.addEventListener('click', () => {
         item.bodySize = item.bodySize === s ? null : s;
+        item.bodySizeBy = 'shopper';
         draw();
         const again = box.querySelector(`.ffi-size-pill[data-size="${CSS.escape(String(s))}"]`);
         if (again) again.focus();
@@ -269,7 +271,9 @@
       return panel;
     }
     const brand = item.product && item.product.brandSaid;
-    panel.append(el('p', 'ffi-body-size-lead', `${brand ? `${brand}’s` : 'The published'} body-size guide lists these measurements for size ${size}.`));
+    panel.append(el('h4', 'ffi-body-size-title', `${brand ? `${brand}’s` : 'The published'} size guide for ${size}`));
+    panel.append(el('p', 'ffi-body-size-lead', storedSentence(brand, size, values)
+      || `${brand ? `${brand}’s` : 'The published'} body-size guide lists these measurements for size ${size}.`));
     const dl = el('dl', 'ffi-body-size-values');
     values.forEach((v) => {
       /* the guide's own words; its unit added only where the cell doesn't already say it */
@@ -278,8 +282,41 @@
     });
     panel.append(dl);
     if (values.some((v) => !v.unit)) panel.append(el('p', 'ffi-body-size-note', 'The chart doesn’t say which unit these are in.'));
-    panel.append(el('p', 'ffi-body-size-note', 'These describe a body, not the garment, and aren’t a size recommendation.'));
+    const thing = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
+    panel.append(el('p', 'ffi-body-size-note', `These are body measurements, not measurements of the ${thing} laid flat. They cannot be compared directly with your own garment.`));
+    if (item.bodySizeBy === 'saved') panel.append(el('p', 'ffi-body-size-note ffi-body-size-saved', `${size} is shown because it’s the size of your saved ${brand} garment. It isn’t a size recommendation.`));
     return panel;
+  }
+  /* Fynd's own stored chart, said in one sentence — only where every value is a plain
+     number or range under a body dimension the record names, in the chart's unit.
+     Anything else keeps the guide's own headings alone (null here). */
+  const BODY_DIM_WORDS = { chest: 'body-chest', waist: 'body-waist', hips: 'body-hip', hip: 'body-hip' };
+  const PLAIN = /^\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$/;
+  function storedSentence(brand, size, values) {
+    if (!item.bodyChart || item.bodyChart.from !== 'fynd-record' || !values.length) return null;
+    if (!values.every((v) => v.unit && BODY_DIM_WORDS[v.dim] && PLAIN.test(v.text))) return null;
+    const unitWord = (u) => (u === 'in' ? 'inches' : 'cm');
+    const parts = values.map((v) => `a ${BODY_DIM_WORDS[v.dim]} measurement of ${v.text.replace(/\s*[-–]\s*/, '–')} ${unitWord(v.unit)}`);
+    return `${brand ? `${brand}’s` : 'The'} stored chart lists ${size} for ${parts.join(' and ')}.`;
+  }
+  /* The shopper's saved size, picked for them only when their saved garment names a
+     brand, it is this chart's brand, and that exact size has values in the chart.
+     Information only: never a recommendation, never compared. */
+  const sameBrand = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase();
+  function savedSize() {
+    const R = global.FindFitReference;
+    let c = null;
+    try { c = R && typeof R.choice === 'function' ? R.choice() : null; } catch (err) { c = null; }
+    const a = c && c.garment && c.garment.anchor;
+    if (!a || typeof a.size !== 'string' || !sameBrand(a.brand, item.product && item.product.brandSaid)) return null;
+    const s = item.sizes.find((x) => String(x) === a.size);
+    return s !== undefined && bodyValues(String(s)).length ? String(s) : null;
+  }
+  function preselect() {
+    if (state !== 'body-only' || !item || item.bodySizeBy === 'shopper') return;
+    const s = savedSize();
+    item.bodySize = s;
+    item.bodySizeBy = s ? 'saved' : null;
   }
 
   /* the shopper's own garment, named at the top of the item's card (FindFitReference.choice) */
@@ -299,6 +336,8 @@
   }
   function syncReference() {
     if (box.hidden || state === 'loading') return;
+    /* a body-only item the shopper hasn't picked a size on: the saved size may now apply, or no longer */
+    if (state === 'body-only' && item && item.bodySizeBy !== 'shopper') { draw(); return; }
     const now = box.querySelector('.ffi-ref');
     const next = referenceLine();
     if (now && next) now.replaceWith(next);
@@ -437,6 +476,8 @@
   /* When the link doesn't give a chart to compare: one card, its reason the
      lookup's own, and the two ways on. */
   const NO_PAGE = ['invalid-url', 'blocked-address', 'redirected-away', 'bad-redirect', 'not-html'];
+  /* the page was never asked for (api/_sizing/chart.js NOT_FETCHED) */
+  const NOT_FETCHED = ['unreviewed', 'not-permitted', 'robots-disallowed', 'robots-unavailable'];
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
     if (state === 'body-only') {
@@ -456,11 +497,17 @@
     /* not captured (unreadable from the server, or the lookup failed) is said apart from captured but not comparable */
     /* the brand only as the product named it; a shop or host name is never shown as one */
     const brand = item.product && item.product.brandSaid;
+    /* never fetched (api/_sizing/chart.js NOT_FETCHED): said plainly, without the server's policy words */
+    const notFetched = state === 'unavailable' && NOT_FETCHED.includes(item.reason);
+    const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
     const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} only shared body sizes` : 'Only body sizes were shared')
       : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
-        : 'Size chart not yet captured');
+        : notFetched ? 'We don’t have this product’s size chart yet'
+          : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
-    const reason = el('p', 'ffi-status ffi-card-reason', reasonOf());
+    const reason = el('p', 'ffi-status ffi-card-reason', notFetched
+      ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Enter the garment’s measurements manually to compare it.')
+      : reasonOf());
     reason.dataset.state = state;
     card.append(title, reason);
     if (state === 'body-only' && item.bodyChart) card.append(...bodyChartViewer());
@@ -469,22 +516,45 @@
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
       card.append(ul);
     }
-    const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
-    /* the product page and what to do there, together: one callout */
+    /* the existing hand entry, opened from here */
+    const byHandButton = (cls, words) => {
+      const b = el('button', `${cls} ffi-by-hand`, words);
+      b.type = 'button';
+      b.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
+      return b;
+    };
+    /* one quiet line: the hand entry as a link-like button (hidden, with its line, once the hand entry is open) */
+    const quiet = (lead, words) => {
+      const p = el('p', 'ffi-card-alt');
+      if (lead) p.append(doc.createTextNode(lead));
+      p.append(byHandButton('link-btn', words));
+      p.hidden = Boolean(manual && manual.open);
+      return p;
+    };
+    /* a body chart Fynd holds: its sizes are above; the one way on is the shopper's own flat measurements */
+    if (state === 'body-only') {
+      card.append(quiet('Have the flat measurements? ', 'Enter them manually'));
+      return card;
+    }
     if (page) {
-      const callout = el('div', 'ffi-ext-callout');
-      const open = el('a', 'btn btn-primary ffi-open', 'Open product page');
+      /* the product's own page, named by its own address (never a shop's home page: productPageOf) */
+      const site = new URL(page).hostname.replace(/^www\./, '');
+      const siteName = site.charAt(0).toUpperCase() + site.slice(1);
+      const actions = el('div', 'ffi-card-actions');
+      const open = el('a', 'btn btn-primary ffi-open', `Open on ${siteName} ↗`);
       open.href = page;
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
-      callout.append(open, el('p', 'ffi-card-hint', 'Then click Fynd in Chrome’s toolbar on that page to read its size chart.'));
-      card.append(callout);
+      open.setAttribute('aria-label', `Open on ${siteName} (opens in a new tab)`);
+      actions.append(open);
+      card.append(actions);
+      if (!notFetched) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
+      card.append(quiet(null, 'Or enter the garment measurements manually'));
+      return card;
     }
     const actions = el('div', 'ffi-card-actions');
-    const byHand = el('button', page ? 'btn btn-secondary ffi-by-hand' : 'btn btn-primary ffi-by-hand', 'Enter measurements manually');
-    byHand.type = 'button';
+    const byHand = byHandButton('btn btn-primary', 'Enter measurements manually');
     byHand.hidden = Boolean(manual && manual.open);
-    byHand.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
     actions.append(byHand);
     card.append(actions);
     return card;
@@ -526,7 +596,7 @@
     /* the hand entry is opened from the status card's one button; its own toggle shows only once open */
     if (manual) manual.hidden = !manual.open;
     const byHand = box.querySelector('.ffi-by-hand');
-    if (byHand) byHand.hidden = Boolean(manual && manual.open);
+    if (byHand) (byHand.closest('.ffi-card-alt') || byHand).hidden = Boolean(manual && manual.open);
   }
 
   function draw() {
@@ -567,7 +637,7 @@
       head.append(edit);
     }
     card.push(referenceLine(), head);
-    if (state === 'body-only' && item.sizes.length && bodyTables().length) card.push(bodyPills(item.sizes), bodySizePanel());
+    if (state === 'body-only' && item.sizes.length && bodyTables().length) { preselect(); card.push(bodyPills(item.sizes), bodySizePanel()); }
     else if (item.sizes.length) card.push(chips(item.sizes));
     if (found()) {
       const status = el('p', 'ffi-status');
@@ -655,7 +725,9 @@
     set('loading', 'shopper');
     const sizing = global.Account && global.Account.sizing;
     let got = null;
-    try { got = sizing ? await sizing.chart(url) : null; } catch (e) { got = null; }
+    /* a pick from Fynd's own list names its record; the server uses it only for that record's own link */
+    const picked = hint && hint.url === url ? hint.recordId : null;
+    try { got = sizing ? await sizing.chart(url, picked) : null; } catch (e) { got = null; }
     /* a newer link, or a reset, since: this answer is for something no longer asked */
     if (mine !== ask || linkInput.value.trim() !== url) return;
     const c = got && got.ok && got.data && got.data.chart;
@@ -675,6 +747,8 @@
   linkInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lookUp(true); } });
   linkInput.addEventListener('input', () => {
     metrics.manualInput('ffi-link');
+    /* a link typed or pasted by hand (takeLink too) names no record: only a pick from Fynd's list does (choose sets the box without this event) */
+    if (hint) hint.recordId = null;
     const url = linkInput.value.trim();
     /* a different link from the one asked for: what was found, or is being found, no longer stands */
     if (state !== 'none' && url !== askedUrl) reset('shopper');
