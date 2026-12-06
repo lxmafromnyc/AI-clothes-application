@@ -605,6 +605,9 @@ function fromRecord(record, checked) {
          reader can tell a flat width from a circumference, a body
          measurement, or one whose method the source doesn't state */
       methodIds: keys.map((k) => chart.dimensions[k].method),
+      /* each garment column's status as the schema decides it (measurementStatus:
+         'verified' only where it may be compared); a body chart's are null */
+      statuses: keys.map((k) => (measures === 'finished-garment' ? sizingSchema.measurementStatus(record, k) : null)),
       rows: record.sizes.filter((s) => chart.sizes[s]).map((s) => ({ size: s, values: keys.map((k) => (chart.sizes[s][k] ? String(chart.sizes[s][k].text) : '')) }))
     });
   };

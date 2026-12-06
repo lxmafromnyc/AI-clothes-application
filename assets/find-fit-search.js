@@ -348,18 +348,21 @@
         empty: () => 'Not in Fynd’s list yet. Paste its link, or use the Fynd extension on its page.',
         ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
       },
-      onPick: (f) => {
-        /* the brand once: "Nike Club" is Nike's own name for it, never "Nike Nike Club" */
-        const brandName = f.brand && f.brand.name;
-        pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
-        qInput.value = pickedName;
-        /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
-        if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
-          global.FindFitItem.hint({ url: f.product.url, recordId: f.from === 'record' ? f.product.recordId : null, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
-        }
-        choose(f.product.url);
-      }
+      onPick: (f) => pickFound(f)
     });
+    /* a product from Fynd's own list, picked here or from Quick Picks
+       (assets/find-fit-quick-picks.js): the same identity, the same lookup */
+    function pickFound(f) {
+      /* the brand once: "Nike Club" is Nike's own name for it, never "Nike Nike Club" */
+      const brandName = f.brand && f.brand.name;
+      pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
+      qInput.value = pickedName;
+      /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
+      if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
+        global.FindFitItem.hint({ url: f.product.url, recordId: f.from === 'record' ? f.product.recordId : null, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
+      }
+      choose(f.product.url);
+    }
     qInput.addEventListener('input', () => {
       if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
       /* a product link typed or pasted here: the link box takes it, through its own lookup */
@@ -391,6 +394,6 @@
     /* on a desktop, the search is ready for typing the moment the page opens */
     const desktop = Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
     if (desktop && (!doc.activeElement || doc.activeElement === doc.body)) qInput.focus({ preventScroll: true });
-    global.FindFitQuick = { setPaste, close: () => suggest.close() };
+    global.FindFitQuick = { setPaste, close: () => suggest.close(), pick: pickFound };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

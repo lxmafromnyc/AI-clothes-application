@@ -59,7 +59,11 @@
                                                        (_sizing/brands/<brand>-photos.json),
                                                        https on that brand's own image
                                                        host only (RECORD_PHOTOS), else
-                                                       null — never from the record
+                                                       null — never from the record;
+                                                       comparable: records.summary's own
+                                                       answer; bodyGuide: the record holds
+                                                       the brand's body-size chart (Quick
+                                                       Picks, assets/find-fit-quick-picks.js)
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -523,7 +527,11 @@ async function handler(req, res) {
          after it ("… | UNIQLO US", "…. Nike.com"); null when the record has none */
       const page = typeof r.product.pageTitle === 'string' ? r.product.pageTitle.replace(/\s*\|\s*[^|]*$/, '').replace(/\.\s+[\w-]+\.com$/i, '').trim() : '';
       return { id: s.id, brand: s.brand, name: s.name, title: page || null, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
-        garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', imageUrl: recordPhoto(r) };
+        garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', imageUrl: recordPhoto(r),
+        /* the record's own two answers, for Find Fit's Quick Picks: a comparison is possible
+           (records.summary comparable: checked, approved, a garment measurement eligible),
+           and the brand publishes a body-size guide for it */
+        comparable: s.comparable === true, bodyGuide: s.charts.includes('body') };
     });
     return res.status(200).json({ records });
   }

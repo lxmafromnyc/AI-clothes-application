@@ -130,6 +130,14 @@
               <p class="ff-suggest-status" id="ffq-status" role="status"></p>
             </div>
           </div>
+          <!-- Quick Picks: products Fynd holds a record for, picked in one tap
+               (assets/find-fit-quick-picks.js). Only a record the server says
+               may be compared is "Ready to compare"; a body-size guide is only
+               a guide. A pick goes through the same lookup as the search -->
+          <div class="ffk" id="ffk" hidden>
+            <h3 class="ffk-title" id="ffk-title">Browse size guides</h3>
+            <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
+          </div>
           <div class="ffi-paste" id="ffi-paste" hidden>
             <label class="ffi-link-label" for="ffi-link">Paste a product link</label>
             <div class="ffi-link-row">
@@ -141,6 +149,69 @@
           <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button> <span aria-hidden="true">·</span> <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a></p>
         </div>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
+
+        <!-- a two-measurement preview (assets/find-fit-preview.js): the
+             shopper's own chest width and length beside one size of the item,
+             only where the item's chart measures them the same way. Never a
+             fit comparison: nothing here is sent anywhere, and Compare sizes
+             still uses every measurement both garments share -->
+        <section class="ffp" id="ffp" aria-labelledby="ffp-title" hidden>
+          <h3 class="ffp-title" id="ffp-title">Measurement difference preview</h3>
+          <p class="ffp-lead" id="ffp-lead">Lay a hoodie or sweatshirt you own flat and measure two things. This shows only how far one size of this item differs from yours; it isn&rsquo;t a fit verdict or a size recommendation.</p>
+          <div class="ffp-body">
+            <svg class="ffp-diagram" id="ffp-diagram" viewBox="0 0 160 150" role="img" aria-labelledby="ffp-diagram-label" focusable="false">
+              <title id="ffp-diagram-label">Where to measure: chest straight across from armpit to armpit; length from the top of the garment to the hem.</title>
+              <path class="ffp-garment" d="M60 14 Q80 28 100 14 L128 24 L152 70 L136 78 L118 54 L118 140 L42 140 L42 54 L24 78 L8 70 L32 24 Z"/>
+              <g class="ffp-arrow ffp-arrow-chest">
+                <line x1="45" y1="60" x2="115" y2="60"/>
+                <polyline points="51,55 45,60 51,65"/>
+                <polyline points="109,55 115,60 109,65"/>
+              </g>
+              <g class="ffp-arrow ffp-arrow-length" data-method="center-back-to-hem">
+                <line x1="80" y1="22" x2="80" y2="137"/>
+                <polyline points="75,28 80,22 85,28"/>
+                <polyline points="75,131 80,137 85,131"/>
+              </g>
+              <g class="ffp-arrow ffp-arrow-length" data-method="high-point-shoulder-to-hem" display="none">
+                <line x1="62" y1="16" x2="62" y2="137"/>
+                <polyline points="57,22 62,16 67,22"/>
+                <polyline points="57,131 62,137 67,131"/>
+              </g>
+              <text class="ffp-diagram-text" x="96" y="76">Chest</text>
+              <text class="ffp-diagram-text" x="86" y="112">Length</text>
+            </svg>
+            <div class="ffp-fields">
+              <div class="ffp-row">
+                <label class="ffp-label" for="ffp-chest">Chest width</label>
+                <span class="measure"><input class="profile-input" type="text" id="ffp-chest" inputmode="decimal" autocomplete="off" aria-describedby="ffp-chest-hint ffp-chest-error"><span class="measure-unit" data-ffp-unit>in</span></span>
+                <p class="ff-info-text ffp-hint" id="ffp-chest-hint">Measured flat, armpit to armpit.</p>
+                <p class="form-error ffr-error" id="ffp-chest-error" role="alert"></p>
+              </div>
+              <div class="ffp-row">
+                <label class="ffp-label" for="ffp-length">Garment length</label>
+                <span class="measure"><input class="profile-input" type="text" id="ffp-length" inputmode="decimal" autocomplete="off" aria-describedby="ffp-length-hint ffp-length-error"><span class="measure-unit" data-ffp-unit>in</span></span>
+                <p class="ff-info-text ffp-hint" id="ffp-length-hint">Top to bottom, the way this item&rsquo;s chart measures it.</p>
+                <p class="form-error ffr-error" id="ffp-length-error" role="alert"></p>
+              </div>
+              <div class="ffp-row ffp-row--pair">
+                <div>
+                  <label class="ffp-label" for="ffp-unit">Unit</label>
+                  <span class="select-wrap"><select class="profile-input profile-select" id="ffp-unit">
+                    <option value="in">Inches</option>
+                    <option value="cm">Centimetres</option>
+                  </select></span>
+                </div>
+                <div>
+                  <label class="ffp-label" for="ffp-size">Item size</label>
+                  <span class="select-wrap"><select class="profile-input profile-select" id="ffp-size">
+                    <option value="">Choose a size</option>
+                  </select></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ffp-result" id="ffp-result" aria-live="polite"></div>
+        </section>
 
         <!-- the fallback: one size's measurements typed from the product's
              chart (assets/find-fit-manual.js). Offered once a link has
@@ -385,6 +456,8 @@
 <script src="assets/interpret.js"></script>
 <script src="assets/search.js"></script>
 <script src="assets/find-fit-search.js"></script>
+<script src="assets/find-fit-quick-picks.js"></script>
+<script src="assets/find-fit-preview.js"></script>
 <script src="assets/find-fit-manual.js"></script>
 <script src="assets/app.js"></script>
 </body>

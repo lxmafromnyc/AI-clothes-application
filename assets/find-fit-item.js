@@ -202,7 +202,7 @@
   }
   /* what was found, in a line: the measurements and how each is taken */
   function summarise(garment, columns) {
-    const cols = columns || (garment.dims || []).map((dim, i) => ({ i, dim, header: garment.columns[i], method: garment.methodIds ? garment.methodIds[i] : null }));
+    const cols = columns || (garment.dims || []).map((dim, i) => ({ i, dim, header: garment.columns[i], method: garment.methodIds ? garment.methodIds[i] : null, status: Array.isArray(garment.statuses) ? garment.statuses[i] : null }));
     return { columns: cols, rows: garment.rows || [], unit: garment.unit };
   }
 
@@ -859,6 +859,32 @@
     },
     /* which data the item was read from: a newer read of the same product is another comparison */
     version: () => (item && item.source ? [item.source.mode, item.origin || 'record', item.retrievedAt || null, item.checked ? 'confirmed' : 'as-found'].join('|') : null),
+    /* For the two-measurement preview (assets/find-fit-preview.js): the item's
+       chest width and body length per size, each with the method its chart
+       states — only while the item may be compared (ready(): a checked
+       record, or a chart the shopper has ticked as checked), else null.
+       { unit, methods: { chestWidth, bodyLength }, sizes: [{ size, chestWidth, bodyLength }] } */
+    previewValues: () => {
+      if (!ready() || !item.summary) return null;
+      const unit = item.unit === 'cm' || item.unit === 'in' ? item.unit : null;
+      if (!unit) return null;
+      const want = ['chestWidth', 'bodyLength'];
+      /* a checked record: only the columns the schema lets be compared (statuses);
+         a chart the shopper confirmed: its columns, as they confirmed them */
+      const cols = (item.summary.columns || []).filter((c) => want.includes(c.dim) && (item.state !== 'automatic' || c.status === 'verified'));
+      const methods = {};
+      cols.forEach((c) => { methods[c.dim] = typeof c.method === 'string' ? c.method : null; });
+      const sizes = (item.summary.rows || []).map((row) => {
+        const out = { size: String(row.size).slice(0, 20) };
+        cols.forEach((c) => {
+          const cell = row.values ? row.values[c.i] : null;
+          const parsed = Reading.parseCell(cell == null ? '' : String(cell));
+          if (typeof parsed.value === 'number') out[c.dim] = parsed.value;
+        });
+        return out;
+      });
+      return { unit, methods, sizes };
+    },
     lookUp,
     takeLink,
     /* what Fynd's list says of a product about to be looked up (its photo, code, category) */
