@@ -2479,3 +2479,57 @@ strong { font-weight: 600; }
   .ff .ff-closet-item { flex-wrap: wrap; }
   .ff .ff-closet-tools { margin-left: auto; }
 }
+
+/* ---------- Find Fit: Quick Picks under the item search (assets/find-fit-quick-picks.js) ---------- */
+.ff .ffk { margin-top: 14px; }
+.ff .ffk[hidden] { display: none; }
+.ff .ffk-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
+.ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.ff .ffk-pick {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 4px;
+  width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; cursor: pointer;
+  border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); color: var(--color-text);
+  font: inherit;
+}
+.ff .ffk-pick:hover { border-color: var(--color-border-strong); }
+.ff .ffk-photo { grid-row: 1 / span 2; width: 48px; height: 48px; border-radius: 8px; background: var(--color-surface-2); overflow: hidden; display: block; }
+.ff .ffk-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ff .ffk-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ff .ffk-brand { font-size: 12px; color: var(--color-text-2); }
+.ff .ffk-name { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.ff .ffk-badge { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; background: var(--color-surface-2); color: var(--color-text-2); }
+.ff .ffk-badge--ready { background: var(--color-accent-soft); color: var(--color-accent-ink); }
+.ff .ffk-action { grid-column: 2; font-size: 13px; font-weight: 600; color: var(--color-accent-ink); }
+
+/* ---------- Find Fit: the two-measurement preview (assets/find-fit-preview.js) ---------- */
+.ff .ffp { margin-top: 16px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-surface); }
+.ff .ffp[hidden] { display: none; }
+.ff .ffp-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; color: var(--color-text); }
+.ff .ffp-lead { font-size: 14px; color: var(--color-text-2); margin: 0 0 12px; }
+.ff .ffp-body { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ff .ffp-diagram { width: 100%; height: auto; color: var(--color-text-2); }
+.ff .ffp-garment { fill: var(--color-surface-2); stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.ff .ffp-arrow line, .ff .ffp-arrow polyline { fill: none; stroke: var(--color-accent-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ff .ffp-diagram-text { font-size: 11px; fill: var(--color-text); }
+.ff .ffp-fields { display: grid; gap: 10px; }
+.ff .ffp-row { display: grid; gap: 4px; }
+.ff .ffp-row--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ff .ffp-label { font-size: 14px; font-weight: 600; color: var(--color-text); display: block; margin-bottom: 4px; }
+.ff .ffp-hint { margin: 0; font-size: 13px; color: var(--color-text-2); }
+.ff .ffp-result { display: grid; gap: 12px; margin-top: 14px; }
+.ff .ffp-result:empty { display: none; }
+.ff .ffp-note, .ff .ffp-disclaimer { margin: 0; font-size: 13.5px; color: var(--color-text-2); }
+.ff .ffp-bar { display: grid; gap: 4px; }
+.ff .ffp-bar-head { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 14px; }
+.ff .ffp-bar-name { font-weight: 700; color: var(--color-text); }
+.ff .ffp-bar-diff { color: var(--color-text); }
+.ff .ffp-track { position: relative; height: 8px; border-radius: 999px; background: var(--color-surface-3); }
+.ff .ffp-mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--color-text-muted); }
+.ff .ffp-marker { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--color-primary); border: 2px solid var(--color-surface); }
+.ff .ffp-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-text-2); }
+.ff .ffp-bar-values { margin: 0; font-size: 13px; color: var(--color-text-2); }
+@media (max-width: 480px) {
+  .ff .ffk-list { grid-template-columns: minmax(0, 1fr); }
+  .ff .ffp-body { grid-template-columns: minmax(0, 1fr); }
+  .ff .ffp-diagram { max-width: 150px; justify-self: center; }
+}

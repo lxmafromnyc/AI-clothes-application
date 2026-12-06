@@ -3248,8 +3248,68 @@ lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
 (`#ffi-import-error`) and nothing is imported.
 
+**Quick Picks** (`assets/find-fit-quick-picks.js`). Under the search box,
+inside the item's entry, a row of up to six products Fynd holds a record for.
+A shopper can start with one tap instead of finding and pasting a link. A pick
+is only an identity: it goes through the search's own pick path
+(`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the link
+lookup), and the server answers for that record only when the id and the link
+belong together. Which records it shows comes from `GET ?records=1`, which also
+carries `comparable` (`records.summary`'s own answer) and `bodyGuide` (the
+record holds the brand's body-size chart):
+
+- **Ready to compare** / **Compare**: only `comparable` (checked, approved, a
+  garment measurement the schema lets be compared). None qualifies today, since
+  no record is approved, so production shows none.
+- **Body-size guide only** / **View size guide**: no garment measurements, a
+  body-size chart. Picking one opens the body-only card, which stays
+  informational.
+- Left out: every record with unapproved garment measurements (the UNIQLO and
+  Zara records), even though the search can still reach them. The row is never
+  filled to reach a count.
+
+Only hoodies and sweatshirts are shown, comparable ones first. Today that is
+four body-size guides: Nike FN3859 and FN3886, Carhartt K121 and K124. A pick
+shows the product page's own title, which the record holds, without the brand
+(two Nike records are both named "Nike Club"). The heading is **Quick picks**
+only when a pick can be compared, and **Browse size guides** otherwise (today).
+The row stays hidden when nothing qualifies or the list can't be read. The
+eligibility fields are worked out on the server from the records alone;
+`?records=1` ignores anything else in the query. A list forged in the browser
+could change the badge, but not the lookup's answer: the item card follows only
+the server's chart for that record.
+
+**Measurement difference preview** (`assets/find-fit-preview.js`, `#ffp`). Shown
+while the item has a garment chart. It has two labelled boxes for the shopper's
+own garment, **Chest width** (flat, armpit to armpit) and **Garment length**,
+plus a unit and one of the item's sizes, which is never chosen for the shopper.
+A small inline SVG shows where to measure, with the length arrow drawn the way
+the item's chart measures it. The item's values come from
+`FindFitItem.previewValues()`, and only while the item may be compared
+(`ready()`): a checked record's columns whose `statuses` (the record chart's
+`schema.measurementStatus`, added to `chart.js` `fromRecord`) say `verified`,
+or a chart the shopper ticked as matching the product page. A body chart never
+gives any. A bar (narrower ← same → wider, shorter ← same → longer) shows both
+values, the unit and the difference. It is drawn only when:
+
+- the chart's chest is flat armpit to armpit (a circumference is said in
+  words, never halved);
+- the chart states its length method, and the shopper's length was typed while
+  that same method was asked for. A later item measured another way asks for it
+  again.
+
+Missing, out-of-range or non-numeric values are said, never drawn. The words
+are neutral ("1.0 in wider than yours", "Same as yours"): no verdict, ranking
+or size suggestion. Its lead says it shows only how far one size differs and
+isn't a fit verdict or a size recommendation, and the line under the bars says
+"Measurement differences only". Nothing is sent or
+saved, Enter in its boxes never submits the form, and Compare sizes (W1/W2, the
+engine) is unchanged.
+
 Not built yet: live retailer listings in the item search, and searching
-retailers that Fynd's list doesn't cover.
+retailers that Fynd's list doesn't cover. Quick Picks has no "Ready to compare"
+product until a record is approved. The preview doesn't prefill from a saved
+garment.
 
 The link: `GET ?chart=<link>` (`api/_sizing/chart.js`)
 answers in one of these ways:
