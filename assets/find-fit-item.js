@@ -435,10 +435,13 @@
     const p = item.product;
     const wrap = el('div', 'ffi-id');
     const media = el('div', 'ffi-media');
-    /* no photo: a garment's outline, with its kind when known */
+    /* no photo: a garment's outline, with its kind when known — the kind of the item this card
+       was drawn for: a photo can fail after the shopper has moved on (item is null while the
+       next link loads, or another item) */
+    const kind = item.type;
     const fallback = () => {
       media.replaceChildren(silhouette());
-      if (item.type) media.append(el('span', 'ffi-media-type', TYPE_WORDS[item.type]));
+      if (kind) media.append(el('span', 'ffi-media-type', TYPE_WORDS[kind]));
       media.classList.add('is-empty');
     };
     if (p.imageUrl) {

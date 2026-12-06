@@ -1253,6 +1253,26 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await offline.context().close();
     });
 
+    await test('a card’s photo that fails only after the shopper has moved on (the item cleared, the next link not yet found) raises no error: that card keeps its own kind', async () => {
+      const page = await openPage();
+      /* the photo's request held until the item is gone, as a slow host does */
+      let release;
+      const held = new Promise((r) => { release = r; });
+      await page.route('https://imgcdn.carhartt.com/**', async (route) => { await held; await route.abort(); });
+      await pasteLink(page, RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url);
+      const img = await page.waitForSelector('#ffi-found .ffi-media img', { state: 'attached' });
+      const media = await img.evaluateHandle((n) => n.parentElement);
+      await img.evaluate((n) => { n.addEventListener('error', () => { window.photoFailed = true; }); });
+      await page.fill('#ffi-link', '');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none', 'the item is cleared');
+      release();
+      await page.waitForFunction(() => window.photoFailed === true);
+      /* that card, now off the page: the outline, with the kind of the item it was drawn for */
+      assert.deepStrictEqual(await media.evaluate((n) => [n.isConnected, Boolean(n.querySelector('svg.ffi-silhouette')), n.querySelector('.ffi-media-type') && n.querySelector('.ffi-media-type').textContent]), [false, true, 'Hoodie']);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await test('a chart lookup that matches a record, or a record’s exact stored link, carries that record’s photo (chart.imageUrl), with no hint: pasted links and a listing’s link show it; a near-miss link, an unmapped record, a non-https or failed photo keep the outline; Nike stays body-only, unverified, never compared', async () => {
       const IH1121 = 'nike-ih1121-premium-essentials-tshirt-us';
       const FN3859 = 'nike-fn3859-club-pullover-fleece-hoodie-us';
