@@ -10,20 +10,24 @@
    together. What the item card then shows, and whether anything is
    compared, is the lookup's alone.
 
-   Which records, from the server's own answer (GET ?records=1):
+   Which records, and in which order, from the server's own answer
+   (GET ?records=1, `browse`: api/_sizing/chart.js browseEvidence):
 
-     Ready to compare   `comparable`: records.summary's answer — a checked,
-                        approved record with at least one garment
-                        measurement the schema lets be compared
-     View size guide    no garment measurements at all, and the brand's
-                        body-size chart (`bodyGuide`): informational,
-                        never compared (the item card's body-only state)
+     1 Ready to compare   'ready', and `comparable`: a checked, approved
+                          record with a garment measurement the schema
+                          lets be compared
+     2 Garment measure-   'garment-stored': the brand's finished-garment
+       ments stored ·     chart, stored but not approved — never compared
+       not yet reviewed   (the item card holds it: shown, not compared)
+     3 Body-size guide    'body-guide': no garment measurements, the
+       only               brand's body-size chart; never compared
 
-   Anything else — a record with unapproved or incomplete garment
-   measurements — is left out: never shown to fill the row. Only the
-   hoodies and sweatshirts Fynd focuses on, at most six, the comparable
-   ones first. When no record qualifies, or the list can't be read, the
-   row stays hidden.
+   Anything else — a review still open, a transcription Fynd hasn't read,
+   a question about how it's measured, a missing chest — is left out:
+   never shown to fill the row. Only the hoodies and sweatshirts Fynd
+   focuses on, at most six. The heading says "Quick picks" only when a
+   pick can be compared. When no record qualifies, or the list can't be
+   read, the row stays hidden.
    ========================================================= */
 
 (function (global) {
@@ -45,12 +49,15 @@
   /* what a record may be offered as, from the server's own words; null to leave it out */
   function kindOf(r) {
     if (!r || !RECORD_ID.test(r.id) || !https(r.url) || !text(r.brand) || !text(r.name) || !KINDS[r.category]) return null;
-    if (r.comparable === true && r.garment === 'verified') return 'ready';
-    if (r.comparable !== true && r.garment === 'none' && r.bodyGuide === true) return 'guide';
+    if (r.browse === 'ready' && r.comparable === true && r.garment === 'verified') return 'ready';
+    if (r.browse === 'garment-stored' && r.comparable !== true && r.garment === 'unverified') return 'stored';
+    if (r.browse === 'body-guide' && r.comparable !== true && r.garment === 'none' && r.bodyGuide === true) return 'guide';
     return null;
   }
+  const ORDER = ['ready', 'stored', 'guide'];
   const WORDS = {
     ready: { badge: 'Ready to compare', action: 'Compare' },
+    stored: { badge: 'Garment measurements stored · not yet reviewed', action: 'View measurements' },
     guide: { badge: 'Body-size guide only', action: 'View size guide' }
   };
 
@@ -111,7 +118,7 @@
     try { got = await sizing.records(); } catch (e) { got = null; }
     const records = got && got.ok && got.data && Array.isArray(got.data.records) ? got.data.records : [];
     const picks = records.map((r) => ({ r, kind: kindOf(r) })).filter((x) => x.kind);
-    const ordered = picks.filter((x) => x.kind === 'ready').concat(picks.filter((x) => x.kind === 'guide')).slice(0, MAX);
+    const ordered = ORDER.flatMap((k) => picks.filter((x) => x.kind === k)).slice(0, MAX);
     list.replaceChildren(...ordered.map((x) => card(x.r, x.kind)));
     /* the heading promises only what the row holds: comparison only when the server said a record allows it */
     const title = $('ffk-title');

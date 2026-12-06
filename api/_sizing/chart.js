@@ -631,8 +631,71 @@ function fromRecord(record, checked) {
     verification: sizingSchema.isVerified(record) ? 'verified' : 'unverified',
     recordFrom: from,
     capture: (record.capture && record.capture.how) || 'copied-from-page',
-    comparable: sizingSchema.isVerified(record) && Boolean(record.charts.garment)
+    comparable: sizingSchema.isVerified(record) && Boolean(record.charts.garment),
+    /* where the chart the shopper sees came from, for its label only: never a check */
+    chartSource: chartSourceOf(record)
   };
+}
+
+/* Where a record's own chart (its garment chart, else its body chart) came
+   from, as far as the record itself establishes it — for the words beside
+   it on Find Fit, never a check and never a reason to compare:
+
+     'product-page'  the chart's source is the product's own page (the
+                     record's product link), on the brand's own site
+                     (schema.officialUrl), listed among the record's
+                     sources, and Fynd read it from that page itself
+     'size-guide'    a body-size chart whose source is another page on
+                     the brand's own site, listed among the record's
+                     sources (the size chart the product page links to)
+     null            anything else: a transcription someone supplied, a
+                     source the record doesn't list, another host —
+                     shown only as stored measurements
+
+   The brand's name alone never makes a source the brand's. */
+const READ_BY_FYND = ['copied-from-page', 'server-read', 'browser-extension'];
+function chartSourceOf(record) {
+  const chart = record.charts.garment || record.charts.body;
+  if (!chart || typeof chart.source !== 'string') return null;
+  const how = (record.capture && record.capture.how) || 'copied-from-page';
+  if (!READ_BY_FYND.includes(how)) return null;
+  if (!sizingSchema.officialUrl(record.brand, chart.source)) return null;
+  if (!(record.sources || []).some((s) => s && s.url === chart.source)) return null;
+  if (chart.source === record.product.url) return 'product-page';
+  return chart === record.charts.body && chart.measures === 'body' ? 'size-guide' : null;
+}
+
+/* What Find Fit's Browse list may offer a record as (GET ?records=1,
+   `browse`), from the record alone:
+
+     'ready'           records.summary comparable: checked, approved, a
+                       garment measurement the schema lets be compared
+     'garment-stored'  a finished-garment chart from the brand's own site
+                       with a chest width for every size, nothing about it
+                       left open — but not approved, so never compared
+     'body-guide'      no garment chart; the brand's body-size chart
+     null              anything else, left out: a record whose review is
+                       still pending, a transcription Fynd hasn't read, a
+                       note marked NEEDS APPROVAL (an unresolved question
+                       about how it is measured), a chart missing a size's
+                       chest, or a source off the brand's site
+
+   Only a label for a list: whether anything is compared stays the
+   lookup's (fromRecord `comparable`) and the engine's. */
+function browseEvidence(record) {
+  const s = sizingRecords.summary(record);
+  if (s.comparable) return 'ready';
+  const g = record.charts.garment;
+  const b = record.charts.body;
+  if (g) {
+    if (g.measures !== 'finished-garment' || !sizingSchema.officialUrl(record.brand, g.source)) return null;
+    if (record.review && record.review.status === 'pending') return null;
+    if (record.capture && record.capture.how === 'supplied-transcription') return null;
+    if ((record.notes || []).some((n) => /^NEEDS APPROVAL\b/.test(String(n)))) return null;
+    if (!s.garmentDimensions.some((d) => d.dim === 'chestWidth')) return null;
+    return 'garment-stored';
+  }
+  return b && b.measures === 'body' && sizingSchema.officialUrl(record.brand, b.source) ? 'body-guide' : null;
 }
 
 /* A brand's general official chart, used because the product's own
@@ -978,4 +1041,4 @@ function recordById(id, checked) {
   return record;
 }
 
-module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, recordById, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
+module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, recordById, chartSourceOf, browseEvidence, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
