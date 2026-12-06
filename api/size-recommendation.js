@@ -62,8 +62,10 @@
                                                        null — never from the record;
                                                        comparable: records.summary's own
                                                        answer; bodyGuide: the record holds
-                                                       the brand's body-size chart (Quick
-                                                       Picks, assets/find-fit-quick-picks.js)
+                                                       the brand's body-size chart; browse:
+                                                       its Quick Picks group (chart.js
+                                                       browseEvidence: ready, garment-stored,
+                                                       body-guide or null)
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -452,6 +454,12 @@ async function compareCandidate(req, res) {
     if (read.errors.length) return res.status(400).json({ error: read.errors[0].message, reason: 'invalid-candidate', errors: read.errors });
     item = { candidate: read.candidate };
   }
+  /* Fynd's own stored copy of a record is compared only through the record path,
+     once a person has approved it: never sent back here as a chart to confirm */
+  const fromRecordCopy = (sizes) => (sizes || []).some((s) => Object.values(s.provenance || {}).some((p) => p && p.source === 'fynd-record'));
+  if (item.chart && fromRecordCopy(item.chart.sizes)) {
+    return res.status(409).json({ error: 'Fynd’s stored measurements for this product haven’t been reviewed yet, so they aren’t compared. Enter the size’s measurements from the product page instead.', reason: 'record-not-reviewed', errors: [] });
+  }
   const record = engine.candidateRecord(item.chart || item.candidate);
   if (!record) return res.status(400).json({ error: 'Enter at least one measurement from the product’s chart.', reason: 'invalid-candidate', errors: [] });
   let profile = null;
@@ -531,7 +539,10 @@ async function handler(req, res) {
         /* the record's own two answers, for Find Fit's Quick Picks: a comparison is possible
            (records.summary comparable: checked, approved, a garment measurement eligible),
            and the brand publishes a body-size guide for it */
-        comparable: s.comparable === true, bodyGuide: s.charts.includes('body') };
+        comparable: s.comparable === true, bodyGuide: s.charts.includes('body'),
+        /* which Browse group it may be listed in, worked out here from the record alone
+           (api/_sizing/chart.js browseEvidence): ready, garment-stored, body-guide or null */
+        browse: charts.browseEvidence(r) };
     });
     return res.status(200).json({ records });
   }

@@ -1542,6 +1542,19 @@ const linkFromInbox = (pattern) => {
   const MEASURED_EVERY_WAY = { brand: 'UNIQLO', size: 'L', construction: 'set-in', measurements: { unit: 'in', chestWidth: 24.75, bodyLength: 27, shoulderWidth: 22, sleeveLength: 25 }, methods: { registry: 1, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', shoulderWidth: 'seam-to-seam', sleeveLength: 'shoulder-seam-to-cuff' },
     alternates: [{ dimension: 'bodyLength', method: 'center-back-to-hem', value: 28.25 }, { dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 34.75 }, { dimension: 'shoulderWidth', method: 'broadest-part-of-shoulders', value: 23.25 }] };
   const UQ_HOODIE_LINK = 'https://www.uniqlo.com/us/en/products/E475378-000/00';
+  /* Fynd's stored copies of these products aren't approved, so they are held on the card, never offered to confirm
+     (assets/find-fit-item.js). These journeys are about the one-tick path, which a chart read from the product page
+     itself (the extension's or the server's reading) still takes: the lookup's answer for that link is served as one,
+     the same numbers with no record behind them — no record id, no category, read from the page, not verified */
+  const asPageRead = (context, link) => context.route((u) => {
+    const x = new URL(String(u));
+    return /\/api\/size-recommendation$/.test(x.pathname) && x.searchParams.get('chart') === link;
+  }, async (route) => {
+    const c = (await (await route.fetch()).json()).chart;
+    const read = { status: 'ok', product: c.product, retailer: c.retailer, source: c.source, sizes: c.sizes, verification: 'not-verified',
+      charts: c.charts.map((x) => { const y = Object.assign({}, x, { origin: 'page-table', verification: 'not-verified' }); delete y.recordFrom; return y; }) };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: read }) });
+  });
   const SHOULDER_WAY = { registry: 1, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', shoulderWidth: 'seam-to-seam', sleeveLength: 'shoulder-seam-to-cuff' };
   const itemFound = (page) => page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])');
   const resultDone = (page) => page.waitForFunction(() => document.getElementById('fit-result').dataset.state === 'done', null, { timeout: 15000 });
@@ -1550,6 +1563,7 @@ const linkFromInbox = (pattern) => {
 
   await test('a returning shopper: the saved hoodie is chosen for a hoodie, the T-shirt marked a different kind; a pasted link finds every size and the measurements, one tick confirms them, and every size is compared in one request — two manual inputs in all', async () => {
     const context = await openContext({ byHand: false });
+    await asPageRead(context, UQ_OVERSIZED);
     const page = await signedIn(context, 'returning@e2e.test');
     const p = Schema.empty();
     p.garments = {
@@ -1567,12 +1581,12 @@ const linkFromInbox = (pattern) => {
     await page.fill('#ffi-link', UQ_OVERSIZED);
     await page.click('#ffi-link-go');
     await itemFound(page);
-    /* found: the product, its sizes, Fynd's unchecked copy said so, the kind from its record — the one thing asked is the check */
+    /* found: the product, its sizes, read from the page and said so, the kind from its name — the one thing asked is the check */
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'assisted');
     assert.deepStrictEqual([await page.textContent('#ffi-found .ffi-brand'), await page.textContent('#ffi-found .ffi-name')], ['UNIQLO', 'Sweat Oversized Pullover Hoodie']);
     assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-sizes li', (ls) => ls.map((l) => l.textContent)), OVERSIZED_SIZES);
-    assert.match(await page.textContent('#ffi-found .ffi-status'), /from its own copy of the product page — unverified by Fynd\. Confirm they match the size chart/);
-    assert.strictEqual(await page.$('#ffi-type'), null, 'the kind is not asked: Fynd’s record says it');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-status'), 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.');
+    assert.strictEqual(await page.$('#ffi-type'), null, 'the kind is not asked: its name says it');
     /* the saved hoodie chosen for it; the T-shirt can't be */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.chosen, n.dataset.other || ''])), [['hoodies', 'true', ''], ['tshirts', 'false', 'true']]);
     assert.strictEqual(await page.isDisabled('#ff-reference input[value="tshirts"]'), true);
@@ -1591,9 +1605,9 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(posted[0].referenceType, 'hoodies');
     assert.deepStrictEqual(posted[0].chart.sizes.map((x) => x.size), OVERSIZED_SIZES);
     assert.ok(!('construction' in posted[0].chart), 'no construction is sent for the product: the page doesn’t give one, and the shopper’s is for their own garment');
-    assert.strictEqual(posted[0].chart.sizes[1].provenance.chestWidth.source, 'fynd-record');
+    assert.strictEqual(posted[0].chart.sizes[1].provenance.chestWidth.source, 'page-table');
     /* the result: the size, why, each measurement — and every size folded beneath it */
-    assert.match(await page.textContent('#fit-compare'), /Fynd’s own copy of the product page, which you confirmed match its size chart — not verified by Fynd/);
+    assert.match(await page.textContent('#fit-compare'), /the measurements read from the product page and confirmed by you, which Fynd hasn’t checked/);
     assert.match(await page.textContent('#fit-compare .ff-every summary'), /Every size beside your garment \(8\)/);
     assert.strictEqual(await page.$$eval('#fit-compare .ff-every tbody tr', (rs) => rs.length), 8);
     assert.deepStrictEqual(await lastEffort(page).then((x) => x.manualInputs), 2, 'the link and the check');
@@ -1627,6 +1641,7 @@ const linkFromInbox = (pattern) => {
     await page.check('input[name="ff-unit"][value="cm"]');
     for (const [k, v] of Object.entries({ chestWidth: 63, shoulderWidth: 54, bodyLength: 70.5, sleeveLength: 65 })) await page.fill(`#ffr-m-${k}`, String(v));
     await page.selectOption('#ffr-construction', 'set-in');
+    await asPageRead(context, UQ_OVERSIZED);
     await openLinkBox(page);
     await page.fill('#ffi-link', UQ_OVERSIZED);
     await page.click('#ffi-link-go');
@@ -2451,6 +2466,7 @@ const linkFromInbox = (pattern) => {
     const before = await require('../api/_metrics').summary(require('../api/_metrics').day());
     const done = (before.site.comparison_completed || { count: 0 }).count;
     const context = await openContext({ byHand: false });
+    await asPageRead(context, ZARA_HOODIE);
     const page = await signedIn(context, 'counted@e2e.test');
     const p = Schema.empty();
     p.garments = { hoodies: Object.assign(Schema.emptyGarment('hoodies'), { favorite: 'perfect', anchor: { brand: 'UNIQLO', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 63, bodyLength: 70.5, shoulderWidth: 54, sleeveLength: 65 }, methods: SHOULDER_WAY } }) };
@@ -2557,6 +2573,7 @@ const linkFromInbox = (pattern) => {
 
   await test('the redesigned flow on a 360px phone: one column, the link and what was found readable, the result fits — nothing sideways', async () => {
     const context = await openContext({ byHand: false });
+    await asPageRead(context, UQ_OVERSIZED);
     const page = await signedIn(context, 'phone-returning@e2e.test');
     const p = Schema.empty();
     p.garments = { hoodies: Object.assign(Schema.emptyGarment('hoodies'), { favorite: 'perfect', anchor: MEASURED_EVERY_WAY }) };
