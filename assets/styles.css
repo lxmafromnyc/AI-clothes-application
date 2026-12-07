@@ -2081,6 +2081,7 @@ strong { font-weight: 600; }
 /* the one quiet way on: the hand entry as a link-like button */
 .ff .ffi-card-alt { margin: 0; font-size: 14px; color: var(--color-text-2); }
 .ff .ffi-card-alt .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
+.ff .ffi-live-read .ffi-live-link { font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 /* the shopper's own garment, named above the item */
 .ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
 .ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }

@@ -533,13 +533,7 @@
       : reasonOf());
     reason.dataset.state = state;
     card.append(title, reason);
-    /* stored, not reviewed: the record's chart, on request, as the lookup gave it */
-    if (state === 'incomplete' && item.held && item.storedChart) {
-      const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Stored garment measurements', ['View measurements', 'Hide measurements']);
-      const actions = el('div', 'ffi-card-actions ffi-stored-actions');
-      actions.append(toggle);
-      card.append(region, actions);
-    } else if (state === 'incomplete') {
+    if (state === 'incomplete' && !item.held) {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
       card.append(ul);
@@ -559,13 +553,38 @@
       p.hidden = Boolean(manual && manual.open);
       return p;
     };
+    /* stored, not reviewed: Fynd already holds the garment chart, so the card's one primary action is
+       to see it (as the lookup gave it, marked "Pending review" by the renderer), never to go and read
+       a chart Fynd already has. Reading the live page is offered once, quietly, as the shopper's own
+       choice (what it reads is their own chart, never a review of this one), then hand entry. Nothing
+       here compares: no `source`, so ready() stays false */
+    if (state === 'incomplete' && item.held) {
+      if (item.storedChart) {
+        const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Saved garment measurements, not yet reviewed', ['View saved measurements', 'Hide saved measurements'], 'btn-primary');
+        const actions = el('div', 'ffi-card-actions ffi-stored-actions');
+        actions.append(toggle);
+        card.append(region, actions);
+      }
+      if (page) {
+        const live = el('p', 'ffi-card-hint ffi-live-read', 'Want to read the live size chart yourself? ');
+        const a = el('a', 'ffi-live-link', 'Open the product page and use Fynd.');
+        a.href = page;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.setAttribute('aria-label', 'Open the product page and use Fynd (opens in a new tab)');
+        live.append(a);
+        card.append(live);
+      }
+      card.append(quiet(null, 'Or enter the garment measurements manually'));
+      return card;
+    }
     /* a body chart Fynd holds: its sizes are above; the chart (when open), then one footer row:
        the chart's toggle and the shopper's own flat measurements, side by side */
     if (state === 'body-only') {
       const actions = el('div', 'ffi-card-actions ffi-body-actions');
       let region = null;
       if (item.bodyChart) {
-        const [toggle, chartRegion] = chartViewer(item.bodyChart, 'ffi-body-chart', 'Body measurements', ['View size chart', 'Hide size chart']);
+        const [toggle, chartRegion] = chartViewer(item.bodyChart, 'ffi-body-chart', 'Body measurements', ['View body-size guide', 'Hide body-size guide']);
         region = chartRegion;
         actions.append(toggle);
       }
@@ -605,9 +624,9 @@
      published). Open or closed stays with the item, so a redraw keeps it. Nothing is fetched. */
   /* the same viewer shows a stored record's garment chart that isn't reviewed (id ffi-stored-chart):
      drawn the same way, its "Pending review" mark the renderer's own (assets/size-chart.js) */
-  function chartViewer(chart, id, label, words) {
+  function chartViewer(chart, id, label, words, weight) {
     const open = Boolean(item.chartOpen);
-    const toggle = el('button', `btn btn-secondary ${id}-toggle`, open ? words[1] : words[0]);
+    const toggle = el('button', `btn ${weight || 'btn-secondary'} ${id}-toggle`, open ? words[1] : words[0]);
     toggle.type = 'button';
     toggle.id = `${id}-toggle`;
     toggle.setAttribute('aria-expanded', String(open));
