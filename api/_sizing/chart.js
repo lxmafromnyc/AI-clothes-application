@@ -91,6 +91,7 @@ const zlib = require('zlib');
 const store = require('../_store');
 const sizingSchema = require('./schema');
 const sizingRecords = require('./records');
+const sizingEngine = require('./engine');
 const { recordFrom } = sizingRecords;
 const officialCharts = require('./official-charts');
 const engine = require('./engine');
@@ -669,8 +670,15 @@ function chartSourceOf(record) {
 /* What Find Fit's Browse list may offer a record as (GET ?records=1,
    `browse`), from the record alone:
 
-     'ready'           records.summary comparable: checked, approved, a
-                       garment measurement the schema lets be compared
+     'ready'           records.summary comparable (checked, approved, a
+                       garment measurement the schema lets be compared),
+                       AND enough eligible garment measurements for the
+                       engine to recommend at all (engine.enoughToRecommend:
+                       three of chest, length, shoulders and sleeves, the
+                       chest among them). An approved record with fewer
+                       is left out (null): "Ready to compare" would promise
+                       a comparison that always ends INSUFFICIENT_DATA, and
+                       "not yet reviewed" would be untrue.
      'garment-stored'  a finished-garment chart from the brand's own site
                        with a chest width for every size, nothing about it
                        left open — but not approved, so never compared
@@ -685,7 +693,10 @@ function chartSourceOf(record) {
    lookup's (fromRecord `comparable`) and the engine's. */
 function browseEvidence(record) {
   const s = sizingRecords.summary(record);
-  if (s.comparable) return 'ready';
+  if (s.comparable) {
+    const eligible = s.garmentDimensions.map((d) => d.dim).filter((d) => sizingSchema.garmentEligibility(record, d).eligible);
+    return sizingEngine.enoughToRecommend(eligible) ? 'ready' : null;
+  }
   const g = record.charts.garment;
   const b = record.charts.body;
   if (g) {

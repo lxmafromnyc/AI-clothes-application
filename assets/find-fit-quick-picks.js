@@ -14,8 +14,10 @@
    (GET ?records=1, `browse`: api/_sizing/chart.js browseEvidence):
 
      1 Ready to compare   'ready', and `comparable`: a checked, approved
-                          record with a garment measurement the schema
-                          lets be compared
+                          record with as many eligible garment measurements
+                          as the engine needs to recommend (three, the chest
+                          among them; an approved record with fewer is left
+                          out)
      2 Garment measure-   'garment-stored': the brand's finished-garment
        ments stored ·     chart, stored but not approved — never compared
        not yet reviewed   (the item card holds it: shown, not compared)
