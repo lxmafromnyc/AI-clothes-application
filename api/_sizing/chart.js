@@ -561,7 +561,8 @@ const REASONS = {
   unreviewed: 'Fynd hasn’t confirmed that this retailer allows its pages to be read automatically, so it didn’t fetch this one.',
   'not-permitted': 'This retailer’s terms don’t allow its pages to be read automatically, so Fynd didn’t fetch this one.',
   'robots-disallowed': 'This retailer’s robots.txt asks automated readers not to fetch this page, so Fynd didn’t.',
-  'robots-unavailable': 'Fynd couldn’t read this retailer’s robots.txt, so it didn’t fetch the page.'
+  'robots-unavailable': 'Fynd couldn’t read this retailer’s robots.txt, so it didn’t fetch the page.',
+  'insecure-url': 'Fynd only reads retailer pages over a secure (https://) connection, so it didn’t fetch this one.'
 };
 /* the page itself was read: what failed was finding a chart in it */
 const PAGE_READ = ['no-chart', 'needs-script', 'guide-unreadable'];
@@ -887,6 +888,11 @@ async function liveFor(checked, opts) {
   if (!may.allowed) {
     const refused = unavailable(checked, may.reason);
     return Object.assign(refused, { trace: [], checkedAt: new Date().toISOString() });
+  }
+  /* https only (page-access.js check() refuses it too): nothing fetched,
+     and nothing cached under an http address served */
+  if (!/^https:/i.test(checked.url)) {
+    return Object.assign(unavailable(checked, 'insecure-url'), { trace: [], checkedAt: new Date().toISOString() });
   }
   const key = cacheKey(checked);
   if (!opts.noCache) {
