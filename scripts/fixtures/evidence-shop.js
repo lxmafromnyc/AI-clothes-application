@@ -158,6 +158,6 @@ function shopRoutes(opts) {
   };
 }
 
-const TEST_POLICY = { 'uniqlo.com': { access: 'permitted', basis: 'TEST ONLY: an injected policy for an invented, offline shop. DOMAINS stays empty.' } };
+const TEST_POLICY = { 'uniqlo.com': { access: 'permitted', termsUrl: 'https://terms.example.test/', reviewedAt: '2026-12-07', reviewedBy: 'test suite (invented review)', includeSubdomains: true, basis: 'TEST ONLY: an injected policy for an invented, offline shop. DOMAINS stays empty.; invented terms that cover every subdomain' } };
 
 module.exports = { SIZES, CODE, PRODUCT_URL, TITLE, PRODUCT_IDS, HEADINGS, ORDER, GARMENT, BODY, fmt, fixtureRecord, pageHtml, shopTransport, shopRoutes, TEST_POLICY };

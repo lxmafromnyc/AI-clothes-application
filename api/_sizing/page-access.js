@@ -32,14 +32,26 @@
    (or that there is none) in DOMAINS with the URL and date, set access
    to 'permitted' only if nothing in them forbids automated retrieval of
    a product page, and add a test. Recheck when the terms change.
+
+   Only https addresses are ever fetched: an http (or any other) address
+   is refused before anything is asked for, robots.txt included
+   ('insecure-url'); a redirect from https to http is refused as before.
    ========================================================= */
 
 'use strict';
 
 const store = require('../_store');
 
-/* Fynd's product token, as robots.txt groups name it (RFC 9309 §2.2.1) */
+/* Fynd's product token, as robots.txt groups name it (RFC 9309 §2.2.1).
+   The reader sends "FyndSizing/1.0" in its User-Agent (chart.js UA); a
+   group names the token alone ("FyndSizing"), in any case, and a group
+   that adds the version ("FyndSizing/1.0") names the same token. */
 const PRODUCT_TOKEN = 'fyndsizing';
+
+/* The product token a user-agent line names: its value up to the first
+   "/" or space, lowercased ("FyndSizing/1.0" -> "fyndsizing"); `*` stays
+   `*`. */
+const agentToken = (value) => String(value || '').trim().split(/[/\s]/)[0].toLowerCase();
 
 /* RFC 9309 asks for at least 500 KiB to be parsed; a robots.txt rarely
    holds 64. Cached for up to a day (§2.4), a failure for an hour. */
@@ -51,24 +63,87 @@ const ROBOTS_FAIL_SECONDS = 60 * 60;
 const ROBOTS_CACHE = 'robots:v1:';
 
 /* What each domain's terms say about automated retrieval, read by a
-   person (or, for this first pass, recorded from the terms as fetched),
-   with where and when. access: 'permitted' | 'not-permitted'. A domain
-   matches its own host and every subdomain of it. */
+   person, with where and when. access: 'permitted' | 'not-permitted'.
+
+   Which hosts an entry speaks for:
+     a 'permitted' entry   its own hostname exactly, and nothing else —
+                           unless it says includeSubdomains: true, when it
+                           covers every subdomain of it too. A sibling or
+                           child host of an exact-only entry is unreviewed.
+     a 'not-permitted' one its hostname and every subdomain not listed
+                           itself: a refusal always reaches down.
+   The nearest listed entry decides (its own hostname first, then each
+   parent in turn); a nearer exact-only entry is not widened by a farther
+   one that includes subdomains.
+
+   An entry with access 'permitted' counts only when its review is
+   complete (reviewProblems below, checked on every lookup; fail closed):
+     access             'permitted'
+     termsUrl           the reviewed terms: an absolute https address
+     reviewedAt         when they were read: an ISO date, YYYY-MM-DD, a
+                        real day
+     reviewedBy         who read them: a person or the responsible role
+     basis              the clause found, or the documented reason nothing
+                        in the terms forbids automated retrieval of a
+                        product page; with includeSubdomains, it must also
+                        say why those terms cover the subdomains (it has
+                        to name them: "subdomain")
+     includeSubdomains  optional; true or false when present
+   An entry missing any of these, or holding an invalid one, is refused as
+   'unreviewed' before robots.txt or any page is asked for.
+
+   Hostname scope is never wider than the person's review: list the exact
+   hostname reviewed, and set includeSubdomains only when the terms are
+   shown to cover them. There is no per-path allowlist; which paths may be
+   read is robots.txt's to say. Redirects and linked size guides are
+   checked by this same rule (permission(), through check() and
+   redirectProblem()). */
 const DOMAINS = {};
+
+const REVIEW_FIELDS = ['termsUrl', 'reviewedAt', 'reviewedBy', 'basis'];
+const filled = (v) => typeof v === 'string' && v.trim().length > 0;
+function isHttpsUrl(v) {
+  if (!filled(v)) return false;
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === 'https:' && Boolean(u.hostname) && !u.username && !u.password;
+  } catch (err) {
+    return false;
+  }
+}
+function isIsoDate(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/* What is missing or invalid in a permitted entry's review: [] when it is
+   complete; otherwise the field names, in REVIEW_FIELDS order. */
+function reviewProblems(entry) {
+  if (!entry || typeof entry !== 'object' || entry.access !== 'permitted') return ['access'];
+  const out = [];
+  if (!isHttpsUrl(entry.termsUrl)) out.push('termsUrl');
+  if (!isIsoDate(entry.reviewedAt)) out.push('reviewedAt');
+  if (!filled(entry.reviewedBy)) out.push('reviewedBy');
+  if (!filled(entry.basis) || (entry.includeSubdomains === true && !/subdomain/i.test(entry.basis))) out.push('basis');
+  if ('includeSubdomains' in entry && typeof entry.includeSubdomains !== 'boolean') out.push('includeSubdomains');
+  return out;
+}
 
 let overrides = null;
 /* for the test suites, whose shops are invented: replaces DOMAINS */
 const setPolicy = (map) => { overrides = map || null; };
 const policy = () => overrides || DOMAINS;
 
-/* The policy entry for a host: its own, or its nearest listed parent. */
+/* The nearest listed entry for a host: its own, or its nearest listed
+   parent; `exact` says which. Whether it applies is permission()'s. */
 function entryFor(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
   const table = policy();
   const parts = h.split('.');
   for (let i = 0; i < parts.length - 1; i += 1) {
     const domain = parts.slice(i).join('.');
-    if (Object.prototype.hasOwnProperty.call(table, domain)) return Object.assign({ domain }, table[domain]);
+    if (Object.prototype.hasOwnProperty.call(table, domain)) return Object.assign({ domain, exact: i === 0 }, table[domain]);
   }
   return null;
 }
@@ -78,6 +153,11 @@ function permission(host) {
   const entry = entryFor(host);
   if (!entry) return { allowed: false, reason: 'unreviewed', domain: null };
   if (entry.access !== 'permitted') return { allowed: false, reason: 'not-permitted', domain: entry.domain, basis: entry.basis || null };
+  /* a permission covers another host only when it says so */
+  if (!entry.exact && entry.includeSubdomains !== true) return { allowed: false, reason: 'unreviewed', domain: null, outOfScope: entry.domain };
+  /* a permission whose review isn't complete is no permission */
+  const incomplete = reviewProblems(entry);
+  if (incomplete.length) return { allowed: false, reason: 'unreviewed', domain: entry.domain, incomplete };
   return { allowed: true, domain: entry.domain };
 }
 
@@ -137,7 +217,7 @@ function parseRobots(text) {
 /* The rules that apply to Fynd: every group naming its product token,
    merged (§2.2.1); else every `*` group; else none. */
 function rulesFor(groups) {
-  const own = groups.filter((g) => g.agents.some((a) => a === PRODUCT_TOKEN));
+  const own = groups.filter((g) => g.agents.some((a) => agentToken(a) === PRODUCT_TOKEN));
   const chosen = own.length ? own : groups.filter((g) => g.agents.includes('*'));
   return chosen.reduce((all, g) => all.concat(g.rules), []);
 }
@@ -235,6 +315,8 @@ async function readRobots(origin, doFetch, headers, clock) {
 async function check(url, doFetch, headers, clock, options) {
   let u;
   try { u = new URL(url); } catch (err) { return { allowed: false, reason: 'unreviewed' }; }
+  /* https only, refused before anything is asked for, robots.txt included */
+  if (u.protocol !== 'https:') return { allowed: false, reason: 'insecure-url' };
   const may = permission(u.hostname);
   if (!may.allowed) return may;
   const robots = await robotsFor(u.origin, doFetch, headers, clock, Boolean(options && options.noCache));
@@ -244,4 +326,4 @@ async function check(url, doFetch, headers, clock, options) {
   return { allowed: true, domain: may.domain };
 }
 
-module.exports = { DOMAINS, PRODUCT_TOKEN, ROBOTS_MAX_REDIRECTS, setPolicy, entryFor, permission, redirectProblem, parseRobots, rulesFor, allowedBy, robotsFor, check };
+module.exports = { DOMAINS, PRODUCT_TOKEN, REVIEW_FIELDS, ROBOTS_MAX_REDIRECTS, setPolicy, entryFor, reviewProblems, agentToken, permission, redirectProblem, parseRobots, rulesFor, allowedBy, robotsFor, check };

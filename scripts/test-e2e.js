@@ -205,7 +205,7 @@ const SHOP_PAGES = {
    deployed, no domain is; scripts/test-page-access.js and
    scripts/test-provider-unavailable.js hold that. None has a robots.txt. */
 require('../api/_sizing/page-access').setPolicy(Object.fromEntries(['example.test', 'uniqlo.com', 'nike.com', 'zara.com', 'carhartt.com', 'hm.com']
-  .map((d) => [d, { access: 'permitted', basis: 'this test suite only; stubbed pages, never fetched' }])));
+  .map((d) => [d, { access: 'permitted', termsUrl: 'https://terms.example.test/', reviewedAt: '2026-12-07', reviewedBy: 'test suite (invented review)', includeSubdomains: true, basis: 'this test suite only; stubbed pages, never fetched; invented terms that cover every subdomain' }])));
 charts.setTransport(async (url) => {
   if (/\/robots\.txt$/.test(url)) return { status: 404, ok: false, headers: { get: () => null }, text: async () => '' };
   transportAsked.push(url);

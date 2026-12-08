@@ -1809,7 +1809,7 @@ const BODY_IN = page(`<h3>Body measurements</h3><p>Use these to find the size ma
    has none (404), which sets no rules. */
 const pageAccess = require('../api/_sizing/page-access');
 const TEST_SHOPS = Object.fromEntries(['example.com', 'example.test', 'uniqlo.com', 'nike.com', 'carhartt.com', 'hm.com', 'zara.com', 'gap.com']
-  .map((d) => [d, { access: 'permitted', basis: 'this test suite only; stubbed pages, never fetched' }]));
+  .map((d) => [d, { access: 'permitted', termsUrl: 'https://terms.example.test/', reviewedAt: '2026-12-07', reviewedBy: 'test suite (invented review)', includeSubdomains: true, basis: 'this test suite only; stubbed pages, never fetched; invented terms that cover every subdomain' }]));
 pageAccess.setPolicy(TEST_SHOPS);
 const NO_ROBOTS = { status: 404, headers: { 'content-type': 'text/plain' }, body: 'not found' };
 const fakeFetch = (routes, log) => async (url, opts) => {
@@ -2127,14 +2127,14 @@ await test('the real request path: compressed pages are inflated, the size limit
   const port = server.address().port;
   /* the shop's name is checked as usual, then this test alone sends the
      request to this machine — the real transport refuses loopback */
-  const via = (url, init) => charts.request(url.replace('http://shop.example.com', `http://127.0.0.1:${port}`), init);
+  const via = (url, init) => charts.request(url.replace('https://shop.example.com', `http://127.0.0.1:${port}`), init);
   try {
     for (const path of ['/gzip', '/br']) {
-      const r = await charts.chartFor(`http://shop.example.com${path}`, { noCache: true, fetch: via });
+      const r = await charts.chartFor(`https://shop.example.com${path}`, { noCache: true, fetch: via });
       assert.deepStrictEqual([r.status, r.charts[0].measures, r.charts[0].rows.length], ['ok', 'finished-garment', 3], path);
     }
-    assert.strictEqual((await charts.chartFor('http://shop.example.com/bomb', { noCache: true, fetch: via })).reason, 'too-large');
-    const slow = await charts.chartFor('http://shop.example.com/slow', { noCache: true, fetch: via, deadlineMs: 300 });
+    assert.strictEqual((await charts.chartFor('https://shop.example.com/bomb', { noCache: true, fetch: via })).reason, 'too-large');
+    const slow = await charts.chartFor('https://shop.example.com/slow', { noCache: true, fetch: via, deadlineMs: 300 });
     assert.deepStrictEqual([slow.reason, slow.trace[0].status], ['slow-page', 200]);
   } finally { server.close(); server.closeAllConnections && server.closeAllConnections(); }
 });
@@ -2707,7 +2707,7 @@ await test('checking reads nothing from any shop: a UNIQLO link with a record, a
     const js = (await checkFirst({}, { target: { url: 'javascript:alert(1)' } })).body.check;
     assert.strictEqual(js.target.status, 'invalid-url');
     /* a shop whose pages are cleared for reading: no record, but a chart may be readable */
-    access.setPolicy({ 'example.test': { access: 'permitted', basis: 'this test only' } });
+    access.setPolicy({ 'example.test': { access: 'permitted', termsUrl: 'https://terms.example.test/', reviewedAt: '2026-12-07', reviewedBy: 'test suite (invented review)', includeSubdomains: true, basis: 'this test only; invented terms that cover every subdomain' } });
     const readable = (await checkFirst({}, { target: { url: 'https://shop.example.test/products/tee' } })).body.check;
     assert.deepStrictEqual([readable.target.status, readable.target.pages, readable.chart, readable.comparable], ['no-record', 'readable', 'page', false]);
     assert.deepStrictEqual(asked, [], 'no request to any shop, ever, to answer a check');

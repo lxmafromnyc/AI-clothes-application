@@ -2844,7 +2844,17 @@ only when both hold, for the page, every redirect and every size guide:
 
 1. **Permission.** The site's current terms of use were read and don't forbid
    automated retrieval of a product page. Each permitted domain is recorded in
-   `DOMAINS` with the clause (or its absence), the URL and the date. A domain
+   `DOMAINS` with the clause (or its absence), the URL and the date, and the
+   code enforces it: a `permitted` entry counts only with `termsUrl` (an
+   absolute https URL), `reviewedAt` (a real `YYYY-MM-DD` date), `reviewedBy`
+   and `basis` (non-empty). An entry missing or misstating any of them is
+   refused as unreviewed, before robots.txt is read. A permitted entry
+   covers its exact hostname only; its subdomains only with
+   `includeSubdomains: true`, and then its `basis` must say why the terms
+   cover them (it must mention "subdomain"). The nearest listed entry
+   decides; a `not-permitted` entry reaches every subdomain not listed
+   itself. Redirects and linked size guides are held to the same rule.
+   There is no per-path allowlist (robots.txt decides paths). A domain
    that isn't listed hasn't been reviewed and is treated as **not permitted** —
    nothing is fetched, robots.txt included. The list is **empty**: a first
    review of the 28 retailer domains Fynd links to (its five sizing-record
@@ -2853,9 +2863,15 @@ only when both hold, for the page, every redirect and every size guide:
    established for any of them, and the common retail clause forbidding
    "robots, spiders, scrapers or other automated means" would rule most out.
 2. **robots.txt** (RFC 9309), read with the same guarded transport and cached
-   for a day: the group for Fynd's product token `FyndSizing`, else `*`;
-   longest match wins, Allow on a tie. A 4xx means the site has none; a 5xx,
-   429, timeout or unreadable file means **nothing** is fetched.
+   for a day: the group for Fynd's product token `FyndSizing` (any case, with
+   or without a version such as `FyndSizing/1.0`; the reader itself sends
+   `FyndSizing/1.0`), else `*`, never both; longest match wins, Allow on a
+   tie. A 4xx means the site has none; a 5xx, 429, timeout or unreadable file
+   means **nothing** is fetched.
+
+Only `https://` addresses are fetched. An `http://` (or other) link is refused
+as `insecure-url` before any request, robots.txt included; a pasted `http://`
+link still finds Fynd's own record for the product, as before.
 
 robots.txt is never taken as permission on its own: it can only narrow what a
 reviewed domain allows. To permit a domain, record its review in `DOMAINS` and
