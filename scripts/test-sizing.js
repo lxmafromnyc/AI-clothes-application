@@ -1788,6 +1788,38 @@ await test('R5 an exact product with checked, product-specific garment measureme
 section('sizing charts from a product link (api/_sizing/chart.js)');
 
 const charts = require('../api/_sizing/chart');
+
+/* Browse's "Ready to compare" (chart.browseEvidence 'ready') asks what the engine asks before it recommends:
+   an approved record AND at least three eligible garment measurements, the chest among them
+   (engine.enoughToRecommend). Approvals here are in memory only (fixtures/as-checked.js). */
+await test('Browse says "Ready to compare" only when the engine could recommend: an approved record with fewer than three eligible measurements, or none of them the chest, is left out', () => {
+  const ready = (id, opts, change) => {
+    const copy = approvedCopy(sizing.byId(id), opts);
+    if (change) change(copy);
+    /* the approval binds the content, so a changed copy is re-approved for what it now says */
+    let release = copy.release;
+    if (change) { release(); release = approveInMemory(copy); }
+    try {
+      const s = sizing.summary(copy);
+      return [s.comparable, charts.browseEvidence(copy)];
+    } finally { release(); }
+  };
+  /* Zara states no sleeve construction: shoulders and sleeve stay out, leaving chest and length — too few */
+  assert.deepStrictEqual(ready(ZARA_HEAVY), [true, null], 'approved, one measurement eligible, never "ready" on two');
+  /* the same record with its sleeves stated (test fixture): four eligible, chest among them */
+  assert.deepStrictEqual(ready(ZARA_HEAVY, { construction: 'set-in' }), [true, 'ready']);
+  /* UNIQLO: chest, length and the centre-back sleeve need no construction — exactly three, chest among them */
+  assert.deepStrictEqual(ready(UQ_HOODIE), [true, 'ready']);
+  /* three eligible but no chest: never "ready" */
+  assert.deepStrictEqual(ready(UQ_HOODIE, { construction: 'set-in' }, (c) => {
+    delete c.charts.garment.dimensions.chestWidth;
+    Object.values(c.charts.garment.sizes).forEach((row) => delete row.chestWidth);
+  }), [true, null]);
+  /* nothing approved stays as it was: never "ready", whatever it holds */
+  assert.notStrictEqual(charts.browseEvidence(sizing.byId(ZARA_HEAVY)), 'ready');
+  assert.notStrictEqual(charts.browseEvidence(sizing.byId(UQ_HOODIE)), 'ready');
+  assert.strictEqual(sizing.all().some((r) => charts.browseEvidence(r) === 'ready'), false, 'no production record is approved');
+});
 /* ILLUSTRATIVE FIXTURES — invented markup in the shapes product pages
    and size guides take, to test the reader. None of it is a real page
    or a real measurement, and nothing here is evidence about any shop. */

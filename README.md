@@ -3294,7 +3294,14 @@ order:
 
 1. **Ready to compare** / **Compare**: `browse` `ready`, which needs
    `comparable` (checked, approved, a garment measurement the schema lets be
-   compared). None qualifies today, since no record is approved.
+   compared) and also as many eligible garment measurements as the engine needs
+   before it recommends anything (`engine.enoughToRecommend`: three of chest,
+   length, shoulders and sleeves, the chest among them). An approved record with
+   fewer is left out of the row. "Ready to compare" would promise a comparison
+   that always ends INSUFFICIENT_DATA, and "not yet reviewed" would be untrue.
+   This matters for Zara: without a stated sleeve construction its shoulder and
+   sleeve stay out, leaving chest and length, so even an approved Zara record
+   isn't offered. None qualifies today, since no record is approved.
 2. **Garment measurements stored · not yet reviewed** / **View measurements**:
    `garment-stored`. A finished-garment chart from the brand's own site with a
    chest width for every size, and nothing about it left open, but not
