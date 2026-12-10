@@ -228,7 +228,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.isVisible('#ffq-input'), true);
       assert.strictEqual(await page.isVisible('#ffi-link'), false, 'the link box waits behind its toggle');
       assert.strictEqual((await page.textContent('#ffi-paste-toggle')).trim(), 'Or paste a product link');
-      assert.match((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), /^Or paste a product link · Use the Fynd Chrome extension$/);
+      assert.match((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), /^Or paste a product link · Paste a size chart · Use the Fynd Chrome extension$/);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -632,7 +632,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         /* still never comparable: no source, not ready, no Compare on the card; hand entry still offered */
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
-        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card button', (bs) => bs.map((b) => b.textContent)), ['View body-size guide', BY_HAND_BODY]);
+        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card button', (bs) => bs.map((b) => b.textContent)), ['Paste that size chart', 'View body-size guide', BY_HAND_BODY]);
       }
       /* one lookup per link: opening the chart fetched nothing */
       assert.deepStrictEqual(asked, Object.keys(BODY));
@@ -953,7 +953,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await idOf(page), {
         img: EXT_IMG, loaded: true, fallback: null, brand: 'Illustrative Brand', name: 'Harbour Fleece Hoodie',
         meta: 'at Illustrative Shop · Hoodie · Style IB-HFH-24',
-        provenance: ['extension', 'Imported chart — not verified by Fynd'],
+        provenance: ['extension', 'Shopper-imported chart — not verified by Fynd'],
         store: [EXT_URL, '_blank', 'View on store'] });
       /* the shopper confirms what the extension read, against the page; nothing claims Fynd checked it */
       assert.strictEqual(await page.textContent('#ffi-found .ffi-status'), 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.');
@@ -1072,7 +1072,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.waitForSelector(`#ffi-found[data-state="${state}"]`);
         assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), title);
         if (why) assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), why);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-provenance'), 'Imported chart — not verified by Fynd');
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
         assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to confirm');
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);
@@ -1742,6 +1742,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const posted = [];
       page.on('request', (r) => { if (/compare=1/.test(r.url())) posted.push(r.url()); });
       await page.focus('#ffq-input');
+      /* with nothing comparable, the row's lead (its paste button) comes first, then the first pick */
+      await page.keyboard.press('Tab');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffk-paste', 'the row’s way to compare now is next in tab order');
       await page.keyboard.press('Tab');
       assert.strictEqual(await page.evaluate(() => document.activeElement.classList.contains('ffk-pick')), true, 'the first pick is next in tab order');
       await page.focus(`#ffk-list .ffk-pick[data-record-id="${FN_ID}"]`);

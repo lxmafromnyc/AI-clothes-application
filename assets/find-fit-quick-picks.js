@@ -28,8 +28,13 @@
    a question about how it's measured, a missing chest — is left out:
    never shown to fill the row. Only the hoodies and sweatshirts Fynd
    focuses on, at most six. The heading says "Quick picks" only when a
-   pick can be compared. When no record qualifies, or the list can't be
-   read, the row stays hidden.
+   pick can be compared. When no pick can be, a lead line (#ffk-lead)
+   says so before the picks and offers the way that compares now — the
+   Paste Size Chart fallback (FindFitItem.openChartPaste) or the
+   extension — so the row is never a way into a card that can't compare;
+   the picks stay as they are, nothing unapproved becomes comparable.
+   When no record qualifies, or the list can't be read, the row stays
+   hidden.
    ========================================================= */
 
 (function (global) {
@@ -124,9 +129,19 @@
     list.replaceChildren(...ordered.map((x) => card(x.r, x.kind)));
     /* the heading promises only what the row holds: comparison only when the server said a record allows it */
     const title = $('ffk-title');
-    if (title) title.textContent = ordered.some((x) => x.kind === 'ready') ? 'Quick picks' : 'Browse size guides';
+    const ready = ordered.some((x) => x.kind === 'ready');
+    if (title) title.textContent = ready ? 'Quick picks' : 'Browse size guides';
+    /* with nothing here that can be compared, the row says so first and offers the way that
+       compares now (the Paste Size Chart fallback): a pick is a guide to look at, not a start */
+    const lead = $('ffk-lead');
+    if (lead) lead.hidden = ready || ordered.length === 0;
     box.hidden = ordered.length === 0;
   }
+  const pasteNow = $('ffk-paste');
+  if (pasteNow) pasteNow.addEventListener('click', () => {
+    const item = global.FindFitItem;
+    if (item && typeof item.openChartPaste === 'function') item.openChartPaste(true);
+  });
   load();
 
   global.FindFitQuickPicks = { kindOf, nameOf, reload: load };

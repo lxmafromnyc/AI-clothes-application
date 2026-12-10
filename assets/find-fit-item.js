@@ -28,6 +28,13 @@
    the shopper to confirm: its chart is shown on request (incomplete, held
    'not-reviewed'), and the server refuses it as a chart to compare.
 
+   A shopper-imported chart is one the shopper brought: from the Fynd
+   extension (#fynd-chart=…, ticked before it is compared) or pasted
+   (Paste Size Chart, assets/chart-paste.js: compared at once as their own
+   numbers, as hand entry is). Each is labelled "Shopper-imported chart",
+   never a Fynd record, and goes through fromAnswer like any lookup. Every
+   card that can't compare offers the paste as a way on.
+
    The kind of garment comes from Fynd's record or the product's own name;
    it is asked only when neither says, and either is shown with Change,
    so the shopper can correct it. Units come with the chart. Nothing
@@ -196,7 +203,8 @@
     if (!columns.some((x) => x.dim === 'chestWidth')) why.push('The chart has no chest measurement, which every comparison needs.');
     if (new Set(columns.map((x) => x.dim)).size !== columns.length) why.push('The chart names a measurement twice.');
     if (why.length) return Object.assign(base, { state: 'incomplete', why });
-    const origin = c.from === 'fynd-record' ? 'fynd-record' : 'page-table';
+    /* a chart the shopper pasted is their own numbers (chart-paste.js): never a page's table */
+    const origin = c.from === 'fynd-record' ? 'fynd-record' : c.from === 'shopper-paste' ? 'shopper' : 'page-table';
     const methods = Object.assign({ registry: Candidate.REGISTRY }, Object.fromEntries(columns.map((x) => [x.dim, x.method])));
     const sizes = (garment.rows || []).map((row) => {
       const measurements = {};
@@ -396,7 +404,9 @@
     record: 'Stored measurements',
     list: 'From Fynd’s list — not verified',
     link: 'From the link you gave — not verified',
-    extension: 'Imported chart — not verified by Fynd'
+    /* a chart the shopper brought: read by the extension from the page open in their browser, or pasted */
+    extension: 'Shopper-imported chart — not verified by Fynd',
+    paste: 'Shopper-imported chart — pasted by you, not verified by Fynd'
   };
   const UNVERIFIED_HELP = 'Stored by Fynd, but not independently checked against the brand’s source. This does not mean the chart is approved for comparison.';
   /* a record's label: its source only as the server's answer establishes it (chartSourceOf), with
@@ -507,6 +517,7 @@
       const brand = item.product && item.product.recordBrand;
       return `Fynd stores ${brand ? `${brand}’s` : 'the'} garment measurements for this product, but they haven’t been reviewed against the brand’s source yet, so Fynd doesn’t compare them.`;
     }
+    if (state === 'incomplete' && item.importedFrom === 'paste') return 'Fynd read the chart you pasted, but can’t compare it reliably:';
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
     const first = Array.isArray(item.note) ? item.note.find((t) => typeof t === 'string') : typeof item.note === 'string' ? item.note : null;
@@ -545,6 +556,16 @@
       b.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
       return b;
     };
+    /* the Paste Size Chart fallback, opened from here: a chart the shopper copies is compared as their own numbers */
+    const pasteLine = (lead, words, cls) => {
+      const p = el('p', cls || 'ffi-card-alt ffi-card-paste');
+      if (lead) p.append(doc.createTextNode(lead));
+      const b = el('button', 'link-btn ffi-paste-chart', words);
+      b.type = 'button';
+      b.addEventListener('click', () => openChartPaste(true));
+      p.append(b);
+      return p;
+    };
     /* one quiet line: the hand entry as a link-like button (hidden, with its line, once the hand entry is open) */
     const quiet = (lead, words) => {
       const p = el('p', 'ffi-card-alt');
@@ -575,6 +596,7 @@
         live.append(a);
         card.append(live);
       }
+      card.append(pasteLine('Have its size chart open? ', 'Paste the size chart to compare it yourself'));
       card.append(quiet(null, 'Or enter the garment measurements manually'));
       return card;
     }
@@ -591,6 +613,8 @@
       const byHand = byHandButton('btn btn-secondary', 'Enter flat measurements manually');
       byHand.hidden = Boolean(manual && manual.open);
       actions.append(byHand);
+      /* the garment's own chart, pasted, is the way to compare: said above the footer row, which stays last */
+      card.append(pasteLine('Found the garment’s own measurements chart? ', 'Paste that size chart', 'ffi-card-paste'));
       if (region) card.append(region);
       card.append(actions);
       return card;
@@ -608,6 +632,7 @@
       actions.append(open);
       card.append(actions);
       if (!notFetched) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
+      card.append(pasteLine(null, 'Or copy its size chart and paste it here'));
       card.append(quiet(null, 'Or enter the garment measurements manually'));
       return card;
     }
@@ -616,6 +641,7 @@
     byHand.hidden = Boolean(manual && manual.open);
     actions.append(byHand);
     card.append(actions);
+    card.append(pasteLine(null, 'Or paste a size chart'));
     return card;
   }
 
@@ -691,7 +717,9 @@
         draw();
         /* back to whichever way the item was given: the link box if open, else the search */
         const paste = $('ffi-paste');
-        const field = paste && paste.hidden && $('ffq-input') ? $('ffq-input') : linkInput;
+        const chartText = $('ffi-chart-text');
+        const field = item && item.importedFrom === 'paste' && chartText ? (openChartPaste(false), chartText)
+          : paste && paste.hidden && $('ffq-input') ? $('ffq-input') : linkInput;
         field.focus();
         field.select();
       });
@@ -707,6 +735,8 @@
       } else {
         status.textContent = item.origin === 'fynd-record'
           ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
+          : item.importedFrom === 'paste'
+            ? 'You pasted this chart, so Fynd compares it as your own numbers, each measured as the chart’s headings say. Fynd hasn’t checked it against the product page.'
           : item.importedFrom === 'extension'
             ? 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.'
             : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
@@ -735,7 +765,8 @@
       kind.append(change);
       card.push(kind);
     }
-    if (state === 'assisted') {
+    /* the tick is for a chart read from a page; one the shopper pasted is already theirs, as hand entry is */
+    if (state === 'assisted' && item.importedFrom !== 'paste') {
       const label = el('label', 'fp-check ffi-confirm');
       const cb = el('input');
       cb.type = 'checkbox';
@@ -852,9 +883,22 @@
   listen(doc, 'paste', (e) => {
     if (inEditable(e.target) || inEditable(doc.activeElement)) return;
     const text = e.clipboardData ? String(e.clipboardData.getData('text/plain') || '').trim() : '';
-    if (!ONE_URL.test(text)) return;
+    if (ONE_URL.test(text)) {
+      e.preventDefault();
+      takeLink(text);
+      return;
+    }
+    /* a size chart copied from a shop's page and pasted anywhere here: the Paste Size Chart
+       fallback, exactly as if pasted into its own box — only when a size table is read from it */
+    const html = e.clipboardData ? String(e.clipboardData.getData('text/html') || '') : '';
+    const grid = htmlTable(html);
+    const Paste = global.FyndChartPaste;
+    if (!chartText || !Paste || Paste.read(grid || { text }).error) return;
     e.preventDefault();
-    takeLink(text);
+    openChartPaste(false);
+    chartText.value = text.slice(0, Paste.MAX_TEXT);
+    pasted = grid ? { text: chartText.value, grid } : null;
+    takePaste();
   });
   listen(global, 'pagehide', (e) => { if (!e.persisted && pageWatch) pageWatch.abort(); });
 
@@ -911,6 +955,8 @@
     identity: () => {
       if (!item || !item.source) return null;
       if (item.source.mode === 'record' && item.source.productId) return `record:${item.source.productId}`;
+      /* a pasted chart has no address: each paste is its own item */
+      if (item.importedFrom === 'paste') return `paste:${item.pasteId}`;
       return item.product && item.product.canonical ? `url:${item.product.canonical}` : null;
     },
     /* which data the item was read from: a newer read of the same product is another comparison */
@@ -947,8 +993,102 @@
     hint: setHint,
     /* the page-wide paste listener and its page-hide listener, removed */
     destroy: () => { if (pageWatch) pageWatch.abort(); },
+    /* the Paste Size Chart box, opened (and focused when asked) */
+    openChartPaste,
     syncStrip
   };
+
+  /* ---------- Paste Size Chart ----------
+     The fallback for any shop: the shopper copies a size chart from the
+     product page and pastes it (its own box, #ffi-chart-paste, or anywhere
+     on the page outside a field). The clipboard's own table (text/html,
+     read by the browser's DOMParser — never run, never fetched) is used
+     where there is one, else the plain text. assets/chart-paste.js reads
+     it with the same table labelling as every other chart, and it becomes
+     the item exactly as a lookup's answer does (fromAnswer): a body chart
+     or one that doesn't say what it measures, or how, is set apart and
+     said so — nothing compared. A garment chart with everything stated is
+     compared at once: the shopper supplied it, as with hand entry, so
+     there is no tick; every value goes as theirs (provenance 'shopper'),
+     shopper-entered and never verified, and the engine alone decides.
+     Kept in this page's memory only. */
+  const chartBox = $('ffi-chart-paste');
+  const chartToggle = $('ffi-chart-toggle');
+  const chartText = $('ffi-chart-text');
+  const chartUnit = $('ffi-chart-unit');
+  const chartGo = $('ffi-chart-go');
+  const chartErr = $('ffi-chart-error');
+  /* the clipboard's own table, for the text pasted with it: dropped once the text is edited */
+  let pasted = null;
+  let pasteSeq = 0;
+  function htmlTable(html) {
+    const Paste = global.FyndChartPaste;
+    if (!html || !Paste || typeof global.DOMParser !== 'function' || !/<table[\s>]/i.test(html)) return null;
+    try {
+      const grid = Paste.htmlGrid(new global.DOMParser().parseFromString(String(html).slice(0, 200000), 'text/html'));
+      return grid && grid.rows.length ? grid : null;
+    } catch (err) { return null; }
+  }
+  function openChartPaste(focus) {
+    if (!chartBox) return;
+    if (found() && !linkOpen) { linkOpen = true; draw(); }
+    chartBox.hidden = false;
+    if (chartToggle) chartToggle.setAttribute('aria-expanded', 'true');
+    if (focus && chartText) chartText.focus();
+  }
+  const PASTE_SAYS = {
+    'no-table': 'Fynd couldn’t find a size table in what you pasted. Copy the whole chart from the product page — its heading row (Size, Chest…) and every size — then paste it here.',
+    'too-wide': 'That table has more columns than a size chart. Copy just the size chart, then paste it here.',
+    'unit-conflict': 'The chart itself gives a different unit from the one chosen. Choose “As the chart says”, or check the chart on the product page.',
+    unavailable: 'Pasting a chart isn’t available on this page right now. Enter the measurements yourself instead.'
+  };
+  function sayPaste(words) {
+    if (!chartErr) return;
+    chartErr.textContent = words || '';
+    chartErr.classList.toggle('show', Boolean(words));
+    if (chartText) { if (words) chartText.setAttribute('aria-invalid', 'true'); else chartText.removeAttribute('aria-invalid'); }
+  }
+  function takePaste() {
+    const Paste = global.FyndChartPaste;
+    if (!chartText) return;
+    if (!Paste) { sayPaste(PASTE_SAYS.unavailable); return; }
+    const text = chartText.value;
+    const grid = pasted && pasted.text === text ? pasted.grid : null;
+    if (!text.trim() && !grid) { sayPaste('Paste a size chart first: copy the table from the product page, with its headings, then paste it here.'); chartText.focus(); return; }
+    const answer = Paste.toAnswer(Paste.read(grid || { text }), { unit: chartUnit ? chartUnit.value : null });
+    if (answer.error) { sayPaste(PASTE_SAYS[answer.error] || PASTE_SAYS['no-table']); return; }
+    sayPaste('');
+    /* any lookup still on its way is for another item */
+    ask += 1;
+    askedUrl = null;
+    if (manual && manual.open) manual.open = false;
+    item = fromAnswer(answer, null);
+    Object.assign(item.product, { name: 'Your pasted size chart', provenance: 'paste' });
+    item.importedFrom = 'paste';
+    item.pasteId = ++pasteSeq;
+    /* the shopper's own numbers, as hand entry's are: nothing to tick */
+    if (item.state === 'assisted') { item.checked = true; item.detailsOpen = true; }
+    linkOpen = false;
+    metrics.event({ assisted: 'extraction_assisted', 'body-only': 'extraction_body_only' }[item.state] || 'extraction_unavailable');
+    set(item.state, 'shopper');
+  }
+  if (chartBox && chartText) {
+    if (chartToggle) chartToggle.addEventListener('click', () => {
+      const open = chartBox.hidden;
+      chartBox.hidden = !open;
+      chartToggle.setAttribute('aria-expanded', String(open));
+      if (open) chartText.focus();
+    });
+    chartText.addEventListener('paste', (e) => {
+      const grid = htmlTable(e.clipboardData ? String(e.clipboardData.getData('text/html') || '') : '');
+      /* the browser puts the plain text in; then it is read, at once */
+      global.setTimeout(() => { pasted = grid ? { text: chartText.value, grid } : null; takePaste(); }, 0);
+    });
+    chartText.addEventListener('input', () => sayPaste(''));
+    if (chartGo) chartGo.addEventListener('click', takePaste);
+    /* the unit said by the shopper reads the same paste again */
+    if (chartUnit) chartUnit.addEventListener('change', () => { if (chartText.value.trim() || pasted) takePaste(); });
+  }
 
   /* ---------- a chart from the Fynd extension ----------
      index.html's head took #fynd-chart=… out of the address as the page

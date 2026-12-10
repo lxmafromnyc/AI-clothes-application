@@ -369,8 +369,10 @@ five minutes:
 - **Sign-in:** happens on Fynd's site, in the same Chrome profile. The panel
   links there.
 - **Compare in Find Fit** hands on the chart as the page gave it, never the
-  panel's corrections or an AI-assisted reading. Find Fit asks the shopper to
-  confirm it again there. It's offered only when the chart itself (its caption
+  panel's corrections or an AI-assisted reading. Find Fit labels it a
+  **Shopper-imported chart** (never a reviewed or verified Fynd record, which
+  the panel's note and the popup's say) and asks the shopper to confirm it
+  again there. It's offered only when the chart itself (its caption
   and headings, or the guide's unit switch) says it is the garment's, its unit
   and every method; a chart labelled only by nearby text isn't handed on.
 - **Size of a chart:** up to 30 sizes. Vercel parses the request before Fynd
