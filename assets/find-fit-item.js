@@ -553,7 +553,7 @@
     const byHandButton = (cls, words) => {
       const b = el('button', `${cls} ffi-by-hand`, words);
       b.type = 'button';
-      b.addEventListener('click', () => { if (manual) { manual.hidden = false; manual.open = true; syncChrome(); const f = $('ffc-size'); if (f) f.focus(); } });
+      b.addEventListener('click', () => openManual(true));
       return b;
     };
     /* the Paste Size Chart fallback, opened from here: a chart the shopper copies is compared as their own numbers */
@@ -597,6 +597,9 @@
         card.append(live);
       }
       card.append(pasteLine('Have its size chart open? ', 'Paste the size chart to compare it yourself'));
+      /* what the paste is: the shopper's own copy of the retailer's chart, never Fynd's stored one
+         (the paste box starts empty: nothing of the stored chart is put in it) */
+      card.append(el('p', 'ffi-card-note ffi-import-note', 'Copy the chart from the retailer’s own product page, or read it there with the Fynd extension. Fynd compares it as a shopper-imported chart; the saved measurements above stay unreviewed and are never compared.'));
       card.append(quiet(null, 'Or enter the garment measurements manually'));
       return card;
     }
@@ -678,6 +681,15 @@
   /* the hand-entry fallback is offered only once the link has actually
      failed to give the item — or while the shopper is already using it */
   const FAILED = ['error', 'unavailable', 'body-only', 'incomplete'];
+  /* the existing hand entry, opened (and its first field focused when asked) */
+  function openManual(focus) {
+    if (!manual) return;
+    manual.hidden = false;
+    manual.open = true;
+    syncChrome();
+    const f = $('ffc-size');
+    if (focus && f) f.focus();
+  }
   function syncChrome() {
     if (linkBox) linkBox.hidden = found() && !linkOpen;
     /* the hand entry is opened from the status card's one button; its own toggle shows only once open */
@@ -995,6 +1007,8 @@
     destroy: () => { if (pageWatch) pageWatch.abort(); },
     /* the Paste Size Chart box, opened (and focused when asked) */
     openChartPaste,
+    /* the hand entry, opened (and focused when asked) */
+    openManual,
     syncStrip
   };
 

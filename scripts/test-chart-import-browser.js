@@ -271,35 +271,73 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.context().close();
     });
 
-    console.log('\nBrowse Size Guides: no dead ends, nothing unapproved compared');
+    console.log('\nBrowse: no dead ends, nothing unapproved compared');
 
-    await test('with nothing comparable, the row says so first and offers the paste; a stored chart nobody has reviewed is still held — never ticked, never compared — with the paste as its way on', async () => {
+    const RECORDS = require('../api/_sizing/records');
+    const openLink = async (page, url) => {
+      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', url);
+      await page.press('#ffi-link', 'Enter');
+      await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
+    };
+
+    await test('with nothing Ready (today), no card is offered: the empty state leads to the paste; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
       const page = await openPage();
-      await page.waitForSelector('#ffk:not([hidden]) .ffk-pick');
-      const ready = await page.$$eval('#ffk-list .ffk-pick[data-kind="ready"]', (ns) => ns.length);
-      assert.strictEqual(ready, 0, 'today nothing is approved');
-      assert.strictEqual(await page.isVisible('#ffk-lead'), true);
-      assert.match(await page.textContent('#ffk-lead'), /^These guides are for reference: Fynd can’t compare them yet\. To compare sizes now, paste the product’s size chart or use the Fynd extension on its page\.$/);
+      await page.waitForSelector('#ffk:not([hidden]) #ffk-empty:not([hidden])');
+      assert.strictEqual(await page.$$eval('#ffk-list .ffk-pick', (ns) => ns.length), 0, 'today nothing is approved, so nothing is a pick');
+      assert.strictEqual(await page.textContent('#ffk-empty-title'), 'No Fynd-approved products are ready to compare yet.');
       await page.click('#ffk-paste');
-      assert.strictEqual(await page.isVisible('#ffi-chart-paste'), true);
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
-      /* a stored garment chart: held, its card's way on is the paste */
-      const stored = await page.$('#ffk-list .ffk-pick[data-kind="stored"]');
-      assert.ok(stored, 'a stored chart is listed');
-      await stored.click();
+      assert.deepStrictEqual([await page.isVisible('#ffi-chart-paste'), await page.evaluate(() => document.activeElement.id)], [true, 'ffi-chart-text']);
+      /* a stored garment chart, by its link: held, its card's way on is the paste */
+      await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
       assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed');
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
       assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the size chart to compare it yourself');
+      await page.click('#ffi-stored-chart-toggle');
       await page.click('#ffi-found .ffi-paste-chart');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
-      /* a body-size guide's card offers it too */
-      await page.click('#ffk-list .ffk-pick[data-kind="guide"]');
+      assert.deepStrictEqual([await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], ['ffi-chart-text', ''], 'never prefilled with the stored numbers');
+      /* a body-size guide's card offers it too (reached as the search's own list picks it: its record id and link) */
+      const fn = RECORDS.byId('nike-fn3859-club-pullover-fleece-hoodie-us');
+      await page.evaluate((r) => window.FindFitQuick.pick({ from: 'record', brand: { id: null, name: r.brand }, product: { recordId: r.id, name: r.name, url: r.url, category: r.category } }),
+        { id: fn.id, brand: fn.brand, name: fn.product.name, url: fn.product.url, category: fn.category });
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
       assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste that size chart');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing unapproved compared');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('from a held record’s card, the retailer’s chart the shopper pastes follows the shopper-imported path: labelled pasted by you, every value the shopper’s own — never a fynd-record — and the server still refuses the stored copy', async () => {
+      const page = await openPage();
+      await garment(page);
+      const z = RECORDS.byId('zara-00761350-basic-relaxed-fit-hoodie-us');
+      await openLink(page, z.product.url);
+      await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
+      await page.click('#ffi-found .ffi-paste-chart');
+      assert.strictEqual(await page.inputValue('#ffi-chart-text'), '');
+      await pasteInto(page, GARMENT_TSV);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Your pasted size chart');
+      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
+      await page.selectOption('#ffi-type', 'hoodies');
+      await answer;
+      assert.strictEqual(page.posted.length, 1);
+      const sent = page.posted[0].chart;
+      assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements]), [['S', { chestWidth: 54, bodyLength: 68, shoulderWidth: 48 }], ['M', { chestWidth: 57, bodyLength: 70, shoulderWidth: 50 }], ['L', { chestWidth: 60, bodyLength: 72, shoulderWidth: 52 }]], 'the pasted chart, not the stored one');
+      assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'shopper')), JSON.stringify(sent.sizes[0].provenance));
+      assert.ok(!/fynd-record/.test(JSON.stringify(sent)));
+      /* the stored copy, sent as a chart to compare: refused by the server, as before */
+      const g = z.charts.garment;
+      const copy = { measures: 'finished-garment', type: 'hoodies', brand: z.brand, name: z.product.name, url: z.product.url, unit: z.units,
+        methods: Object.assign({ registry: sent.methods.registry }, Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.dimensions[d].method]))),
+        sizes: z.sizes.filter((s) => g.sizes[s]).map((s) => ({ size: s, measurements: Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.sizes[s][d].value])),
+          provenance: Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, { source: 'fynd-record', header: d }])) })) };
+      const refused = await page.evaluate((c) => window.Account.sizing.compareChart(c, { reference: { type: 'hoodies', garment: { favorite: 'perfect', anchor: { brand: null, size: null, measurements: { unit: 'cm', chestWidth: '57', bodyLength: '70' } } } } }), copy);
+      assert.deepStrictEqual([refused.ok, refused.data.reason], [false, 'record-not-reviewed'], JSON.stringify(refused.data));
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
