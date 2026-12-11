@@ -136,6 +136,8 @@
                a guide. A pick goes through the same lookup as the search -->
           <div class="ffk" id="ffk" hidden>
             <h3 class="ffk-title" id="ffk-title">Browse size guides</h3>
+            <!-- shown only while no pick can be compared: the way to compare now -->
+            <p class="ffr-hint ffk-lead" id="ffk-lead" hidden>These guides are for reference: Fynd can&rsquo;t compare them yet. To compare sizes now, <button class="link-btn" type="button" id="ffk-paste">paste the product&rsquo;s size chart</button> or use the Fynd extension on its page.</p>
             <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
           </div>
           <div class="ffi-paste" id="ffi-paste" hidden>
@@ -146,7 +148,21 @@
             </div>
             <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
           </div>
-          <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button> <span aria-hidden="true">·</span> <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a></p>
+          <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js):
+               a chart copied from any shop's page, compared as the shopper's own
+               numbers — never a Fynd record, never verified -->
+          <div class="ffi-paste ffi-chart-paste" id="ffi-chart-paste" hidden>
+            <label class="ffi-link-label" for="ffi-chart-text">Paste a size chart</label>
+            <p class="ffr-hint" id="ffi-chart-hint">Copy the size chart from the product page &mdash; its headings and every size &mdash; and paste it here. Fynd compares it as your own numbers, measured as its headings say; it isn&rsquo;t checked by Fynd.</p>
+            <textarea class="profile-input ffi-chart-text" id="ffi-chart-text" name="pasted-chart" rows="5" autocomplete="off" spellcheck="false" aria-describedby="ffi-chart-hint ffi-chart-error" placeholder="Size    Chest width (laid flat)    Length (from high point of shoulder)"></textarea>
+            <div class="ffi-link-row">
+              <label class="sr-only" for="ffi-chart-unit">The chart&rsquo;s unit</label>
+              <span class="select-wrap"><select class="profile-input profile-select" id="ffi-chart-unit"><option value="">Unit: as the chart says</option><option value="cm">Centimetres</option><option value="in">Inches</option></select></span>
+              <button class="btn btn-secondary" type="button" id="ffi-chart-go">Compare pasted chart</button>
+            </div>
+            <p class="form-error ffr-error" id="ffi-chart-error" role="alert"></p>
+          </div>
+          <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button> <span aria-hidden="true">·</span> <button class="link-btn" type="button" id="ffi-chart-toggle" aria-expanded="false" aria-controls="ffi-chart-paste">Paste a size chart</button> <span aria-hidden="true">·</span> <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a></p>
         </div>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
 
@@ -447,6 +463,7 @@
 <script src="assets/fit-candidate.js"></script>
 <script src="assets/chart-reading.js"></script>
 <script src="assets/fynd-payload.js"></script>
+<script src="assets/chart-paste.js"></script>
 <script src="assets/fit-metrics.js"></script>
 <script src="assets/find-fit-reference.js"></script>
 <script src="assets/find-fit-save.js"></script>

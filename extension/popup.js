@@ -131,7 +131,7 @@
     handoff = fragment && fragment.length <= MAX_ENCODED && SITE ? `${SITE}/index.html#fynd-chart=${fragment}` : null;
     $('open-findfit').hidden = !handoff;
     $('open-note').textContent = handoff
-      ? 'Compare in Find Fit opens this chart there, in a new tab, for you to check against the product page before anything is compared. Nothing is saved.'
+      ? 'Compare in Find Fit opens this chart there, in a new tab, for you to check against the product page before anything is compared. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.'
       : hasChart
         ? 'To compare a size with a garment you own, enter its finished-garment measurements from this chart in Find Fit’s item form, with how the chart measures each one.'
         : 'This page shows no measurements to compare. Find Fit needs a size’s finished-garment measurements, entered by hand from the product’s chart.';

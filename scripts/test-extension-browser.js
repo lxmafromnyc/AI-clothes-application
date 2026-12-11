@@ -452,7 +452,7 @@ async function launch(extDir) {
       /* the real Find Fit opened it: the fragment gone from its address at once, the item shown, nothing compared */
       await opened.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.strictEqual(new URL(opened.url()).hash, '');
-      assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Imported chart — not verified by Fynd');
+      assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
       assert.strictEqual(await opened.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
       const read = Payload.decode(m[1]);
       assert.ok(read.payload, read.error);

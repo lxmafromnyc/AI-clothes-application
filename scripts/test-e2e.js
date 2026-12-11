@@ -1461,7 +1461,7 @@ const linkFromInbox = (pattern) => {
     /* before any link is checked, Check link is the one primary action; Compare sizes waits */
     assert.strictEqual(await page.getAttribute('#ff-form', 'data-link-action'), 'primary');
     assert.strictEqual(await page.$eval('#ff-submit', (b) => b.classList.contains('is-waiting')), true);
-    assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link · Use the Fynd Chrome extension');
+    assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link · Paste a size chart · Use the Fynd Chrome extension');
     /* the garment's kind: not assumed */
     assert.strictEqual(await page.inputValue('#ffr-type'), '');
     /* one primary action */
@@ -1685,10 +1685,18 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffr-use');
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await openLinkBox(page);
+    const lookups = [];
+    page.on('request', (r) => { if (/size-recommendation\?chart=/.test(r.url())) lookups.push(r.url()); });
     await page.fill('#ffi-link', UQ_HOODIE_LINK);
-    await page.click('#ffi-link-go');
+    /* the shopper's own submit from the link box (Enter, the Check link action's key), straight after
+       typing: the box also looks a whole address up by itself 600 ms after typing pauses, and may
+       already have found the product and folded the box away by now (a slow machine) — either way the
+       link is looked up once. A click on Check link here would race that lookup (see the regression
+       test below) */
+    await page.keyboard.press('Enter');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic');
+    assert.strictEqual(lookups.length, 1, 'the link looked up once');
     assert.match(await page.textContent('#ffi-found .ffi-status'), /checked garment measurements for every size\. Nothing to enter/);
     assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to check');
     await resultDone(page);
@@ -1699,6 +1707,44 @@ const linkFromInbox = (pattern) => {
     /* "Bought it?" is offered only beside sizes the server compared: none here, so none */
     if (await page.getAttribute('#fit-compare', 'data-verdict') === 'too-few') assert.strictEqual(await page.isHidden('#ff-feedback'), true);
     await context.close();
+  }));
+
+  await test('a link typed and Check link pressed race no more: the lookup that starts by itself once typing pauses and the shopper’s own Check link (pressed while it runs, or first) look the link up once, and the found product stands', () => asChecked(UQ_PAIR, async () => {
+    for (const order of ['automatic first', 'Check link first']) {
+      const context = await openContext({ byHand: false });
+      const page = await context.newPage();
+      /* the lookup's answer held until the shopper has acted, so the order is the test's, not the machine's speed */
+      const held = [];
+      const lookups = [];
+      await page.route(/size-recommendation\?chart=/, (route) => { lookups.push(route.request().url()); held.push(route); });
+      await page.clock.install();
+      await open(page, 'index.html');
+      await openLinkBox(page);
+      await page.fill('#ffi-link', UQ_HOODIE_LINK);
+      if (order === 'automatic first') {
+        /* typing pauses: the box looks the address up by itself; Check link, pressed while it runs, asks nothing more */
+        await page.clock.runFor(700);
+        await page.waitForSelector('#ffi-found[data-state="loading"]');
+        assert.strictEqual((await page.textContent('#ffi-link-go')).trim(), 'Checking…');
+        await page.click('#ffi-link-go');
+      } else {
+        /* Check link first: the pending lookup on a typing pause is cancelled, never a second one */
+        await page.click('#ffi-link-go');
+        await page.waitForSelector('#ffi-found[data-state="loading"]');
+        await page.clock.runFor(700);
+      }
+      await page.waitForFunction(() => document.getElementById('ffi-found').dataset.state === 'loading');
+      assert.strictEqual(lookups.length, 1, `${order}: one lookup while it runs`);
+      held.splice(0).forEach((route) => route.continue());
+      await itemFound(page);
+      assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic', order);
+      /* found: the link box folds away; nothing later looks the same link up again */
+      assert.strictEqual(await page.isHidden('#ffi-link-box'), true, order);
+      await page.clock.runFor(1000);
+      assert.strictEqual(lookups.length, 1, `${order}: the found product is not looked up twice`);
+      assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic', order);
+      await context.close();
+    }
   }));
 
   await test('a guest finds their own garment by pasting its link: the product named, its kind and brand filled, the size on its label the only question — and the item by its link', () => asChecked(UQ_PAIR, async () => {

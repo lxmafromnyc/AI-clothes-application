@@ -3274,7 +3274,8 @@ product page, and nothing is stored, approved or added to the catalogue. A body
 chart or one that doesn't say is set apart as usual, and a garment chart waits
 for the shopper's tick before anything is compared. It is then compared through
 the existing `candidate=1` path as the shopper's own numbers, never verified.
-The card says **Imported chart — not verified by Fynd**, and its status line
+The card says **Shopper-imported chart — not verified by Fynd** (never a Fynd
+record, reviewed or not), and its status line
 says Fynd cannot confirm that the measurements came from the product page. The imported product
 lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
@@ -3328,6 +3329,20 @@ eligibility fields are worked out on the server from the records alone;
 `?records=1` ignores anything else in the query. A list forged in the browser
 could change the badge, but not the lookup's answer: the item card follows only
 the server's chart for that record.
+
+*No dead ends.* While no pick can be compared (today), the row says so before
+the picks (`#ffk-lead`): "These guides are for reference: Fynd can't compare
+them yet. To compare sizes now, paste the product's size chart or use the Fynd
+extension on its page", the paste being a button that opens
+[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes). The picks, their
+badges, order and eligibility are unchanged, and nothing unapproved becomes
+comparable. A pick still opens its held card ("Garment measurements stored ·
+not yet reviewed", or "Body-size guide only"), and that card, like every item
+card that can't compare, now offers the paste as its way on ("Paste the size
+chart to compare it yourself"; on a body-size guide, "Paste that size chart",
+for the garment's own chart). What the shopper pastes is their own numbers,
+never a review or an approval of Fynd's record: the record stays held, and the
+server still refuses its copy (`409 record-not-reviewed`).
 
 **Measurement difference preview** (`assets/find-fit-preview.js`, `#ffp`). Shown
 while the item has a garment chart. It has two labelled boxes for the shopper's
@@ -3431,6 +3446,77 @@ so a garment measured only one way could never be compared with the other.
   compare again; the answer then says which were used (`alternatesUsed`).
 - Re-saving the same garment from a page that never showed them keeps them; a
   new unit or a different garment drops them.
+
+### Find Fit: a size chart the shopper pastes
+
+**Paste Size Chart** is the fallback for any shop, beside "Or paste a product
+link" and "Use the Fynd Chrome extension". The shopper copies the size chart
+from the product page and pastes it, either into its own box
+(`#ffi-chart-paste`, opened from that line, from Browse Size Guides, or from
+any card that can't compare) or anywhere on Find Fit outside a field. It is
+read at once, with no button to press (**Compare pasted chart** reads the box
+again after an edit).
+
+*How it is read.* `assets/chart-paste.js` (UMD, tested in node):
+
+- **The table.** The clipboard's own table (`text/html`, parsed by the
+  browser's `DOMParser`, never run or fetched; merged cells repeated) where
+  there is one, else the plain text: tab-separated (what a browser copies from
+  a table), `|` columns, or columns two spaces apart. One-cell lines are words
+  around the table, read as its own caption. Words aimed at software count for
+  nothing (`chart-reading.js` `aimedAtSoftware`). A paste is bounded (20,000
+  characters, 80 lines, a chart's columns).
+- **The labelling** is the shared one (`assets/sizing-tables.js`
+  `labelTable`), from the pasted words only. A garment chart needs its words
+  to say so; a body chart stays a body chart; anything else is "not stated".
+- **The unit** is the chart's own: its words, or a unit written in every
+  value ("54 cm"). Only where the chart gives none does the shopper's choice
+  (`#ffi-chart-unit`, "Unit: as the chart says" by default) count, as in hand
+  entry. A choice at odds with the chart's own unit is refused and said, never
+  chosen between. A chart in both units isn't narrowed by a choice.
+- `toAnswer` turns it into the same chart answer a link lookup gives, with
+  `from: 'shopper-paste'`, `not-verified`, `comparable: false`. Find Fit's item
+  card reads it with `fromAnswer`, exactly as for a link or the extension.
+
+*What happens.* A body chart is set apart (body-only, never compared). A chart
+that doesn't say what it measures, the unit, a method for any measurement, or
+the chest is set out as "Fynd read the chart you pasted, but can't compare it
+reliably:", with one line per problem. A method comes only from the chart's own
+headings and caption (`chart-reading.js` `methodSaid`); it is never guessed.
+Prose, or anything that isn't a size table, is said so beside the box, and
+nothing changes. A garment chart with everything stated is compared at once:
+the shopper supplied it, as with hand entry, so there is no "These match the
+size chart" tick. The only question asked is the kind of garment, which a
+pasted table doesn't give. The card says **Shopper-imported chart — pasted by
+you, not verified by Fynd** and shows every value as pasted.
+
+*What is sent.* The existing `POST /api/size-recommendation?compare=1&candidate=1`
+with the whole chart, each value with provenance `source: 'shopper'` and its
+column heading. The server reads it with `FitCandidate.readChart`, and
+`engine.candidateRecord`, `engine.compare()` and `decision.decide()` decide, as
+for hand entry: shopper-entered, never verified, its reliability held to
+medium. A seam-measured sleeve or shoulder on a chart of unknown construction
+is not compared. The engine, its weights, the records, approvals and the W1/W2
+rules are unchanged. The pasted chart lives only in the page's memory: nothing
+is stored, and nothing is sent anywhere but the comparison.
+
+*The tick path* is unchanged: it stays for charts read from a product page (the
+extension's handover, the server's own reading). A Fynd record nobody has
+approved is never compared, by any path.
+
+Tests: `test-chart-paste` (the reader, labelling, unit rules, and the real
+handler: compared as shopper-entered; body and unstated charts refused;
+`fynd-record` still `409`) and `test-chart-import-browser` (Chromium against the
+real handler: pasted into its box and anywhere on the page, compared at once;
+body, unstated, no-unit and unit-conflict charts; Browse Size Guides' lead and
+the held cards' paste line; the extension's chart labelled, compared only after
+the tick). Both run on invented fixture charts. Neither is real retailer
+verification.
+
+Not built yet: carrying a pasted chart that can't be compared into the hand-entry
+form with its values filled in; reading a chart pasted as an image or a PDF;
+a chart whose sizes are in more than one column (EU and US side by side) is read
+by its first size column only, as everywhere else.
 
 ### Find Fit: the item entered by hand
 
@@ -3842,7 +3928,11 @@ things apart:
 The earlier popup page (`extension/popup.*`, no longer on the toolbar) still
 shows a page's chart. For a garment chart Find Fit can set out it offers
 **Compare in Find Fit** (see "A chart from the Fynd extension" under Find
-Fit); otherwise it says to enter the chart in Find Fit's item form.
+Fit); otherwise it says to enter the chart in Find Fit's item form. Both the
+panel's note and the popup's say Find Fit shows the chart as a shopper-imported
+chart, never a reviewed or verified Fynd record. Where the extension isn't
+installed, the same chart can be copied from the page and pasted into Find Fit
+([Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes)).
 `assets/fit-anchor.js` and `assets/fit-reference-data.js`, the browser-side
 reference model the panel used before, are no longer loaded by the extension
 or the site.
