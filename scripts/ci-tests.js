@@ -155,6 +155,28 @@ function browserPaths() {
   return found;
 }
 
+/* Diagnostics on GitHub Actions: a suite's output is written to the log as it
+   arrives (still kept whole for the verdict), so a run stopped mid-suite shows
+   how far it got; and on a Linux runner, every 15 seconds, a line with the
+   machine's free memory and swap (/proc/meminfo) and this runner's own RSS.
+   Neither changes what passes. */
+const HEARTBEAT_MS = 15 * 1000;
+const STREAM = ACTIONS;
+const HEARTBEAT = ACTIONS && process.platform === 'linux';
+
+/* "MemAvailable 1234 MB, SwapFree 0 MB" — or "n/a" for anything /proc can't say */
+function memoryLine() {
+  let info = '';
+  try { info = fs.readFileSync('/proc/meminfo', 'utf8'); } catch (err) { info = ''; }
+  const field = (key) => {
+    const m = info.match(new RegExp(`^${key}:\\s+(\\d+)\\s*kB`, 'm'));
+    return m ? `${Math.round(Number(m[1]) / 1024)} MB` : 'n/a';
+  };
+  let rss = 'n/a';
+  try { rss = `${Math.round(process.memoryUsage().rss / (1024 * 1024))} MB`; } catch (err) { rss = 'n/a'; }
+  return `MemAvailable ${field('MemAvailable')}, SwapFree ${field('SwapFree')}, runner RSS ${rss}`;
+}
+
 function run(name, offlineLog) {
   const env = browserPaths();
   for (const key of ENV_PASSED) if (process.env[key] !== undefined) env[key] = process.env[key];
@@ -165,11 +187,19 @@ function run(name, offlineLog) {
     const started = Date.now();
     const child = spawn(process.execPath, [path.join(__dirname, `${name}.js`)], { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
-    child.stdout.on('data', (d) => { output += d; });
-    child.stderr.on('data', (d) => { output += d; });
-    const timer = setTimeout(() => { output += `\n[ci-tests] killed after ${SUITE_TIMEOUT_MS / 1000}s\n`; child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
+    const take = (d) => {
+      output += d;
+      if (STREAM) process.stdout.write(d);
+    };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    const beat = HEARTBEAT
+      ? setInterval(() => { console.log(`[ci-tests] heartbeat ${name} ${new Date().toISOString()}: ${memoryLine()}`); }, HEARTBEAT_MS)
+      : null;
+    const timer = setTimeout(() => { take(`\n[ci-tests] killed after ${SUITE_TIMEOUT_MS / 1000}s\n`); child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
+      if (beat) clearInterval(beat);
       resolve({ name, code, signal, output, seconds: (Date.now() - started) / 1000 });
     });
   });
@@ -196,21 +226,22 @@ async function runAll(names, label) {
   const results = [];
   for (const name of names) {
     const offlineLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fynd-ci-')), 'refused.log');
-    /* said before the suite runs: its own output is held until it exits, so if the run is
-       stopped while a suite is running, this line still shows which one, and since when */
+    /* said before the suite runs, so if the run is stopped while a suite is running, the log
+       shows which one, and since when (off Actions, its own output is held until it exits) */
     console.log(`[ci-tests] starting ${name} at ${new Date().toISOString()}`);
+    /* on Actions the suite's output streams into this group as it runs (run() above), once */
+    if (STREAM) console.log(`::group::${name}`);
     const result = await run(name, offlineLog);
+    if (STREAM) {
+      if (!result.output.endsWith('\n')) process.stdout.write('\n');
+      console.log('::endgroup::');
+    }
     const { counts, problems } = verdict(result, offlineLog);
     const ok = problems.length === 0;
     results.push({ name, ok, counts, problems, seconds: result.seconds });
 
-    if (ACTIONS) {
-      console.log(`::group::${ok ? 'pass' : 'FAIL'}  ${name}  (${counts}, ${result.seconds.toFixed(1)}s)`);
-      process.stdout.write(result.output);
-      console.log('::endgroup::');
-    } else if (!ok) {
-      process.stdout.write(result.output);
-    }
+    /* streamed output was already written as it came: never repeated */
+    if (!STREAM && !ok) process.stdout.write(result.output);
     console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${counts.padEnd(32)} ${result.seconds.toFixed(1)}s`);
     for (const problem of problems) console.log(`      ${problem}`);
     if (!ok && ACTIONS) console.log(`::error title=${label}: ${name}::${problems.join('; ').replace(/\n\s*/g, ' ')}`);
