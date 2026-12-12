@@ -900,6 +900,24 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await result(), { match: 'one', text: 'Your chest (42 in) matches Nike’s published L body-size range: 41–44 in.', note: SOURCE_NOTE, marked: ['L'], pressed: [] });
       assert.strictEqual(await page.textContent('.ffi-body-chest-line'), 'Your body chest: 42 in · entered here, not saved Change');
       assert.strictEqual(fn.charts.body.sizes.L.chest.text, '41 - 44', 'the published range itself');
+      /* the indication leads, labelled as such; its working is folded beneath one disclosure */
+      assert.strictEqual(await page.textContent('#ffi-body-result'), 'Body-chart size indication: L');
+      const lookupOrder = await page.$$eval('#ffi-body-lookup > *', (ns) => ns.map((n) => n.id || n.className));
+      assert.deepStrictEqual(lookupOrder, ['ffi-body-result', 'ffi-body-match', 'ffi-body-match-note', 'ffi-body-chest-line', 'ffi-body-how']);
+      assert.strictEqual(await page.$eval('#ffi-body-how', (d) => d.open), false, 'collapsed on load');
+      assert.strictEqual(await page.textContent('#ffi-body-how > summary'), 'How Fynd calculated this');
+      assert.strictEqual(await page.isVisible('#ffi-body-how .ffi-how-ranges'), false);
+      await page.focus('#ffi-body-how > summary');
+      await page.keyboard.press('Enter');
+      assert.strictEqual(await page.$eval('#ffi-body-how', (d) => d.open), true, 'opens from the keyboard');
+      const how = await page.textContent('#ffi-body-how');
+      assert.ok(how.includes('Your body chest: 42 in (entered here).'));
+      assert.ok(how.includes('L: 41–44 in — includes your chest'));
+      assert.ok(how.includes('inside exactly one published range'));
+      assert.ok(!/[−+]\d|difference of|ease|Recommended/.test(how), 'no garment deltas, ease or recommendation');
+      assert.deepStrictEqual(await page.$$eval('#ffi-body-how .ffi-how-ranges li.is-match', (ls) => ls.map((l) => l.dataset.size)), ['L']);
+      await page.keyboard.press('Space');
+      assert.strictEqual(await page.$eval('#ffi-body-how', (d) => d.open), false, 'closes again');
       /* centimetres: 106 cm is 41.7 in, read as such — L */
       await ask('106', 'cm');
       assert.deepStrictEqual((await result()).text, 'Your chest (106 cm, about 41.7 in) matches Nike’s published L body-size range: 41–44 in.');
@@ -907,10 +925,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await ask('44', 'in');
       const both = await result();
       assert.deepStrictEqual([both.match, both.text, both.marked], ['several', 'Your chest (44 in) is within Nike’s published ranges for L (41–44 in) and XL (44–48.5 in). The chart doesn’t point to one size.', []]);
+      assert.strictEqual(await page.textContent('#ffi-body-result'), 'Body-chart size indication: L or XL', 'every matching size, none picked');
+      assert.ok((await page.textContent('#ffi-body-how')).includes('more than one published range'));
       /* beyond the chart: no size, nothing extrapolated */
       await ask('65', 'in');
       const out = await result();
       assert.deepStrictEqual([out.match, out.text, out.marked], ['none', 'Your chest (65 in) isn’t within any of Nike’s published body-size ranges, which run from XXS (28.5–31.5 in) to 4XL (58–63 in). Fynd doesn’t extend the chart.', []]);
+      assert.strictEqual(await page.textContent('#ffi-body-result'), 'No size on this chart lists your chest');
+      assert.strictEqual(await page.$('#ffi-body-result strong'), null, 'no size named');
       /* an implausible number for its unit: refused, the last result not shown as this one's */
       await page.click('#ffi-body-chest-change');
       await page.fill('#ffi-body-chest', '106');

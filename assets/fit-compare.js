@@ -175,7 +175,7 @@
   function showAnswer(got, compare, opts) {
     const o = opts || {};
     drawn.delete(compare);
-    drawAnswer(got, compare, { verdict: true, unsaved: o.unsaved || null, profileHref: 'fit-profile.html?from=find-fit', lines: [], candidate: Boolean(o.single), everySize: !o.single });
+    drawAnswer(got, compare, { verdict: true, unsaved: o.unsaved || null, profileHref: 'fit-profile.html?from=find-fit', lines: [], candidate: Boolean(o.single), everySize: !o.single, basis: o.basis || null });
   }
   /* every size the engine set beside the reference: its signed difference per
      compared measurement, the ones within tolerance marked — figures only, the
@@ -227,7 +227,7 @@
       view.candidate = Boolean(o.candidate);
       const lead = outcome === 'no-recommendation'
         ? [el('p', 'fit-compare-fallback', NOT_ENOUGH), ...(decided.messages.length ? decided.messages : [WITHHELD]).map((t) => el('p', null, t))]
-        : recommendation(c, verdict, view, decided);
+        : recommendation(c, verdict, view, decided, o.basis || null);
       const rest = [];
       /* a reliability belongs to a recommendation: none is said without one */
       if (c.reliability && view.recommended) rest.push(`Reliability: ${c.reliability}.`);
@@ -626,12 +626,92 @@
     return el('p', 'ff-sources', `Sources: ${item}, ${checked}; ${ref}.`);
   }
 
+  /* Find Fit's compact provenance label, from the comparison's own data
+     status — never upgraded by the caller. Only a record the server calls
+     verified (an approved source audit) is said to be Fynd-reviewed; a
+     chart the shopper pasted is said to be theirs only when the server
+     also has its numbers as the shopper's own (enteredFrom 'shopper'). */
+  function basisOf(c, basis) {
+    if (c.dataStatus === 'verified') return { id: 'reviewed-record', words: 'Fynd-reviewed garment measurements' };
+    if (c.dataStatus === 'shopper-entered' && c.enteredFrom === 'shopper') {
+      return basis === 'paste'
+        ? { id: 'shopper-paste', words: 'Based on your pasted chart — shopper-provided chart, not independently verified' }
+        : { id: 'shopper-entered', words: 'Based on measurements you entered — not independently verified' };
+    }
+    if (c.dataStatus === 'shopper-entered' && c.enteredFrom === 'page') return { id: 'page-confirmed', words: 'Based on the product page’s chart, confirmed by you — not verified by Fynd' };
+    return { id: 'unverified', words: 'Not verified by Fynd' };
+  }
+  /* the reference, short, as the shopper knows it */
+  function referenceShort(ref) {
+    if (ref.source === 'product' && ref.product && ref.product.brand) return `your ${ref.product.brand} ${ref.product.name || 'garment'}`.trim();
+    const named = [ref.brand, ref.size].filter(Boolean).join(' ');
+    return named ? `your ${named}` : 'your reference garment';
+  }
+  /* One plain sentence for a recommended size, from the engine's own
+     figures: which garment it was set beside, and its chest difference
+     (the measurement every comparison has) — nothing else said of fit. */
+  function explanation(c, row, compared) {
+    const head = `Closest to ${referenceShort(c.reference)}.`;
+    const chest = compared.includes('chestWidth') ? row.dimensions.chestWidth : null;
+    if (!chest) return head;
+    const name = nameOf('chestWidth', chest).replace(/^./, (ch) => ch.toUpperCase());
+    const shown = signed(chest.difference, c.unit);
+    /* an estimate (the engine converted one side's method) is said to be one, here as in the breakdown */
+    const est = chest.estimated ? ' (estimated)' : '';
+    return `${head} ${name} ${/^0\.0 /.test(shown) ? `matches to within 0.1 ${c.unit}${est}` : `differs by ${shown}${est}`}.`;
+  }
+  /* how a measurement was taken, in the hand-entry form's own words (assets/fit-candidate.js) */
+  function methodWords(d, x) {
+    const id = x && x.measurement && typeof x.measurement.method === 'string' ? x.measurement.method : null;
+    const C = global.FitCandidate;
+    const list = id && C && C.METHODS && Array.isArray(C.METHODS[d]) ? C.METHODS[d] : [];
+    const m = list.find((k) => k.id === id && k.id !== 'not-stated');
+    return m ? m.label : null;
+  }
+  /* The calculation, dimension by dimension: only those the engine
+     compared for this size, each side's value, the signed difference
+     (this size minus the reference), all the engine's own figures. */
+  function breakdown(c, compared, row, size) {
+    const box = el('div', 'ff-breakdown');
+    const unitWord = c.unit === 'in' ? 'inches' : 'centimetres';
+    const estimated = compared.filter((d) => row.dimensions[d].estimated).length;
+    box.append(el('p', 'ff-breakdown-count', `${compared.length} measurement${compared.length === 1 ? '' : 's'} compared, in ${unitWord}: ${estimated
+      ? `${estimated} estimated by the engine from a different measuring method, the rest measured the same way on both garments`
+      : 'each measured the same way on both garments'}.`));
+    const table = el('table', 'fit-compare-table ff-breakdown-table');
+    const head = el('tr');
+    const labels = ['Your garment', `Size ${size}`, 'Difference'];
+    ['Measurement', ...labels].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; head.append(th); });
+    const thead = el('thead');
+    thead.append(head);
+    const tbody = el('tbody');
+    compared.forEach((d) => {
+      const x = row.dimensions[d];
+      const tr = el('tr');
+      tr.dataset.dim = d;
+      const th = el('th', null, nameOf(d, x).replace(/^./, (ch) => ch.toUpperCase()));
+      th.scope = 'row';
+      const how = methodWords(d, x);
+      if (how) th.append(el('span', 'ff-breakdown-method', how));
+      const cells = [measure(x.reference, c.unit), measure(x.candidate, c.unit), `${signed(x.difference, c.unit)}${x.estimated ? ' (estimated)' : ''}`]
+        .map((t, i) => { const td = el('td', null, t); td.dataset.label = labels[i]; return td; });
+      cells[2].dataset.difference = String(x.difference);
+      tr.append(th, ...cells);
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    const wrap = el('div', 'size-chart-scroll');
+    wrap.append(table);
+    box.append(wrap);
+    return box;
+  }
+
   /* A size the engine recommends, or — when every measurement compared
      misses its tolerance — the closest one, said not to be a
      recommendation. Either way: the reference, how that size differs,
      each measurement it misses (c.tradeoffs), and its signed
      differences folded away. */
-  function recommendation(c, verdict, view, decided) {
+  function recommendation(c, verdict, view, decided, basis) {
     const recommended = view.recommended;
     const size = view.size;
     const row = (c.sizes || []).find((s) => s.size === size);
@@ -643,7 +723,7 @@
       nodes.push(pick);
       /* on Find Fit, the engine's own reliability beside the size it recommends — said only with a recommendation */
       if (verdict && typeof c.reliability === 'string' && c.reliability) {
-        const conf = el('p', 'ff-confidence', `Reliability: ${c.reliability}`);
+        const conf = el('p', 'ff-confidence ff-fold', `Reliability: ${c.reliability}`);
         conf.dataset.level = c.reliability;
         nodes.push(conf);
       }
@@ -657,17 +737,33 @@
       pick.append(doc.createTextNode('Closest size: '), el('strong', null, size), doc.createTextNode(' — not a recommendation'));
       nodes.push(pick);
     }
-    nodes.push(el('p', 'fit-compare-reference', `Compared with: ${referenceWords(c.reference)}.`));
+    /* Find Fit's default view: the size, one sentence from the engine's own
+       figures, and where the numbers came from; everything else is folded
+       beneath "How Fynd calculated this" (focus(): the ff-fold nodes) */
+    if (verdict) {
+      if (recommended && compared.length) nodes.push(el('p', 'ff-explain', explanation(c, row, compared)));
+      const b = basisOf(c, basis);
+      const label = el('p', 'ff-basis', b.words);
+      label.dataset.basis = b.id;
+      nodes.push(label);
+      if (compared.length) nodes.push(breakdown(c, compared, row, size));
+    }
+    nodes.push(el('p', `fit-compare-reference${verdict ? ' ff-fold' : ''}`, `Compared with: ${referenceWords(c.reference)}.`));
     /* a size Fynd recommends says why in the comparison's words; one it
        doesn't, in the decision's own, from its reason codes */
     /* never the engine's own summary for a size not recommended: it may name the size the decision didn't give */
-    (recommended ? [c.summary] : decided.messages.length ? decided.messages : [WITHHELD]).forEach((t) => nodes.push(el('p', recommended ? null : 'fit-compare-why', t)));
-    if (shownTradeoffs(c).length) nodes.push(tradeoffList(c, size, recommended));
+    (recommended ? [c.summary] : decided.messages.length ? decided.messages : [WITHHELD]).forEach((t) => nodes.push(el('p', recommended ? (verdict ? 'fit-compare-summary ff-fold' : null) : 'fit-compare-why', t)));
+    if (shownTradeoffs(c).length) {
+      const list = tradeoffList(c, size, recommended);
+      /* a recommended size's remaining differences are detail; why a size isn't recommended stays in view */
+      if (verdict && recommended) list.classList.add('ff-fold');
+      nodes.push(list);
+    }
     if (compared.length) {
       nodes.push(el('p', 'fit-compare-differs', `Size ${size} against your reference: ${compared.map((d) => `${nameOf(d, row.dimensions[d])} ${meaning(row.dimensions[d])}`).join(', ')}.`));
-      if (verdict) nodes.push(garmentComparison(c, compared, row, size, decided));
+      if (verdict) { const fig = garmentComparison(c, compared, row, size, decided); fig.classList.add('ff-fold'); nodes.push(fig); }
       const box = el('details', 'size-chart-details fit-compare-differences');
-      box.append(el('summary', null, 'Measurement differences'));
+      box.append(el('summary', null, verdict ? 'What each difference means' : 'Measurement differences'));
       box.append(el('p', 'fit-compare-size-note', `Size ${size} minus your reference, in ${c.unit}: positive is larger, negative is smaller.`));
       const table = el('table', 'fit-compare-table');
       const head = el('tr');
@@ -757,10 +853,10 @@
       /* Find Fit: the size, its confidence and each measurement first; the
          sentence restating them, the table of differences, the sources and
          the limits folded beneath — all still there, nothing reworded */
-      const FOLD = ['fit-compare-differs', 'fit-compare-differences', 'ff-sources'];
+      const FOLD = ['ff-breakdown', 'ff-fold', 'fit-compare-differs', 'fit-compare-differences', 'ff-sources'];
       const folded = (n) => n.classList && FOLD.some((k) => n.classList.contains(k));
       const how = el('details', 'ff-how');
-      how.append(el('summary', null, 'How Fynd worked this out'), ...d.lead.filter(folded), ...rest);
+      how.append(el('summary', null, 'How Fynd calculated this'), ...d.lead.filter(folded), ...rest);
       put(compare, [], [...d.lead.filter((n) => !folded(n)), ...nodes, how, ...d.extra], d.title || TITLE[d.outcome], d.verdict);
       return;
     }

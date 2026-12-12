@@ -3701,9 +3701,31 @@ const linkFromInbox = (pattern) => {
     assert.ok(!/%|confiden/i.test(await page.textContent('#fit-compare')), 'no percentage or confidence invented');
     /* the engine's own reliability, beside the size it recommends */
     assert.match(await page.textContent('#fit-compare .ff-confidence'), /^Reliability: (high|medium|low)$/);
+    /* the default view: the size, one sentence from the engine's own chest difference, where the item's numbers came from */
+    const chestDiff = signedDiff(recRow.dimensions.chestWidth.difference);
+    const chestEst = recRow.dimensions.chestWidth.estimated ? ' (estimated)' : '';
+    assert.strictEqual(await page.textContent('#fit-compare .ff-explain'), `Closest to your UNIQLO Sweatshirt. Chest width ${chestDiff === '0.0 in' ? 'matches to within 0.1 in' : `differs by ${chestDiff}`}${chestEst}.`);
+    assert.deepStrictEqual([await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), await page.textContent('#fit-compare .ff-basis')], ['shopper-entered', 'Based on measurements you entered — not independently verified']);
+    assert.strictEqual(await page.textContent('#fit-compare .ff-how > summary'), 'How Fynd calculated this');
+    assert.strictEqual(await page.$eval('#fit-compare .ff-how', (d) => d.open), false, 'collapsed on load');
+    const shownNow = await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-explain, #fit-compare .ff-basis, #fit-compare .ff-breakdown, #fit-compare .ff-confidence, #fit-compare .ff-garment, #fit-compare .fit-compare-reference', (ns) => ns.map((n) => [n.className.split(' ')[0], n.checkVisibility()]));
+    assert.deepStrictEqual(shownNow, [['fit-compare-recommended', true], ['ff-explain', true], ['ff-basis', true], ['ff-confidence', false], ['ff-breakdown', false], ['fit-compare-reference', false], ['ff-garment', false]]);
+    /* the breakdown: only the dimensions compared, each side's value and the signed difference, the engine's own */
+    const breakdown = await page.$$eval('#fit-compare .ff-breakdown tbody tr', (trs) => trs.map((tr) => [tr.dataset.dim, ...[...tr.children].slice(1).map((c) => c.textContent)]));
+    assert.deepStrictEqual(breakdown, expected.dimensionsCompared.map((d) => [d, quarterInches(recRow.dimensions[d].reference), quarterInches(recRow.dimensions[d].candidate), `${signedDiff(recRow.dimensions[d].difference)}${recRow.dimensions[d].estimated ? ' (estimated)' : ''}`]));
+    assert.ok(expected.dimensionsCompared.every((d) => !recRow.dimensions[d].estimated), 'this pair is measured the same way throughout');
+    assert.strictEqual(await page.textContent('#fit-compare .ff-breakdown-count'), `${expected.dimensionsCompared.length} measurements compared, in inches: each measured the same way on both garments.`);
     /* folded away until asked for */
     assert.strictEqual(await page.$eval('#fit-compare .fit-compare-differences', (d) => d.open), false);
-    if (!(await page.$eval('#fit-compare .ff-how', (d) => d.open))) await page.click('#fit-compare .ff-how > summary');
+    await page.focus('#fit-compare .ff-how > summary');
+    await page.keyboard.press('Enter');
+    assert.strictEqual(await page.$eval('#fit-compare .ff-how', (d) => d.open), true, 'opens from the keyboard');
+    assert.strictEqual(await page.isVisible('#fit-compare .ff-breakdown'), true);
+    assert.ok(await page.$eval('#fit-compare', (n) => n.scrollWidth <= n.clientWidth + 1), 'no horizontal overflow on desktop');
+    await page.setViewportSize({ width: 375, height: 800 });
+    assert.ok(await page.$eval('#fit-compare', (n) => n.scrollWidth <= n.clientWidth + 1), 'no horizontal overflow on a phone');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the page itself doesn’t scroll sideways on a phone');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.click('#fit-compare .fit-compare-differences > summary');
     const rows = await page.$$eval('#fit-compare .fit-compare-differences tbody tr', (trs) => trs.map((tr) => ({ dim: tr.dataset.dim, diff: Number(tr.children[1].dataset.difference), shown: tr.children[1].textContent })));
     const row = expected.sizes.find((x) => x.size === expected.recommended);

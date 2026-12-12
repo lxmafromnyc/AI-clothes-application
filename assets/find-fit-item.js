@@ -400,7 +400,6 @@
       change.id = 'ffi-body-chest-change';
       change.addEventListener('click', () => { item.chestEditing = true; draw(); const f = $('ffi-body-chest'); if (f) f.focus(); });
       line.append(change);
-      wrap.append(line);
       const m = Chest.match(table, mine.chest);
       const who = brand ? `${brand}’s` : 'the chart’s';
       const shown = Chest.chestWords(mine.chest, table.unit);
@@ -415,15 +414,49 @@
           ? `Your chest (${shown}) falls between ${who} published body-size ranges, so none of its sizes lists it.`
           : `Your chest (${shown}) isn’t within any of ${who} published body-size ranges, which run from ${first.size} (${range(first.size)}) to ${last.size} (${range(last.size)}). Fynd doesn’t extend the chart.`;
       }
+      /* the answer first, in one line: every size the chart lists for the chest (never one picked
+         from several), or that it lists none — then the sentence saying why, then where it's from */
+      const head = el('p', 'ffi-body-result');
+      head.id = 'ffi-body-result';
+      head.dataset.match = m.kind;
+      if (m.kind === 'none') head.textContent = 'No size on this chart lists your chest';
+      else head.append(el('span', 'ffi-body-result-label', 'Body-chart size indication: '), el('strong', null, m.sizes.join(' or ')));
       const res = el('p', 'ffi-body-match', words);
       res.id = 'ffi-body-match';
       res.dataset.match = m.kind;
       res.setAttribute('aria-live', 'polite');
       const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
       const source = `${brand ? `${brand}’s` : 'The retailer’s'} body-size chart${table.title ? ` (“${table.title}”)` : ''}`;
-      wrap.append(res, el('p', 'ffi-body-match-note', `Body-chart size indication from ${source} — not a garment comparison, and not a promise of how this ${garment} will fit.`));
+      wrap.append(head, res, el('p', 'ffi-body-match-note', `Body-chart size indication from ${source} — not a garment comparison, and not a promise of how this ${garment} will fit.`), line, bodyHow(table, mine, m, source));
     }
     return wrap;
+  }
+  /* What the indication was worked out from, folded: the chart, the shopper's chest as given,
+     every published range (the matching ones marked) and what kind of answer it is. No garment
+     measurement, difference or ease: there is none to show. */
+  function bodyHow(table, mine, m, source) {
+    const d = el('details', 'ffi-how');
+    d.id = 'ffi-body-how';
+    d.open = Boolean(item.bodyHowOpen);
+    d.addEventListener('toggle', () => { item.bodyHowOpen = d.open; });
+    d.append(el('summary', null, 'How Fynd calculated this'));
+    d.append(el('p', 'ffi-how-line', `Chart: ${source}, body-chest column “${table.heading}”, in ${table.unit === 'in' ? 'inches' : 'centimetres'}.`));
+    d.append(el('p', 'ffi-how-line', `Your body chest: ${Chest.chestWords(mine.chest, table.unit)} (${mine.from === 'saved' ? 'from your fit profile' : 'entered here'}).`));
+    const ul = el('ul', 'ffi-how-ranges');
+    ul.setAttribute('aria-label', 'Published body-chest ranges');
+    table.rows.forEach((r) => {
+      const hit = m.sizes.includes(r.size);
+      const li = el('li', hit ? 'is-match' : null, `${r.size}: ${r.text} ${table.unit}${hit ? ' — includes your chest' : ''}`);
+      li.dataset.size = r.size;
+      ul.append(li);
+    });
+    d.append(ul);
+    d.append(el('p', 'ffi-how-line', m.kind === 'one' ? 'Result: your chest is inside exactly one published range.'
+      : m.kind === 'several' ? 'Result: your chest is inside more than one published range (they overlap or share a boundary), so every one is shown and none is picked.'
+        : m.between ? 'Result: your chest falls in a gap between published ranges, so no size is indicated.'
+          : 'Result: your chest is outside every published range, so no size is indicated. Fynd doesn’t extend the chart.'));
+    d.append(el('p', 'ffi-how-line', 'This reads the retailer’s body chart only. It isn’t a garment comparison: no garment measurement or difference is worked out.'));
+    return d;
   }
   function chestForm(mine) {
     const f = el('form', 'ffi-body-chest-form');
@@ -921,9 +954,7 @@
       if (state === 'automatic') {
         status.textContent = 'Fynd holds this product’s checked garment measurements for every size. Nothing to enter: it compares every size with your garment.';
       } else {
-        status.textContent = item.origin === 'fynd-record'
-          ? `Fynd found ${item.product.brand || 'the brand'}’s published garment measurements for every size, from its own copy of the product page — unverified by Fynd. Confirm they match the size chart on the product page, then compare.`
-          : item.importedFrom === 'paste'
+        status.textContent = item.importedFrom === 'paste'
             ? 'You pasted this chart, so Fynd compares it as your own numbers, each measured as the chart’s headings say. Fynd hasn’t checked it against the product page.'
           : item.importedFrom === 'extension'
             ? 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.'
@@ -1137,6 +1168,9 @@
     source: () => (item ? item.source : null),
     type: () => (item ? item.type : null),
     product: () => (item ? item.product : null),
+    /* what the result card may call the item's numbers: 'paste' only for a chart the
+       shopper pasted and Fynd read as their own (origin 'shopper'); never a record's */
+    basis: () => (item && item.source && item.source.mode === 'chart' && item.importedFrom === 'paste' && item.origin === 'shopper' ? 'paste' : null),
     sizes: () => (item ? item.sizes : []),
     /* the item's stable identity: Fynd's product id where it holds a record,
        else the address the server read — never one made up */

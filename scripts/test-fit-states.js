@@ -392,6 +392,100 @@ async function test(name, fn) {
     assert.deepStrictEqual(s.scale, scaleOf(C.picked, 'M'));
   });
 
+  /* the default view (the size, one sentence, the provenance label) and the breakdown folded under "How Fynd calculated this" */
+  const surface = () => page.evaluate(() => {
+    const box = document.getElementById('fit-compare');
+    const q = (sel) => box.querySelector(sel);
+    return {
+      explain: q('.ff-explain') ? q('.ff-explain').textContent : null,
+      basis: q('.ff-basis') ? [q('.ff-basis').dataset.basis, q('.ff-basis').textContent] : null,
+      summary: q('.ff-how > summary') ? q('.ff-how > summary').textContent : null,
+      open: q('.ff-how') ? q('.ff-how').open : null,
+      inHow: q('.ff-breakdown') ? Boolean(q('.ff-breakdown').closest('.ff-how')) : null,
+      breakdown: [...box.querySelectorAll('.ff-breakdown tbody tr')].map((tr) => [tr.dataset.dim, ...[...tr.children].slice(1).map((c) => c.textContent), Number(tr.children[3].dataset.difference)]),
+      count: q('.ff-breakdown-count') ? q('.ff-breakdown-count').textContent : null,
+      visible: [...box.children].filter((n) => n.checkVisibility()).map((n) => n.className.split(' ')[0] || n.tagName.toLowerCase())
+    };
+  });
+  const showAnswer = (got, basis) => page.evaluate(({ got, basis }) => window.FitCompare.showAnswer(got, document.getElementById('fit-compare'), { basis }), { got, basis });
+  const sign = (v, unit) => { const t = Math.round(v * 10) / 10; return t === 0 ? `0.0 ${unit}` : `${t > 0 ? '+' : '\u2212'}${Math.abs(t).toFixed(1)} ${unit}`; };
+
+  await test('a reviewed record\'s recommendation: the size, one sentence from the engine\'s chest difference, "Fynd-reviewed" only because the server says verified — the breakdown collapsed, only the compared dimensions', async () => {
+    await show(C.checkedChart, answer(C.tradeoff));
+    const f = await surface();
+    assert.strictEqual(C.tradeoff.dataStatus, 'verified');
+    assert.deepStrictEqual(f.basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    const row = C.tradeoff.sizes.find((x) => x.size === 'M');
+    const chestName = row.dimensions.chestWidth.measurement && row.dimensions.chestWidth.measurement.method === 'garment-circumference' ? 'Chest circumference' : 'Chest width';
+    const est = row.dimensions.chestWidth.estimated ? ' (estimated)' : '';
+    assert.strictEqual(C.tradeoff.reference.source, 'product');
+    assert.strictEqual(f.explain, `Closest to your UNIQLO ${C.tradeoff.reference.product.name}. ${chestName} ${sign(row.dimensions.chestWidth.difference, 'in') === '0.0 in' ? 'matches to within 0.1 in' : `differs by ${sign(row.dimensions.chestWidth.difference, 'in')}`}${est}.`);
+    assert.deepStrictEqual([f.summary, f.open, f.inHow], ['How Fynd calculated this', false, true]);
+    /* the default view: heading, size, sentence, label, why it isn't perfect folded — then the disclosure and every size */
+    assert.deepStrictEqual(f.visible, ['fit-compare-title', 'fit-compare-recommended', 'ff-explain', 'ff-basis', 'ff-how', 'p']);
+    /* only what the engine compared for M; sleeves (not compared) never appear, as zero or otherwise */
+    const compared = C.tradeoff.dimensionsCompared.filter((d) => row.dimensions[d] && row.dimensions[d].compared);
+    assert.deepStrictEqual(f.breakdown.map((r) => r[0]), compared);
+    assert.ok(!f.breakdown.some((r) => r[0] === 'sleeveLength'));
+    f.breakdown.forEach(([d, , , shown, raw]) => { assert.strictEqual(raw, row.dimensions[d].difference); assert.strictEqual(shown, `${sign(row.dimensions[d].difference, 'in')}${row.dimensions[d].estimated ? ' (estimated)' : ''}`); });
+    const nEst = compared.filter((d) => row.dimensions[d].estimated).length;
+    assert.strictEqual(f.count, `${compared.length} measurements compared, in inches: ${nEst ? `${nEst} estimated by the engine from a different measuring method, the rest measured the same way on both garments` : 'each measured the same way on both garments'}.`);
+    assert.ok(!/ease|Regular fit|Relaxed fit|Slim fit/i.test(await page.textContent('#fit-compare')), 'no fit description or ease invented');
+  });
+
+  await test('an estimated chest is said to be estimated, in the sentence and the count; a reference without a product is named by its brand and size', async () => {
+    const est = clone(C.picked);
+    const size = D.get(C.picked).size;
+    const row = est.sizes.find((x) => x.size === size);
+    row.dimensions.chestWidth.estimated = 'a circumference halved';
+    est.reference = { source: 'measured', brand: 'Acme', size: 'M', measurements: {} };
+    await showAnswer(answer(est, D.get(C.picked)), null);
+    const f = await surface();
+    assert.match(f.explain, /^Closest to your Acme M\. Chest width (differs by [+\u2212]\d+\.\d cm|matches to within 0\.1 cm) \(estimated\)\.$/);
+    assert.match(f.count, /: 1 estimated by the engine from a different measuring method, the rest measured the same way on both garments\.$/);
+    assert.ok(f.breakdown.find((r) => r[0] === 'chestWidth')[3].endsWith('(estimated)'));
+  });
+
+  await test('provenance is the server\'s, never upgraded: a pasted chart is "your pasted chart" only when the engine holds its numbers as the shopper\'s own', async () => {
+    const picked = clone(C.picked);
+    assert.deepStrictEqual([picked.dataStatus, picked.enteredFrom], ['shopper-entered', 'shopper']);
+    await showAnswer(answer(picked, D.get(C.picked)), 'paste');
+    let f = await surface();
+    assert.deepStrictEqual(f.basis, ['shopper-paste', 'Based on your pasted chart — shopper-provided chart, not independently verified']);
+    assert.ok(!/Fynd-reviewed|checked against the brand/.test(await page.textContent('#fit-compare')));
+    assert.strictEqual(f.open, false);
+    await showAnswer(answer(picked, D.get(C.picked)), null);
+    assert.deepStrictEqual((await surface()).basis, ['shopper-entered', 'Based on measurements you entered — not independently verified']);
+    /* "paste" from the page never relabels numbers the engine has from a page, a Fynd copy, or an unchecked record */
+    const page2 = Object.assign(clone(C.picked), { enteredFrom: 'page' });
+    await showAnswer(answer(page2, D.get(C.picked)), 'paste');
+    assert.strictEqual((await surface()).basis[0], 'page-confirmed');
+    const fynd = Object.assign(clone(C.picked), { enteredFrom: 'fynd-record' });
+    await showAnswer(answer(fynd, D.get(C.picked)), 'paste');
+    assert.strictEqual((await surface()).basis[0], 'unverified');
+    const unchecked = Object.assign(clone(C.picked), { dataStatus: 'unverified', enteredFrom: null });
+    await showAnswer(answer(unchecked, D.get(C.picked)), 'paste');
+    f = await surface();
+    assert.deepStrictEqual(f.basis, ['unverified', 'Not verified by Fynd']);
+    /* a "paste" basis never makes a verified label, and "verified" is never claimed without the server's word */
+    const claimed = Object.assign(clone(C.picked), { dataStatus: 'shopper-entered', enteredFrom: 'shopper' });
+    await showAnswer(answer(claimed, D.get(C.picked)), 'reviewed-record');
+    assert.strictEqual((await surface()).basis[0], 'shopper-entered');
+  });
+
+  await test('no size, no sentence: a closest size and an answer without enough evidence say no "Closest to", and nothing calculated for a size it didn\'t give', async () => {
+    await show(C.checkedChart, answer(C.closest));
+    let f = await surface();
+    assert.strictEqual(f.explain, null, 'a closest size is never explained as a match');
+    assert.deepStrictEqual(f.basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    /* why it isn't recommended, and what it misses, stay in view */
+    assert.ok(f.visible.includes('fit-compare-closest') && f.visible.includes('fit-compare-tradeoffs'), JSON.stringify(f.visible));
+    assert.ok(!/Recommended size/.test(await page.textContent('#fit-compare')));
+    await show(C.checkedChart, answer(C.methods));
+    f = await surface();
+    assert.deepStrictEqual([f.explain, f.basis, f.breakdown], [null, null, []]);
+  });
+
   await test('an "ok" answer with every difference a real zero: "0.0 in", "the same", all similar — and the sources as the record says', async () => {
     await show(C.checkedChart, answer(C.ok));
     let s = await seen();

@@ -201,6 +201,11 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       assert.ok(targets.length && targets.every((s) => s === 'shopper-entered'), JSON.stringify(targets));
       assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)));
       await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.basis()), 'paste');
+      /* this typed reference shares only chest and length with the paste: no size, so no provenance label or breakdown is drawn for one */
+      if (got.decision.outcome === 'INSUFFICIENT_DATA') assert.deepStrictEqual(await page.$$('#fit-compare .ff-basis, #fit-compare .ff-explain, #fit-compare .ff-breakdown'), []);
+      else assert.strictEqual(await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), 'shopper-paste');
+      assert.ok(!/Fynd-reviewed/.test(await page.textContent('#fit-compare')), 'a pasted chart is never called Fynd-reviewed');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
