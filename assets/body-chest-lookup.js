@@ -8,11 +8,11 @@
    published ranges, and nothing else:
 
      chestTables(charts)   the body tables (measures: 'body') with a known
-                           unit and a body-chest column — a column the
-                           record names `chest`, or one headed Chest/Bust
-                           where no dimension is given; never a column
-                           whose method is anything but a body
-                           circumference, never a garment's flat chest.
+                           unit and exactly one body-chest column — headed
+                           Chest/Bust with no garment wording (width, flat,
+                           half, pit to pit), its dimension (if named)
+                           `chest` and its method (if stated) a body
+                           circumference; never a garment's flat chest.
                            Each: { unit, title, heading, kind, rows }
                              kind 'ranges'  every filled cell a range
                                             (min < max): a lookup is
@@ -55,20 +55,26 @@
   const round1 = (v) => Math.round(v * 10) / 10;
 
   /* a garment's chest heading, never a body chest: flat, half, pit to pit, width */
-  const GARMENT_WORDS = /\b(flat|half|width|across|pit|armpit|laid)\b|½|1\/2/i;
+  const GARMENT_WORDS = /\b(flat|half|width|across|pit|armpit|laid|garment)\b|½|1\/2/i;
+  /* A body-chest column needs all the evidence it has to agree: its own
+     heading says Chest or Bust and nothing garment-like (a record's
+     `dim: 'chest'` alone never qualifies a "Chest width" or "Pit to pit"
+     column), any dimension it names is `chest`, and any method it states is
+     a body circumference. Two columns that both qualify are ambiguous, so
+     neither is read: fail closed. */
   function chestColumn(t) {
     const cols = Array.isArray(t.columns) ? t.columns : [];
+    const found = [];
     for (let i = 0; i < cols.length; i += 1) {
       const dim = Array.isArray(t.dims) ? t.dims[i] : undefined;
       const method = Array.isArray(t.methodIds) ? t.methodIds[i] : undefined;
       const heading = String(cols[i] || '');
-      const named = typeof dim === 'string' ? dim === 'chest' : /\b(chest|bust)\b/i.test(heading) && !GARMENT_WORDS.test(heading);
-      if (!named) continue;
-      /* a method the chart states must be a body circumference */
+      if (!/\b(chest|bust)\b/i.test(heading) || GARMENT_WORDS.test(heading)) continue;
+      if (dim != null && dim !== 'chest') continue;
       if (method != null && method !== 'body-circumference') continue;
-      return i;
+      found.push(i);
     }
-    return -1;
+    return found.length === 1 ? found[0] : -1;
   }
 
   const unitWord = (u) => (/^c/i.test(u) ? 'cm' : 'in');

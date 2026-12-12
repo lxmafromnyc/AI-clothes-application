@@ -484,7 +484,7 @@
       if (!got || !got.ok) {
         /* failed: said so, never shown as a comparison, and Compare sizes tries again */
         failedKey = key || '';
-        if (got) global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null });
+        if (got) global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null });
         else {
           compare.replaceChildren(el('h3', 'fit-compare-title', 'The comparison didn’t go through'), el('p', null, 'Fynd couldn’t reach its sizing service just now. Press Compare sizes to try again.'));
           compare.dataset.verdict = 'error';
@@ -495,7 +495,7 @@
       }
       autoDone = key || '';
       failedKey = '';
-      global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null });
+      global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null });
       if (global.FindFitMeasureMore) global.FindFitMeasureMore.show(got && got.ok ? got.data : null);
       offerFeedback(got, {
         productId: src.mode === 'record' ? src.productId : null,

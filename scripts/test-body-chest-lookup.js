@@ -101,6 +101,32 @@ test('only a body chest: never a garment chart, a flat chest, or a method that i
   assert.strictEqual(uq.length, 1);
 });
 
+test('a record’s dim: chest never qualifies a garment-style heading; ambiguity fails closed', () => {
+  const tagged = (heading) => Object.assign(body('in', [['S', '35-37']]), { columns: [heading], dims: ['chest'], methodIds: ['body-circumference'] });
+  ['Chest width', 'Chest (laid flat)', 'Chest laid flat', 'Pit to pit', 'Half chest', '1/2 Chest', '½ chest', 'Chest across', 'Garment chest'].forEach((h) => {
+    assert.deepStrictEqual(Chest.chestTables([tagged(h)]), [], `“${h}” is a garment chest, never a body circumference`);
+  });
+  /* the heading must say chest or bust at all */
+  assert.deepStrictEqual(Chest.chestTables([tagged('Size range')]), []);
+  assert.deepStrictEqual(Chest.chestTables([tagged('')]), []);
+  /* headings the real records use still read */
+  ['Chest', 'Chest/Bust (in)', 'Chest (in)', 'Chest inch', 'Bust'].forEach((h) => {
+    assert.strictEqual(Chest.chestTables([tagged(h)]).length, 1, `“${h}” is a body chest`);
+  });
+  /* two columns that both qualify: neither is read */
+  const two = Object.assign(body('in', [['S', '35-37']]), { columns: ['Chest', 'Bust'], rows: [{ size: 'S', values: ['35-37', '34-36'] }] });
+  assert.deepStrictEqual(Chest.chestTables([two]), []);
+  /* a heading-only chest column whose stated method is something else */
+  assert.deepStrictEqual(Chest.chestTables([Object.assign(body('in', [['S', '35-37']]), { methodIds: ['flat-width-armpit-to-armpit'] })]), []);
+  /* incomplete rows: a row without a size or values is skipped, a row with a malformed cell spoils the table */
+  const rows = Object.assign(body('in', [['S', '35-37'], ['M', '38-40']]), {});
+  rows.rows.push({ size: null, values: ['41-43'] }, { size: 'L' });
+  const t = Chest.lookupTable(Chest.chestTables([rows]));
+  assert.deepStrictEqual(t.rows.map((r) => r.size), ['S', 'M']);
+  assert.strictEqual(Chest.match(t, { value: NaN, unit: 'in' }), null, 'no value, no match');
+  assert.strictEqual(Chest.match(t, { value: 40, unit: 'mm' }), null, 'no readable unit, no match');
+});
+
 test('the saved chest is the fit profile’s own body chest, valid and with its unit — never a garment’s measurement', () => {
   assert.deepStrictEqual(Chest.savedChest({ measurements: { unit: 'in', chest: 42, height: null } }), { value: 42, unit: 'in' });
   assert.deepStrictEqual(Chest.savedChest({ measurements: { unit: 'cm', chest: 106 } }), { value: 106, unit: 'cm' });

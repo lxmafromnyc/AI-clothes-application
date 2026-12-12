@@ -2106,6 +2106,14 @@ strong { font-weight: 600; }
 .ff .ffi-body-chest-line .link-btn, .ff .ffi-body-chest-row .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 .ff .ffi-body-match { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--color-text); }
 .ff .ffi-body-match-note, .ff .ffi-body-lookup-note { font-size: 13px; color: var(--color-text-2); }
+.ff .ffi-body-result { font-size: 18px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-body-result strong { font-size: 22px; }
+.ff .ffi-how { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
+.ff .ffi-how > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-how > * + * { margin-top: 6px; }
+.ff .ffi-how-line, .ff .ffi-how-ranges { font-size: 14px; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ffi-how-ranges { margin-left: 18px; list-style: disc; }
+.ff .ffi-how-ranges .is-match { font-weight: 600; color: var(--color-text); }
 .ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
 .ff .ffi-body-size p { margin: 0; }
 .ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }
@@ -2310,6 +2318,17 @@ strong { font-weight: 600; }
 .ff .ff-how > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ff-how[open] > summary { margin-bottom: 8px; }
 .ff .ff-how > * + * { margin-top: 8px; }
+.ff .ff-how > summary, .ff .ffi-how > summary { list-style: none; }
+.ff .ff-how > summary::-webkit-details-marker, .ff .ffi-how > summary::-webkit-details-marker { display: none; }
+.ff .ff-how > summary::after, .ff .ffi-how > summary::after { content: ' ▾'; content: ' ▾' / ''; display: inline-block; margin-left: 4px; transition: transform .15s; }
+@media (prefers-reduced-motion: reduce) { .ff .ff-how > summary::after, .ff .ffi-how > summary::after { transition: none; } }
+.ff .ff-how[open] > summary::after, .ff .ffi-how[open] > summary::after { transform: rotate(180deg); }
+.ff .ff-how > summary:focus-visible, .ff .ffi-how > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
+/* the default view: one sentence and where the numbers came from */
+.ff .ff-verdict .ff-explain { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--color-text); }
+.ff .ff-verdict .ff-basis { margin-top: 6px; font-size: 13px; color: var(--color-text-2); }
+.ff .ff-breakdown-count { font-size: 14px; color: var(--color-text-2); }
+.ff .ff-breakdown-method { display: block; font-size: 12px; font-weight: 400; color: var(--color-text-2); }
 @media (max-width: 560px) {
   .ff .ff-result-card { padding: 18px 16px; }
   .ff .ff-verdict { padding: 16px; }
