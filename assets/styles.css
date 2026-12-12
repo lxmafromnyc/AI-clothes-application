@@ -2091,6 +2091,21 @@ strong { font-weight: 600; }
 .ff .ffi-size-pill:hover { border-color: var(--color-text-muted); }
 .ff .ffi-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
 .ff .ffi-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* the one size whose published body-chest range holds the shopper's chest: marked, not pressed */
+.ff .ffi-size-pill.is-match { border: 2px solid var(--color-accent); color: var(--color-accent-ink); }
+.ff .ffi-size-pill.is-match[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ffi-body-size-more { font-size: 14px; color: var(--color-text-2); }
+/* the body-chest lookup, in a body-only card */
+.ff .ffi-body-lookup { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
+.ff .ffi-body-lookup p { margin: 0; }
+.ff .ffi-body-chest-form { display: grid; gap: 6px; }
+.ff .ffi-body-chest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ff .ffi-body-chest-input { width: 7em; flex: 0 0 auto; }
+.ff .ffi-body-chest-row .select-wrap { flex: 0 0 auto; }
+.ff .ffi-body-chest-line { font-size: 14px; color: var(--color-text-2); }
+.ff .ffi-body-chest-line .link-btn, .ff .ffi-body-chest-row .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
+.ff .ffi-body-match { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--color-text); }
+.ff .ffi-body-match-note, .ff .ffi-body-lookup-note { font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
 .ff .ffi-body-size p { margin: 0; }
 .ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }

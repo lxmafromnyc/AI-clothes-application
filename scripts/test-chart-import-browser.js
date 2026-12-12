@@ -295,14 +295,14 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed');
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the retailer’s size chart to compare it yourself');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the retailer’s size chart');
       await page.click('#ffi-stored-chart-toggle');
       await page.click('#ffi-found .ffi-paste-chart');
       assert.deepStrictEqual([await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], ['ffi-chart-text', ''], 'never prefilled with the stored numbers');
       /* a body-size guide's card offers it too (from its Browse Size Guides card: its record id and link) */
       await page.click('#ffg-list .ffk-pick[data-record-id="nike-fn3859-club-pullover-fleece-hoodie-us"]');
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste that size chart');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste garment size chart');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing unapproved compared');
       assert.deepStrictEqual(page.errors, []);
