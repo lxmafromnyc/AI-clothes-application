@@ -304,15 +304,29 @@
       panel.append(el('p', 'ffi-body-size-prompt', 'Tap a size above to see its body measurements.'));
       return panel;
     }
-    panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
     /* the size's published body-chest range, in plain words; anything else the chart lists for it after */
     const chest = chestRangeWords(size);
-    if (chest) {
-      const brand = item.product && item.product.brandSaid;
-      panel.append(el('p', 'ffi-body-size-readout', `Size ${size} — ${brand ? `${brand}’s chart` : 'The chart'} lists this size for a body chest of ${chest}.`));
-      const more = values.filter((v) => !isChestValue(v));
+    const more = values.filter((v) => !isChestValue(v));
+    if (chest && pointsOnly()) {
+      /* single published values (no ranges): the size the shopper picked and the chart's own value for it, said as
+         just that — a published body measurement, never a recommendation, never matched against the shopper's chest */
+      const line = (cls, key, value) => {
+        const p = el('p', `ffi-body-point ${cls}`);
+        p.append(el('span', 'ffi-body-point-key', key), el('strong', 'ffi-body-point-value', value));
+        return p;
+      };
+      panel.classList.add('ffi-body-size--point');
+      panel.append(line('ffi-body-point-size', 'Selected chart size: ', String(size)), line('ffi-body-point-chest', 'Published body chest: ', chest));
       if (more.length) panel.append(el('p', 'ffi-body-size-more', `Also listed: ${more.map(bodyValueText).join(' · ')}`));
-    } else panel.append(el('p', 'ffi-body-size-readout', [size].concat(values.map(bodyValueText)).join(' · ')));
+    } else if (chest) {
+      const brand = item.product && item.product.brandSaid;
+      panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
+      panel.append(el('p', 'ffi-body-size-readout', `Size ${size} — ${brand ? `${brand}’s chart` : 'The chart'} lists this size for a body chest of ${chest}.`));
+      if (more.length) panel.append(el('p', 'ffi-body-size-more', `Also listed: ${more.map(bodyValueText).join(' · ')}`));
+    } else {
+      panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
+      panel.append(el('p', 'ffi-body-size-readout', [size].concat(values.map(bodyValueText)).join(' · ')));
+    }
     if (values.some((v) => !v.unit)) panel.append(el('p', 'ffi-body-size-note', 'The chart doesn’t say which unit these are in.'));
     if (item.bodySizeBy === 'saved') {
       const brand = item.product && item.product.brandSaid;
@@ -374,6 +388,11 @@
     if (!parts.length) return null;
     return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(', ')})` : parts[0];
   }
+  /* a chart whose body chest is one published value per size, not a range: nothing to match a chest against */
+  const pointsOnly = () => {
+    const tables = chestTablesOf();
+    return Boolean(Chest) && !Chest.lookupTable(tables) && tables.some((t) => t.kind === 'points');
+  };
   const listWords = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0]);
   /* the lookup itself, in the body-only card: the chest used (or the form for one), then what the chart lists for it */
   function chestLookup() {
@@ -381,11 +400,8 @@
     const table = Chest ? Chest.lookupTable(tables) : null;
     const brand = item.product && item.product.brandSaid;
     if (!table) {
-      if (!tables.some((t) => t.kind === 'points')) return null;
-      const wrap = el('div', 'ffi-body-lookup');
-      wrap.id = 'ffi-body-lookup';
-      wrap.append(el('p', 'ffi-body-lookup-note', `${brand ? `${brand}’s chart` : 'This chart'} gives one body-chest value per size, not a range, so Fynd doesn’t match a measurement to it. Tap a size to see its value.`));
-      return wrap;
+      const points = tables.find((t) => t.kind === 'points');
+      return points ? bodyRead(points) : null;
     }
     const wrap = el('div', 'ffi-body-lookup');
     wrap.id = 'ffi-body-lookup';
@@ -457,6 +473,53 @@
           : 'Result: your chest is outside every published range, so no size is indicated. Fynd doesn’t extend the chart.'));
     d.append(el('p', 'ffi-how-line', 'This reads the retailer’s body chart only. It isn’t a garment comparison: no garment measurement or difference is worked out.'));
     return d;
+  }
+  /* A point-only chart, read for the shopper, folded: where it is from, what it measures, the whole
+     published table, why there is no chest match, and that it isn't a garment comparison. Nothing is
+     worked out, so it doesn't say "calculated". */
+  function bodyRead(points) {
+    const d = el('details', 'ffi-how ffi-body-read');
+    d.id = 'ffi-body-read';
+    d.open = Boolean(item.bodyReadOpen);
+    d.addEventListener('toggle', () => { item.bodyReadOpen = d.open; });
+    d.append(el('summary', null, 'How Fynd reads this chart'));
+    const brand = item.product && item.product.brandSaid;
+    const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
+    const tables = bodyTables();
+    let host = null;
+    tables.some((t) => {
+      try { host = t.source && t.source.url ? new URL(t.source.url).hostname.replace(/^www\./, '') : null; } catch (err) { host = null; }
+      return Boolean(host);
+    });
+    d.append(el('p', 'ffi-how-line', `Source: ${brand ? `${brand}’s` : 'the retailer’s'} body-size chart${points.title ? ` (“${points.title}”)` : ''}${host ? `, from ${host}` : ''}.`));
+    d.append(el('p', 'ffi-how-line', `These are measurements of the wearer’s body, not of the finished ${garment}.`));
+    tables.forEach((t) => { const scroll = el('div', 'size-chart-scroll'); scroll.append(bodyTable(t)); d.append(scroll); });
+    d.append(el('p', 'ffi-how-line', 'Each size lists a single body-chest value, not a range, so there is no published span for your chest to fall inside. Fynd doesn’t guess which size a chest between two listed values belongs to.'));
+    d.append(el('p', 'ffi-how-line', 'This isn’t a garment comparison: no garment measurement is compared with your saved garment, and no size is recommended. For that, paste the garment’s own size chart.'));
+    return d;
+  }
+  /* a body chart's whole table as published: every size, every column, the chart's own text and unit */
+  function bodyTable(t) {
+    const table = el('table', 'ffi-values ffi-read-table');
+    const unit = t.unit === 'in' ? 'inches' : t.unit === 'cm' ? 'centimetres' : null;
+    table.append(el('caption', null, `${t.title || 'Body measurements'}${unit ? `, in ${unit}` : ''}`));
+    const head = el('tr');
+    head.append(el('th', null, 'Size'), ...t.columns.map((c) => el('th', null, String(c))));
+    head.querySelectorAll('th').forEach((th) => th.setAttribute('scope', 'col'));
+    const thead = el('thead');
+    thead.append(head);
+    const tbody = el('tbody');
+    t.rows.forEach((r) => {
+      if (!r || r.size == null) return;
+      const tr = el('tr');
+      tr.dataset.size = String(r.size);
+      const th = el('th', null, String(r.size));
+      th.setAttribute('scope', 'row');
+      tr.append(th, ...t.columns.map((c, i) => el('td', null, Array.isArray(r.values) && filled(r.values[i]) ? r.values[i].trim() : '—')));
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    return table;
   }
   function chestForm(mine) {
     const f = el('form', 'ffi-body-chest-form');
@@ -714,6 +777,8 @@
       /* said once on the card, in plain words: what the chart is, what it can tell the shopper, and the way to a comparison */
       const brand = item.product && item.product.brandSaid;
       const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
+      /* single published values: the one sentence the card needs; the rest is under "How Fynd reads this chart" */
+      if (pointsOnly()) return `${brand || 'This retailer'} publishes individual body measurements, not chest ranges, so Fynd cannot match your chest to a size automatically.`;
       const ranges = Boolean(Chest && Chest.lookupTable(chestTablesOf()));
       return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.${ranges ? ' Enter your body-chest measurement to see which size range its chart lists.' : ''} For a garment comparison, paste a chart with actual garment measurements.`;
     }

@@ -2503,7 +2503,9 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^(?:.+ publishes|This chart gives) body-size (?:ranges|measurements), not exact .+ measurements\..* For a garment comparison, paste a chart with actual garment measurements\.$/);
+    /* Carhartt publishes one body-chest value per size: its own one sentence, never a chest match */
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Carhartt publishes individual body measurements, not chest ranges, so Fynd cannot match your chest to a size automatically.');
+    assert.deepStrictEqual(await page.$$('#ffi-body-chest, #ffi-body-result, #ffi-found .ffi-size-pill.is-match'), []);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
     await context.close();
   }));
