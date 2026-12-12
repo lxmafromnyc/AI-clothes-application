@@ -2503,7 +2503,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^(?:.+’s|This) chart lists body measurements, not garment measurements; Fynd can’t auto-match\.$/);
+    assert.match(await page.textContent('#ffi-found .ffi-card-reason'), /^(?:.+ publishes|This chart gives) body-size (?:ranges|measurements), not exact .+ measurements\..* For a garment comparison, paste a chart with actual garment measurements\.$/);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
     await context.close();
   }));
