@@ -2150,15 +2150,29 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const m = await page.evaluate(() => {
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           const hero = box('ffh');
+          const row = document.querySelector('#ffh .ffh-actions').getBoundingClientRect();
           const [a, b] = [box('ffi-chart-toggle'), box('ffh-ext')];
-          return { a: [a.top, a.left, a.width, a.height], b: [b.top, b.left, b.width, b.height], heroW: hero.width, heroL: hero.left,
+          /* a button's own content wider than its box would be clipped or spill */
+          const clipped = ['ffi-chart-toggle', 'ffh-ext'].filter((id) => { const n = document.getElementById(id); return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1; });
+          return { a: [a.top, a.left, a.width, a.height], b: [b.top, b.left, b.width, b.height], aRight: a.right, bRight: b.right, aBottom: a.bottom,
+            heroW: hero.width, heroL: hero.left, heroR: hero.right, rowL: row.left, rowR: row.right, rowW: row.width, clipped,
             primaryBg: getComputedStyle(document.getElementById('ffi-chart-toggle')).backgroundColor, secondaryBg: getComputedStyle(document.getElementById('ffh-ext')).backgroundColor,
             scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth };
         });
         assert.ok(m.a[3] >= 44 && m.b[3] >= 44, JSON.stringify(m));
         assert.notStrictEqual(m.primaryBg, m.secondaryBg, 'the primary looks primary');
-        if (phone) assert.ok(m.a[1] === m.b[1] && m.b[0] > m.a[0] && m.a[2] === m.b[2], `stacked: ${JSON.stringify(m)}`);
-        else assert.ok(Math.abs(m.a[0] - m.b[0]) < 1 && m.b[1] > m.a[1], `side by side: ${JSON.stringify(m)}`);
+        assert.deepStrictEqual(m.clipped, [], `nothing clipped: ${JSON.stringify(m)}`);
+        /* both inside the actions row, and so inside the hero */
+        assert.ok(m.a[1] >= m.rowL - 0.5 && m.bRight <= m.rowR + 0.5 && m.aRight <= m.rowR + 0.5 && m.b[1] >= m.rowL - 0.5, `inside the row: ${JSON.stringify(m)}`);
+        assert.ok(m.rowL >= m.heroL && m.rowR <= m.heroR, `inside the hero: ${JSON.stringify(m)}`);
+        if (phone) {
+          assert.ok(m.a[1] === m.b[1] && m.b[0] > m.a[0] && m.a[2] === m.b[2], `stacked: ${JSON.stringify(m)}`);
+          assert.ok(Math.abs(m.a[2] - m.rowW) < 1 && Math.abs(m.b[2] - m.rowW) < 1, `full width: ${JSON.stringify(m)}`);
+          assert.ok(m.b[0] >= m.aBottom, `no overlap: ${JSON.stringify(m)}`);
+        } else {
+          assert.ok(Math.abs(m.a[0] - m.b[0]) < 1 && m.b[1] > m.a[1], `side by side: ${JSON.stringify(m)}`);
+          assert.ok(m.b[1] >= m.aRight, `the extension link starts after the primary’s right edge, no overlap: ${JSON.stringify(m)}`);
+        }
         assert.ok(m.scroll <= m.client, JSON.stringify(m));
         assert.deepStrictEqual(await blanks(page), [], 'no blank pill, tile or line');
         await page.click('#ffi-chart-toggle');

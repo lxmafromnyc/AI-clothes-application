@@ -2372,8 +2372,15 @@ strong { font-weight: 600; }
 .ff .ffh-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--color-text); }
 .ff .ffh-lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--color-text-2); }
 .ff .ffh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.ff .ffh-actions .btn { height: auto; min-height: 48px; padding: 10px 20px; white-space: normal; text-align: center; text-decoration: none; }
+.ff .ffh-actions .btn { height: auto; min-height: 48px; padding: 10px 14px; white-space: normal; text-align: center; text-decoration: none; }
 .ff .ffh-actions .btn-secondary { font-weight: 500; }
+/* above a phone: one row, whatever the font (Inter, or the fallback when it can't load) — the
+   secondary gives way first, its words wrapping inside it, never the row */
+@media (min-width: 481px) {
+  .ff .ffh-actions { flex-wrap: nowrap; }
+  .ff .ffh-actions .btn-primary { flex: none; }
+  .ff .ffh-actions .btn-secondary { flex: 0 1 auto; min-width: 0; }
+}
 .ff .ffq-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-2); }
 /* the paste box opened from it: the unit choice readable beside its button, and on its own row on a phone */
 .ff .ffi-chart-paste .ffi-link-row .select-wrap { flex: 1; min-width: 0; }
