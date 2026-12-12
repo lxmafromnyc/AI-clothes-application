@@ -576,9 +576,10 @@
     };
     /* stored, not reviewed: Fynd already holds the garment chart, so the card's one primary action is
        to see it (as the lookup gave it, marked "Pending review" by the renderer), never to go and read
-       a chart Fynd already has. Reading the live page is offered once, quietly, as the shopper's own
-       choice (what it reads is their own chart, never a review of this one), then hand entry. Nothing
-       here compares: no `source`, so ready() stays false */
+       a chart Fynd already has. Then one way on, the shopper's own copy of the retailer's chart pasted
+       (the paste box opens empty: nothing of the stored chart is ever put in it), and hand entry. The
+       product page is the identity's "View on store", the extension the line under the search: not
+       repeated here. Nothing here compares: no `source`, so ready() stays false */
     if (state === 'incomplete' && item.held) {
       if (item.storedChart) {
         const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Saved garment measurements, not yet reviewed', ['View saved measurements', 'Hide saved measurements'], 'btn-primary');
@@ -586,20 +587,7 @@
         actions.append(toggle);
         card.append(region, actions);
       }
-      if (page) {
-        const live = el('p', 'ffi-card-hint ffi-live-read', 'Want to read the live size chart yourself? ');
-        const a = el('a', 'ffi-live-link', 'Open the product page and use Fynd.');
-        a.href = page;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.setAttribute('aria-label', 'Open the product page and use Fynd (opens in a new tab)');
-        live.append(a);
-        card.append(live);
-      }
-      card.append(pasteLine('Have its size chart open? ', 'Paste the size chart to compare it yourself'));
-      /* what the paste is: the shopper's own copy of the retailer's chart, never Fynd's stored one
-         (the paste box starts empty: nothing of the stored chart is put in it) */
-      card.append(el('p', 'ffi-card-note ffi-import-note', 'Copy the chart from the retailer’s own product page, or read it there with the Fynd extension. Fynd compares it as a shopper-imported chart; the saved measurements above stay unreviewed and are never compared.'));
+      card.append(pasteLine(null, 'Paste the retailer’s size chart to compare it yourself'));
       card.append(quiet(null, 'Or enter the garment measurements manually'));
       return card;
     }
@@ -1007,8 +995,6 @@
     destroy: () => { if (pageWatch) pageWatch.abort(); },
     /* the Paste Size Chart box, opened (and focused when asked) */
     openChartPaste,
-    /* the hand entry, opened (and focused when asked) */
-    openManual,
     syncStrip
   };
 

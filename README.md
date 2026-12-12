@@ -3281,72 +3281,84 @@ lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
 (`#ffi-import-error`) and nothing is imported.
 
-**Quick Picks** (`assets/find-fit-quick-picks.js`). Under the search box,
-inside the item's entry, a row of up to six products Fynd can compare. A
-shopper can start with one tap instead of finding and pasting a link. A pick is
-only an identity: it goes through the search's own pick path
-(`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the link
-lookup), and the server answers for that record only when the id and the link
-belong together. Which records it shows comes from `GET ?records=1`, and only
-one kind is ever a pick: **Ready to compare** / **Compare**, where all three of
-the server's own fields agree: `browse` `ready` (`chart.js` `browseEvidence`,
-worked out from the record alone), `comparable` (`records.summary`'s own
-answer) and `garment` `verified`. `ready` needs `comparable` (checked, approved,
-a garment measurement the schema lets be compared) and also as many eligible
-garment measurements as the engine needs before it recommends anything
-(`engine.enoughToRecommend`: three of chest, length, shoulders and sleeves, the
-chest among them). An approved record with fewer is left out: "Ready to
-compare" would promise a comparison that always ends INSUFFICIENT_DATA. This
-matters for Zara: without a stated sleeve construction its shoulder and sleeve
-stay out, leaving chest and length, so even an approved Zara record isn't
-offered. None qualifies today, since no record is approved.
+**Quick Picks and Browse Size Guides** (`assets/find-fit-quick-picks.js`).
+Under the search box, inside the item's entry, two shelves of products Fynd
+holds a record for, so a shopper can start with one tap instead of finding and
+pasting a link. A card is only an identity: it goes through the search's own
+pick path (`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the
+link lookup), and the server answers for that record only when the id and the
+link belong together. Which shelf a record goes on comes only from the server's
+own fields in `GET ?records=1`: `browse` (`chart.js` `browseEvidence`, worked
+out from the record alone), `comparable` (`records.summary`'s own answer),
+`garment` and `bodyGuide`. `kindOf` requires all of them to agree.
 
-Everything else is left out of the row, even though the search and a pasted
-link still reach it and its item card says what it is: a stored garment chart
-not yet reviewed (`garment-stored`: Zara 00761350 and 00761810), a body-size
-guide only (`body-guide`: Nike FN3859 and FN3886, Carhartt K121 and K124), a
-record whose review is still pending (UNIQLO E475378 and E475377, whose
-identical tables are unconfirmed; E471808), a transcription Fynd hasn't read
-(E471808), a note marked "NEEDS APPROVAL" (Zara 08054370's apparent dropped
-shoulders, 08054350's apparent raglan sleeves), a chart missing a size's chest,
-or a source off the brand's site. The row used to fill with the stored charts
-and body-size guides under a "Browse size guides" heading. Every one of those
-cards led to an item card that couldn't compare, so they were removed rather
-than kept as a secondary section.
+1. **Quick picks** (`#ffk`): **Ready to compare** / **Compare**. Needs `browse`
+   `ready`, `comparable` true and `garment` `verified`. `ready` needs a checked,
+   approved record with a garment measurement the schema lets be compared, and
+   as many eligible garment measurements as the engine needs before it
+   recommends anything (`engine.enoughToRecommend`: three of chest, length,
+   shoulders and sleeves, the chest among them). An approved record with fewer
+   is left out: "Ready to compare" would promise a comparison that always ends
+   INSUFFICIENT_DATA. This matters for Zara: without a stated sleeve
+   construction its shoulder and sleeve stay out, leaving chest and length, so
+   even an approved Zara record isn't offered. These are the only cards that say
+   "Ready to compare" or "Compare". None qualifies today, since no record is
+   approved, so the shelf is hidden.
+2. **Browse size guides** (`#ffg`), labelled "For reference only: Fynd doesn't
+   compare these." Informational cards, stored charts first:
+   - **Stored chart · pending review** / **View saved measurements**: `browse`
+     `garment-stored`, `comparable` false, `garment` `unverified`. The brand's
+     finished-garment chart from its own site, a chest width for every size,
+     nothing about it left open, but not approved. Opens the held card (below).
+   - **Body-size guide** / **View size guide**: `browse` `body-guide`,
+     `comparable` false, `garment` `none`, `bodyGuide` true. Opens the
+     body-only card.
 
-Only hoodies and sweatshirts are shown. A pick shows the product page's own
-title, which the record holds, without the brand (two Nike records are both
-named "Nike Club"), under the heading **Quick picks**. The eligibility fields
-are worked out on the server from the records alone; `?records=1` ignores
-anything else in the query. A list forged in the browser could change the
-badge, but not the lookup's answer: the item card follows only the server's
-chart for that record.
+   Their action is plain ink, not the accent colour of **Compare**.
 
-*No dead ends.* When the list was read and no record is Ready (today), the row
-has no heading and no cards. An empty state (`#ffk-empty`) says "No
-Fynd-approved products are ready to compare yet", explains that a chart copied
-from the retailer's own product page is compared as a shopper-imported chart
-and isn't checked by Fynd, and offers **Paste a size chart** (opens
-[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes), focused, empty),
-**Use the Fynd Chrome extension** (its install link), and "Or enter the
-garment's measurements manually" (`FindFitItem.openManual`, the existing hand
-entry). When the list can't be read, the row stays hidden rather than claim
-nothing is ready; the line under the search still offers the link, the paste
-and the extension.
+Left off both shelves (`browse` null), even though the search and a pasted link
+still reach them: a record whose review is still pending (UNIQLO E475378 and
+E475377, whose identical tables are unconfirmed; E471808), a transcription Fynd
+hasn't read (E471808), a note marked "NEEDS APPROVAL" (Zara 08054370's apparent
+dropped shoulders, 08054350's apparent raglan sleeves), a chart missing a size's
+chest, or a source off the brand's site. So no UNIQLO hoodie or sweatshirt is
+shown: none has a state that supports a truthful card. UNIQLO's one stored chart,
+E455365, is a T-shirt, outside the hoodie and sweatshirt focus. A shelf is never
+filled to reach a count.
 
-A held record opened directly (by its link or the search) keeps its card
-("Garment measurements stored · not yet reviewed", or "Body-size guide only")
-and, like every item card that can't compare, offers the paste as its way on
-("Paste the size chart to compare it yourself"; on a body-size guide, "Paste
-that size chart", for the garment's own chart). The held card adds one line
-(`.ffi-import-note`): "Copy the chart from the retailer's own product page, or
-read it there with the Fynd extension. Fynd compares it as a shopper-imported
-chart; the saved measurements above stay unreviewed and are never compared."
-The paste box is never prefilled from the stored chart, and nothing offers to
-confirm the stored numbers as the shopper's. What the shopper pastes is their
-own numbers (provenance `shopper`), never a review or an approval of Fynd's
-record: the record stays held, and the server still refuses its copy
-(`409 record-not-reviewed`).
+Only hoodies and sweatshirts are shown, at most six a shelf. Today that is
+Browse Size Guides alone: two stored charts (Zara 00761350 and 00761810), then
+four body-size guides (Nike FN3859 and FN3886, Carhartt K121 and K124). A card
+shows the product page's own title, which the record holds, without the brand
+(two Nike records are both named "Nike Club"), and its photo, or its kind in
+words ("Hoodie", "Sweatshirt") where there is none or it doesn't load, never an
+empty tile. The cards sit two to a row, one to a row at 480px and under. A shelf
+with nothing on it stays hidden, as do both when the list can't be read. The
+eligibility fields are worked out on the server; `?records=1` ignores anything
+else in the query. A list forged in the browser could change a badge, but not
+the lookup's answer: the item card follows only the server's chart for that
+record.
+
+*One row of ways on.* The ways to compare something Fynd can't are the one line
+under the search (`#ffi-ext-tip`): "Or paste a product link · Paste a size chart
+· Use the Fynd Chrome extension". Nothing repeats it: there is no empty-state
+callout with its own paste or extension button. The
+[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box is `hidden` at
+load (`.ff .ffi-paste[hidden] { display: none }`) and opens only from that row,
+from an item card's paste action, or when a chart is pasted onto the page.
+
+A held record ("Garment measurements stored · not yet reviewed"), from its card,
+its link or the search, keeps its honest status and provenance and its
+read-only **View saved measurements**. Below that come one paste action, "Paste
+the retailer's size chart to compare it yourself", then "Or enter the garment
+measurements manually". The product page is the identity's "View on store", and
+the extension is in the row under the search, so neither is repeated on the
+card. A body-size guide's card offers "Paste that size chart", for the garment's
+own chart. The paste box opens empty: nothing of the stored chart is put in it,
+and nothing offers to confirm the stored numbers as the shopper's. What the
+shopper pastes is their own numbers (provenance `shopper`), never a review or an
+approval of Fynd's record: the record stays held, and the server still refuses
+its copy (`409 record-not-reviewed`).
 
 **Measurement difference preview** (`assets/find-fit-preview.js`, `#ffp`). Shown
 while the item has a garment chart. It has two labelled boxes for the shopper's
@@ -3389,7 +3401,7 @@ answers in one of these ways:
 | What Fynd holds | What the shopper does |
 |---|---|
 | **A checked record:** verified garment measurements | Nothing. Every size is compared at once (`?product=<id>&compare=1`). |
-| **Fynd's own stored copy of the brand's garment chart, not approved** (every unapproved record with a garment chart: the UNIQLO and Zara records) | Nothing to tick, nothing compared. The card is held (state `incomplete`, `data-reason` `not-reviewed`), titled "Garment measurements stored · not yet reviewed": "Fynd stores [Brand]'s garment measurements for this product, but they haven't been reviewed against the brand's source yet, so Fynd doesn't compare them." Its one primary action is **View saved measurements** (then **Hide saved measurements**), which opens the record's chart as the lookup gave it (`SizeChart.render`, marked "Pending review"; the region is labelled "Saved garment measurements, not yet reviewed"). Fynd already holds this chart, so the card never sends the shopper to read it with the extension: there is no **Open on [Site]** button and no "tap the Fynd icon" line. One quiet line offers the live page as the shopper's own choice, "Want to read the live size chart yourself? **Open the product page and use Fynd.**" (a link to the product page, in a new tab); a chart read there is the shopper's own, never a review or approval of the stored one. Then "**Or enter the garment measurements manually**". It has no `source`, so it is never ready and the preview stays hidden. The server refuses that copy sent back as a chart to compare (`?compare=1&candidate=1` with any size's provenance `fynd-record`: 409, `record-not-reviewed`). |
+| **Fynd's own stored copy of the brand's garment chart, not approved** (every unapproved record with a garment chart: the UNIQLO and Zara records) | Nothing to tick, nothing compared. The card is held (state `incomplete`, `data-reason` `not-reviewed`), titled "Garment measurements stored · not yet reviewed": "Fynd stores [Brand]'s garment measurements for this product, but they haven't been reviewed against the brand's source yet, so Fynd doesn't compare them." Its one primary action is **View saved measurements** (then **Hide saved measurements**), which opens the record's chart as the lookup gave it (`SizeChart.render`, marked "Pending review"; the region is labelled "Saved garment measurements, not yet reviewed"). Fynd already holds this chart, so the card never sends the shopper to read it with the extension: there is no **Open on [Site]** button and no "tap the Fynd icon" line. Its one way on is "**Paste the retailer's size chart to compare it yourself**" (the paste box opens empty; the extension and product page are not repeated on the card), then "**Or enter the garment measurements manually**". It has no `source`, so it is never ready and the preview stays hidden. The server refuses that copy sent back as a chart to compare (`?compare=1&candidate=1` with any size's provenance `fynd-record`: 409, `record-not-reviewed`). |
 | **A garment chart read from the page itself** (the extension, or the server's own reading), with every column's measurement, method and unit known | One tick: "These match the size chart on the product page". The values are one click away. Every size is then compared in one request (`?compare=1&candidate=1` with `{ chart }`, the extension's batch endpoint), as the shopper's confirmed numbers, never verified. |
 | **A chart that is incomplete, body-only, or unreadable from the server** (no retailer is cleared for server reading today), or a lookup that failed | One status card in the item's card. Its headline says what Fynd has: "We don't have this product's size chart yet" (the page was never fetched: `NOT_FETCHED` in `chart.js`), "Size chart not yet captured" (fetched but unreadable, or the lookup failed), "[Brand] body-size chart" (the brand only as the product or Fynd's list named it, never the shop's or host's name; "Body-size chart" when none named one), or "Size chart found, but it can't be read reliably". Then one sentence: for a page never fetched, "Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart." (the server's policy reason stays only as the card's `data-reason`; with no product page, "Enter the garment's measurements manually to compare it."); otherwise the server's own reason (`REASONS` in `chart.js`, e.g. the page is built by script), for a body-only chart "[Brand]'s chart lists body measurements, not garment measurements; Fynd can't auto-match." ("This chart…" when no brand was named; said once on the card, nowhere else), that the chart can't be read reliably (with each reason), or that the lookup failed. A record label ("From [Brand]'s product page", "From [Brand]'s body-size guide", "Stored measurements") is only ever the provenance of an actual unapproved Fynd record, never of a link with no stored chart. A body-only card ends with one footer row: **View body-size guide** and **Enter flat measurements manually**, side by side where there is room and stacked on phones. The first opens the chart the lookup already returned, kept as it came and drawn by `SizeChart.render`: each table is named "Body measurements", in its own units, with every row as published. No second explanation is added inside it. Its label then reads **Hide body-size guide**. `aria-expanded` follows the state, which stays with the item across redraws. Nothing is fetched again, and the chart never becomes a source to compare. A body-only card's sizes are buttons (`aria-pressed`) for each size the body chart has a value for. With none picked, the panel under the sizes says only "Tap a size above to see its body measurements." Picking one shows a small **BODY MEASUREMENT** label over one bold line, e.g. "M · Chest: 37.5–41 in": each of that row's published cells, named by the body dimension the record gives it (else the chart's own heading, a bracketed unit dropped), the value as published (a plain range's dash made an en dash) in the chart's unit (a cell left empty is not shown; no conversion, no garment measurement, no method added; a chart with no unit says so). The shopper's saved size is picked for them only when their saved garment names a brand, that brand is the chart's (case aside), and that exact size has values in the chart; the panel then says "Pre-selected from your saved [Brand] size (not a fit recommendation)." Their own pick then stands. This is information only: it fires no `fynd:item-change`, sets no source, and is never ready to compare, so it can't reach the engine, a verdict, a score or an alternative. A body-only card's hand-entry button opens the existing hand entry; it has no product-page button and no extension step. Every other card with a product page (except the held card above) has one primary **Open on [Site] ↗** (a new tab; the site is the product link's own host, without `www.`; never a shop's home page), "Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart." under it unless the reason already said so, and a quiet "**Or enter the garment measurements manually**". With no product page, **Enter measurements manually** is the one button. The hand entry's own toggle shows only once it is open. Above Compare, only a pointer to the card. |
 

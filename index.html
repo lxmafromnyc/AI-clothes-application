@@ -130,23 +130,20 @@
               <p class="ff-suggest-status" id="ffq-status" role="status"></p>
             </div>
           </div>
-          <!-- Quick Picks: products Fynd can compare, picked in one tap
-               (assets/find-fit-quick-picks.js). Only a record the server says
-               is Ready to compare is ever a pick; with none, the empty state
-               offers the ways that compare now. A pick goes through the same
-               lookup as the search -->
+          <!-- Two shelves of products Fynd holds a record for, picked in one tap
+               (assets/find-fit-quick-picks.js), each through the same lookup
+               as the search. Quick Picks: only what the server says is Ready
+               to compare. Browse Size Guides: stored charts pending review and
+               body-size guides, to look at only, never compared. A shelf with
+               nothing on it stays hidden -->
           <div class="ffk" id="ffk" hidden>
-            <h3 class="ffk-title" id="ffk-title" hidden>Quick picks</h3>
-            <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title" hidden></ul>
-            <div class="ffk-empty" id="ffk-empty" hidden>
-              <p class="ffk-empty-title" id="ffk-empty-title">No Fynd-approved products are ready to compare yet.</p>
-              <p class="ffr-hint ffk-empty-text">To compare sizes now, bring the size chart from the retailer&rsquo;s own product page. Fynd compares it as a shopper-imported chart, measured as its headings say; it isn&rsquo;t checked by Fynd.</p>
-              <div class="ffk-empty-actions">
-                <button class="btn btn-secondary" type="button" id="ffk-paste">Paste a size chart</button>
-                <a class="btn btn-secondary" id="ffk-extension" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a>
-              </div>
-              <p class="ffr-hint ffk-empty-text">Or <button class="link-btn" type="button" id="ffk-manual">enter the garment&rsquo;s measurements manually</button>.</p>
-            </div>
+            <h3 class="ffk-title" id="ffk-title">Quick picks</h3>
+            <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
+          </div>
+          <div class="ffk ffk--info" id="ffg" hidden>
+            <h3 class="ffk-title" id="ffg-title">Browse size guides</h3>
+            <p class="ffk-sub" id="ffg-sub">For reference only: Fynd doesn&rsquo;t compare these.</p>
+            <ul class="ffk-list" id="ffg-list" aria-labelledby="ffg-title" aria-describedby="ffg-sub"></ul>
           </div>
           <div class="ffi-paste" id="ffi-paste" hidden>
             <label class="ffi-link-label" for="ffi-link">Paste a product link</label>

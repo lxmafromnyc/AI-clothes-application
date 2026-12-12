@@ -2075,7 +2075,6 @@ strong { font-weight: 600; }
 .ff .ffi-card-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-card-reason, .ff .ffi-card-hint { margin: 0; }
 .ff .ffi-card-hint { font-size: 13px; color: var(--color-text-2); }
-.ff .ffi-card-note { margin: 0; font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ff .ffi-card-actions .btn[hidden] { display: none; }
 /* a body chart Fynd holds is information, not a warning: no warning accent */
@@ -2083,7 +2082,6 @@ strong { font-weight: 600; }
 /* the one quiet way on: the hand entry as a link-like button */
 .ff .ffi-card-alt { margin: 0; font-size: 14px; color: var(--color-text-2); }
 .ff .ffi-card-alt .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
-.ff .ffi-live-read .ffi-live-link { font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 /* the shopper's own garment, named above the item */
 .ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
 .ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }
@@ -2487,14 +2485,8 @@ strong { font-weight: 600; }
 .ff .ffk { margin-top: 14px; }
 .ff .ffk[hidden] { display: none; }
 .ff .ffk-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
-.ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.ff .ffk-title[hidden], .ff .ffk-list[hidden], .ff .ffk-empty[hidden] { display: none; }
-/* no Ready record: the ways that compare now, in place of a row */
-.ff .ffk-empty { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); }
-.ff .ffk-empty p { margin: 0; }
-.ff .ffk-empty-title { font-size: 14px; font-weight: 600; color: var(--color-text); }
-.ff .ffk-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ff .ffk-empty .link-btn { font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
+.ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ff .ffk-sub { margin: -4px 0 8px; font-size: 13px; color: var(--color-text-2); }
 .ff .ffk-pick {
   display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 4px;
   width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; cursor: pointer;
@@ -2502,14 +2494,17 @@ strong { font-weight: 600; }
   font: inherit;
 }
 .ff .ffk-pick:hover { border-color: var(--color-border-strong); }
-.ff .ffk-photo { grid-row: 1 / span 2; width: 48px; height: 48px; border-radius: 8px; background: var(--color-surface-2); overflow: hidden; display: block; }
+.ff .ffk-photo { grid-row: 1 / span 2; width: 48px; height: 48px; border-radius: 8px; background: var(--color-surface-2); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.ff .ffk-photo-kind { font-size: 9.5px; font-weight: 600; line-height: 1.1; text-align: center; letter-spacing: -.01em; color: var(--color-text-2); }
 .ff .ffk-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ff .ffk-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ff .ffk-brand { font-size: 12px; color: var(--color-text-2); }
 .ff .ffk-name { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.ff .ffk-badge { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; background: var(--color-surface-2); color: var(--color-text-2); }
+.ff .ffk-badge { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border-radius: 8px; line-height: 1.35; font-size: 11.5px; background: var(--color-surface-2); color: var(--color-text-2); }
 .ff .ffk-badge--ready { background: var(--color-accent-soft); color: var(--color-accent-ink); }
 .ff .ffk-action { grid-column: 2; font-size: 13px; font-weight: 600; color: var(--color-accent-ink); }
+/* an informational card's action is to look, never to compare: plain ink, not the accent */
+.ff .ffk--info .ffk-action { color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Find Fit: the two-measurement preview (assets/find-fit-preview.js) ---------- */
 .ff .ffp { margin-top: 16px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-surface); }

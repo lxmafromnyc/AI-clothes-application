@@ -281,12 +281,13 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
-    await test('with nothing Ready (today), no card is offered: the empty state leads to the paste; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
+    await test('with nothing Ready (today), no Quick Pick and no callout: the row under the search opens the paste, closed at load; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
       const page = await openPage();
-      await page.waitForSelector('#ffk:not([hidden]) #ffk-empty:not([hidden])');
-      assert.strictEqual(await page.$$eval('#ffk-list .ffk-pick', (ns) => ns.length), 0, 'today nothing is approved, so nothing is a pick');
-      assert.strictEqual(await page.textContent('#ffk-empty-title'), 'No Fynd-approved products are ready to compare yet.');
-      await page.click('#ffk-paste');
+      await page.waitForSelector('#ffg:not([hidden]) .ffk-pick');
+      assert.strictEqual(await page.$$eval('#ffk-list .ffk-pick', (ns) => ns.length), 0, 'today nothing is approved, so nothing is a Quick Pick');
+      assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no empty-state callout of its own');
+      assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true, 'closed at load');
+      await page.click('#ffi-chart-toggle');
       assert.deepStrictEqual([await page.isVisible('#ffi-chart-paste'), await page.evaluate(() => document.activeElement.id)], [true, 'ffi-chart-text']);
       /* a stored garment chart, by its link: held, its card's way on is the paste */
       await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
@@ -294,14 +295,12 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed');
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the size chart to compare it yourself');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the retailer’s size chart to compare it yourself');
       await page.click('#ffi-stored-chart-toggle');
       await page.click('#ffi-found .ffi-paste-chart');
       assert.deepStrictEqual([await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], ['ffi-chart-text', ''], 'never prefilled with the stored numbers');
-      /* a body-size guide's card offers it too (reached as the search's own list picks it: its record id and link) */
-      const fn = RECORDS.byId('nike-fn3859-club-pullover-fleece-hoodie-us');
-      await page.evaluate((r) => window.FindFitQuick.pick({ from: 'record', brand: { id: null, name: r.brand }, product: { recordId: r.id, name: r.name, url: r.url, category: r.category } }),
-        { id: fn.id, brand: fn.brand, name: fn.product.name, url: fn.product.url, category: fn.category });
+      /* a body-size guide's card offers it too (from its Browse Size Guides card: its record id and link) */
+      await page.click('#ffg-list .ffk-pick[data-record-id="nike-fn3859-club-pullover-fleece-hoodie-us"]');
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
       assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste that size chart');
       await page.waitForTimeout(200);
