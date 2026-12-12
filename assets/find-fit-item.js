@@ -623,6 +623,38 @@
     if (now && next) now.replaceWith(next);
     else if (now) now.remove();
     else if (next) box.prepend(next);
+    /* a garment just chosen (or let go): the next-step line goes, or comes back */
+    const step = box.querySelector('.ffi-next');
+    const want = found() ? nextStep() : null;
+    if (step && want) step.replaceWith(want);
+    else if (step) step.remove();
+    else if (want) { const status = box.querySelector('.ffi-status'); if (status) status.after(want); }
+  }
+  /* An item found (a pasted or imported chart, a checked record) with no garment of the shopper's to
+     compare it with yet: one line saying so, and a button to the garment step — the existing one
+     (find-fit-reference.js: a saved garment, a search, or measurements entered). Nothing is compared,
+     assumed or filled in here; Compare sizes still needs both, as the engine does. */
+  function hasReference() {
+    const R = global.FindFitReference;
+    let c = null;
+    try { c = R && typeof R.choice === 'function' ? R.choice() : null; } catch (err) { c = null; }
+    return Boolean(c && c.garment);
+  }
+  function nextStep() {
+    if (hasReference()) return null;
+    const p = el('p', 'ffi-next');
+    p.id = 'ffi-next';
+    p.append(doc.createTextNode('Next, add a garment you already own to compare it with. '));
+    const go = el('button', 'link-btn ffi-next-go', 'Add your garment');
+    go.type = 'button';
+    go.addEventListener('click', () => {
+      const step = $('ff-step-reference');
+      const f = $('ffr-search') || $('ffr-brand');
+      if (step && typeof step.scrollIntoView === 'function') step.scrollIntoView({ block: 'start' });
+      if (f) f.focus({ preventScroll: true });
+    });
+    p.append(go);
+    return p;
   }
   doc.addEventListener('fynd:reference-change', syncReference);
 
@@ -1026,7 +1058,7 @@
             : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
       }
       status.dataset.state = state;
-      card.push(status);
+      card.push(status, nextStep());
     } else card.push(statusCard());
     if ((state === 'automatic' || state === 'assisted') && item.summary) {
       const d = el('details', 'ffi-details');

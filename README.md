@@ -3297,79 +3297,76 @@ lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
 (`#ffi-import-error`) and nothing is imported.
 
-**Quick Picks and Browse Size Guides** (`assets/find-fit-quick-picks.js`).
-Under the search box, inside the item's entry, two shelves of products Fynd
-holds a record for, so a shopper can start with one tap instead of finding and
-pasting a link. A card is only an identity: it goes through the search's own
-pick path (`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the
-link lookup), and the server answers for that record only when the id and the
-link belong together. Which shelf a record goes on comes only from the server's
-own fields in `GET ?records=1`: `browse` (`chart.js` `browseEvidence`, worked
-out from the record alone), `comparable` (`records.summary`'s own answer),
-`garment` and `bodyGuide`. `kindOf` requires all of them to agree.
+**Compare any item** (`#ffh`, in `index.html`). The item step opens with one
+block: "Compare any item", the line "Paste a retailer's garment size chart or
+use the Fynd extension. Compare it with a garment you already own.", the
+primary **Paste a size chart** (`#ffi-chart-toggle`, the existing toggle of the
+[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box, which sits
+directly under it: same reader, same validation, compared as the shopper's own
+numbers, never as Fynd's), and the secondary **Use the Fynd Chrome extension**,
+a link to the extension's real install guide (`extension/README.md`, "Install
+it locally"; new tab). Nothing on the page claims to launch the extension. The
+item search follows, labelled "Or search for the item", then one quiet line,
+"Or paste a product link". There is one paste-chart button, one extension link
+and one chart textarea on the page; none is repeated, and there is no
+empty-state callout. The chart box is `hidden` at load
+(`.ff .ffi-paste[hidden] { display: none }`) and opens only from the hero, from
+an item card's paste action, or when a chart is pasted onto the page. On a
+phone (480px and under) the two actions stack full width. The whole block is
+inside the item's entry (`#ffi-link-box`), so it folds away once an item is
+found, like the search.
 
-1. **Quick picks** (`#ffk`): **Ready to compare** / **Compare**. Needs `browse`
-   `ready`, `comparable` true and `garment` `verified`. `ready` needs a checked,
-   approved record with a garment measurement the schema lets be compared, and
-   as many eligible garment measurements as the engine needs before it
-   recommends anything (`engine.enoughToRecommend`: three of chest, length,
-   shoulders and sleeves, the chest among them). An approved record with fewer
-   is left out: "Ready to compare" would promise a comparison that always ends
-   INSUFFICIENT_DATA. This matters for Zara: without a stated sleeve
-   construction its shoulder and sleeve stay out, leaving chest and length, so
-   even an approved Zara record isn't offered. These are the only cards that say
-   "Ready to compare" or "Compare". None qualifies today, since no record is
-   approved, so the shelf is hidden.
-2. **Browse size guides** (`#ffg`), labelled "For reference only: Fynd doesn't
-   compare these." Informational cards, stored charts first:
-   - **Stored chart · pending review** / **View saved measurements**: `browse`
-     `garment-stored`, `comparable` false, `garment` `unverified`. The brand's
-     finished-garment chart from its own site, a chest width for every size,
-     nothing about it left open, but not approved. Opens the held card (below).
-   - **Body-size guide** / **View size guide**: `browse` `body-guide`,
-     `comparable` false, `garment` `none`, `bodyGuide` true. Opens the
-     body-only card.
+The pasted chart (or one from the extension) is only half a comparison. When
+it is found and the shopper has no garment chosen yet (`FindFitReference.choice`
+empty), the item card says "Next, add a garment you already own to compare it
+with." with **Add your garment**, which scrolls to the existing garment step and
+focuses its search. The line goes once a garment is chosen. Nothing is compared
+or filled in by it; Compare sizes still needs both, and the engine still
+decides. A paste that the engine can't recommend on (for example a sleeve
+measured from the shoulder seam, which is never compared without a stated
+construction) gets the existing answer: what is missing, and where the server
+asks for it, the existing "Measure one more thing" form for the chart's own
+method.
 
-   Their action is plain ink, not the accent colour of **Compare**.
+**Fynd Verified Picks** (`assets/find-fit-quick-picks.js`). Under the search,
+one shelf of products Fynd holds an approved record for, so a shopper can start
+with one tap. A card is only an identity: it goes through the search's own pick
+path (`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the link
+lookup), and the server answers for that record only when the id and the link
+belong together. Whether a record is shown comes only from the server's own
+fields in `GET ?records=1` (`kindOf`): `browse` `ready` (`chart.js`
+`browseEvidence`, worked out from the record alone), `comparable` true
+(`records.summary`'s own answer) and `garment` `verified`, all three. `ready`
+needs a checked, approved record with as many eligible garment measurements as
+the engine needs before it recommends anything (`engine.enoughToRecommend`:
+three of chest, length, shoulders and sleeves, the chest among them). An
+approved record with fewer is left out: "Ready to compare" would promise a
+comparison that always ends INSUFFICIENT_DATA. This matters for Zara: without a
+stated sleeve construction its shoulder and sleeve stay out, leaving chest and
+length. A card says **Ready to compare** / **Compare**.
 
-Left off both shelves (`browse` null), even though the search and a pasted link
-still reach them: a record whose review is still pending (UNIQLO E475378 and
-E475377, whose identical tables are unconfirmed; E471808), a transcription Fynd
-hasn't read (E471808), a note marked "NEEDS APPROVAL" (Zara 08054370's apparent
-dropped shoulders, 08054350's apparent raglan sleeves), a chart missing a size's
-chest, or a source off the brand's site. So no UNIQLO hoodie or sweatshirt is
-shown: none has a state that supports a truthful card. UNIQLO's one stored chart,
-E455365, is a T-shirt, outside the hoodie and sweatshirt focus. A shelf is never
-filled to reach a count.
+Nothing else is ever a homepage card: not a stored chart pending review (Zara
+00761350 and 00761810), not a body-size guide (Nike FN3859 and FN3886, Carhartt
+K121 and K124), not a record whose review is open (UNIQLO E475378, E475377,
+E471808) or with a note marked "NEEDS APPROVAL". The search and their links
+still reach them, and the item card says what each is (held, or body-only).
+Only hoodies and sweatshirts, at most six. No record is approved today, so the
+shelf, heading included, is hidden: no placeholder card. It stays hidden when
+the list can't be read. A card shows the product page's own title without the
+brand, and its photo or its kind in words; cards sit two to a row, one to a row
+at 480px and under. `?records=1` ignores anything else in the query. A list
+forged in the browser could change a badge, but not the lookup's answer: the
+item card follows only the server's chart for that record. An approval added
+later (its own reviewed change) puts the record on the shelf through the same
+server answer, with no change here.
 
-Only hoodies and sweatshirts are shown, at most six a shelf. Today that is
-Browse Size Guides alone: two stored charts (Zara 00761350 and 00761810), then
-four body-size guides (Nike FN3859 and FN3886, Carhartt K121 and K124). A card
-shows the product page's own title, which the record holds, without the brand
-(two Nike records are both named "Nike Club"), and its photo, or its kind in
-words ("Hoodie", "Sweatshirt") where there is none or it doesn't load, never an
-empty tile. The cards sit two to a row, one to a row at 480px and under. A shelf
-with nothing on it stays hidden, as do both when the list can't be read. The
-eligibility fields are worked out on the server; `?records=1` ignores anything
-else in the query. A list forged in the browser could change a badge, but not
-the lookup's answer: the item card follows only the server's chart for that
-record.
-
-*One row of ways on.* The ways to compare something Fynd can't are the one line
-under the search (`#ffi-ext-tip`): "Or paste a product link · Paste a size chart
-· Use the Fynd Chrome extension". Nothing repeats it: there is no empty-state
-callout with its own paste or extension button. The
-[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box is `hidden` at
-load (`.ff .ffi-paste[hidden] { display: none }`) and opens only from that row,
-from an item card's paste action, or when a chart is pasted onto the page.
-
-A held record ("Garment measurements stored · not yet reviewed"), from its card,
+A held record ("Garment measurements stored · not yet reviewed"), opened by
 its link or the search, keeps its honest status and provenance. Its one row of
 actions leads with the primary **Paste the retailer's size chart**, then two
 secondary buttons: the read-only **View saved measurements** and **Enter
 measurements manually**. The product page is the identity's "View on store", and
-the extension is in the row under the search, so neither is repeated on the
-card. A body-size guide's card leads with the primary **Paste garment size
+the extension is in the "Compare any item" block, so neither is repeated on
+the card. A body-size guide's card leads with the primary **Paste garment size
 chart**, for the garment's own chart. The paste box opens empty: nothing of the stored chart is put in it,
 and nothing offers to confirm the stored numbers as the shopper's. What the
 shopper pastes is their own numbers (provenance `shopper`), never a review or an
@@ -3404,8 +3401,8 @@ saved, Enter in its boxes never submits the form, and Compare sizes (W1/W2, the
 engine) is unchanged.
 
 Not built yet: live retailer listings in the item search, and searching
-retailers that Fynd's list doesn't cover. Quick Picks has no "Ready to compare"
-product until a record is approved. No stored record can be compared on the
+retailers that Fynd's list doesn't cover. Fynd Verified Picks is empty, and
+hidden, until a record is approved. No stored record can be compared on the
 shopper's confirmation: whether a column's method is stated by the product's
 own page (not a general measuring guide) is recorded only in an approval's
 review, so no server rule can clear an unapproved record's columns. The preview doesn't prefill from a saved
@@ -3481,11 +3478,11 @@ so a garment measured only one way could never be compared with the other.
 
 ### Find Fit: a size chart the shopper pastes
 
-**Paste Size Chart** is the fallback for any shop, beside "Or paste a product
-link" and "Use the Fynd Chrome extension". The shopper copies the size chart
-from the product page and pastes it, either into its own box
-(`#ffi-chart-paste`, opened from that line, from Browse Size Guides, or from
-any card that can't compare) or anywhere on Find Fit outside a field. It is
+**Paste Size Chart** is the way in for any shop: the primary action of the
+homepage's "Compare any item" block, beside "Use the Fynd Chrome extension".
+The shopper copies the size chart from the product page and pastes it, either
+into its own box (`#ffi-chart-paste`, opened from that block or from any card
+that can't compare) or anywhere on Find Fit outside a field. It is
 read at once, with no button to press (**Compare pasted chart** reads the box
 again after an edit).
 
@@ -3540,8 +3537,10 @@ Tests: `test-chart-paste` (the reader, labelling, unit rules, and the real
 handler: compared as shopper-entered; body and unstated charts refused;
 `fynd-record` still `409`) and `test-chart-import-browser` (Chromium against the
 real handler: pasted into its box and anywhere on the page, compared at once;
-body, unstated, no-unit and unit-conflict charts; Browse Size Guides' lead and
-the held cards' paste line; the extension's chart labelled, compared only after
+body, unstated, no-unit and unit-conflict charts; the hero's paste action and
+the held cards' paste line; a paste with no garment yet (the next-step line);
+the whole journey to an OK through "Measure one more thing", its breakdown the
+engine's own; the extension's chart labelled, compared only after
 the tick). Both run on invented fixture charts. Neither is real retailer
 verification.
 

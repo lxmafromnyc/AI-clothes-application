@@ -350,7 +350,7 @@
       },
       onPick: (f) => pickFound(f)
     });
-    /* a product from Fynd's own list, picked here or from Quick Picks
+    /* a product from Fynd's own list, picked here or from Fynd Verified Picks
        (assets/find-fit-quick-picks.js): the same identity, the same lookup */
     function pickFound(f) {
       /* the brand once: "Nike Club" is Nike's own name for it, never "Nike Nike Club" */

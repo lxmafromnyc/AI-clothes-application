@@ -1,40 +1,29 @@
 /* =========================================================
-   Fynd — Find Fit: Quick Picks and Browse Size Guides, under the item search
+   Fynd — Find Fit: Fynd Verified Picks, under the item search
 
-   Two shelves of products Fynd already holds a sizing record for, so a
-   shopper can start without finding and pasting a product link. Each card
-   is only a product's identity (its record id and its own link): it goes
-   through the same path as a pick from the search's list
-   (FindFitQuick.pick → FindFitItem.hint + lookUp), and the server
-   answers for that record only when the id and the link belong
-   together. What the item card then shows, and whether anything is
-   compared, is the lookup's alone.
+   One shelf of products Fynd holds a checked, approved sizing record for,
+   so a shopper can start without finding and pasting a product link. Each
+   card is only a product's identity (its record id and its own link): it
+   goes through the same path as a pick from the search's list
+   (FindFitQuick.pick → FindFitItem.hint + lookUp), and the server answers
+   for that record only when the id and the link belong together. What the
+   item card then shows, and whether anything is compared, is the
+   lookup's alone.
 
-   Which records go where, from the server's own answer (GET ?records=1,
-   `browse`: api/_sizing/chart.js browseEvidence), never worked out here:
-
-     Quick Picks (#ffk)          'ready', `comparable` and `garment`
-                                 'verified', all three: a checked, approved
-                                 record with as many eligible garment
-                                 measurements as the engine needs (three,
-                                 the chest among them). The only cards that
-                                 say "Ready to compare" or "Compare".
-     Browse Size Guides (#ffg)   informational only, never compared:
-       stored                    'garment-stored', not comparable, garment
-                                 'unverified': the brand's finished-garment
-                                 chart, stored, pending review
-       guide                     'body-guide', not comparable, garment
-                                 'none', bodyGuide: the brand's body-size
-                                 chart only
-
-   Anything else — a review still open, a transcription Fynd hasn't read,
-   a question about how it's measured, a missing chest (the server's
-   `browse` null) — is on neither shelf, never shown to fill one. Only the
-   hoodies and sweatshirts Fynd focuses on, at most six a shelf. A shelf
-   with nothing on it, or a list that can't be read, stays hidden: no
-   empty heading. The ways to compare a product Fynd can't — paste its
-   link, paste its size chart, the Fynd extension — are the one line under
-   the search (#ffi-ext-tip), never repeated here.
+   Which records are shown comes from the server's own answer (GET
+   ?records=1, `browse`: api/_sizing/chart.js browseEvidence), never
+   worked out here: `browse` 'ready', `comparable` and `garment`
+   'verified', all three — an approved record with as many eligible
+   garment measurements as the engine needs (three, the chest among them).
+   Nothing else is shown: a record stored but not reviewed, a body-size
+   guide, a review still open, a missing chest. Those stay reachable by
+   the search and by their links, where the item card says what they are;
+   they are never a homepage card. Only the hoodies and sweatshirts Fynd
+   focuses on, at most six. With nothing to show, or a list that can't be
+   read, the shelf and its heading stay hidden: no placeholder card. The
+   ways to compare anything else — Paste a size chart and the extension —
+   are the "Compare any item" block above the search (#ffh), never
+   repeated here.
    ========================================================= */
 
 (function (global) {
@@ -43,11 +32,8 @@
   const doc = global.document;
   const $ = (id) => doc.getElementById(id);
   const sizing = global.Account && global.Account.sizing;
-  const SHELVES = {
-    ready: { box: $('ffk'), list: $('ffk-list') },
-    info: { box: $('ffg'), list: $('ffg-list') }
-  };
-  if (!SHELVES.ready.box || !SHELVES.ready.list || !sizing || typeof sizing.records !== 'function') return;
+  const shelf = { box: $('ffk'), list: $('ffk-list') };
+  if (!shelf.box || !shelf.list || !sizing || typeof sizing.records !== 'function') return;
 
   const MAX = 6;
   const KINDS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt' };
@@ -55,19 +41,12 @@
   const https = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-  /* what a record may be shown as, from the server's own words, all of them at once; null leaves it out */
+  /* 'ready' only when the server says all three at once; anything else (null) is left out */
   function kindOf(r) {
     if (!r || !RECORD_ID.test(r.id) || !https(r.url) || !text(r.brand) || !text(r.name) || !KINDS[r.category]) return null;
-    if (r.browse === 'ready' && r.comparable === true && r.garment === 'verified') return 'ready';
-    if (r.browse === 'garment-stored' && r.comparable === false && r.garment === 'unverified') return 'stored';
-    if (r.browse === 'body-guide' && r.comparable === false && r.garment === 'none' && r.bodyGuide === true) return 'guide';
-    return null;
+    return r.browse === 'ready' && r.comparable === true && r.garment === 'verified' ? 'ready' : null;
   }
-  const WORDS = {
-    ready: { badge: 'Ready to compare', action: 'Compare' },
-    stored: { badge: 'Stored chart · pending review', action: 'View saved measurements' },
-    guide: { badge: 'Body-size guide', action: 'View size guide' }
-  };
+  const WORDS = { ready: { badge: 'Ready to compare', action: 'Compare' } };
 
   function el(tag, cls, words) {
     const n = doc.createElement(tag);
@@ -124,8 +103,7 @@
     return li;
   }
 
-  function fill(shelf, cards) {
-    if (!shelf.box || !shelf.list) return;
+  function fill(cards) {
     shelf.list.replaceChildren(...cards);
     shelf.box.hidden = cards.length === 0;
   }
@@ -134,11 +112,7 @@
     let got = null;
     try { got = await sizing.records(); } catch (e) { got = null; }
     const records = got && got.ok && got.data && Array.isArray(got.data.records) ? got.data.records : [];
-    const sorted = records.map((r) => ({ r, kind: kindOf(r) })).filter((x) => x.kind);
-    fill(SHELVES.ready, sorted.filter((x) => x.kind === 'ready').slice(0, MAX).map((x) => card(x.r, x.kind)));
-    /* stored charts first (garment measurements, to look at), then body-size guides */
-    const info = ['stored', 'guide'].flatMap((k) => sorted.filter((x) => x.kind === k)).slice(0, MAX);
-    fill(SHELVES.info, info.map((x) => card(x.r, x.kind)));
+    fill(records.filter((r) => kindOf(r) === 'ready').slice(0, MAX).map((r) => card(r, 'ready')));
   }
   load();
 
