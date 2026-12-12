@@ -10,31 +10,24 @@
    together. What the item card then shows, and whether anything is
    compared, is the lookup's alone.
 
-   Which records, and in which order, from the server's own answer
-   (GET ?records=1, `browse`: api/_sizing/chart.js browseEvidence):
+   Which records, from the server's own answer (GET ?records=1, `browse`:
+   api/_sizing/chart.js browseEvidence): only Ready to compare — 'ready',
+   `comparable` and `garment` 'verified': a checked, approved record with as
+   many eligible garment measurements as the engine needs to recommend
+   (three, the chest among them). Nothing else is ever a pick: a stored
+   garment chart not yet reviewed ('garment-stored'), a body-size guide
+   ('body-guide'), a review still open or a missing chest can't be
+   compared, so none is offered as a start here (the search and a pasted
+   link still reach them, and their item card says what they are). Only
+   the hoodies and sweatshirts Fynd focuses on, at most six.
 
-     1 Ready to compare   'ready', and `comparable`: a checked, approved
-                          record with as many eligible garment measurements
-                          as the engine needs to recommend (three, the chest
-                          among them; an approved record with fewer is left
-                          out)
-     2 Garment measure-   'garment-stored': the brand's finished-garment
-       ments stored ·     chart, stored but not approved — never compared
-       not yet reviewed   (the item card holds it: shown, not compared)
-     3 Body-size guide    'body-guide': no garment measurements, the
-       only               brand's body-size chart; never compared
-
-   Anything else — a review still open, a transcription Fynd hasn't read,
-   a question about how it's measured, a missing chest — is left out:
-   never shown to fill the row. Only the hoodies and sweatshirts Fynd
-   focuses on, at most six. The heading says "Quick picks" only when a
-   pick can be compared. When no pick can be, a lead line (#ffk-lead)
-   says so before the picks and offers the way that compares now — the
-   Paste Size Chart fallback (FindFitItem.openChartPaste) or the
-   extension — so the row is never a way into a card that can't compare;
-   the picks stay as they are, nothing unapproved becomes comparable.
-   When no record qualifies, or the list can't be read, the row stays
-   hidden.
+   When the list was read and no record is Ready, the row shows no
+   heading and no cards: an empty state (#ffk-empty) says no Fynd-approved
+   product is ready yet and offers the ways that compare now — the Paste
+   Size Chart fallback (FindFitItem.openChartPaste), the Fynd Chrome
+   extension, and hand entry (FindFitItem.openManual). Nothing unapproved
+   becomes comparable. When the list can't be read, the row stays hidden
+   (the ways on under the search still stand).
    ========================================================= */
 
 (function (global) {
@@ -53,20 +46,12 @@
   const https = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-  /* what a record may be offered as, from the server's own words; null to leave it out */
+  /* 'ready' only where the server's own words say the record may be compared; null leaves it out */
   function kindOf(r) {
     if (!r || !RECORD_ID.test(r.id) || !https(r.url) || !text(r.brand) || !text(r.name) || !KINDS[r.category]) return null;
-    if (r.browse === 'ready' && r.comparable === true && r.garment === 'verified') return 'ready';
-    if (r.browse === 'garment-stored' && r.comparable !== true && r.garment === 'unverified') return 'stored';
-    if (r.browse === 'body-guide' && r.comparable !== true && r.garment === 'none' && r.bodyGuide === true) return 'guide';
-    return null;
+    return r.browse === 'ready' && r.comparable === true && r.garment === 'verified' ? 'ready' : null;
   }
-  const ORDER = ['ready', 'stored', 'guide'];
-  const WORDS = {
-    ready: { badge: 'Ready to compare', action: 'Compare' },
-    stored: { badge: 'Garment measurements stored · not yet reviewed', action: 'View measurements' },
-    guide: { badge: 'Body-size guide only', action: 'View size guide' }
-  };
+  const WORDS = { ready: { badge: 'Ready to compare', action: 'Compare' } };
 
   function el(tag, cls, words) {
     const n = doc.createElement(tag);
@@ -123,25 +108,22 @@
   async function load() {
     let got = null;
     try { got = await sizing.records(); } catch (e) { got = null; }
-    const records = got && got.ok && got.data && Array.isArray(got.data.records) ? got.data.records : [];
-    const picks = records.map((r) => ({ r, kind: kindOf(r) })).filter((x) => x.kind);
-    const ordered = ORDER.flatMap((k) => picks.filter((x) => x.kind === k)).slice(0, MAX);
-    list.replaceChildren(...ordered.map((x) => card(x.r, x.kind)));
-    /* the heading promises only what the row holds: comparison only when the server said a record allows it */
+    const read = Boolean(got && got.ok && got.data && Array.isArray(got.data.records));
+    const picks = (read ? got.data.records : []).filter((r) => kindOf(r) === 'ready').slice(0, MAX);
+    list.replaceChildren(...picks.map((r) => card(r, 'ready')));
+    const some = picks.length > 0;
+    /* no heading over nothing and no card that can't compare: with no Ready record, the empty state */
     const title = $('ffk-title');
-    const ready = ordered.some((x) => x.kind === 'ready');
-    if (title) title.textContent = ready ? 'Quick picks' : 'Browse size guides';
-    /* with nothing here that can be compared, the row says so first and offers the way that
-       compares now (the Paste Size Chart fallback): a pick is a guide to look at, not a start */
-    const lead = $('ffk-lead');
-    if (lead) lead.hidden = ready || ordered.length === 0;
-    box.hidden = ordered.length === 0;
+    if (title) title.hidden = !some;
+    list.hidden = !some;
+    const empty = $('ffk-empty');
+    if (empty) empty.hidden = some || !read;
+    box.hidden = !some && !(read && empty);
   }
-  const pasteNow = $('ffk-paste');
-  if (pasteNow) pasteNow.addEventListener('click', () => {
-    const item = global.FindFitItem;
-    if (item && typeof item.openChartPaste === 'function') item.openChartPaste(true);
-  });
+  const item = () => global.FindFitItem || {};
+  const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
+  on('ffk-paste', () => { if (typeof item().openChartPaste === 'function') item().openChartPaste(true); });
+  on('ffk-manual', () => { if (typeof item().openManual === 'function') item().openManual(true); });
   load();
 
   global.FindFitQuickPicks = { kindOf, nameOf, reload: load };
