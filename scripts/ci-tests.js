@@ -196,6 +196,9 @@ async function runAll(names, label) {
   const results = [];
   for (const name of names) {
     const offlineLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fynd-ci-')), 'refused.log');
+    /* said before the suite runs: its own output is held until it exits, so if the run is
+       stopped while a suite is running, this line still shows which one, and since when */
+    console.log(`[ci-tests] starting ${name} at ${new Date().toISOString()}`);
     const result = await run(name, offlineLog);
     const { counts, problems } = verdict(result, offlineLog);
     const ok = problems.length === 0;
