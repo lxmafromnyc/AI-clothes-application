@@ -20,8 +20,8 @@
                         Fynd", still compared only once the shopper ticks
                         that it matches the product page
 
-   And the homepage's "Compare any item" hero: Paste a size chart is its
-   one primary action, opening this same box; no card for a stored or
+   And the homepage's quiet "Paste a size chart" line under the search
+   (no "Compare any item" card), opening this same box; no card for a stored or
    body-guide record; a stored garment chart nobody has reviewed, opened
    by its link, is still held (never compared), with the paste as its way
    on. The whole journey: a chart pasted with no garment yet says what is
@@ -173,10 +173,11 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
   try {
     console.log('\nPaste Size Chart: compared at once as the shopper’s own numbers');
 
-    await test('the hero’s Paste a size chart opens the one paste box under it, focused, with its unit choice; the extension is its install guide, beside it', async () => {
+    await test('Paste a size chart (no hero card) opens the one paste box under it, focused, with its unit choice; the extension is its install guide, beside it', async () => {
       const page = await openPage();
       assert.strictEqual(await page.textContent('#ffi-chart-toggle'), 'Paste a size chart');
-      assert.strictEqual(await page.getAttribute('#ffh-ext', 'href'), 'https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally');
+      assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-ext'), [], 'no Compare any item card');
+      assert.strictEqual(await page.getAttribute('#ffi-ext-link', 'href'), 'https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally');
       assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true);
       await page.click('#ffi-chart-toggle');
       assert.strictEqual(await page.getAttribute('#ffi-chart-toggle', 'aria-expanded'), 'true');
@@ -375,7 +376,7 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
-    await test('with nothing approved (today), no record card and no callout: the hero opens the paste, closed at load; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
+    await test('with nothing approved (today), no record card and no callout: Paste a size chart opens the paste, closed at load; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
       assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card at all');

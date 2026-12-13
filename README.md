@@ -3297,24 +3297,24 @@ lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
 (`#ffi-import-error`) and nothing is imported.
 
-**Compare any item** (`#ffh`, in `index.html`). The item step opens with one
-block: "Compare any item", the line "Paste a retailer's garment size chart or
-use the Fynd extension. Compare it with a garment you already own.", the
-primary **Paste a size chart** (`#ffi-chart-toggle`, the existing toggle of the
+**Paste a size chart and the extension** (`#ffi-tools`, in `index.html`). The
+item step opens with the item search, labelled "Or search for the item", then
+one quiet line, "Or paste a product link", then one quiet line of two links:
+**Paste a size chart** (`#ffi-chart-toggle`, the existing toggle of the
 [Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box, which sits
 directly under it: same reader, same validation, compared as the shopper's own
-numbers, never as Fynd's), and the secondary **Use the Fynd Chrome extension**,
+numbers, never as Fynd's) and **Use the Fynd Chrome extension** (`#ffi-ext-link`),
 a link to the extension's real install guide (`extension/README.md`, "Install
 it locally"; new tab). Nothing on the page claims to launch the extension. The
-item search follows, labelled "Or search for the item", then one quiet line,
-"Or paste a product link". There is one paste-chart button, one extension link
-and one chart textarea on the page; none is repeated, and there is no
+page used to open with a "Compare any item" card holding these two actions as
+buttons; it was removed as redundant, and its two actions kept as these links,
+with the same ids and handlers. There is one paste-chart button, one extension
+link and one chart textarea on the page; none is repeated, and there is no
 empty-state callout. The chart box is `hidden` at load
-(`.ff .ffi-paste[hidden] { display: none }`) and opens only from the hero, from
-an item card's paste action, or when a chart is pasted onto the page. On a
-phone (480px and under) the two actions stack full width. The whole block is
-inside the item's entry (`#ffi-link-box`), so it folds away once an item is
-found, like the search.
+(`.ff .ffi-paste[hidden] { display: none }`) and opens only from that line,
+from an item card's paste action, or when a chart is pasted onto the page. The
+whole line is inside the item's entry (`#ffi-link-box`), so it folds away once
+an item is found, like the search.
 
 The pasted chart (or one from the extension) is only half a comparison. When
 it is found and the shopper has no garment chosen yet (`FindFitReference.choice`
@@ -3365,7 +3365,7 @@ its link or the search, keeps its honest status and provenance. Its one row of
 actions leads with the primary **Paste the retailer's size chart**, then two
 secondary buttons: the read-only **View saved measurements** and **Enter
 measurements manually**. The product page is the identity's "View on store", and
-the extension is in the "Compare any item" block, so neither is repeated on
+the extension is in the quiet line under the search, so neither is repeated on
 the card. A body-size guide's card leads with the primary **Paste garment size
 chart**, for the garment's own chart. The paste box opens empty: nothing of the stored chart is put in it,
 and nothing offers to confirm the stored numbers as the shopper's. What the
@@ -3478,10 +3478,10 @@ so a garment measured only one way could never be compared with the other.
 
 ### Find Fit: a size chart the shopper pastes
 
-**Paste Size Chart** is the way in for any shop: the primary action of the
-homepage's "Compare any item" block, beside "Use the Fynd Chrome extension".
+**Paste Size Chart** is the way in for any shop: a quiet link in the item
+step, under the search, beside "Use the Fynd Chrome extension".
 The shopper copies the size chart from the product page and pastes it, either
-into its own box (`#ffi-chart-paste`, opened from that block or from any card
+into its own box (`#ffi-chart-paste`, opened from that link or from any card
 that can't compare) or anywhere on Find Fit outside a field. It is
 read at once, with no button to press (**Compare pasted chart** reads the box
 again after an edit).
@@ -3537,7 +3537,7 @@ Tests: `test-chart-paste` (the reader, labelling, unit rules, and the real
 handler: compared as shopper-entered; body and unstated charts refused;
 `fynd-record` still `409`) and `test-chart-import-browser` (Chromium against the
 real handler: pasted into its box and anywhere on the page, compared at once;
-body, unstated, no-unit and unit-conflict charts; the hero's paste action and
+body, unstated, no-unit and unit-conflict charts; the Paste a size chart link and
 the held cards' paste line; a paste with no garment yet (the next-step line);
 the whole journey to an OK through "Measure one more thing", its breakdown the
 engine's own; the extension's chart labelled, compared only after

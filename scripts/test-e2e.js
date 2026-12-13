@@ -1461,14 +1461,15 @@ const linkFromInbox = (pattern) => {
     /* before any link is checked, Check link is the one primary action; Compare sizes waits */
     assert.strictEqual(await page.getAttribute('#ff-form', 'data-link-action'), 'primary');
     assert.strictEqual(await page.$eval('#ff-submit', (b) => b.classList.contains('is-waiting')), true);
-    /* the item's way in: "Compare any item" — Paste a size chart, and the extension's install guide; the product link one quiet line under the search */
-    assert.strictEqual(await page.textContent('#ffh-title'), 'Compare any item');
-    assert.deepStrictEqual(await page.$$eval('#ffh .ffh-actions > *', (ns) => ns.map((n) => [n.tagName, n.id, n.textContent])), [['BUTTON', 'ffi-chart-toggle', 'Paste a size chart'], ['A', 'ffh-ext', 'Use the Fynd Chrome extension (install guide, opens in a new tab)']]);
+    /* no "Compare any item" card; the item's ways in: the search, then quiet lines — the product link, and Paste a size chart beside the extension's install guide */
+    assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions'), []);
+    assert.ok(!/Compare any item/.test(await page.textContent('#ff-step-target')));
+    assert.deepStrictEqual(await page.$$eval('#ffi-tools > *', (ns) => ns.map((n) => [n.tagName, n.id, n.textContent])), [['BUTTON', 'ffi-chart-toggle', 'Paste a size chart'], ['A', 'ffi-ext-link', 'Use the Fynd Chrome extension (install guide, opens in a new tab)']]);
     assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
     /* the garment's kind: not assumed */
     assert.strictEqual(await page.inputValue('#ffr-type'), '');
-    /* one primary action to start with, the hero's; Compare sizes is styled primary but waits (is-waiting, checked above) until both cards are ready */
-    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffi-chart-toggle', 'ff-submit']);
+    /* no primary action of the item's own to start with; Compare sizes is styled primary but waits (is-waiting, checked above) until both cards are ready */
+    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ff-submit']);
     /* the fallbacks: folded — the unit only while something is typed by hand */
     assert.deepStrictEqual(await page.$$eval('#ff-manual, #ffr-details, #ffr-manual', (ds) => ds.map((d) => [d.id, d.open])), [['ff-manual', false], ['ffr-details', false], ['ffr-manual', false]]);
     assert.strictEqual(await page.isHidden('#ff-units-strip'), true);
