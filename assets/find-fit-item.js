@@ -240,360 +240,201 @@
     sizes.slice(0, 30).forEach((s) => ul.append(el('li', null, s)));
     return ul;
   }
-  /* ---------- a body-only item: its sizes as pills, each showing the brand's own body-size guide ----------
-     Informational only. A pick redraws this card and nothing else: no
-     "fynd:item-change", no source, never ready — nothing is compared, ranked
-     or recommended. Each value is the guide's own text under its own heading,
-     in the unit the chart gives; a cell the chart leaves empty is not shown. */
+  /* ---------- a body-only item: its body-size guide, as a size chart ----------
+     Informational only: no source, never ready — nothing here is compared,
+     ranked or recommended. Every chart family the lookup returned keeps its
+     own table (its own title, sizes and rows); a measurement's sizes run
+     across, its label stays in the first column. Values are the guide's own
+     text; a cell the guide leaves empty is "—", never filled in. The in | cm
+     toggle shows the guide's own values in a unit it publishes; in a unit it
+     doesn't, each plain number or range is converted (1 in = 2.54 cm,
+     rounded to 0.1) and said to be converted. A cell that can't be read as a
+     number, and a column that isn't a length (an equivalent size, a weight),
+     is shown as published and never converted. */
   const bodyTables = () => (item && item.bodyChart && Array.isArray(item.bodyChart.charts)
     ? item.bodyChart.charts.filter((c) => c && c.measures === 'body' && Array.isArray(c.columns) && Array.isArray(c.rows))
     : []);
   const filled = (v) => typeof v === 'string' && v.trim() !== '';
-  /* the published body measurements for one size: [{ heading, text, unit }] */
-  function bodyValues(size) {
-    const out = [];
-    bodyTables().forEach((t) => {
-      const row = t.rows.find((r) => r && String(r.size) === size);
-      if (!row || !Array.isArray(row.values)) return;
-      t.columns.forEach((heading, i) => {
-        const text = row.values[i];
-        if (!filled(text)) return;
-        out.push({ heading: String(heading), text: text.trim(), unit: t.unit === 'in' || t.unit === 'cm' ? t.unit : null, dim: Array.isArray(t.dims) && typeof t.dims[i] === 'string' ? t.dims[i] : null });
-      });
+  const UNITS = ['in', 'cm'];
+  const UNIT_NAME = { in: 'inches', cm: 'centimetres' };
+  /* the unit a heading names: "Chest (cm)", "Chest, inches" */
+  const headingUnit = (h) => (/\(\s*cm\s*\)|\bcm\b|centimet(?:er|re)s?/i.test(h) ? 'cm'
+    : /\(\s*in\.?\s*\)|\binch(?:es)?\b|["″]/i.test(h) ? 'in' : null);
+  /* the heading without its unit, as the row's label */
+  const labelOf = (h) => String(h).replace(/\s*\(\s*(?:cm|in\.?|inch(?:es)?|centimet(?:er|re)s?)\s*\)\s*$/i, '').replace(/,?\s*(?:in\s+)?(?:cm|inch(?:es)?|centimet(?:er|re)s?)$/i, '').trim() || String(h);
+  /* a body length the toggle may convert: the record's own dimension, else a heading that names one.
+     An equivalent size, a weight or anything else is never converted */
+  const LENGTH_HEADING = /\b(chest|bust|waist|hips?|seat|neck|sleeves?|arms?|length|inseam|outseam|height|shoulders?|torso|thigh|collar)\b/i;
+  const NOT_LENGTH = /\b(weight|kg|lbs?|pounds?|size|equivalent|eu|uk|us|fr|it|jp|cn|age)\b/i;
+  const isLength = (t, i) => (Array.isArray(t.dims) && typeof t.dims[i] === 'string' && t.dims[i] !== '' && !NOT_LENGTH.test(t.dims[i]))
+    || (LENGTH_HEADING.test(String(t.columns[i])) && !NOT_LENGTH.test(String(t.columns[i])));
+  /* "41", "30 ¾", "28.5 - 31.5", "41–44 in": the numbers, or null when the cell is anything else */
+  const FRACTIONS = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+  const NUM = '(\\d+(?:\\.\\d+)?(?:\\s*[¼½¾⅛⅜⅝⅞])?|[¼½¾⅛⅜⅝⅞])';
+  const CELL = new RegExp(`^${NUM}(?:\\s*(?:-|–|—|to)\\s*${NUM})?\\s*(cm|in\\.?|inch(?:es)?|["″])?$`, 'i');
+  const numberOf = (part) => {
+    const whole = /\d+(?:\.\d+)?/.exec(part);
+    const frac = /[¼½¾⅛⅜⅝⅞]/.exec(part);
+    return (whole ? Number(whole[0]) : 0) + (frac ? FRACTIONS[frac[0]] : 0);
+  };
+  function numbersOf(text) {
+    const m = CELL.exec(String(text).trim());
+    if (!m) return null;
+    const values = [numberOf(m[1])].concat(m[2] !== undefined ? [numberOf(m[2])] : []);
+    return { values, said: m[3] ? (/^c/i.test(m[3]) ? 'cm' : 'in') : null };
+  }
+  const round1 = (n) => { const r = Math.round(n * 10) / 10; return String(r); };
+  const convert = (n, from) => (from === 'in' ? n * 2.54 : n / 2.54);
+  /* one chart family as a model: its sizes, and one row per measurement (an inches and a centimetres
+     column of the same measurement are one row, each unit the guide's own) */
+  function bodyModel(t) {
+    const sizes = t.rows.filter((r) => r && r.size != null).map((r) => String(r.size));
+    const rows = [];
+    t.columns.forEach((h, i) => {
+      const unit = headingUnit(String(h)) || (UNITS.includes(t.unit) ? t.unit : null);
+      const label = labelOf(h);
+      const length = isLength(t, i);
+      let row = rows.find((r) => r.length && length && r.label.toLowerCase() === label.toLowerCase() && unit && !r.cols[unit]);
+      if (!row) { row = { label, length, cols: {}, plain: null }; rows.push(row); }
+      if (length && unit) row.cols[unit] = i;
+      else row.plain = i;
     });
+    const cell = (size, i) => {
+      const r = t.rows.find((x) => x && String(x.size) === size);
+      return r && Array.isArray(r.values) && filled(r.values[i]) ? r.values[i].trim() : null;
+    };
+    return { sizes, rows, cell };
+  }
+  /* a row's cell for one size, in the unit shown: { text, how } — how is 'published', 'converted',
+     'as-published' (a cell that couldn't be converted, shown as the guide wrote it) or 'missing' */
+  function bodyCell(model, row, size, shown) {
+    if (row.plain !== null && !Object.keys(row.cols).length) {
+      const text = model.cell(size, row.plain);
+      return text === null ? { text: '—', how: 'missing' } : { text, how: 'published' };
+    }
+    if (row.cols[shown] !== undefined) {
+      const text = model.cell(size, row.cols[shown]);
+      return text === null ? { text: '—', how: 'missing' } : { text, how: 'published' };
+    }
+    const from = UNITS.find((u) => row.cols[u] !== undefined);
+    const text = model.cell(size, row.cols[from]);
+    if (text === null) return { text: '—', how: 'missing' };
+    const n = numbersOf(text);
+    if (!n || (n.said && n.said !== from)) return { text, how: 'as-published', from };
+    return { text: n.values.map((v) => round1(convert(v, from))).join('–'), how: 'converted', from };
+  }
+  /* the unit the guide itself publishes first: the default shown */
+  function bodyUnits() {
+    const out = [];
+    bodyTables().forEach((t) => bodyModel(t).rows.forEach((r) => UNITS.forEach((u) => { if (r.cols[u] !== undefined && !out.includes(u)) out.push(u); })));
     return out;
   }
-  function bodyPills(sizes) {
-    const found = chestMatch();
-    const single = found && found.result.kind === 'one' ? found.result.sizes[0] : null;
-    const ul = el('ul', 'ffi-sizes ffi-body-sizes');
-    ul.setAttribute('aria-label', 'Sizes in the body-size guide');
-    sizes.slice(0, 30).forEach((s) => {
-      const li = el('li');
-      if (!bodyValues(String(s)).length) { li.textContent = s; ul.append(li); return; }
-      const b = el('button', 'ffi-size-pill', s);
-      b.type = 'button';
-      b.dataset.size = s;
-      const on = item.bodySize === s;
-      b.setAttribute('aria-pressed', String(on));
-      b.setAttribute('aria-controls', 'ffi-body-size');
-      /* the one size whose published chest range holds the shopper's chest: marked, never pressed for them */
-      if (single === String(s)) { b.classList.add('is-match'); b.dataset.match = 'true'; b.setAttribute('aria-describedby', 'ffi-body-match'); }
-      b.addEventListener('click', () => {
-        item.bodySize = item.bodySize === s ? null : s;
-        item.bodySizeBy = 'shopper';
-        draw();
-        const again = box.querySelector(`.ffi-size-pill[data-size="${CSS.escape(String(s))}"]`);
-        if (again) again.focus();
+  function bodySizeChart() {
+    const tables = bodyTables();
+    const units = bodyUnits();
+    if (!UNITS.includes(item.bodyUnit) || !units.length) item.bodyUnit = units[0] || null;
+    const shown = item.bodyUnit;
+    const wrap = el('section', 'ffi-sct');
+    wrap.id = 'ffi-sct';
+    wrap.setAttribute('aria-labelledby', 'ffi-sct-title');
+    const head = el('div', 'ffi-sct-head');
+    const h = el('h4', 'ffi-sct-title', 'Size Chart');
+    h.id = 'ffi-sct-title';
+    head.append(h);
+    if (units.length) {
+      /* in | cm: a segmented pair of real buttons, the shown one pressed */
+      const seg = el('div', 'ffi-sct-units');
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Units');
+      UNITS.forEach((u) => {
+        const b = el('button', 'ffi-sct-unit', u);
+        b.type = 'button';
+        b.dataset.unit = u;
+        b.setAttribute('aria-pressed', String(u === shown));
+        b.setAttribute('aria-label', UNIT_NAME[u]);
+        b.addEventListener('click', () => {
+          if (item.bodyUnit === u) return;
+          item.bodyUnit = u;
+          draw();
+          const again = box.querySelector(`.ffi-sct-unit[data-unit="${u}"]`);
+          if (again) again.focus();
+        });
+        seg.append(b);
       });
-      li.append(b);
-      ul.append(li);
+      head.append(seg);
+    }
+    wrap.append(head);
+    tables.forEach((t, n) => {
+      const model = bodyModel(t);
+      const fam = el('div', 'ffi-sct-family');
+      fam.dataset.chart = String(n);
+      /* each family named as the guide names it; a stored record's chart nobody has checked yet says so */
+      const pending = t.origin === 'fynd-record' && t.verification === 'unverified';
+      if (t.title || pending) {
+        const name = el('p', 'ffi-sct-name', t.title ? String(t.title) : null);
+        if (pending) name.append(el('span', 'size-chart-pending', 'Pending review'));
+        fam.append(name);
+      }
+      const scroll = el('div', 'ffi-sct-scroll');
+      scroll.tabIndex = 0;
+      scroll.setAttribute('role', 'region');
+      scroll.setAttribute('aria-label', `${t.title || 'Body-size guide'}, scrolls sideways`);
+      const table = el('table', 'ffi-sct-table');
+      const thead = el('thead');
+      const hr = el('tr');
+      const corner = el('th', 'ffi-sct-corner', 'Size');
+      corner.scope = 'col';
+      hr.append(corner);
+      model.sizes.forEach((s) => { const th = el('th', null, s); th.scope = 'col'; hr.append(th); });
+      thead.append(hr);
+      const tbody = el('tbody');
+      const hows = new Set();
+      /* a row the guide publishes only in the other unit: converted, and said so */
+      const converts = (r) => Boolean(shown) && Object.keys(r.cols).length > 0 && r.cols[shown] === undefined;
+      model.rows.forEach((r) => {
+        const tr = el('tr');
+        const th = el('th', null, r.label);
+        th.scope = 'row';
+        tr.append(th);
+        model.sizes.forEach((s) => {
+          const c = shown ? bodyCell(model, r, s, shown) : { text: model.cell(s, r.plain !== null ? r.plain : Object.values(r.cols)[0]) || '—', how: 'published' };
+          if (c.how === 'missing') c.text = '—';
+          const td = el('td', null, c.text);
+          td.dataset.how = c.how;
+          if (c.how === 'as-published') td.append(el('span', 'ffi-sct-mark', '*'));
+          hows.add(c.how);
+          tr.append(td);
+        });
+        if (converts(r)) tr.dataset.converted = 'true';
+        tbody.append(tr);
+      });
+      table.append(thead, tbody);
+      scroll.append(table);
+      fam.append(scroll);
+      /* how the unit shown was reached, said under each table */
+      const withUnit = model.rows.filter((r) => Object.keys(r.cols).length);
+      const conv = withUnit.filter(converts);
+      const how = shown ? `converted from ${UNIT_NAME[shown === 'in' ? 'cm' : 'in']} (1 in = 2.54 cm, rounded to 0.1) — not published in ${UNIT_NAME[shown]}` : '';
+      const sayUnit = !shown || !withUnit.length ? 'Unit not stated by the guide · shown as published'
+        : !conv.length ? `${shown} · as published`
+          : conv.length === withUnit.length ? `${shown} · ${how}`
+            : `${shown} · ${conv.map((r) => r.label).join(', ')} ${how}; the rest as published`;
+      const note = el('p', 'ffi-sct-unit-note', sayUnit);
+      note.dataset.converted = String(conv.length > 0);
+      fam.append(note);
+      if (hows.has('as-published')) fam.append(el('p', 'ffi-sct-unit-note ffi-sct-asis', '* Shown as published: this value can’t be converted.'));
+      wrap.append(fam);
     });
-    return ul;
+    wrap.append(el('p', 'ffi-sct-caption', 'Body-size guide · not garment measurements'));
+    return wrap;
   }
-  /* The chosen size's published body values, read at a glance: "L · Chest: 41–44 in".
-     Each value is the chart's own text under its own dimension, in the chart's unit:
-     a body measurement, never a garment's, never a recommendation. */
-  function bodySizePanel() {
-    const panel = el('div', 'ffi-body-size');
-    panel.id = 'ffi-body-size';
-    panel.setAttribute('aria-live', 'polite');
-    const size = item.bodySize;
-    const values = size ? bodyValues(size) : [];
-    if (!size || !values.length) {
-      panel.append(el('p', 'ffi-body-size-prompt', 'Tap a size above to see its body measurements.'));
-      return panel;
-    }
-    /* the size's published body-chest range, in plain words; anything else the chart lists for it after */
-    const chest = chestRangeWords(size);
-    const more = values.filter((v) => !isChestValue(v));
-    if (chest && pointsOnly()) {
-      /* single published values (no ranges): the size the shopper picked and the chart's own value for it, said as
-         just that — a published body measurement, never a recommendation, never matched against the shopper's chest */
-      const line = (cls, key, value) => {
-        const p = el('p', `ffi-body-point ${cls}`);
-        p.append(el('span', 'ffi-body-point-key', key), el('strong', 'ffi-body-point-value', value));
-        return p;
-      };
-      panel.classList.add('ffi-body-size--point');
-      panel.append(line('ffi-body-point-size', 'Selected chart size: ', String(size)), line('ffi-body-point-chest', 'Published body chest: ', chest));
-      if (more.length) panel.append(el('p', 'ffi-body-size-more', `Also listed: ${more.map(bodyValueText).join(' · ')}`));
-    } else if (chest) {
-      const brand = item.product && item.product.brandSaid;
-      panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
-      panel.append(el('p', 'ffi-body-size-readout', `Size ${size} — ${brand ? `${brand}’s chart` : 'The chart'} lists this size for a body chest of ${chest}.`));
-      if (more.length) panel.append(el('p', 'ffi-body-size-more', `Also listed: ${more.map(bodyValueText).join(' · ')}`));
-    } else {
-      panel.append(el('p', 'ffi-body-size-label', values.length > 1 ? 'Body measurements' : 'Body measurement'));
-      panel.append(el('p', 'ffi-body-size-readout', [size].concat(values.map(bodyValueText)).join(' · ')));
-    }
-    if (values.some((v) => !v.unit)) panel.append(el('p', 'ffi-body-size-note', 'The chart doesn’t say which unit these are in.'));
-    if (item.bodySizeBy === 'saved') {
-      const brand = item.product && item.product.brandSaid;
-      panel.append(el('p', 'ffi-body-size-note ffi-body-size-saved', `Pre-selected from your saved ${brand} size (not a fit recommendation).`));
-    }
-    return panel;
-  }
-  /* one value as "Chest: 41–44 in": the record's own body dimension where it names one,
-     else the chart's heading as published (a bracketed unit dropped: the unit is said once, after) */
-  const BODY_DIM_LABELS = { chest: 'Chest', waist: 'Waist', hips: 'Hips', hip: 'Hip' };
-  const PLAIN = /^\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$/;
-  function bodyValueText(v) {
-    const name = BODY_DIM_LABELS[v.dim] || v.heading.replace(/\s*\((?:cm|in|inch|inches)\)\s*$/i, '') || v.heading;
-    const text = PLAIN.test(v.text) ? v.text.replace(/\s*[-–]\s*/, '–') : v.text;
-    /* its unit added only where the cell doesn't already say it */
-    const says = /\d\s*(?:cm|in|inch|inches|")\s*$/i.test(text);
-    return `${name}: ${v.unit && !says ? `${text} ${v.unit}` : text}`;
-  }
-  const isChestValue = (v) => v.dim === 'chest' || (!v.dim && /\b(chest|bust)\b/i.test(v.heading));
 
-  /* ---------- the body-chest lookup (assets/body-chest-lookup.js) ----------
-     Read from the chart's own published ranges only. The shopper's chest is
-     their fit profile's own body chest (measurements.chest, with its unit),
-     or one typed here: kept in this page's memory for this visit, never
-     saved, never written over the profile. Nothing here is a source, a
-     candidate or a recommendation: the engine never sees it. */
+  /* whether the guide publishes body-chest ranges or single values (assets/body-chest-lookup.js):
+     only to say so in the card's one sentence. Nothing is matched against the shopper's chest */
   const Chest = global.FyndBodyChest || null;
-  let typedChest = null;
   function chestTablesOf() {
     if (!Chest || !item || !item.bodyChart) return [];
     try { return Chest.chestTables(item.bodyChart.charts); } catch (err) { return []; }
-  }
-  function shopperChest() {
-    if (!Chest) return null;
-    if (typedChest) return { chest: typedChest, from: 'typed' };
-    const R = global.FindFitReference;
-    let p = null;
-    try { p = R && typeof R.savedProfile === 'function' ? R.savedProfile() : null; } catch (err) { p = null; }
-    const saved = Chest.savedChest(p);
-    return saved ? { chest: saved, from: 'saved' } : null;
-  }
-  /* { tables, table, mine, result } — a result only for a chart with published ranges and a valid chest */
-  function chestMatch() {
-    if (state !== 'body-only') return null;
-    const tables = chestTablesOf();
-    const table = Chest ? Chest.lookupTable(tables) : null;
-    const mine = table ? shopperChest() : null;
-    const result = mine ? Chest.match(table, mine.chest) : null;
-    return result ? { tables, table, mine, result } : null;
-  }
-  /* a size's published body-chest range: "41–44 in", with any other table's own "(104–112 cm)" — never converted */
-  function chestRangeWords(size) {
-    const parts = [];
-    chestTablesOf().filter((t) => t.kind !== 'unusable').forEach((t) => {
-      const r = t.rows.find((x) => x.size === String(size));
-      const words = r ? `${r.text} ${t.unit}` : null;
-      if (words && !parts.includes(words)) parts.push(words);
-    });
-    if (!parts.length) return null;
-    return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(', ')})` : parts[0];
-  }
-  /* a chart whose body chest is one published value per size, not a range: nothing to match a chest against */
-  const pointsOnly = () => {
-    const tables = chestTablesOf();
-    return Boolean(Chest) && !Chest.lookupTable(tables) && tables.some((t) => t.kind === 'points');
-  };
-  const listWords = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0]);
-  /* the lookup itself, in the body-only card: the chest used (or the form for one), then what the chart lists for it */
-  function chestLookup() {
-    const tables = chestTablesOf();
-    const table = Chest ? Chest.lookupTable(tables) : null;
-    const brand = item.product && item.product.brandSaid;
-    if (!table) {
-      const points = tables.find((t) => t.kind === 'points');
-      return points ? bodyRead(points) : null;
-    }
-    const wrap = el('div', 'ffi-body-lookup');
-    wrap.id = 'ffi-body-lookup';
-    const mine = shopperChest();
-    if (!mine || item.chestEditing) wrap.append(chestForm(mine));
-    else {
-      const line = el('p', 'ffi-body-chest-line');
-      line.append(el('span', 'ffi-body-chest-label', 'Your body chest: '), el('strong', 'ffi-body-chest-value', `${mine.chest.value} ${mine.chest.unit}`),
-        doc.createTextNode(mine.from === 'saved' ? ' · from your fit profile ' : ' · entered here, not saved '));
-      const change = el('button', 'link-btn ffi-body-chest-change', 'Change');
-      change.type = 'button';
-      change.id = 'ffi-body-chest-change';
-      change.addEventListener('click', () => { item.chestEditing = true; draw(); const f = $('ffi-body-chest'); if (f) f.focus(); });
-      line.append(change);
-      const m = Chest.match(table, mine.chest);
-      const who = brand ? `${brand}’s` : 'the chart’s';
-      const shown = Chest.chestWords(mine.chest, table.unit);
-      const range = (s) => chestRangeWords(s);
-      let words;
-      if (m.kind === 'one') words = `Your chest (${shown}) matches ${who} published ${m.sizes[0]} body-size range: ${range(m.sizes[0])}.`;
-      else if (m.kind === 'several') words = `Your chest (${shown}) is within ${who} published ranges for ${listWords(m.sizes.map((s) => `${s} (${range(s)})`))}. The chart doesn’t point to one size.`;
-      else {
-        const first = table.rows.find((r) => r.min === m.lo);
-        const last = table.rows.slice().reverse().find((r) => r.max === m.hi);
-        words = m.between
-          ? `Your chest (${shown}) falls between ${who} published body-size ranges, so none of its sizes lists it.`
-          : `Your chest (${shown}) isn’t within any of ${who} published body-size ranges, which run from ${first.size} (${range(first.size)}) to ${last.size} (${range(last.size)}). Fynd doesn’t extend the chart.`;
-      }
-      /* the answer first, in one line: every size the chart lists for the chest (never one picked
-         from several), or that it lists none — then the sentence saying why, then where it's from */
-      const head = el('p', 'ffi-body-result');
-      head.id = 'ffi-body-result';
-      head.dataset.match = m.kind;
-      if (m.kind === 'none') head.textContent = 'No size on this chart lists your chest';
-      else head.append(el('span', 'ffi-body-result-label', 'Body-chart size indication: '), el('strong', null, m.sizes.join(' or ')));
-      const res = el('p', 'ffi-body-match', words);
-      res.id = 'ffi-body-match';
-      res.dataset.match = m.kind;
-      res.setAttribute('aria-live', 'polite');
-      const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
-      const source = `${brand ? `${brand}’s` : 'The retailer’s'} body-size chart${table.title ? ` (“${table.title}”)` : ''}`;
-      wrap.append(head, res, el('p', 'ffi-body-match-note', `Body-chart size indication from ${source} — not a garment comparison, and not a promise of how this ${garment} will fit.`), line, bodyHow(table, mine, m, source));
-    }
-    return wrap;
-  }
-  /* What the indication was worked out from, folded: the chart, the shopper's chest as given,
-     every published range (the matching ones marked) and what kind of answer it is. No garment
-     measurement, difference or ease: there is none to show. */
-  function bodyHow(table, mine, m, source) {
-    const d = el('details', 'ffi-how');
-    d.id = 'ffi-body-how';
-    d.open = Boolean(item.bodyHowOpen);
-    d.addEventListener('toggle', () => { item.bodyHowOpen = d.open; });
-    d.append(el('summary', null, 'How Fynd calculated this'));
-    d.append(el('p', 'ffi-how-line', `Chart: ${source}, body-chest column “${table.heading}”, in ${table.unit === 'in' ? 'inches' : 'centimetres'}.`));
-    d.append(el('p', 'ffi-how-line', `Your body chest: ${Chest.chestWords(mine.chest, table.unit)} (${mine.from === 'saved' ? 'from your fit profile' : 'entered here'}).`));
-    const ul = el('ul', 'ffi-how-ranges');
-    ul.setAttribute('aria-label', 'Published body-chest ranges');
-    table.rows.forEach((r) => {
-      const hit = m.sizes.includes(r.size);
-      const li = el('li', hit ? 'is-match' : null, `${r.size}: ${r.text} ${table.unit}${hit ? ' — includes your chest' : ''}`);
-      li.dataset.size = r.size;
-      ul.append(li);
-    });
-    d.append(ul);
-    d.append(el('p', 'ffi-how-line', m.kind === 'one' ? 'Result: your chest is inside exactly one published range.'
-      : m.kind === 'several' ? 'Result: your chest is inside more than one published range (they overlap or share a boundary), so every one is shown and none is picked.'
-        : m.between ? 'Result: your chest falls in a gap between published ranges, so no size is indicated.'
-          : 'Result: your chest is outside every published range, so no size is indicated. Fynd doesn’t extend the chart.'));
-    d.append(el('p', 'ffi-how-line', 'This reads the retailer’s body chart only. It isn’t a garment comparison: no garment measurement or difference is worked out.'));
-    return d;
-  }
-  /* A point-only chart, read for the shopper, folded: where it is from, what it measures, the whole
-     published table, why there is no chest match, and that it isn't a garment comparison. Nothing is
-     worked out, so it doesn't say "calculated". */
-  function bodyRead(points) {
-    const d = el('details', 'ffi-how ffi-body-read');
-    d.id = 'ffi-body-read';
-    d.open = Boolean(item.bodyReadOpen);
-    d.addEventListener('toggle', () => { item.bodyReadOpen = d.open; });
-    d.append(el('summary', null, 'How Fynd reads this chart'));
-    const brand = item.product && item.product.brandSaid;
-    const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
-    const tables = bodyTables();
-    let host = null;
-    tables.some((t) => {
-      try { host = t.source && t.source.url ? new URL(t.source.url).hostname.replace(/^www\./, '') : null; } catch (err) { host = null; }
-      return Boolean(host);
-    });
-    d.append(el('p', 'ffi-how-line', `Source: ${brand ? `${brand}’s` : 'the retailer’s'} body-size chart${points.title ? ` (“${points.title}”)` : ''}${host ? `, from ${host}` : ''}.`));
-    d.append(el('p', 'ffi-how-line', `These are measurements of the wearer’s body, not of the finished ${garment}.`));
-    tables.forEach((t) => { const scroll = el('div', 'size-chart-scroll'); scroll.append(bodyTable(t)); d.append(scroll); });
-    d.append(el('p', 'ffi-how-line', 'Each size lists a single body-chest value, not a range, so there is no published span for your chest to fall inside. Fynd doesn’t guess which size a chest between two listed values belongs to.'));
-    d.append(el('p', 'ffi-how-line', 'This isn’t a garment comparison: no garment measurement is compared with your saved garment, and no size is recommended. For that, paste the garment’s own size chart.'));
-    return d;
-  }
-  /* a body chart's whole table as published: every size, every column, the chart's own text and unit */
-  function bodyTable(t) {
-    const table = el('table', 'ffi-values ffi-read-table');
-    const unit = t.unit === 'in' ? 'inches' : t.unit === 'cm' ? 'centimetres' : null;
-    table.append(el('caption', null, `${t.title || 'Body measurements'}${unit ? `, in ${unit}` : ''}`));
-    const head = el('tr');
-    head.append(el('th', null, 'Size'), ...t.columns.map((c) => el('th', null, String(c))));
-    head.querySelectorAll('th').forEach((th) => th.setAttribute('scope', 'col'));
-    const thead = el('thead');
-    thead.append(head);
-    const tbody = el('tbody');
-    t.rows.forEach((r) => {
-      if (!r || r.size == null) return;
-      const tr = el('tr');
-      tr.dataset.size = String(r.size);
-      const th = el('th', null, String(r.size));
-      th.setAttribute('scope', 'row');
-      tr.append(th, ...t.columns.map((c, i) => el('td', null, Array.isArray(r.values) && filled(r.values[i]) ? r.values[i].trim() : '—')));
-      tbody.append(tr);
-    });
-    table.append(thead, tbody);
-    return table;
-  }
-  function chestForm(mine) {
-    const f = el('form', 'ffi-body-chest-form');
-    f.noValidate = true;
-    const label = el('label', 'profile-label', 'Your body chest');
-    label.htmlFor = 'ffi-body-chest';
-    const hint = el('p', 'ffr-hint ffi-body-chest-hint', 'Around the fullest part of your chest. Used on this page only — not saved to your fit profile.');
-    hint.id = 'ffi-body-chest-hint';
-    const row = el('div', 'ffi-body-chest-row');
-    const input = el('input', 'profile-input ffi-body-chest-input');
-    input.id = 'ffi-body-chest';
-    input.type = 'text';
-    input.inputMode = 'decimal';
-    input.autocomplete = 'off';
-    input.setAttribute('aria-describedby', 'ffi-body-chest-hint ffi-body-chest-error');
-    if (mine) input.value = String(mine.chest.value);
-    const unitLabel = el('label', 'sr-only', 'Unit');
-    unitLabel.htmlFor = 'ffi-body-chest-unit';
-    const unit = el('select', 'profile-input profile-select');
-    unit.id = 'ffi-body-chest-unit';
-    [['', 'Unit…'], ['in', 'Inches'], ['cm', 'Centimetres']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (mine && mine.chest.unit === v) o.selected = true; unit.append(o); });
-    const wrapUnit = el('span', 'select-wrap');
-    wrapUnit.append(unit);
-    const go = el('button', 'btn btn-secondary ffi-body-chest-go', 'Show my size range');
-    go.type = 'submit';
-    row.append(input, unitLabel, wrapUnit, go);
-    if (mine) {
-      const cancel = el('button', 'link-btn ffi-body-chest-cancel', 'Cancel');
-      cancel.type = 'button';
-      cancel.addEventListener('click', () => { item.chestEditing = false; draw(); const c = $('ffi-body-chest-change'); if (c) c.focus(); });
-      row.append(cancel);
-    }
-    const err = el('p', 'form-error ffi-body-chest-error');
-    err.id = 'ffi-body-chest-error';
-    err.setAttribute('role', 'alert');
-    f.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const got = Chest.validChest(input.value, unit.value);
-      if (got.error) {
-        err.textContent = got.error;
-        err.classList.add('show');
-        const bad = /inches or centimetres/.test(got.error) ? unit : input;
-        bad.setAttribute('aria-invalid', 'true');
-        bad.focus();
-        return;
-      }
-      typedChest = got.chest;
-      item.chestEditing = false;
-      draw();
-      const c = $('ffi-body-chest-change');
-      if (c) c.focus();
-    });
-    f.append(label, hint, row, err);
-    return f;
-  }
-
-  /* The shopper's saved size, picked for them only when their saved garment names a
-     brand, it is this chart's brand, and that exact size has values in the chart.
-     Information only: never a recommendation, never compared. */
-  const sameBrand = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase();
-  function savedSize() {
-    const R = global.FindFitReference;
-    let c = null;
-    try { c = R && typeof R.choice === 'function' ? R.choice() : null; } catch (err) { c = null; }
-    const a = c && c.garment && c.garment.anchor;
-    if (!a || typeof a.size !== 'string' || !sameBrand(a.brand, item.product && item.product.brandSaid)) return null;
-    const s = item.sizes.find((x) => String(x) === a.size);
-    return s !== undefined && bodyValues(String(s)).length ? String(s) : null;
-  }
-  function preselect() {
-    if (state !== 'body-only' || !item || item.bodySizeBy === 'shopper') return;
-    const s = savedSize();
-    item.bodySize = s;
-    item.bodySizeBy = s ? 'saved' : null;
   }
 
   /* the shopper's own garment, named at the top of the item's card (FindFitReference.choice) */
@@ -613,11 +454,6 @@
   }
   function syncReference() {
     if (box.hidden || state === 'loading') return;
-    /* a body-only item the shopper hasn't picked a size on: the saved size may now apply, or no longer */
-    /* a body-only item: the saved size or the saved body chest may now apply, or no longer —
-       redrawn unless the shopper is typing their chest into it */
-    const typing = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest('#ffi-body-lookup');
-    if (state === 'body-only' && item && !typing) { draw(); return; }
     const now = box.querySelector('.ffi-ref');
     const next = referenceLine();
     if (now && next) now.replaceWith(next);
@@ -809,10 +645,8 @@
       /* said once on the card, in plain words: what the chart is, what it can tell the shopper, and the way to a comparison */
       const brand = item.product && item.product.brandSaid;
       const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
-      /* single published values: the one sentence the card needs; the rest is under "How Fynd reads this chart" */
-      if (pointsOnly()) return `${brand || 'This retailer'} publishes individual body measurements, not chest ranges, so Fynd cannot match your chest to a size automatically.`;
       const ranges = Boolean(Chest && Chest.lookupTable(chestTablesOf()));
-      return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.${ranges ? ' Enter your body-chest measurement to see which size range its chart lists.' : ''} For a garment comparison, paste a chart with actual garment measurements.`;
+      return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements. For a garment comparison, paste a chart with actual garment measurements.`;
     }
     if (state === 'incomplete' && item.held) {
       const brand = item.product && item.product.recordBrand;
@@ -867,9 +701,9 @@
       p.append(b);
       return p;
     };
-    /* the same paste box, opened from a button: the card's primary way on */
-    const pasteButton = (words) => {
-      const b = el('button', 'btn btn-primary ffi-paste-chart', words);
+    /* the same paste box, opened from a button: the card's primary way on (secondary under a body chart) */
+    const pasteButton = (words, weight) => {
+      const b = el('button', `btn ${weight || 'btn-primary'} ffi-paste-chart`, words);
       b.type = 'button';
       b.setAttribute('aria-controls', 'ffi-chart-paste');
       b.addEventListener('click', () => openChartPaste(true));
@@ -906,25 +740,15 @@
       card.append(actions);
       return card;
     }
-    /* a body chart Fynd holds: its sizes are above; the chart (when open), then one footer row:
-       the chart's toggle and the shopper's own flat measurements, side by side */
+    /* a body chart Fynd holds: the guide itself, in view, then two secondary ways on under it —
+       the garment's own chart pasted (the way to a comparison) and hand entry */
     if (state === 'body-only') {
-      const lookup = chestLookup();
-      if (lookup) card.append(lookup);
-      /* one footer row, last: the garment's own chart pasted (the way to a comparison) first and primary,
-         then the full body table and hand entry */
+      if (bodyTables().length) card.append(bodySizeChart());
       const actions = el('div', 'ffi-card-actions ffi-body-actions');
-      actions.append(pasteButton('Paste garment size chart'));
-      let region = null;
-      if (item.bodyChart) {
-        const [toggle, chartRegion] = chartViewer(item.bodyChart, 'ffi-body-chart', 'Body measurements', ['View full size table', 'Hide full size table']);
-        region = chartRegion;
-        actions.append(toggle);
-      }
+      actions.append(pasteButton('Paste garment size chart', 'btn-secondary'));
       const byHand = byHandButton('btn btn-secondary', 'Enter measurements manually');
       byHand.hidden = Boolean(manual && manual.open);
       actions.append(byHand);
-      if (region) card.append(region);
       card.append(actions);
       return card;
     }
@@ -954,11 +778,10 @@
     return card;
   }
 
-  /* A body-only item's chart, shown on request: the lookup's own answer drawn by the size
-     chart's renderer (each table named "Body measurements", in its own units, its rows as
-     published). Open or closed stays with the item, so a redraw keeps it. Nothing is fetched. */
-  /* the same viewer shows a stored record's garment chart that isn't reviewed (id ffi-stored-chart):
-     drawn the same way, its "Pending review" mark the renderer's own (assets/size-chart.js) */
+  /* A stored record's garment chart that isn't reviewed (id ffi-stored-chart), shown on request:
+     the lookup's own answer drawn by the size chart's renderer, its "Pending review" mark the
+     renderer's own (assets/size-chart.js). Open or closed stays with the item, so a redraw keeps
+     it. Nothing is fetched. */
   function chartViewer(chart, id, label, words, weight) {
     const open = Boolean(item.chartOpen);
     const toggle = el('button', `btn ${weight || 'btn-secondary'} ${id}-toggle`, open ? words[1] : words[0]);
@@ -1044,8 +867,8 @@
       head.append(edit);
     }
     card.push(referenceLine(), head);
-    if (state === 'body-only' && item.sizes.length && bodyTables().length) { preselect(); card.push(bodyPills(item.sizes), bodySizePanel()); }
-    else if (item.sizes.length) card.push(chips(item.sizes));
+    /* a body chart's sizes are its table's columns, in the card: not listed again */
+    if (item.sizes.length && !(state === 'body-only' && bodyTables().length)) card.push(chips(item.sizes));
     if (found()) {
       const status = el('p', 'ffi-status');
       if (state === 'automatic') {

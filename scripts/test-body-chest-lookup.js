@@ -154,9 +154,10 @@ test('the lookup never reaches the comparison: no network, no engine, no candida
   assert.ok(!/fetch\(|XMLHttpRequest|Account|sizing\.|compare|engine|candidate|source\s*:/i.test(src), 'the module reads a chart, nothing else');
   /* the item card keeps body-only items out of every comparison path: no source, never ready */
   const item = fs.readFileSync(path.join(__dirname, '..', 'assets', 'find-fit-item.js'), 'utf8');
-  const lookup = item.slice(item.indexOf('function chestTablesOf'), item.indexOf('The shopper\'s saved size, picked'));
-  assert.ok(lookup.length > 500, 'the lookup code was found');
-  assert.ok(!/Account|sizing\.|compare\(|changed\(|item\.source|\.source\s*=/.test(lookup), 'no comparison, no item change, no source from the lookup');
+  /* the body-only card's Size Chart and its use of this module: from the body tables to the shopper's garment line */
+  const lookup = item.slice(item.indexOf('const bodyTables'), item.indexOf('the shopper\'s own garment, named at the top'));
+  assert.ok(lookup.length > 500 && lookup.includes('function chestTablesOf'), 'the body-chart code was found');
+  assert.ok(!/Account|sizing\.|compare\(|changed\(|item\.source|\.source\s*=/.test(lookup), 'no comparison, no item change, no source from the body chart');
   assert.ok(/state: 'body-only', why: \[\], bodyChart: c, chartOpen: false \}/.test(item), 'a body-only item still has no source');
 });
 
