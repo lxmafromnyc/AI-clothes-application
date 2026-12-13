@@ -2366,26 +2366,12 @@ strong { font-weight: 600; }
 .ff .ffi-link-label { font-size: 14px; font-weight: 500; letter-spacing: 0; text-align: left; color: var(--color-text-2); }
 .ff .ffi-ext { text-align: left; }
 
-/* "Compare any item": the item step's one way in for any shop — Paste a size chart (primary, opening the
-   paste box right under it) and the extension's install guide (secondary); the search below it, quieter */
-.ff .ffh { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-accent-soft); }
-.ff .ffh-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--color-text); }
-.ff .ffh-lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--color-text-2); }
-.ff .ffh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.ff .ffh-actions .btn { height: auto; min-height: 48px; padding: 10px 14px; white-space: normal; text-align: center; text-decoration: none; }
-.ff .ffh-actions .btn-secondary { font-weight: 500; }
-/* above a phone: one row, whatever the font (Inter, or the fallback when it can't load) — the
-   secondary gives way first, its words wrapping inside it, never the row */
-@media (min-width: 481px) {
-  .ff .ffh-actions { flex-wrap: nowrap; }
-  .ff .ffh-actions .btn-primary { flex: none; }
-  .ff .ffh-actions .btn-secondary { flex: 0 1 auto; min-width: 0; }
-}
+/* Paste a size chart and the extension's install guide: one quiet line, each link whole, wrapping as a unit on a phone */
+.ff .ffi-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .ff .ffq-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-2); }
-/* the paste box opened from it: the unit choice readable beside its button, and on its own row on a phone */
+/* the paste box opened from "Paste a size chart": the unit choice readable beside its button, and on its own row on a phone */
 .ff .ffi-chart-paste .ffi-link-row .select-wrap { flex: 1; min-width: 0; }
 @media (max-width: 480px) {
-  .ff .ffh-actions .btn { flex: 1 1 100%; }
   .ff .ffi-chart-paste .ffi-link-row { flex-wrap: wrap; }
   .ff .ffi-chart-paste .ffi-link-row .select-wrap, .ff .ffi-chart-paste .ffi-link-row .btn { flex: 1 1 100%; }
 }

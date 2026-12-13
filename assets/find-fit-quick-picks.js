@@ -22,7 +22,7 @@
    focuses on, at most six. With nothing to show, or a list that can't be
    read, the shelf and its heading stay hidden: no placeholder card. The
    ways to compare anything else — Paste a size chart and the extension —
-   are the "Compare any item" block above the search (#ffh), never
+   are the quiet line under the search (#ffi-tools), never
    repeated here.
    ========================================================= */
 
