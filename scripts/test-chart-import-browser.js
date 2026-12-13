@@ -461,7 +461,13 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       progress('reference garment setup: start');
       await garment(page);
       progress('reference garment setup: done');
-      assert.strictEqual(await page.$('#ffi-next'), null);
+      /* the garment card is drawn at once, but #ffi-next goes on fynd:reference-change, which
+         find-fit-reference.js dispatches a task later: wait for it to go (failing at the context's
+         8s default if it never does), never asserting on a live handle — a failing assert on one
+         inspects Playwright's whole object graph and took the CI runner's memory (runs #256, #257) */
+      const early = (await page.$('#ffi-next')) !== null;
+      progress(`#ffi-next still present right after garment setup: ${early}`);
+      await page.waitForSelector('#ffi-next', { state: 'detached' });
       await page.waitForTimeout(300);
       assert.deepStrictEqual(page.posted, [], 'nothing compared before the tick');
       const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
