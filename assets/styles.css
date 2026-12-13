@@ -2085,48 +2085,28 @@ strong { font-weight: 600; }
 /* the shopper's own garment, named above the item */
 .ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
 .ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }
-/* a body-only item's sizes: each a button showing the brand's body-size guide for it */
-.ff .ffi-sizes .ffi-size-pill { min-width: 44px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-bg); font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text); cursor: pointer; }
-.ff .ffi-sizes li:has(> .ffi-size-pill) { padding: 0; border: 0; background: none; }
-.ff .ffi-size-pill:hover { border-color: var(--color-text-muted); }
-.ff .ffi-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
-.ff .ffi-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-/* the one size whose published body-chest range holds the shopper's chest: marked, not pressed */
-.ff .ffi-size-pill.is-match { border: 2px solid var(--color-accent); color: var(--color-accent-ink); }
-.ff .ffi-size-pill.is-match[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-primary); color: var(--color-text-on-primary); }
-.ff .ffi-body-size-more { font-size: 14px; color: var(--color-text-2); }
-/* the body-chest lookup, in a body-only card */
-.ff .ffi-body-lookup { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
-.ff .ffi-body-lookup p { margin: 0; }
-.ff .ffi-body-chest-form { display: grid; gap: 6px; }
-.ff .ffi-body-chest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ff .ffi-body-chest-input { width: 7em; flex: 0 0 auto; }
-.ff .ffi-body-chest-row .select-wrap { flex: 0 0 auto; }
-.ff .ffi-body-chest-line { font-size: 14px; color: var(--color-text-2); }
-.ff .ffi-body-chest-line .link-btn, .ff .ffi-body-chest-row .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
-.ff .ffi-body-match { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--color-text); }
-.ff .ffi-body-match-note { font-size: 13px; color: var(--color-text-2); }
-.ff .ffi-body-result { font-size: 18px; font-weight: 600; color: var(--color-text); }
-.ff .ffi-body-result strong { font-size: 22px; }
-.ff .ffi-how { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
-.ff .ffi-how > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
-.ff .ffi-how > * + * { margin-top: 6px; }
-.ff .ffi-how-line, .ff .ffi-how-ranges { font-size: 14px; color: var(--color-text-2); overflow-wrap: anywhere; }
-.ff .ffi-how-ranges { margin-left: 18px; list-style: disc; }
-.ff .ffi-how-ranges .is-match { font-weight: 600; color: var(--color-text); }
-.ff .ffi-body-size { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg); }
-.ff .ffi-body-size p { margin: 0; }
-.ff .ffi-body-size-prompt, .ff .ffi-body-size-note { font-size: 13px; color: var(--color-text-2); }
-/* the chosen size's body values, read at a glance: a small label over one bold line */
-.ff .ffi-body-size-label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-2); }
-.ff .ffi-body-size-readout { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--color-text); overflow-wrap: anywhere; }
-/* a point-only chart's chosen size: two plain lines, the chart's value in bold */
-.ff .ffi-body-point { font-size: 15px; line-height: 1.4; color: var(--color-text-2); overflow-wrap: anywhere; }
-.ff .ffi-body-point-value { font-size: 18px; font-weight: 700; color: var(--color-text); }
-/* the whole published body table, inside "How Fynd reads this chart" */
-.ff .ffi-read-table { background: var(--color-surface); }
-.ff .ffi-read-table th[scope="col"] { font-weight: 600; color: var(--color-text); }
-.ff .ffi-read-table td, .ff .ffi-read-table th[scope="row"] { color: var(--color-text); }
+/* a body-only item's body-size guide, in view: a heading with an in | cm toggle, then each chart family's
+   table — measurements down the first column (kept in view while the sizes scroll across), sizes across */
+.ff .ffi-sct { display: grid; gap: 10px; }
+.ff .ffi-sct p { margin: 0; }
+.ff .ffi-sct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ff .ffi-sct-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
+.ff .ffi-sct-units { display: inline-flex; padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); }
+.ff .ffi-sct-unit { min-width: 44px; min-height: 32px; padding: 4px 12px; border: 0; border-radius: var(--r-pill); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text-2); cursor: pointer; }
+.ff .ffi-sct-unit[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ffi-sct-unit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-sct-family { display: grid; gap: 6px; min-width: 0; }
+.ff .ffi-sct-name { font-size: 13px; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ffi-sct-scroll { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--r-sm); }
+.ff .ffi-sct-scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-sct-table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ff .ffi-sct-table th, .ff .ffi-sct-table td { padding: 10px 12px; border-bottom: 1px solid var(--color-border); text-align: center; white-space: nowrap; color: var(--color-text); background: var(--color-surface); }
+.ff .ffi-sct-table tbody tr:last-child > * { border-bottom: 0; }
+.ff .ffi-sct-table thead th { font-size: 13px; font-weight: 600; color: var(--color-text-2); }
+.ff .ffi-sct-table th[scope="row"], .ff .ffi-sct-table .ffi-sct-corner { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; border-right: 1px solid var(--color-border); }
+.ff .ffi-sct-mark { margin-left: 2px; color: var(--color-text-2); }
+.ff .ffi-sct-unit-note { font-size: 13px; color: var(--color-text-2); }
+.ff .ffi-sct-caption { font-size: 13px; color: var(--color-text-muted); }
 @media (max-width: 480px) {
   .ff .ffi-media { width: 72px; }
   /* a label too long for the card (wider fonts) wraps inside its button instead of widening the card */
@@ -2324,12 +2304,12 @@ strong { font-weight: 600; }
 .ff .ff-how > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ff-how[open] > summary { margin-bottom: 8px; }
 .ff .ff-how > * + * { margin-top: 8px; }
-.ff .ff-how > summary, .ff .ffi-how > summary { list-style: none; }
-.ff .ff-how > summary::-webkit-details-marker, .ff .ffi-how > summary::-webkit-details-marker { display: none; }
-.ff .ff-how > summary::after, .ff .ffi-how > summary::after { content: ' ▾'; content: ' ▾' / ''; display: inline-block; margin-left: 4px; transition: transform .15s; }
-@media (prefers-reduced-motion: reduce) { .ff .ff-how > summary::after, .ff .ffi-how > summary::after { transition: none; } }
-.ff .ff-how[open] > summary::after, .ff .ffi-how[open] > summary::after { transform: rotate(180deg); }
-.ff .ff-how > summary:focus-visible, .ff .ffi-how > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
+.ff .ff-how > summary { list-style: none; }
+.ff .ff-how > summary::-webkit-details-marker { display: none; }
+.ff .ff-how > summary::after { content: ' ▾'; content: ' ▾' / ''; display: inline-block; margin-left: 4px; transition: transform .15s; }
+@media (prefers-reduced-motion: reduce) { .ff .ff-how > summary::after { transition: none; } }
+.ff .ff-how[open] > summary::after { transform: rotate(180deg); }
+.ff .ff-how > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
 /* the default view: one sentence and where the numbers came from */
 .ff .ff-verdict .ff-explain { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--color-text); }
 .ff .ff-verdict .ff-basis { margin-top: 6px; font-size: 13px; color: var(--color-text-2); }
@@ -2426,12 +2406,10 @@ strong { font-weight: 600; }
   color: var(--color-text); text-decoration: none;
 }
 .ff .ffi-head > .ffi-edit:hover { border-color: var(--color-text-2); color: var(--color-text); text-decoration: none; }
-/* a body-only card: the chart (when open), then one footer row — View size chart and hand entry,
+/* a body-only card: the size chart, then one footer row — paste and hand entry, both secondary,
    side by side where there is room and evenly stacked where there isn't */
-.ff .ffi-card .ffi-body-chart:not([hidden]) { padding-top: 4px; }
 .ff .ffi-body-actions { margin-top: 2px; }
 .ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex: 1 1 0; min-width: 0; height: auto; min-height: 44px; padding: 8px 14px; font-size: 14px; white-space: normal; text-align: center; }
-.ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn-primary { flex-basis: 100%; font-size: 15px; }
 .ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn-secondary { font-weight: 500; }
 @media (max-width: 480px) { .ff .ffi-card[data-reason="body-only"] .ffi-card-actions .btn { flex-basis: 100%; } }
 /* the sizes it is sold in, as the answer lists them: labels, not choices */
