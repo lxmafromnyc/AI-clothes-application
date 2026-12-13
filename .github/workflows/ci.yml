@@ -11,7 +11,7 @@
 # node      the suites that need no browser (ffmpeg for test-demo-film)
 # browser-shard
 #           the interface, end-to-end and browser-path suites, in
-#           Playwright's Chromium, split into five shards, each on its
+#           Playwright's Chromium, split into six shards, each on its
 #           own runner (BROWSER_SHARDS in scripts/ci-tests.js says which
 #           suite is where; every browser suite is in exactly one, and
 #           the runner checks that this matrix runs exactly those shards)
@@ -83,6 +83,8 @@ jobs:
             label: catalogue
           - shard: 5
             label: remaining browser suites
+          - shard: 6
+            label: chart import
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -100,7 +102,7 @@ jobs:
         run: node scripts/ci-tests.js known-failing
 
   # The required check, as before: "CI / Offline tests (browser)". It runs
-  # whatever happened to the shards, and passes only if all five passed.
+  # whatever happened to the shards, and passes only if all six passed.
   browser:
     name: Offline tests (browser)
     needs: browser-shard
@@ -120,7 +122,7 @@ jobs:
         run: |
           echo "browser shards: $SHARDS"
           if [ "$SHARDS" != "success" ]; then
-            echo "::error title=Offline tests (browser)::the browser shards ended '$SHARDS', not 'success': see each 'Offline tests (browser shard N of 5 · …)' job"
+            echo "::error title=Offline tests (browser)::the browser shards ended '$SHARDS', not 'success': see each 'Offline tests (browser shard N of 6 · …)' job"
             exit 1
           fi
 

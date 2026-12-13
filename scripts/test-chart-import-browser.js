@@ -80,6 +80,15 @@ const server = http.createServer(async (req, res) => {
   return res.end(fs.readFileSync(file));
 });
 
+/* Diagnostics only (no assertion depends on them): a progress marker, written
+   straight to fd 1 so it is out before the next step starts even if the run is
+   killed mid-step, with this process's own RSS at that moment. */
+function progress(step) {
+  let rss = 'n/a';
+  try { rss = `${Math.round(process.memoryUsage().rss / (1024 * 1024))} MB`; } catch (err) { rss = 'n/a'; }
+  try { fs.writeSync(1, `  [progress ${new Date().toISOString()}] ${step} (suite RSS ${rss})\n`); } catch (err) { /* stdout gone */ }
+}
+
 let passed = 0;
 const failures = [];
 async function test(name, fn) {
@@ -436,28 +445,45 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
         product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', sizes: ['S', 'M', 'L'] },
         tables: [{ rows: [['Size', 'Chest width (flat)', 'Length (from high point of shoulder)', 'Shoulder width (seam to seam)'], ['S', '54', '68', '48'], ['M', '57', '70', '50'], ['L', '60', '72', '52']], caption: 'Garment measurements (cm)', before: '', visible: true }]
       };
-      const page = await openPage(`index.html#fynd-chart=${Payload.encode(Payload.build(raw, 0))}`);
+      progress('payload creation: start');
+      const encoded = Payload.encode(Payload.build(raw, 0));
+      progress(`payload creation: done (${encoded.length} chars)`);
+      progress('browser page opening: start');
+      const page = await openPage(`index.html#fynd-chart=${encoded}`);
+      progress('browser page opening: done');
+      progress('imported-chart rendering: start');
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      progress('imported-chart rendering: done');
       assert.deepStrictEqual(await provenance(page), ['extension', 'Shopper-imported chart — not verified by Fynd']);
       assert.ok(!/Fynd record|checked by Fynd|reviewed/.test(await page.textContent('#ffi-found')));
       /* the same next step as a paste: a garment first (the tick is asked as well) */
       assert.strictEqual(await page.isVisible('#ffi-next'), true);
+      progress('reference garment setup: start');
       await garment(page);
+      progress('reference garment setup: done');
       assert.strictEqual(await page.$('#ffi-next'), null);
       await page.waitForTimeout(300);
       assert.deepStrictEqual(page.posted, [], 'nothing compared before the tick');
       const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
+      progress('confirmation checkbox: start');
       await page.check('#ffi-confirm');
+      progress('confirmation checkbox: done');
+      progress('comparison response: waiting');
       const got = await (await answer).json();
+      progress('comparison response: received');
       assert.ok(page.posted[0].chart.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'page-table')));
       assert.strictEqual(got.comparison.productId, 'your-candidate');
       const targets = got.decision.dimensions.filter((d) => d.target).map((d) => d.target.status);
       assert.ok(targets.every((s) => s === 'shopper-entered'), JSON.stringify(targets));
       assert.deepStrictEqual(page.errors, []);
+      progress('context cleanup: start');
       await page.context().close();
+      progress('context cleanup: done');
     });
   } finally {
+    progress('browser cleanup: start');
     await browser.close();
+    progress('browser cleanup: done');
     server.close();
   }
   console.log(`\n${passed} passed, ${failures.length} failed`);

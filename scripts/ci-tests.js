@@ -31,7 +31,7 @@
      node scripts/ci-tests.js browser         needs Playwright's Chromium:
                                                 npm ci && npx playwright install chromium
                                                 (or CHROME_PATH and PLAYWRIGHT_PATH naming others)
-     node scripts/ci-tests.js browser-shard N one of BROWSER_SHARDS (1-5): part of the browser
+     node scripts/ci-tests.js browser-shard N one of BROWSER_SHARDS (1-6): part of the browser
                                                 group, as CI runs it on its own runner; the
                                                 same needs, checks and verdict as "browser"
      node scripts/ci-tests.js shards          only checks the shards: every browser suite in
@@ -137,11 +137,14 @@ const GROUPS = {
    out of a shard or a shard out of the matrix. Within a shard, suites run in
    the browser group's own order. "browser" still runs them all. */
 const BROWSER_SHARDS = {
-  1: { label: 'core Find Fit', suites: ['test-chart-import-browser', 'test-find-fit-search-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
+  1: { label: 'core Find Fit', suites: ['test-find-fit-search-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
   2: { label: 'interface', suites: ['test-ui'] },
   3: { label: 'end-to-end', suites: ['test-e2e'] },
   4: { label: 'catalogue', suites: ['test-catalog-images', 'test-catalog-prices', 'test-catalog-rakuten'] },
-  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] }
+  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] },
+  /* on its own fresh runner: CI run #256 lost its runner (exit 143, MemAvailable 13.7 GB -> 259 MB)
+     in this suite's last test, after shard 1's other suites had passed on the same machine */
+  6: { label: 'chart import', suites: ['test-chart-import-browser'] }
 };
 const WORKFLOW = path.join(REPO, '.github', 'workflows', 'ci.yml');
 
@@ -214,7 +217,10 @@ function browserPaths() {
 /* Diagnostics on GitHub Actions: a suite's output is written to the log as it
    arrives (still kept whole for the verdict), so a run stopped mid-suite shows
    how far it got; and on a Linux runner, every 15 seconds, a line with the
-   machine's free memory and swap (/proc/meminfo) and this runner's own RSS.
+   machine's free memory and swap (/proc/meminfo), this runner's own RSS, the
+   cgroup's memory.current, memory.max and memory.events where they exist, and
+   the largest Chromium processes by RSS (summed RSS counts shared pages once
+   per process, so it overstates what they hold together).
    Neither changes what passes. */
 const HEARTBEAT_MS = 15 * 1000;
 const STREAM = ACTIONS;
@@ -230,7 +236,47 @@ function memoryLine() {
   };
   let rss = 'n/a';
   try { rss = `${Math.round(process.memoryUsage().rss / (1024 * 1024))} MB`; } catch (err) { rss = 'n/a'; }
-  return `MemAvailable ${field('MemAvailable')}, SwapFree ${field('SwapFree')}, runner RSS ${rss}`;
+  return `MemAvailable ${field('MemAvailable')}, SwapFree ${field('SwapFree')}, runner RSS ${rss}; ${cgroupLine()}; ${chromiumLine()}`;
+}
+
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch (err) { return null; } };
+const mb = (bytes) => `${Math.round(Number(bytes) / (1024 * 1024))} MB`;
+
+/* cgroup v2 memory: this process's own cgroup (from /proc/self/cgroup) when it has the
+   files, else /sys/fs/cgroup itself; "n/a" for any file that isn't there */
+function cgroupLine() {
+  const own = (readText('/proc/self/cgroup') || '').split('\n').map((l) => l.match(/^0::(\/.*)$/)).find(Boolean);
+  const dirs = [own && own[1] !== '/' ? path.join('/sys/fs/cgroup', own[1]) : null, '/sys/fs/cgroup'].filter(Boolean);
+  const dir = dirs.find((d) => readText(path.join(d, 'memory.current')) !== null) || '/sys/fs/cgroup';
+  const current = readText(path.join(dir, 'memory.current'));
+  const max = readText(path.join(dir, 'memory.max'));
+  const events = readText(path.join(dir, 'memory.events'));
+  return `cgroup ${dir}: memory.current ${current === null ? 'n/a' : mb(current)}, ` +
+    `memory.max ${max === null ? 'n/a' : (max === 'max' ? 'max' : mb(max))}, ` +
+    `memory.events ${events === null ? 'n/a' : events.replace(/\s*\n\s*/g, ', ')}`;
+}
+
+/* the Chromium processes on the machine (chrome, chromium, headless_shell and their
+   helpers), biggest RSS first: their count, total RSS, and the five largest with their type */
+function chromiumLine() {
+  let pids = [];
+  try { pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch (err) { return 'Chromium processes n/a'; }
+  const found = [];
+  for (const pid of pids) {
+    const comm = readText(`/proc/${pid}/comm`);
+    if (!comm || !/chrom|headless_shell/i.test(comm)) continue;
+    const status = readText(`/proc/${pid}/status`) || '';
+    const m = status.match(/^VmRSS:\s+(\d+)\s*kB/m);
+    if (!m) continue;
+    const cmd = (readText(`/proc/${pid}/cmdline`) || '').split('\0');
+    const type = (cmd.find((a) => a.startsWith('--type=')) || '--type=browser').slice(7);
+    found.push({ pid, comm, type, kb: Number(m[1]) });
+  }
+  if (!found.length) return 'Chromium processes: none';
+  found.sort((a, b) => b.kb - a.kb);
+  const total = found.reduce((sum, p) => sum + p.kb, 0);
+  const top = found.slice(0, 5).map((p) => `${p.pid} ${p.comm}/${p.type} ${Math.round(p.kb / 1024)} MB`).join(', ');
+  return `Chromium processes: ${found.length}, total RSS ${Math.round(total / 1024)} MB; largest: ${top}`;
 }
 
 function run(name, offlineLog) {
