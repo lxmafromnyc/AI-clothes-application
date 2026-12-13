@@ -2290,7 +2290,6 @@ strong { font-weight: 600; }
 .ff #ff-form[data-link-action="secondary"] .ffi-link-row .btn { background: var(--color-surface); border-color: var(--color-border-strong); color: var(--color-text); }
 .ff #ff-form[data-link-action="loading"] .ffi-link-row .btn { cursor: progress; opacity: .75; }
 .ff #ffi-link-hint, .ff .ffi-ext { text-align: center; font-size: 13.5px; color: var(--color-text-muted); }
-.ff .ffi-ext .guide-link { font-weight: 500; }
 .ff .ffi-found { border-radius: 16px; padding: 16px 18px; }
 .ff .ff-manual { padding-top: 0; border-top: 0; }
 .ff .ff-manual > .ff-manual-summary { justify-self: center; font-size: 14px; font-weight: 500; color: var(--color-text-2); list-style: none; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-border-strong); }
@@ -2366,6 +2365,32 @@ strong { font-weight: 600; }
 .ff .ffi-link[hidden], .ff .ff-manual[hidden], .ff .ffr-pick[hidden], .ff .ffr-manual-area[hidden], .ff .ffr-manual-link[hidden] { display: none; }
 .ff .ffi-link-label { font-size: 14px; font-weight: 500; letter-spacing: 0; text-align: left; color: var(--color-text-2); }
 .ff .ffi-ext { text-align: left; }
+
+/* "Compare any item": the item step's one way in for any shop — Paste a size chart (primary, opening the
+   paste box right under it) and the extension's install guide (secondary); the search below it, quieter */
+.ff .ffh { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-accent-soft); }
+.ff .ffh-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--color-text); }
+.ff .ffh-lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--color-text-2); }
+.ff .ffh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.ff .ffh-actions .btn { height: auto; min-height: 48px; padding: 10px 14px; white-space: normal; text-align: center; text-decoration: none; }
+.ff .ffh-actions .btn-secondary { font-weight: 500; }
+/* above a phone: one row, whatever the font (Inter, or the fallback when it can't load) — the
+   secondary gives way first, its words wrapping inside it, never the row */
+@media (min-width: 481px) {
+  .ff .ffh-actions { flex-wrap: nowrap; }
+  .ff .ffh-actions .btn-primary { flex: none; }
+  .ff .ffh-actions .btn-secondary { flex: 0 1 auto; min-width: 0; }
+}
+.ff .ffq-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-2); }
+/* the paste box opened from it: the unit choice readable beside its button, and on its own row on a phone */
+.ff .ffi-chart-paste .ffi-link-row .select-wrap { flex: 1; min-width: 0; }
+@media (max-width: 480px) {
+  .ff .ffh-actions .btn { flex: 1 1 100%; }
+  .ff .ffi-chart-paste .ffi-link-row { flex-wrap: wrap; }
+  .ff .ffi-chart-paste .ffi-link-row .select-wrap, .ff .ffi-chart-paste .ffi-link-row .btn { flex: 1 1 100%; }
+}
+.ff .ffi-next { margin: 0; font-size: 14px; color: var(--color-text); }
+.ff .ffi-next .link-btn { min-height: 44px; padding: 12px 2px; font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* the item found: a compact confirmation */
 .ff .ffi-head { align-items: center; }
@@ -2529,7 +2554,6 @@ strong { font-weight: 600; }
 .ff .ffk[hidden] { display: none; }
 .ff .ffk-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
 .ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.ff .ffk-sub { margin: -4px 0 8px; font-size: 13px; color: var(--color-text-2); }
 .ff .ffk-pick {
   display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 4px;
   width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; cursor: pointer;
@@ -2546,8 +2570,6 @@ strong { font-weight: 600; }
 .ff .ffk-badge { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border-radius: 8px; line-height: 1.35; font-size: 11.5px; background: var(--color-surface-2); color: var(--color-text-2); }
 .ff .ffk-badge--ready { background: var(--color-accent-soft); color: var(--color-accent-ink); }
 .ff .ffk-action { grid-column: 2; font-size: 13px; font-weight: 600; color: var(--color-accent-ink); }
-/* an informational card's action is to look, never to compare: plain ink, not the accent */
-.ff .ffk--info .ffk-action { color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Find Fit: the two-measurement preview (assets/find-fit-preview.js) ---------- */
 .ff .ffp { margin-top: 16px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-surface); }

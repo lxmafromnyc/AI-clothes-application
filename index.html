@@ -76,8 +76,10 @@
                         to give the item: one size's measurements copied by
                         hand from the product's chart (assets/find-fit-manual.js,
                         read by assets/fit-candidate.js — the same reader the
-                        server uses). The extension is the other way in: it
-                        reads the product page in the shopper's own browser.
+                        server uses). The first way in is "Compare any
+                        item" (#ffh): its size chart pasted, read as the
+                        shopper's own numbers. The extension is the other:
+                        it reads the product page in the shopper's own browser.
          Your garment   the garments saved on the fit profile (read with
                         the shopper's own session), or one found here by one
                         search and a size from the sizes Fynd's data lists
@@ -122,36 +124,19 @@
              then found where Fynd can, and only what's uncertain shown to
              check (assets/find-fit-item.js) -->
         <div class="ffi-link" id="ffi-link-box">
-          <div class="ff-smart ffq" id="ffq">
-            <label class="sr-only" for="ffq-input">Search for the item</label>
-            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="Type an item casually, e.g. uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list">
-            <div class="ff-suggest" id="ffq-box" hidden>
-              <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
-              <p class="ff-suggest-status" id="ffq-status" role="status"></p>
+          <!-- The universal way in: any item, from its own garment size chart.
+               Paste a size chart opens the one existing paste box below it
+               (assets/find-fit-item.js openChartPaste: the same reader, the
+               chart compared as the shopper's own numbers, never as Fynd's);
+               the extension link is its real install guide — nothing here
+               launches or pretends to launch the extension -->
+          <div class="ffh" id="ffh" role="group" aria-labelledby="ffh-title">
+            <h3 class="ffh-title" id="ffh-title">Compare any item</h3>
+            <p class="ffh-lead" id="ffh-lead">Paste a retailer&rsquo;s garment size chart or use the Fynd extension. Compare it with a garment you already own.</p>
+            <div class="ffh-actions">
+              <button class="btn btn-primary ffh-paste" type="button" id="ffi-chart-toggle" aria-expanded="false" aria-controls="ffi-chart-paste">Paste a size chart</button>
+              <a class="btn btn-secondary ffh-ext" id="ffh-ext" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally" target="_blank" rel="noopener noreferrer">Use the Fynd Chrome extension<span class="sr-only"> (install guide, opens in a new tab)</span></a>
             </div>
-          </div>
-          <!-- Two shelves of products Fynd holds a record for, picked in one tap
-               (assets/find-fit-quick-picks.js), each through the same lookup
-               as the search. Quick Picks: only what the server says is Ready
-               to compare. Browse Size Guides: stored charts pending review and
-               body-size guides, to look at only, never compared. A shelf with
-               nothing on it stays hidden -->
-          <div class="ffk" id="ffk" hidden>
-            <h3 class="ffk-title" id="ffk-title">Quick picks</h3>
-            <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
-          </div>
-          <div class="ffk ffk--info" id="ffg" hidden>
-            <h3 class="ffk-title" id="ffg-title">Browse size guides</h3>
-            <p class="ffk-sub" id="ffg-sub">For reference only: Fynd doesn&rsquo;t compare these.</p>
-            <ul class="ffk-list" id="ffg-list" aria-labelledby="ffg-title" aria-describedby="ffg-sub"></ul>
-          </div>
-          <div class="ffi-paste" id="ffi-paste" hidden>
-            <label class="ffi-link-label" for="ffi-link">Paste a product link</label>
-            <div class="ffi-link-row">
-              <input class="profile-input" type="url" id="ffi-link" name="product-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://shop.example.com/product" aria-describedby="ffi-link-error">
-              <button class="btn btn-secondary" type="button" id="ffi-link-go">Check link</button>
-            </div>
-            <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
           </div>
           <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js):
                a chart copied from any shop's page, compared as the shopper's own
@@ -167,7 +152,31 @@
             </div>
             <p class="form-error ffr-error" id="ffi-chart-error" role="alert"></p>
           </div>
-          <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button> <span aria-hidden="true">·</span> <button class="link-btn" type="button" id="ffi-chart-toggle" aria-expanded="false" aria-controls="ffi-chart-paste">Paste a size chart</button> <span aria-hidden="true">·</span> <a class="guide-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally">Use the Fynd Chrome extension</a></p>
+          <div class="ff-smart ffq" id="ffq">
+            <label class="ffq-label" for="ffq-input">Or search for the item</label>
+            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="Type an item casually, e.g. uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list">
+            <div class="ff-suggest" id="ffq-box" hidden>
+              <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
+              <p class="ff-suggest-status" id="ffq-status" role="status"></p>
+            </div>
+          </div>
+          <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button></p>
+          <div class="ffi-paste" id="ffi-paste" hidden>
+            <label class="ffi-link-label" for="ffi-link">Paste a product link</label>
+            <div class="ffi-link-row">
+              <input class="profile-input" type="url" id="ffi-link" name="product-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://shop.example.com/product" aria-describedby="ffi-link-error">
+              <button class="btn btn-secondary" type="button" id="ffi-link-go">Check link</button>
+            </div>
+            <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
+          </div>
+          <!-- Fynd Verified Picks (assets/find-fit-quick-picks.js): only records
+               the server says are ready to compare (browse 'ready', comparable,
+               garment 'verified'), each through the same lookup as the search.
+               With none, the shelf and its heading stay hidden -->
+          <div class="ffk" id="ffk" hidden>
+            <h3 class="ffk-title" id="ffk-title">Fynd Verified Picks</h3>
+            <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
+          </div>
         </div>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
 

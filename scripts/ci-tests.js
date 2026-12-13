@@ -31,6 +31,14 @@
      node scripts/ci-tests.js browser         needs Playwright's Chromium:
                                                 npm ci && npx playwright install chromium
                                                 (or CHROME_PATH and PLAYWRIGHT_PATH naming others)
+     node scripts/ci-tests.js browser-shard N one of BROWSER_SHARDS (1-6): part of the browser
+                                                group, as CI runs it on its own runner; the
+                                                same needs, checks and verdict as "browser"
+     node scripts/ci-tests.js shards          only checks the shards: every browser suite in
+                                                exactly one, and .github/workflows/ci.yml
+                                                running exactly these shards; no suite runs
+                                                (that check runs first on every invocation, so
+                                                each needs the workflow file in the checkout)
      node scripts/ci-tests.js real-chrome     a visible Chromium on a virtual display, clicked
                                                 with real X11 input: the browser group's needs,
                                                 plus Xvfb, ImageMagick and python3 with
@@ -121,6 +129,25 @@ const GROUPS = {
   ]
 };
 
+/* The browser group, split for CI: each shard runs on its own runner (the
+   "browser-shard" matrix in .github/workflows/ci.yml), so no runner carries
+   every browser suite one after another. Every browser suite is in
+   exactly one shard, and the workflow runs exactly these shards: checked on
+   every run (shardProblems), so a suite can't drop out of CI by being left
+   out of a shard or a shard out of the matrix. Within a shard, suites run in
+   the browser group's own order. "browser" still runs them all. */
+const BROWSER_SHARDS = {
+  1: { label: 'core Find Fit', suites: ['test-find-fit-search-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
+  2: { label: 'interface', suites: ['test-ui'] },
+  3: { label: 'end-to-end', suites: ['test-e2e'] },
+  4: { label: 'catalogue', suites: ['test-catalog-images', 'test-catalog-prices', 'test-catalog-rakuten'] },
+  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] },
+  /* on its own fresh runner: CI run #256 lost its runner (exit 143, MemAvailable 13.7 GB -> 259 MB)
+     in this suite's last test, after shard 1's other suites had passed on the same machine */
+  6: { label: 'chart import', suites: ['test-chart-import-browser'] }
+};
+const WORKFLOW = path.join(REPO, '.github', 'workflows', 'ci.yml');
+
 /* Every other scripts/test-*.js, and why CI does not hold a pull request
    to it. */
 const NOT_RUN = {};
@@ -142,6 +169,38 @@ function unlisted() {
     .filter((name) => !named.has(name));
 }
 
+/* What is wrong with the split, in words; [] when every browser suite is in
+   exactly one shard and ci.yml's matrix runs exactly the shards above */
+function shardProblems() {
+  const problems = [];
+  const browser = GROUPS.browser.map(([name]) => name);
+  const where = new Map();
+  for (const [shard, { suites }] of Object.entries(BROWSER_SHARDS)) {
+    if (!suites.length) problems.push(`shard ${shard} has no suite`);
+    for (const name of suites) {
+      if (!browser.includes(name)) problems.push(`${name} (shard ${shard}) is not in the browser group`);
+      if (where.has(name)) problems.push(`${name} is in shard ${where.get(name)} and in shard ${shard}`);
+      else where.set(name, shard);
+    }
+  }
+  for (const name of browser) if (!where.has(name)) problems.push(`${name} is in no browser shard`);
+  /* the workflow side, read as text (no YAML parser here): its matrix lists "- shard: N" once per
+     shard, nothing excludes one, and a run: line (not a comment) runs "browser-shard ${{ matrix.shard }}" */
+  let workflow = null;
+  try { workflow = fs.readFileSync(WORKFLOW, 'utf8'); } catch (err) { problems.push(`can't read ${path.relative(REPO, WORKFLOW)}`); }
+  if (workflow !== null) {
+    const listed = [...workflow.matchAll(/^\s*-\s*shard:\s*(\d+)\s*$/gm)].map((m) => m[1]);
+    const wanted = Object.keys(BROWSER_SHARDS);
+    const dup = listed.filter((x, i) => listed.indexOf(x) !== i);
+    if (dup.length) problems.push(`ci.yml lists shard ${[...new Set(dup)].join(', ')} more than once`);
+    for (const shard of wanted) if (!listed.includes(shard)) problems.push(`ci.yml's matrix doesn't run browser shard ${shard}`);
+    for (const shard of listed) if (!wanted.includes(shard)) problems.push(`ci.yml's matrix runs shard ${shard}, which scripts/ci-tests.js doesn't define`);
+    if (/^\s*exclude:/m.test(workflow)) problems.push('ci.yml has a matrix "exclude:", which could leave a browser shard unrun');
+    if (!/^\s*run:\s*node scripts\/ci-tests\.js browser-shard \$\{\{ matrix\.shard \}\}\s*$/m.test(workflow)) problems.push('ci.yml has no step running "node scripts/ci-tests.js browser-shard ${{ matrix.shard }}"');
+  }
+  return problems;
+}
+
 /* Where the browser suites find Playwright and its Chromium when the
    shell does not say: the copy npm ci installed, and the browser
    npx playwright install put beside it. */
@@ -155,6 +214,71 @@ function browserPaths() {
   return found;
 }
 
+/* Diagnostics on GitHub Actions: a suite's output is written to the log as it
+   arrives (still kept whole for the verdict), so a run stopped mid-suite shows
+   how far it got; and on a Linux runner, every 15 seconds, a line with the
+   machine's free memory and swap (/proc/meminfo), this runner's own RSS, the
+   cgroup's memory.current, memory.max and memory.events where they exist, and
+   the largest Chromium processes by RSS (summed RSS counts shared pages once
+   per process, so it overstates what they hold together).
+   Neither changes what passes. */
+const HEARTBEAT_MS = 15 * 1000;
+const STREAM = ACTIONS;
+const HEARTBEAT = ACTIONS && process.platform === 'linux';
+
+/* "MemAvailable 1234 MB, SwapFree 0 MB" — or "n/a" for anything /proc can't say */
+function memoryLine() {
+  let info = '';
+  try { info = fs.readFileSync('/proc/meminfo', 'utf8'); } catch (err) { info = ''; }
+  const field = (key) => {
+    const m = info.match(new RegExp(`^${key}:\\s+(\\d+)\\s*kB`, 'm'));
+    return m ? `${Math.round(Number(m[1]) / 1024)} MB` : 'n/a';
+  };
+  let rss = 'n/a';
+  try { rss = `${Math.round(process.memoryUsage().rss / (1024 * 1024))} MB`; } catch (err) { rss = 'n/a'; }
+  return `MemAvailable ${field('MemAvailable')}, SwapFree ${field('SwapFree')}, runner RSS ${rss}; ${cgroupLine()}; ${chromiumLine()}`;
+}
+
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch (err) { return null; } };
+const mb = (bytes) => `${Math.round(Number(bytes) / (1024 * 1024))} MB`;
+
+/* cgroup v2 memory: this process's own cgroup (from /proc/self/cgroup) when it has the
+   files, else /sys/fs/cgroup itself; "n/a" for any file that isn't there */
+function cgroupLine() {
+  const own = (readText('/proc/self/cgroup') || '').split('\n').map((l) => l.match(/^0::(\/.*)$/)).find(Boolean);
+  const dirs = [own && own[1] !== '/' ? path.join('/sys/fs/cgroup', own[1]) : null, '/sys/fs/cgroup'].filter(Boolean);
+  const dir = dirs.find((d) => readText(path.join(d, 'memory.current')) !== null) || '/sys/fs/cgroup';
+  const current = readText(path.join(dir, 'memory.current'));
+  const max = readText(path.join(dir, 'memory.max'));
+  const events = readText(path.join(dir, 'memory.events'));
+  return `cgroup ${dir}: memory.current ${current === null ? 'n/a' : mb(current)}, ` +
+    `memory.max ${max === null ? 'n/a' : (max === 'max' ? 'max' : mb(max))}, ` +
+    `memory.events ${events === null ? 'n/a' : events.replace(/\s*\n\s*/g, ', ')}`;
+}
+
+/* the Chromium processes on the machine (chrome, chromium, headless_shell and their
+   helpers), biggest RSS first: their count, total RSS, and the five largest with their type */
+function chromiumLine() {
+  let pids = [];
+  try { pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch (err) { return 'Chromium processes n/a'; }
+  const found = [];
+  for (const pid of pids) {
+    const comm = readText(`/proc/${pid}/comm`);
+    if (!comm || !/chrom|headless_shell/i.test(comm)) continue;
+    const status = readText(`/proc/${pid}/status`) || '';
+    const m = status.match(/^VmRSS:\s+(\d+)\s*kB/m);
+    if (!m) continue;
+    const cmd = (readText(`/proc/${pid}/cmdline`) || '').split('\0');
+    const type = (cmd.find((a) => a.startsWith('--type=')) || '--type=browser').slice(7);
+    found.push({ pid, comm, type, kb: Number(m[1]) });
+  }
+  if (!found.length) return 'Chromium processes: none';
+  found.sort((a, b) => b.kb - a.kb);
+  const total = found.reduce((sum, p) => sum + p.kb, 0);
+  const top = found.slice(0, 5).map((p) => `${p.pid} ${p.comm}/${p.type} ${Math.round(p.kb / 1024)} MB`).join(', ');
+  return `Chromium processes: ${found.length}, total RSS ${Math.round(total / 1024)} MB; largest: ${top}`;
+}
+
 function run(name, offlineLog) {
   const env = browserPaths();
   for (const key of ENV_PASSED) if (process.env[key] !== undefined) env[key] = process.env[key];
@@ -165,11 +289,19 @@ function run(name, offlineLog) {
     const started = Date.now();
     const child = spawn(process.execPath, [path.join(__dirname, `${name}.js`)], { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
-    child.stdout.on('data', (d) => { output += d; });
-    child.stderr.on('data', (d) => { output += d; });
-    const timer = setTimeout(() => { output += `\n[ci-tests] killed after ${SUITE_TIMEOUT_MS / 1000}s\n`; child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
+    const take = (d) => {
+      output += d;
+      if (STREAM) process.stdout.write(d);
+    };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    const beat = HEARTBEAT
+      ? setInterval(() => { console.log(`[ci-tests] heartbeat ${name} ${new Date().toISOString()}: ${memoryLine()}`); }, HEARTBEAT_MS)
+      : null;
+    const timer = setTimeout(() => { take(`\n[ci-tests] killed after ${SUITE_TIMEOUT_MS / 1000}s\n`); child.kill('SIGKILL'); }, SUITE_TIMEOUT_MS);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
+      if (beat) clearInterval(beat);
       resolve({ name, code, signal, output, seconds: (Date.now() - started) / 1000 });
     });
   });
@@ -196,18 +328,22 @@ async function runAll(names, label) {
   const results = [];
   for (const name of names) {
     const offlineLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fynd-ci-')), 'refused.log');
+    /* said before the suite runs, so if the run is stopped while a suite is running, the log
+       shows which one, and since when (off Actions, its own output is held until it exits) */
+    console.log(`[ci-tests] starting ${name} at ${new Date().toISOString()}`);
+    /* on Actions the suite's output streams into this group as it runs (run() above), once */
+    if (STREAM) console.log(`::group::${name}`);
     const result = await run(name, offlineLog);
+    if (STREAM) {
+      if (!result.output.endsWith('\n')) process.stdout.write('\n');
+      console.log('::endgroup::');
+    }
     const { counts, problems } = verdict(result, offlineLog);
     const ok = problems.length === 0;
     results.push({ name, ok, counts, problems, seconds: result.seconds });
 
-    if (ACTIONS) {
-      console.log(`::group::${ok ? 'pass' : 'FAIL'}  ${name}  (${counts}, ${result.seconds.toFixed(1)}s)`);
-      process.stdout.write(result.output);
-      console.log('::endgroup::');
-    } else if (!ok) {
-      process.stdout.write(result.output);
-    }
+    /* streamed output was already written as it came: never repeated */
+    if (!STREAM && !ok) process.stdout.write(result.output);
     console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${counts.padEnd(32)} ${result.seconds.toFixed(1)}s`);
     for (const problem of problems) console.log(`      ${problem}`);
     if (!ok && ACTIONS) console.log(`::error title=${label}: ${name}::${problems.join('; ').replace(/\n\s*/g, ' ')}`);
@@ -237,9 +373,11 @@ function reportNotRun() {
 
 async function main() {
   const which = process.argv[2] || 'required';
-  const choices = ['required', 'node', 'browser', 'real-chrome', 'sftp', 'known-failing'];
-  if (!choices.includes(which)) {
-    console.error(`usage: node scripts/ci-tests.js [${choices.join('|')}]`);
+  const choices = ['required', 'node', 'browser', 'browser-shard', 'shards', 'real-chrome', 'sftp', 'known-failing'];
+  const shard = which === 'browser-shard' ? process.argv[3] : null;
+  if (!choices.includes(which) || (which === 'browser-shard' && !Object.prototype.hasOwnProperty.call(BROWSER_SHARDS, shard))) {
+    console.error(`usage: node scripts/ci-tests.js [${choices.join('|')}]` +
+      `\n       node scripts/ci-tests.js browser-shard <${Object.keys(BROWSER_SHARDS).join('|')}>`);
     process.exit(2);
   }
 
@@ -248,6 +386,32 @@ async function main() {
     console.error(`Not named in scripts/ci-tests.js: ${missing.join(', ')}.\n` +
       'Add each to a group, or to NOT_RUN with the reason CI should not run it.');
     process.exit(1);
+  }
+
+  /* the split is checked on every run, whichever group: a suite left out of every shard, or in two, or a
+     shard the workflow doesn't run, fails here before anything starts */
+  const split = shardProblems();
+  if (split.length) {
+    console.error(`The browser shards don't cover the browser group exactly once:\n  ${split.join('\n  ')}\n` +
+      'Fix BROWSER_SHARDS in scripts/ci-tests.js or the browser-shard matrix in .github/workflows/ci.yml.');
+    if (ACTIONS) for (const problem of split) console.log(`::error title=Browser shards::${problem}`);
+    process.exit(1);
+  }
+  if (which === 'shards') {
+    for (const [n, { label, suites }] of Object.entries(BROWSER_SHARDS)) console.log(`shard ${n} (${label}): ${suites.join(', ')}`);
+    console.log(`\nEvery one of the ${GROUPS.browser.length} browser suites is in exactly one of ${Object.keys(BROWSER_SHARDS).length} shards, and ci.yml runs each shard.`);
+    process.exit(0);
+  }
+
+  if (which === 'browser-shard') {
+    const { label, suites } = BROWSER_SHARDS[shard];
+    /* the browser group's own order, the shard's suites only */
+    const names = GROUPS.browser.map(([name]) => name).filter((name) => suites.includes(name));
+    const title = `Required (browser shard ${shard}: ${label})`;
+    console.log(`\nbrowser suites, shard ${shard} of ${Object.keys(BROWSER_SHARDS).length} (${label}): ${names.join(', ')}\n`);
+    const failed = summarise(title, await runAll(names, title));
+    reportNotRun();
+    process.exit(failed ? 1 : 0);
   }
 
   if (which === 'known-failing') {
