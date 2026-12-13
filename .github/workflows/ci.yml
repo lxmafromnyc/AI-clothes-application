@@ -1,7 +1,7 @@
 # Fynd — the offline test suites, on every pull request into main and
 # every push to main.
 #
-# Both jobs run scripts/ci-tests.js, which names every suite it runs.
+# Every job runs scripts/ci-tests.js, which names every suite it runs.
 # Each suite is offline: it stubs its own network, scripts/ci-offline.js
 # refuses any connection off the runner, and each suite starts with a
 # clean environment. This file references no secret, so no step can
@@ -9,8 +9,15 @@
 # credit. The live checks are live-validation.yml's, run by hand.
 #
 # node      the suites that need no browser (ffmpeg for test-demo-film)
-# browser   the interface, end-to-end and browser-path suites, in
-#           Playwright's Chromium
+# browser-shard
+#           the interface, end-to-end and browser-path suites, in
+#           Playwright's Chromium, split into five shards, each on its
+#           own runner (BROWSER_SHARDS in scripts/ci-tests.js says which
+#           suite is where; every browser suite is in exactly one, and
+#           the runner checks that this matrix runs exactly those shards)
+# browser   the required check "Offline tests (browser)": passes only
+#           when every browser shard passed — never when one failed, was
+#           cancelled or was skipped
 # sftp      scripts/rakuten-sftp.sh against a real local OpenSSH server,
 #           as root: it creates a new, uniquely named temporary account
 #           and server on 127.0.0.1 and removes both however it ends. No
@@ -19,10 +26,9 @@
 # A suite fails its job when it exits non-zero, prints no count, fails
 # or skips a test, or tries to reach the network.
 #
-# test-catalog-prices is not a required check: it already fails one
-# test on main (NOT_RUN in scripts/ci-tests.js says which, and why).
-# The browser job still runs it, last, in a step that cannot fail the
-# job, and reports the result as a warning.
+# A suite in NOT_RUN marked knownFailing is not a required check. The
+# catalogue shard runs those (none today), once, last, in a step that
+# cannot fail the job, and reports the result as a warning.
 
 name: CI
 
@@ -58,10 +64,25 @@ jobs:
       - name: Run the Node suites
         run: node scripts/ci-tests.js node
 
-  browser:
-    name: Offline tests (browser)
+  browser-shard:
+    name: Offline tests (browser shard ${{ matrix.shard }} of ${{ strategy.job-total }} · ${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # one runner each; the suites in each are BROWSER_SHARDS in scripts/ci-tests.js
+        include:
+          - shard: 1
+            label: core Find Fit
+          - shard: 2
+            label: interface
+          - shard: 3
+            label: end-to-end
+          - shard: 4
+            label: catalogue
+          - shard: 5
+            label: remaining browser suites
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,12 +92,37 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Install Playwright's Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run the browser suites
-        run: node scripts/ci-tests.js browser
-      - name: Known failing, not a required check — test-catalog-prices
-        if: ${{ !cancelled() }}
+      - name: Run this shard's browser suites
+        run: node scripts/ci-tests.js browser-shard ${{ matrix.shard }}
+      - name: Known failing, not a required check (once, in the catalogue shard)
+        if: ${{ !cancelled() && matrix.shard == 4 }}
         continue-on-error: true
         run: node scripts/ci-tests.js known-failing
+
+  # The required check, as before: "CI / Offline tests (browser)". It runs
+  # whatever happened to the shards, and passes only if all five passed.
+  browser:
+    name: Offline tests (browser)
+    needs: browser-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The shards cover every browser suite exactly once
+        run: node scripts/ci-tests.js shards
+      - name: Every browser shard passed
+        env:
+          SHARDS: ${{ needs.browser-shard.result }}
+        run: |
+          echo "browser shards: $SHARDS"
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error title=Offline tests (browser)::the browser shards ended '$SHARDS', not 'success': see each 'Offline tests (browser shard N of 5 · …)' job"
+            exit 1
+          fi
 
   sftp:
     name: SFTP integration (Rakuten feed path, as root)

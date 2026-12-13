@@ -31,6 +31,14 @@
      node scripts/ci-tests.js browser         needs Playwright's Chromium:
                                                 npm ci && npx playwright install chromium
                                                 (or CHROME_PATH and PLAYWRIGHT_PATH naming others)
+     node scripts/ci-tests.js browser-shard N one of BROWSER_SHARDS (1-5): part of the browser
+                                                group, as CI runs it on its own runner; the
+                                                same needs, checks and verdict as "browser"
+     node scripts/ci-tests.js shards          only checks the shards: every browser suite in
+                                                exactly one, and .github/workflows/ci.yml
+                                                running exactly these shards; no suite runs
+                                                (that check runs first on every invocation, so
+                                                each needs the workflow file in the checkout)
      node scripts/ci-tests.js real-chrome     a visible Chromium on a virtual display, clicked
                                                 with real X11 input: the browser group's needs,
                                                 plus Xvfb, ImageMagick and python3 with
@@ -121,6 +129,22 @@ const GROUPS = {
   ]
 };
 
+/* The browser group, split for CI: each shard runs on its own runner (the
+   "browser-shard" matrix in .github/workflows/ci.yml), so no runner carries
+   every browser suite one after another. Every browser suite is in
+   exactly one shard, and the workflow runs exactly these shards: checked on
+   every run (shardProblems), so a suite can't drop out of CI by being left
+   out of a shard or a shard out of the matrix. Within a shard, suites run in
+   the browser group's own order. "browser" still runs them all. */
+const BROWSER_SHARDS = {
+  1: { label: 'core Find Fit', suites: ['test-chart-import-browser', 'test-find-fit-search-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
+  2: { label: 'interface', suites: ['test-ui'] },
+  3: { label: 'end-to-end', suites: ['test-e2e'] },
+  4: { label: 'catalogue', suites: ['test-catalog-images', 'test-catalog-prices', 'test-catalog-rakuten'] },
+  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] }
+};
+const WORKFLOW = path.join(REPO, '.github', 'workflows', 'ci.yml');
+
 /* Every other scripts/test-*.js, and why CI does not hold a pull request
    to it. */
 const NOT_RUN = {};
@@ -140,6 +164,38 @@ function unlisted() {
     .filter((f) => /^test-.*\.js$/.test(f))
     .map((f) => f.replace(/\.js$/, ''))
     .filter((name) => !named.has(name));
+}
+
+/* What is wrong with the split, in words; [] when every browser suite is in
+   exactly one shard and ci.yml's matrix runs exactly the shards above */
+function shardProblems() {
+  const problems = [];
+  const browser = GROUPS.browser.map(([name]) => name);
+  const where = new Map();
+  for (const [shard, { suites }] of Object.entries(BROWSER_SHARDS)) {
+    if (!suites.length) problems.push(`shard ${shard} has no suite`);
+    for (const name of suites) {
+      if (!browser.includes(name)) problems.push(`${name} (shard ${shard}) is not in the browser group`);
+      if (where.has(name)) problems.push(`${name} is in shard ${where.get(name)} and in shard ${shard}`);
+      else where.set(name, shard);
+    }
+  }
+  for (const name of browser) if (!where.has(name)) problems.push(`${name} is in no browser shard`);
+  /* the workflow side, read as text (no YAML parser here): its matrix lists "- shard: N" once per
+     shard, nothing excludes one, and a run: line (not a comment) runs "browser-shard ${{ matrix.shard }}" */
+  let workflow = null;
+  try { workflow = fs.readFileSync(WORKFLOW, 'utf8'); } catch (err) { problems.push(`can't read ${path.relative(REPO, WORKFLOW)}`); }
+  if (workflow !== null) {
+    const listed = [...workflow.matchAll(/^\s*-\s*shard:\s*(\d+)\s*$/gm)].map((m) => m[1]);
+    const wanted = Object.keys(BROWSER_SHARDS);
+    const dup = listed.filter((x, i) => listed.indexOf(x) !== i);
+    if (dup.length) problems.push(`ci.yml lists shard ${[...new Set(dup)].join(', ')} more than once`);
+    for (const shard of wanted) if (!listed.includes(shard)) problems.push(`ci.yml's matrix doesn't run browser shard ${shard}`);
+    for (const shard of listed) if (!wanted.includes(shard)) problems.push(`ci.yml's matrix runs shard ${shard}, which scripts/ci-tests.js doesn't define`);
+    if (/^\s*exclude:/m.test(workflow)) problems.push('ci.yml has a matrix "exclude:", which could leave a browser shard unrun');
+    if (!/^\s*run:\s*node scripts\/ci-tests\.js browser-shard \$\{\{ matrix\.shard \}\}\s*$/m.test(workflow)) problems.push('ci.yml has no step running "node scripts/ci-tests.js browser-shard ${{ matrix.shard }}"');
+  }
+  return problems;
 }
 
 /* Where the browser suites find Playwright and its Chromium when the
@@ -271,9 +327,11 @@ function reportNotRun() {
 
 async function main() {
   const which = process.argv[2] || 'required';
-  const choices = ['required', 'node', 'browser', 'real-chrome', 'sftp', 'known-failing'];
-  if (!choices.includes(which)) {
-    console.error(`usage: node scripts/ci-tests.js [${choices.join('|')}]`);
+  const choices = ['required', 'node', 'browser', 'browser-shard', 'shards', 'real-chrome', 'sftp', 'known-failing'];
+  const shard = which === 'browser-shard' ? process.argv[3] : null;
+  if (!choices.includes(which) || (which === 'browser-shard' && !Object.prototype.hasOwnProperty.call(BROWSER_SHARDS, shard))) {
+    console.error(`usage: node scripts/ci-tests.js [${choices.join('|')}]` +
+      `\n       node scripts/ci-tests.js browser-shard <${Object.keys(BROWSER_SHARDS).join('|')}>`);
     process.exit(2);
   }
 
@@ -282,6 +340,32 @@ async function main() {
     console.error(`Not named in scripts/ci-tests.js: ${missing.join(', ')}.\n` +
       'Add each to a group, or to NOT_RUN with the reason CI should not run it.');
     process.exit(1);
+  }
+
+  /* the split is checked on every run, whichever group: a suite left out of every shard, or in two, or a
+     shard the workflow doesn't run, fails here before anything starts */
+  const split = shardProblems();
+  if (split.length) {
+    console.error(`The browser shards don't cover the browser group exactly once:\n  ${split.join('\n  ')}\n` +
+      'Fix BROWSER_SHARDS in scripts/ci-tests.js or the browser-shard matrix in .github/workflows/ci.yml.');
+    if (ACTIONS) for (const problem of split) console.log(`::error title=Browser shards::${problem}`);
+    process.exit(1);
+  }
+  if (which === 'shards') {
+    for (const [n, { label, suites }] of Object.entries(BROWSER_SHARDS)) console.log(`shard ${n} (${label}): ${suites.join(', ')}`);
+    console.log(`\nEvery one of the ${GROUPS.browser.length} browser suites is in exactly one of ${Object.keys(BROWSER_SHARDS).length} shards, and ci.yml runs each shard.`);
+    process.exit(0);
+  }
+
+  if (which === 'browser-shard') {
+    const { label, suites } = BROWSER_SHARDS[shard];
+    /* the browser group's own order, the shard's suites only */
+    const names = GROUPS.browser.map(([name]) => name).filter((name) => suites.includes(name));
+    const title = `Required (browser shard ${shard}: ${label})`;
+    console.log(`\nbrowser suites, shard ${shard} of ${Object.keys(BROWSER_SHARDS).length} (${label}): ${names.join(', ')}\n`);
+    const failed = summarise(title, await runAll(names, title));
+    reportNotRun();
+    process.exit(failed ? 1 : 0);
   }
 
   if (which === 'known-failing') {
