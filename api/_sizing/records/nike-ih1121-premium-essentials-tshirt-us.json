@@ -143,6 +143,32 @@
     "\"Loose fit: roomy and relaxed\" is Nike's description of this product only; it says nothing about other Nike T-shirts.",
     "Source audit 2026-10-14 (claude-code-source-audit), pending approval: product page re-read: \"Nike Sportswear Premium Essentials Men's T-Shirt\", Style IH1121-491, sizes XS-4XL each also in Tall, \"Loose fit: roomy and relaxed\"; its Size Guide links to https://www.nike.com/size-fit/mens_tops_alpha (\"Men's Tops & Tees Size Chart\"). Every chest range matches in inches and in cm (M 37.5 - 41 in / 96 - 104 cm).",
     "Source audit 2026-10-14 (claude-code-source-audit), pending approval: correction: composition was recorded as not stated; Product Details says \"100% cotton\". The page also shows a \"Recycled Materials\" badge, which this record does not interpret.",
-    "Source audit 2026-10-14 (claude-code-source-audit), pending approval: the chart's Fit Tips say Tall tops are \"1.75”/4.5cm longer in length than regular tops\" with sleeves \"adjusted proportionately\"; not recorded as a garment measurement."
-  ]
+    "Source audit 2026-10-14 (claude-code-source-audit), pending approval: the chart's Fit Tips say Tall tops are \"1.75”/4.5cm longer in length than regular tops\" with sleeves \"adjusted proportionately\"; not recorded as a garment measurement.",
+    "2026-12-13: bodyGuide added — Nike's Men's Tops chart as published (Chest, Waist, Hip and Height, in inches and in Nike's own centimetres, regular and Tall columns), for display only. The chart also lists XXS (Chest 28.1 - 31.5 in); this product is sold from XS, so that column is left out and the product's sizes are unchanged."
+  ],
+  "bodyGuide": {
+    "about": "Display only: the brand’s whole body-size guide for this product’s sizes, as published, for Find Fit’s Size Chart table. Never compared, never read by the engine (api/_sizing/body-guide.js).",
+    "title": "Men's Tops & Tees Size Chart",
+    "source": "https://www.nike.com/size-fit/mens_tops_alpha",
+    "retrievedAt": "2026-12-13",
+    "sizes": ["XS", "S", "S Tall", "M", "M Tall", "L", "L Tall", "XL", "XL Tall", "XXL", "XXL Tall", "3XL", "3XL Tall", "4XL", "4XL Tall"],
+    "rows": [
+      { "heading": "Chest (in)", "kind": "measurement", "dim": "chest", "unit": "in",
+        "values": ["31.5 - 35", "35 - 37.5", "35 - 37.5", "37.5 - 41", "37.5 - 41", "41 - 44", "41 - 44", "44 - 48.5", "44 - 48.5", "48.5 - 53.5", "48.5 - 53.5", "53.5 - 58", "53.5 - 58", "58 - 63", "58 - 63"] },
+      { "heading": "Chest (cm)", "kind": "measurement", "dim": "chest", "unit": "cm",
+        "values": ["80 - 88", "88 - 96", "88 - 96", "96 - 104", "96 - 104", "104 - 112", "104 - 112", "112 - 124", "112 - 124", "124 - 136", "124 - 136", "136 - 148", "136 - 148", "148 - 160", "148 - 160"] },
+      { "heading": "Waist (in)", "kind": "measurement", "dim": "waist", "unit": "in",
+        "values": ["25.5 - 29", "29 - 32", "29 - 32", "32 - 35", "32 - 35", "35 - 38", "35 - 38", "38 - 43", "38 - 43", "43 - 47.5", "43 - 47.5", "47.5 - 52.5", "47.5 - 52.5", "52.5 - 57", "52.5 - 57"] },
+      { "heading": "Waist (cm)", "kind": "measurement", "dim": "waist", "unit": "cm",
+        "values": ["65 - 73", "73 - 81", "73 - 81", "81 - 89", "81 - 89", "89 - 97", "89 - 97", "97 - 109", "97 - 109", "109 - 121", "109 - 121", "121 - 133", "121 - 133", "133 - 145", "133 - 145"] },
+      { "heading": "Hip (in)", "kind": "measurement", "dim": "hip", "unit": "in",
+        "values": ["31.5 - 35", "35 - 37.5", "35 - 37.5", "37.5 - 41", "37.5 - 41", "41 - 44", "41 - 44", "44 - 47", "44 - 47", "47 - 50.5", "47 - 50.5", "50.5 - 53.5", "50.5 - 53.5", "53.5 - 58.5", "53.5 - 58.5"] },
+      { "heading": "Hip (cm)", "kind": "measurement", "dim": "hip", "unit": "cm",
+        "values": ["80 - 88", "88 - 96", "88 - 96", "96 - 104", "96 - 104", "104 - 112", "104 - 112", "112 - 120", "112 - 120", "120 - 128", "120 - 128", "128 - 136", "128 - 136", "136 - 148", "136 - 148"] },
+      { "heading": "Height (in)", "kind": "measurement", "dim": "height", "unit": "in",
+        "values": ["5'7\" - 6'0\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\"", "5'7\" - 6'0\"", "6'0\" - 6'5\""] },
+      { "heading": "Height (cm)", "kind": "measurement", "dim": "height", "unit": "cm",
+        "values": ["170 - 183", "170 - 183", "183 - 196", "170 - 183", "183 - 196", "170 - 183", "183 - 196", "170 - 183", "183 - 196", "170 - 183", "183 - 196", "170 - 183", "183 - 196", "170 - 183", "183 - 196"] }
+    ]
+  }
 }

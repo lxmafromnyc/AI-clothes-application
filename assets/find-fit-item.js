@@ -251,8 +251,12 @@
      rounded to 0.1) and said to be converted. A cell that can't be read as a
      number, and a column that isn't a length (an equivalent size, a weight),
      is shown as published and never converted. */
+  /* a stored record's whole published guide (api/_sizing/body-guide.js: waist, hip, height, Tall
+     columns, equivalent sizes, the brand's own centimetres) is shown in place of its chest-only chart,
+     keeping that chart's provenance; it is only ever drawn, never compared */
+  const asGuide = (c) => (c.guide && Array.isArray(c.guide.columns) && Array.isArray(c.guide.rows) ? Object.assign({}, c, c.guide, { measures: 'body' }) : c);
   const bodyTables = () => (item && item.bodyChart && Array.isArray(item.bodyChart.charts)
-    ? item.bodyChart.charts.filter((c) => c && c.measures === 'body' && Array.isArray(c.columns) && Array.isArray(c.rows))
+    ? item.bodyChart.charts.filter((c) => c && c.measures === 'body' && Array.isArray(c.columns) && Array.isArray(c.rows)).map(asGuide)
     : []);
   const filled = (v) => typeof v === 'string' && v.trim() !== '';
   const UNITS = ['in', 'cm'];

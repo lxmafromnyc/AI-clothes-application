@@ -9,6 +9,7 @@
 'use strict';
 
 const schema = require('./schema');
+const bodyGuide = require('./body-guide');
 
 const FILES = [
   require('./records/uniqlo-e475378-sweat-pullover-hoodie-us.json'),
@@ -32,8 +33,17 @@ const problems = [];
 const RECORDS = [];
 FILES.forEach((record) => {
   const errors = schema.validate(record);
-  if (errors.length) problems.push({ id: record && record.id, errors });
-  else RECORDS.push(Object.freeze(record));
+  if (errors.length) { problems.push({ id: record && record.id, errors }); return; }
+  /* a display-only body-size guide (body-guide.js) that breaks a rule is
+     left out and reported; the record itself still loads, as it was */
+  const guide = bodyGuide.validate(record);
+  if (guide.length) {
+    problems.push({ id: record.id, errors: guide.map((message) => ({ field: 'bodyGuide', message })) });
+    const { bodyGuide: dropped, ...rest } = record; // eslint-disable-line no-unused-vars
+    RECORDS.push(Object.freeze(rest));
+    return;
+  }
+  RECORDS.push(Object.freeze(record));
 });
 
 /* The shared catalogue is frozen: nothing — a request, a test — can add,
