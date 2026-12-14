@@ -360,72 +360,249 @@
           if (item.bodyUnit === u) return;
           item.bodyUnit = u;
           draw();
+          box.querySelectorAll('.ffi-sct-family').forEach(revealChosen);
           const again = box.querySelector(`.ffi-sct-unit[data-unit="${u}"]`);
-          if (again) again.focus();
+          if (again) again.focus({ preventScroll: true });
         });
         seg.append(b);
       });
       head.append(seg);
     }
     wrap.append(head);
-    tables.forEach((t, n) => {
-      const model = bodyModel(t);
-      const fam = el('div', 'ffi-sct-family');
-      fam.dataset.chart = String(n);
-      /* each family named as the guide names it, and nothing more: the card is information only */
-      if (t.title) fam.append(el('p', 'ffi-sct-name', String(t.title)));
-      const scroll = el('div', 'ffi-sct-scroll');
-      scroll.tabIndex = 0;
-      scroll.setAttribute('role', 'region');
-      scroll.setAttribute('aria-label', `${t.title || 'Body-size guide'}, scrolls sideways`);
-      const table = el('table', 'ffi-sct-table');
-      const thead = el('thead');
-      const hr = el('tr');
-      const corner = el('th', 'ffi-sct-corner', 'Size');
-      corner.scope = 'col';
-      hr.append(corner);
-      model.sizes.forEach((s) => { const th = el('th', null, s); th.scope = 'col'; hr.append(th); });
-      thead.append(hr);
-      const tbody = el('tbody');
-      const hows = new Set();
-      /* a row the guide publishes only in the other unit: converted, and said so */
-      const converts = (r) => Boolean(shown) && Object.keys(r.cols).length > 0 && r.cols[shown] === undefined;
-      model.rows.forEach((r) => {
-        const tr = el('tr');
-        const th = el('th', null, r.label);
-        th.scope = 'row';
-        tr.append(th);
-        model.sizes.forEach((s) => {
-          const c = shown ? bodyCell(model, r, s, shown) : { text: model.cell(s, r.plain !== null ? r.plain : Object.values(r.cols)[0]) || '—', how: 'published' };
-          if (c.how === 'missing') c.text = '—';
-          const td = el('td', null, c.text);
-          td.dataset.how = c.how;
-          if (c.how === 'as-published') td.append(el('span', 'ffi-sct-mark', '*'));
-          hows.add(c.how);
-          tr.append(td);
-        });
-        if (converts(r)) tr.dataset.converted = 'true';
-        tbody.append(tr);
-      });
-      table.append(thead, tbody);
-      scroll.append(table);
-      fam.append(scroll);
-      /* how the unit shown was reached, said under each table */
-      const withUnit = model.rows.filter((r) => Object.keys(r.cols).length);
-      const conv = withUnit.filter(converts);
-      const how = shown ? `converted from ${UNIT_NAME[shown === 'in' ? 'cm' : 'in']} (1 in = 2.54 cm, rounded to 0.1) — not published in ${UNIT_NAME[shown]}` : '';
-      const sayUnit = !shown || !withUnit.length ? 'Unit not stated by the guide · shown as published'
-        : !conv.length ? `${shown} · as published`
-          : conv.length === withUnit.length ? `${shown} · ${how}`
-            : `${shown} · ${conv.map((r) => r.label).join(', ')} ${how}; the rest as published`;
-      const note = el('p', 'ffi-sct-unit-note', sayUnit);
-      note.dataset.converted = String(conv.length > 0);
-      fam.append(note);
-      if (hows.has('as-published')) fam.append(el('p', 'ffi-sct-unit-note ffi-sct-asis', '* Shown as published: this value can’t be converted.'));
-      wrap.append(fam);
-    });
+    tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown)));
     wrap.append(el('p', 'ffi-sct-caption', 'Body-size guide · not garment measurements'));
     return wrap;
+  }
+
+  /* ---------- one chart family: its size selector, table, summary and notes ----------
+     A size is picked by the shopper only — never for them — from a pill above the table or
+     the size's own column heading; its whole column is marked, its published values said in
+     one line (the cells exactly as the table shows them, in the unit shown), and, where the
+     shopper's fit profile already holds a body measurement the guide publishes a readable
+     range for, whether it falls inside that range. Presentation only: the selection lives on
+     the item for redraws, fires no item change, sets no source, asks the server nothing. */
+  const selectedIn = (n) => (item && item.bodySel && typeof item.bodySel[n] === 'string' ? item.bodySel[n] : null);
+  function bodyFamily(t, n, shown) {
+    const model = bodyModel(t);
+    const chosen = model.sizes.includes(selectedIn(n)) ? selectedIn(n) : null;
+    const fam = el('div', 'ffi-sct-family');
+    fam.dataset.chart = String(n);
+    /* each family named as the guide names it, and nothing more: the card is information only */
+    if (t.title) fam.append(el('p', 'ffi-sct-name', String(t.title)));
+    const pick = (size, from) => {
+      if (!item.bodySel) item.bodySel = {};
+      /* a size stays chosen until another is: the pill and the column heading pick, never clear */
+      item.bodySel[n] = size;
+      redrawFamily(n, { focus: from, size });
+    };
+    /* the sizes as pills, in the guide's own order and words */
+    const pills = el('div', 'ffi-sct-pills');
+    pills.setAttribute('role', 'group');
+    pills.setAttribute('aria-label', `Choose a size${t.title ? ` in ${t.title}` : ''}`);
+    model.sizes.forEach((sz) => {
+      const b = el('button', 'ffi-sct-pill', sz);
+      b.type = 'button';
+      b.dataset.size = sz;
+      b.setAttribute('aria-pressed', String(sz === chosen));
+      b.addEventListener('click', () => pick(sz, 'pill'));
+      pills.append(b);
+    });
+    fam.append(pills);
+    const scroll = el('div', 'ffi-sct-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-label', `${t.title || 'Body-size guide'}, scrolls sideways`);
+    const table = el('table', 'ffi-sct-table');
+    const thead = el('thead');
+    const hr = el('tr');
+    const corner = el('th', 'ffi-sct-corner', 'Size');
+    corner.scope = 'col';
+    hr.append(corner);
+    model.sizes.forEach((sz) => {
+      const th = el('th');
+      th.scope = 'col';
+      th.dataset.size = sz;
+      /* the column's own heading picks it too: a real button, inside the heading */
+      const b = el('button', 'ffi-sct-colbtn', sz);
+      b.type = 'button';
+      b.dataset.size = sz;
+      b.setAttribute('aria-pressed', String(sz === chosen));
+      b.addEventListener('click', () => pick(sz, 'column'));
+      th.append(b);
+      if (sz === chosen) th.classList.add('is-selected');
+      hr.append(th);
+    });
+    thead.append(hr);
+    const tbody = el('tbody');
+    const hows = new Set();
+    /* a row the guide publishes only in the other unit: converted, and said so */
+    const converts = (r) => Boolean(shown) && Object.keys(r.cols).length > 0 && r.cols[shown] === undefined;
+    const shownCell = (r, sz) => {
+      const c = shown ? bodyCell(model, r, sz, shown) : { text: model.cell(sz, r.plain !== null ? r.plain : Object.values(r.cols)[0]) || '—', how: 'published' };
+      if (c.how === 'missing') c.text = '—';
+      return c;
+    };
+    model.rows.forEach((r) => {
+      const tr = el('tr');
+      const th = el('th', null, r.label);
+      th.scope = 'row';
+      tr.append(th);
+      model.sizes.forEach((sz) => {
+        const c = shownCell(r, sz);
+        const td = el('td', null, c.text);
+        td.dataset.how = c.how;
+        td.dataset.size = sz;
+        if (sz === chosen) td.classList.add('is-selected');
+        if (c.how === 'as-published') td.append(el('span', 'ffi-sct-mark', '*'));
+        hows.add(c.how);
+        tr.append(td);
+      });
+      if (converts(r)) tr.dataset.converted = 'true';
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    scroll.append(table);
+    /* the chosen size's published values, in one line, as the table shows them */
+    if (chosen) {
+      const sum = el('div', 'ffi-sct-sel');
+      sum.setAttribute('aria-live', 'polite');
+      const parts = [];
+      model.rows.forEach((r) => {
+        const c = shownCell(r, chosen);
+        if (c.how === 'missing') return;
+        /* a unit only after a plain number or range in a measured row: never after a size name,
+           a value that says its own unit, or one shown as published */
+        const unitless = Object.keys(r.cols).length && shown && c.how !== 'as-published' && numbersOf(c.text) && !numbersOf(c.text).said;
+        parts.push(`${r.label} ${c.text}${unitless ? ` ${shown}` : ''}`);
+      });
+      const line = el('p', 'ffi-sct-sel-line');
+      line.append(el('strong', null, `Selected size ${chosen}`));
+      if (parts.length) line.append(doc.createTextNode(` · ${parts.join(' · ')}`));
+      sum.append(line);
+      profileNotes(t, model, chosen, shown).forEach((x) => {
+        const p = el('p', 'ffi-sct-fit', x.words);
+        p.dataset.dim = x.dim;
+        p.dataset.within = String(x.within);
+        sum.append(p);
+      });
+      fam.append(sum);
+    }
+    fam.append(scroll);
+    /* how the unit shown was reached, said under each table */
+    const withUnit = model.rows.filter((r) => Object.keys(r.cols).length);
+    const conv = withUnit.filter(converts);
+    const how = shown ? `converted from ${UNIT_NAME[shown === 'in' ? 'cm' : 'in']} (1 in = 2.54 cm, rounded to 0.1) — not published in ${UNIT_NAME[shown]}` : '';
+    const sayUnit = !shown || !withUnit.length ? 'Unit not stated by the guide · shown as published'
+      : !conv.length ? `${shown} · as published`
+        : conv.length === withUnit.length ? `${shown} · ${how}`
+          : `${shown} · ${conv.map((r) => r.label).join(', ')} ${how}; the rest as published`;
+    const note = el('p', 'ffi-sct-unit-note', sayUnit);
+    note.dataset.converted = String(conv.length > 0);
+    fam.append(note);
+    if (hows.has('as-published')) fam.append(el('p', 'ffi-sct-unit-note ffi-sct-asis', '* Shown as published: this value can’t be converted.'));
+    return fam;
+  }
+  /* the chosen column brought into view inside its own scroller (never the page), clear of the
+     sticky first column; the same for its pill in the pill row */
+  function revealChosen(fam) {
+    const sc = fam.querySelector('.ffi-sct-scroll');
+    const th = fam.querySelector('thead th.is-selected');
+    if (sc && th) {
+      const stuck = fam.querySelector('.ffi-sct-corner');
+      const left = th.offsetLeft - (stuck ? stuck.offsetWidth : 0);
+      const right = th.offsetLeft + th.offsetWidth - sc.clientWidth;
+      if (sc.scrollLeft > left) sc.scrollLeft = left;
+      else if (sc.scrollLeft < right) sc.scrollLeft = right;
+    }
+    const row = fam.querySelector('.ffi-sct-pills');
+    const pill = fam.querySelector('.ffi-sct-pill[aria-pressed="true"]');
+    if (row && pill && row.scrollWidth > row.clientWidth) {
+      const pl = pill.offsetLeft - row.offsetLeft;
+      if (row.scrollLeft > pl) row.scrollLeft = pl;
+      else if (row.scrollLeft < pl + pill.offsetWidth - row.clientWidth) row.scrollLeft = pl + pill.offsetWidth - row.clientWidth;
+    }
+  }
+  /* one family drawn again in place: its scroll positions kept, the chosen column shown, focus
+     back on the control used. The rest of the card is untouched */
+  function redrawFamily(n, opts) {
+    const old = box.querySelector(`.ffi-sct-family[data-chart="${n}"]`);
+    const t = bodyTables()[n];
+    if (!old || !t) return;
+    const keep = [old.querySelector('.ffi-sct-scroll'), old.querySelector('.ffi-sct-pills')].map((x) => (x ? x.scrollLeft : 0));
+    const fresh = bodyFamily(t, n, item.bodyUnit);
+    old.replaceWith(fresh);
+    [fresh.querySelector('.ffi-sct-scroll'), fresh.querySelector('.ffi-sct-pills')].forEach((x, i) => { if (x) x.scrollLeft = keep[i]; });
+    revealChosen(fresh);
+    const o = opts || {};
+    if (o.focus) {
+      const again = fresh.querySelector(`${o.focus === 'pill' ? '.ffi-sct-pill' : '.ffi-sct-colbtn'}[data-size="${CSS.escape(o.size)}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  /* ---------- the shopper's saved body measurements, beside a chosen size: information only ----------
+     Read from the fit profile Find Fit already loaded (FindFitReference.savedProfile: the
+     shopper's own, server-kept; never the device's storage, never another request), and only
+     its top-level body measurements — never a saved garment's. A note is said only for a
+     dimension the guide publishes as a readable range (a low and a high end) for that size, in
+     a unit the guide itself publishes: the profile's own unit where it can, else the other with
+     1 in = 2.54 cm exactly, nothing rounded before the check. A single value, an open-ended or
+     worded cell, a converted cell, or a missing or implausible measurement says nothing. Never a
+     recommendation: whether one number falls inside one published range, and no more. */
+  const PROFILE_DIMS = ['chest', 'waist', 'hip', 'height'];
+  const DIM_WORDS = { chest: 'chest', waist: 'waist', hip: 'hip', height: 'height' };
+  function savedBody() {
+    const R = global.FindFitReference;
+    let p = null;
+    try { p = R && typeof R.savedProfile === 'function' ? R.savedProfile() : null; } catch (err) { p = null; }
+    const m = p && p.measurements && typeof p.measurements === 'object' ? p.measurements : null;
+    if (!m || !UNITS.includes(m.unit)) return null;
+    const S = global.FitProfileSchema;
+    const out = {};
+    PROFILE_DIMS.forEach((d) => {
+      const v = m[d];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return;
+      const range = S && typeof S.rangeOf === 'function' ? S.rangeOf(d, m.unit) : null;
+      if (range && (v < range[0] || v > range[1])) return;
+      out[d] = v;
+    });
+    return Object.keys(out).length ? { unit: m.unit, values: out } : null;
+  }
+  /* which body dimension a row is: the record's own, else its heading's */
+  function rowDim(t, r) {
+    const idx = Object.values(r.cols);
+    const named = idx.map((i) => (Array.isArray(t.dims) ? t.dims[i] : null)).find((d) => PROFILE_DIMS.includes(d));
+    if (named) return named;
+    if (!idx.length) return null;
+    return /^(chest|bust|chest\/bust)\b/i.test(r.label) ? 'chest' : /^waist\b/i.test(r.label) ? 'waist' : /\bhips?\b/i.test(r.label) ? 'hip' : /^height\b/i.test(r.label) ? 'height' : null;
+  }
+  const fmtVal = (n) => String(Math.round(n * 10) / 10);
+  function profileNotes(t, model, size, shown) {
+    const mine = savedBody();
+    if (!mine) return [];
+    const notes = [];
+    model.rows.forEach((r) => {
+      const dim = rowDim(t, r);
+      if (!dim || mine.values[dim] === undefined || notes.some((x) => x.dim === dim)) return;
+      /* a published range only: the profile's own unit first, else the other */
+      const order = [mine.unit, mine.unit === 'in' ? 'cm' : 'in'].filter((u) => r.cols[u] !== undefined);
+      let range = null;
+      order.some((u) => {
+        const text = model.cell(size, r.cols[u]);
+        const got = text === null ? null : numbersOf(text);
+        if (!got || got.values.length !== 2 || (got.said && got.said !== u) || !(got.values[0] < got.values[1])) return false;
+        range = { lo: got.values[0], hi: got.values[1], unit: u };
+        return true;
+      });
+      if (!range) return;
+      const v = mine.values[dim];
+      const inRangeUnit = range.unit === mine.unit ? v : convert(v, mine.unit);
+      const within = inRangeUnit >= range.lo && inRangeUnit <= range.hi;
+      const shownUnit = UNITS.includes(shown) ? shown : mine.unit;
+      const said = shownUnit === mine.unit ? `${fmtVal(v)} ${mine.unit}` : `${fmtVal(convert(v, mine.unit))} ${shownUnit}`;
+      notes.push({ dim, within, words: `Your saved ${DIM_WORDS[dim]} measurement (${said}) is ${within ? 'within' : 'outside'} this size’s published body range.` });
+    });
+    return notes;
   }
 
   /* whether the guide publishes body-chest ranges or single values (assets/body-chest-lookup.js):
@@ -453,6 +630,8 @@
   }
   function syncReference() {
     if (box.hidden || state === 'loading') return;
+    /* the fit profile read (or let go) after a body guide was drawn: a chosen size's notes follow */
+    if (state === 'body-only' && item && item.bodySel) Object.keys(item.bodySel).forEach((n) => { if (item.bodySel[n]) redrawFamily(Number(n)); });
     const now = box.querySelector('.ffi-ref');
     const next = referenceLine();
     if (now && next) now.replaceWith(next);
@@ -645,7 +824,7 @@
       const brand = item.product && item.product.brandSaid;
       const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
       const ranges = Boolean(Chest && Chest.lookupTable(chestTablesOf()));
-      return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements. For a garment comparison, paste a chart with actual garment measurements.`;
+      return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.`;
     }
     if (state === 'incomplete' && item.held) {
       const brand = item.product && item.product.recordBrand;
