@@ -196,8 +196,10 @@
       const generalOne = general || c.origin === 'official-general';
       const name = (text) => {
         const h = el('h3', 'size-chart-name', text);
-        /* a record's chart nobody has checked yet says so where it is named */
-        if (c.origin === 'fynd-record' && c.verification === 'unverified') h.append(el('span', 'size-chart-pending', 'Pending review'));
+        /* a record's chart nobody has checked yet says so where it is named: a body-size
+           guide is the brand's reference for the wearer, never a garment chart awaiting
+           approval, so it says "Reference only"; a garment chart says "Pending review" */
+        if (c.origin === 'fynd-record' && c.verification === 'unverified') h.append(el('span', 'size-chart-pending', c.measures === 'body' ? 'Reference only' : 'Pending review'));
         return h;
       };
       if (o.garment) {

@@ -372,11 +372,12 @@
       const model = bodyModel(t);
       const fam = el('div', 'ffi-sct-family');
       fam.dataset.chart = String(n);
-      /* each family named as the guide names it; a stored record's chart nobody has checked yet says so */
+      /* each family named as the guide names it; a stored record's chart nobody has checked yet is
+         marked "Reference only": the brand's body-size guide, never approved for a garment comparison */
       const pending = t.origin === 'fynd-record' && t.verification === 'unverified';
       if (t.title || pending) {
         const name = el('p', 'ffi-sct-name', t.title ? String(t.title) : null);
-        if (pending) name.append(el('span', 'size-chart-pending', 'Pending review'));
+        if (pending) name.append(el('span', 'size-chart-pending', 'Reference only'));
         fam.append(name);
       }
       const scroll = el('div', 'ffi-sct-scroll');

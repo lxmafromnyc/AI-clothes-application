@@ -642,7 +642,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual(inches.units.map((u) => [u[2], u[3]]), [['in', 'true'], ['cm', 'false']], id);
         assert.deepStrictEqual(inches.families.length, 1, id);
         const fam = inches.families[0];
-        assert.strictEqual(fam.name, `${g.title}Pending review`, `${id}: the guide’s own title, pending review`);
+        assert.strictEqual(fam.name, `${g.title}Reference only`, `${id}: the guide’s own title, marked reference only`);
+        /* the shopper never sees the internal "Pending review"; the record itself is still unverified */
+        assert.ok(!/Pending review/.test(await page.textContent('#ffi-found')), `${id}: no “Pending review” on the card`);
+        assert.deepStrictEqual(record.verification, { status: 'unverified', checkedBy: null, checkedAt: null }, id);
+        assert.strictEqual(answers[url].verification, 'unverified', id);
+        /* still said to be body measurements, not the garment's */
+        assert.ok((await page.textContent('#ffi-sct')).endsWith(BODY_CAPTION), id);
         assert.deepStrictEqual(fam.head, ['Size'].concat(g.sizes), id);
         assert.deepStrictEqual(fam.rows, rowsIn, id);
         assert.deepStrictEqual(fam.notes, ['in · as published'], id);
@@ -737,7 +743,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const regularLabel = regular.columns[0].replace(/\s*\(in\)$/, '');
       const inches = await sizeChart(page);
       assert.deepStrictEqual(inches.families.map((f) => [f.name, f.head]), [
-        [`${regular.title}Pending review`, ['Size'].concat(regular.rows.map((r) => r.size))],
+        [`${regular.title}Reference only`, ['Size'].concat(regular.rows.map((r) => r.size))],
         ['Tall Size Chart', ['Size', 'LT', 'XLT']]], 'each family its own title and sizes');
       assert.deepStrictEqual(inches.families[1].rows, [
         ['Chest', '41 - 44', '44 - 48.5'],
@@ -1287,8 +1293,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([ih.img, ih.loaded, ih.fallback], [NIKE_PHOTOS.IH1121, true, null]);
       assert.deepStrictEqual(ih.provenance, ['record', 'From Nike’s body-size guide']);
       assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-      /* its body-size guide in view at once beside the photo, pending review, every size across */
-      assert.strictEqual(await page.textContent('#ffi-sct .ffi-sct-name .size-chart-pending'), 'Pending review');
+      /* its body-size guide in view at once beside the photo, reference only, every size across */
+      assert.strictEqual(await page.textContent('#ffi-sct .ffi-sct-name .size-chart-pending'), 'Reference only');
       assert.deepStrictEqual(await page.$$eval('#ffi-sct thead th', (ns) => ns.slice(1).map((n) => n.textContent)), RECORDS.byId(IH1121).bodyGuide.sizes);
       assert.strictEqual(await page.$('#ffi-body-chart-toggle'), null);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
@@ -1390,7 +1396,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await shows(NIKE_PHOTOS.IH1121, 'IH1121 pasted');
       /* the body-size guide, in view beside the photo */
       assert.strictEqual(await page.isVisible('#ffi-sct'), true);
-      assert.strictEqual(await page.textContent('#ffi-sct .ffi-sct-name .size-chart-pending'), 'Pending review');
+      assert.strictEqual(await page.textContent('#ffi-sct .ffi-sct-name .size-chart-pending'), 'Reference only');
       await page.click('#ffi-edit');
       await pasteLink(page, FN_COLOUR);
       await settled();
