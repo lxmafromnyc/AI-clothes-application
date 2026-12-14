@@ -3444,7 +3444,14 @@ each problem beside its field. Once something is typed by hand, the form itself
 says the first thing the item still needs (`#ffc-next`, polite live region, e.g.
 "Before you add your garment: enter the item's chest width — every comparison
 needs it."), since Compare sizes and its note aren't shown to say it; it goes as
-soon as the item can be compared. So the item comes first: a saved, remembered or
+soon as the item can be compared. A valid chest shows the builder at once, but
+for a hand-entered item Compare sizes is offered only with at least three valid
+measurements, chest among them (`MIN_MEASURED`, the `few` item state): with one
+or two it stays unavailable, even with a saved garment, nothing is sent on a
+press or Enter, and `#ffc-next` and the note say how many more are needed,
+updating as the shopper types or clears a value. This is only the page's
+minimum: whether the two garments share three compatible measurements is still
+the engine's decision on the server. So the item comes first: a saved, remembered or
 anchored garment is read at load and appears with the step.
 
 **The result** leads with the recommended size, then why, then each measurement

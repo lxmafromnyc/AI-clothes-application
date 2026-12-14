@@ -2942,7 +2942,7 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
-  await test('Find Fit by hand, partial and too few: three measurements with chest are compared; two are too few — no size, and each measurement says why it was or wasn’t compared', async () => {
+  await test('Find Fit by hand, partial and too few: three measurements with chest are compared; two are too few to offer Compare sizes; three entered but only two shared are too few for the engine — no size, and each measurement says why it was or wasn’t compared', async () => {
     const context = await openContext();
     const page = await context.newPage();
     await open(page, 'index.html');
@@ -2952,15 +2952,79 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
     assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-scale-row', (ls) => ls.map((l) => l.dataset.dim)), ['chestWidth', 'bodyLength', 'shoulderWidth']);
     assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-scale-skip', (ls) => ls.map((l) => [l.dataset.dim, l.dataset.status, l.querySelector('.ff-skip-why').textContent])), [['sleeveLength', 'missing-target', 'Sleeves: not entered for this item, so it isn’t compared.']]);
-    /* one fewer: too few */
+    /* one fewer: too few to offer Compare sizes at all — said in the form, nothing sent */
+    const asked = byHandAsked();
     await page.fill('#ffc-m-shoulderWidth', '');
+    assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'true');
+    assert.strictEqual(await page.textContent('#ffc-next'), 'To compare sizes, add 1 more measurement from the item’s chart — Fynd needs at least 3, chest included.');
+    await page.click('#ff-submit', { force: true });
+    await page.waitForTimeout(300);
+    assert.strictEqual(byHandAsked(), asked, 'nothing sent with two measurements');
+    /* three entered, the shoulders measured another way: only two shared — the engine's own too-few */
+    await page.fill('#ffc-m-shoulderWidth', '53');
+    await page.selectOption('#ffc-how-shoulderWidth', 'broadest-part-of-shoulders');
+    assert.strictEqual(await page.isHidden('#ffc-next'), true);
     await compareByHand(page);
+    assert.strictEqual(byHandAsked(), asked + 1);
     assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'too-few');
     assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), 'Too few measurements in common to compare');
     assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .fit-compare-closest, #fit-compare .ff-scale', (ns) => ns.length), 0, 'no size, no closest, no figure');
     assert.match(await page.textContent('#fit-compare'), /Fynd needs at least three measurements taken the same way on both garments, including the chest, to compare them\. Enter more from the product’s chart\./);
-    assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-dim', (ls) => ls.map((l) => [l.dataset.dim, l.dataset.status])), [['chestWidth', 'compatible'], ['bodyLength', 'compatible'], ['shoulderWidth', 'missing-target'], ['sleeveLength', 'missing-target']]);
+    const dims = await page.$$eval('#fit-compare .ff-dim', (ls) => ls.map((l) => [l.dataset.dim, l.dataset.status]));
+    assert.deepStrictEqual(dims.filter(([d]) => d !== 'shoulderWidth'), [['chestWidth', 'compatible'], ['bodyLength', 'compatible'], ['sleeveLength', 'missing-target']]);
+    assert.ok(dims.some(([d, s]) => d === 'shoulderWidth' && s !== 'compatible'), JSON.stringify(dims));
     assert.doesNotMatch(await page.textContent('#fit-compare'), /Reliability|Recommended/);
+    await context.close();
+  });
+
+  await test('Find Fit by hand with a saved hoodie: a chest alone shows the garment step, but Compare sizes waits for three measurements, chest included — the form says how many more as they are typed; one removed, it waits again; nothing sent until then', async () => {
+    const context = await openContext();
+    const page = await signedIn(context, 'three@e2e.test');
+    await fitProfiles.saveGuide((await users.byEmail('three@e2e.test')).id, { garments: { hoodies: { favorite: 'perfect', anchor: { brand: 'Carhartt', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: '58', bodyLength: '68', shoulderWidth: '50', sleeveLength: '62' } } } } });
+    await open(page, 'index.html');
+    await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+    const asked = byHandAsked();
+    const now = () => page.evaluate(() => ({
+      builder: !document.getElementById('ff-step-reference').hidden && !document.querySelector('.ff-action').hidden,
+      disabled: document.getElementById('ff-submit').getAttribute('aria-disabled'),
+      next: document.getElementById('ffc-next').hidden ? null : document.getElementById('ffc-next').textContent,
+      note: document.getElementById('ff-submit-note').textContent,
+      pill: document.querySelector('#ff-progress-item .ff-progress-text').textContent
+    }));
+    const MORE = (n) => `To compare sizes, add ${n} more measurement${n === 1 ? '' : 's'} from the item’s chart — Fynd needs at least 3, chest included.`;
+    /* the chest alone: the garment step at once (the saved hoodie in it), Compare sizes not offered */
+    await enterItem(page, { type: 'hoodies', size: 'L', unit: 'cm', measurements: { chestWidth: 58 } });
+    assert.deepStrictEqual(await now(), { builder: true, disabled: 'true', next: MORE(2), note: MORE(2), pill: 'Item: more measurements needed' });
+    assert.match(await page.textContent('#ff-reference'), /Carhartt/);
+    assert.strictEqual(await page.getAttribute('#ffc-next', 'aria-live'), 'polite');
+    /* pressed anyway, or Enter in the form: nothing sent, focus on the first empty measurement */
+    await page.click('#ff-submit', { force: true });
+    await page.press('#ffc-size', 'Enter');
+    await page.waitForTimeout(300);
+    assert.strictEqual(byHandAsked(), asked, 'nothing sent with the chest alone');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffc-m-shoulderWidth');
+    /* two, chest included: one more, said as it is typed — no Enter, no blur */
+    await page.fill('#ffc-m-bodyLength', '68');
+    await page.selectOption('#ffc-how-bodyLength', FORM_HOW.bodyLength);
+    assert.deepStrictEqual(await now(), { builder: true, disabled: 'true', next: MORE(1), note: MORE(1), pill: 'Item: more measurements needed' });
+    /* three: the page's minimum met, the line gone */
+    await page.fill('#ffc-m-shoulderWidth', '50');
+    await page.selectOption('#ffc-how-shoulderWidth', FORM_HOW.shoulderWidth);
+    assert.deepStrictEqual(await now(), { builder: true, disabled: 'false', next: null, note: 'Ready to compare.', pill: 'Item: ready' });
+    /* one cleared: waiting again at once, the builder still there */
+    await page.fill('#ffc-m-bodyLength', '');
+    assert.deepStrictEqual(await now(), { builder: true, disabled: 'true', next: MORE(1), note: MORE(1), pill: 'Item: more measurements needed' });
+    /* the chest cleared too: the garment step goes, as before */
+    await page.fill('#ffc-m-chestWidth', '');
+    assert.strictEqual((await now()).builder, false);
+    assert.strictEqual(byHandAsked(), asked, 'still nothing sent');
+    /* back to three: compared — the engine still decides what is shared */
+    await page.fill('#ffc-m-chestWidth', '58');
+    await page.fill('#ffc-m-bodyLength', '68');
+    assert.strictEqual((await now()).disabled, 'false');
+    await compareByHand(page);
+    assert.strictEqual(byHandAsked(), asked + 1);
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), 'Recommended size: L');
     await context.close();
   });
 

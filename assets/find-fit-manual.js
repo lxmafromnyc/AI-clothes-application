@@ -233,8 +233,15 @@
   }
   /* the first thing a hand-entered item still needs, in the reader's own words */
   let itemProblem = null;
+  /* the fewest measurements a hand-entered item needs before Compare sizes is offered: the
+     engine compares only on at least three shared dimensions, chest among them, so fewer can
+     never give a size. This is the page's minimum only — whether the garment and the item
+     really share three compatible measurements is still the server's to decide */
+  const MIN_MEASURED = 3;
+  let itemShort = 0;
   function itemState() {
     itemProblem = null;
+    itemShort = 0;
     if (usingLink()) {
       const st = linkState();
       if (st === 'loading') return 'looking';
@@ -247,8 +254,14 @@
     const read = Candidate.readCandidate(r);
     if (read.errors.length) { itemProblem = say(read.errors[0]); return 'incomplete'; }
     /* every comparison needs the chest: without it the item can't be compared */
-    return read.candidate.measurements.chestWidth ? 'ready' : 'no-chest';
+    if (!read.candidate.measurements.chestWidth) return 'no-chest';
+    /* the chest is there (the garment step is shown), but too few to compare yet */
+    const measured = DIMS.filter((d) => read.candidate.measurements[d] != null).length;
+    if (measured < MIN_MEASURED) { itemShort = MIN_MEASURED - measured; return 'few'; }
+    return 'ready';
   }
+  /* "add 2 more measurements…", for a hand-entered item with its chest but too few */
+  const moreNeeded = () => `To compare sizes, add ${itemShort} more measurement${itemShort === 1 ? '' : 's'} from the item’s chart — Fynd needs at least ${MIN_MEASURED}, chest included.`;
   /* the garment form, filled in but not yet kept: Compare fit uses it */
   /* anything typed that could make a garment: a brand, a size, a product, or a measurement */
   const formFilled = () => Boolean($('ffr-use')) && ['ffr-brand', 'ffr-size', 'ffr-product', 'ffr-m-chestWidth', 'ffr-m-shoulderWidth', 'ffr-m-bodyLength', 'ffr-m-sleeveLength'].some((id) => $(id) && $(id).value.trim());
@@ -276,12 +289,14 @@
     if (!itemNext) return;
     const item = st === 'manual' ? itemState() : null;
     const text = item === 'no-chest' ? 'Before you add your garment: enter the item’s chest width — every comparison needs it.'
-      : item === 'incomplete' ? `Before you add your garment: ${itemProblem || 'finish its measurements.'}` : '';
+      : item === 'incomplete' ? `Before you add your garment: ${itemProblem || 'finish its measurements.'}`
+        : item === 'few' ? moreNeeded() : '';
     if (itemNext.textContent !== text) itemNext.textContent = text;
     itemNext.hidden = !text;
   }
   function builderFor(st) {
-    const shown = st === 'automatic' || st === 'assisted' || (st === 'manual' && itemState() === 'ready');
+    /* a valid chest is enough to show the builder; Compare sizes waits for the minimum (progress) */
+    const shown = st === 'automatic' || st === 'assisted' || (st === 'manual' && ['ready', 'few'].includes(itemState()));
     const was = form.dataset.builder;
     if (garmentStep) garmentStep.hidden = !shown;
     if (actionArea) actionArea.hidden = !shown;
@@ -298,7 +313,7 @@
     progressBox.dataset.item = item;
     progressBox.dataset.garment = garment === 'empty' ? 'empty' : 'ready';
     setPill('ff-progress-garment', garment === 'saved' ? 'Your garment: from your fit profile' : garment === 'mismatch' ? 'Your garment: none of this kind saved' : garment === 'ready' ? 'Your garment: added' : garment === 'filled' ? 'Your garment: being entered' : 'Your garment: not added yet');
-    setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
+    setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', few: 'Item: more measurements needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
     const ready = garment !== 'empty' && garment !== 'mismatch' && item === 'ready';
     submit.textContent = busy ? submit.textContent : BUTTON_TEXT;
     let next;
@@ -310,9 +325,11 @@
     else if (item === 'cannot') next = 'The item can’t be compared yet: its card above says why.';
     else if (ready && !result.hidden && result.dataset.state === 'error') next = 'The comparison didn’t go through. Press Compare sizes to try again.';
     else if (ready) next = !result.hidden && result.dataset.state === 'done' ? 'Your comparison is below.' : 'Ready to compare.';
+    else if (garment === 'empty' && item === 'few') next = 'Now find your garment and pick its size.';
     else if (garment === 'empty' && item !== 'ready') next = 'Find the item, then your garment.';
     else if (garment === 'empty') next = 'Now find your garment and pick its size.';
     else if (item === 'no-chest') next = 'Enter the item’s chest width — every comparison needs it.';
+    else if (item === 'few') next = moreNeeded();
     else if (item === 'incomplete') next = `For the item: ${itemProblem || 'finish its measurements.'}`;
     else next = 'Now find the item you’re considering.';
     note.textContent = next;
@@ -555,6 +572,15 @@
     const read = Candidate.readCandidate(raw());
     const garment = garmentState();
     if (read.errors.length || garment === 'empty') { showErrors(read.errors, garment === 'empty'); progress(); return; }
+    /* too few measurements to compare (the form's Enter, or a press past aria-disabled): nothing
+       sent; the form says how many more, and focus goes to the first one still empty */
+    if (itemState() === 'few') {
+      clearErrors();
+      progress();
+      const empty = DIMS.map((d) => $(`ffc-m-${d}`)).find((n) => n && !n.value.trim());
+      if (empty) empty.focus();
+      return;
+    }
     clearErrors();
     busy = true;
     submit.disabled = true;
