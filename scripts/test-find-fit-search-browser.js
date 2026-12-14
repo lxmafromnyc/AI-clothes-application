@@ -527,7 +527,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     /* a body-only card's one line: the brand as the record names it, or "This chart" with none */
     /* in plain words: what the chart is, what it can tell the shopper (a chest lookup, where it publishes ranges), and the way to a comparison */
     const KIND = { hoodies: 'hoodie', sweatshirts: 'sweatshirt', tshirts: 't-shirt' };
-    const bodySaid = (brand, garment = 'garment', ranges = true) => `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements. For a garment comparison, paste a chart with actual garment measurements.`;
+    const bodySaid = (brand, garment = 'garment', ranges = true) => `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.`;
     /* a body-only card's Size Chart, as drawn: its toggle, each chart family's table and notes, its caption */
     const sizeChart = (page) => page.$eval('#ffi-found', (b) => {
       const s = b.querySelector('#ffi-sct');
@@ -680,9 +680,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.notDeepStrictEqual(cm.rows, fam.rows, `${id}: the numbers really changed`);
         await page.click('#ffi-found .ffi-sct-unit[data-unit="in"]');
         assert.deepStrictEqual((await sizeChart(page)).families, inches.families, `${id}: back to the published inches`);
-        /* still never comparable: no source, not ready; the unit toggle the card's only buttons */
+        /* still never comparable: no source, not ready; the card's only buttons the unit toggle and the sizes to choose (pills, then column headings) */
         assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true], id);
-        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card button', (bs) => bs.map((b) => b.textContent)), ['in', 'cm'], id);
+        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card button', (bs) => bs.map((b) => b.textContent)), ['in', 'cm'].concat(g.sizes, g.sizes), id);
         assert.deepStrictEqual(await page.$$('#ffi-found .ffi-card .btn-primary'), [], id);
       }
       /* source values that must survive loading and drawing exactly, cell by cell */
@@ -720,6 +720,268 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
+    });
+
+    /* ---------- choosing a size on a body-size guide: presentation only ---------- */
+    const BODY_IDS = {
+      [`${SHOP}/sel-fn3859`]: 'nike-fn3859-club-pullover-fleece-hoodie-us',
+      [`${SHOP}/sel-fn3886`]: 'nike-fn3886-club-fleece-crew-us',
+      [`${SHOP}/sel-ih1121`]: 'nike-ih1121-premium-essentials-tshirt-us',
+      [`${SHOP}/sel-k121`]: 'carhartt-k121-loose-fit-midweight-hoodie-us',
+      [`${SHOP}/sel-k124`]: 'carhartt-k124-loose-fit-midweight-crewneck-us'
+    };
+    const urlOf = (id) => Object.keys(BODY_IDS).find((u) => BODY_IDS[u] === id);
+    /* the five records' own answers, served for made-up links (the real handler's path is test-body-guide's) */
+    const serveBody = (page, extra) => {
+      const records = require('../api/_sizing/records');
+      const answers = Object.assign(Object.fromEntries(Object.entries(BODY_IDS).map(([u, id]) => [u, withNote(chart.fromRecord(records.byId(id), null))])), extra || {});
+      return page.route('**/api/size-recommendation?chart=*', (route) => {
+        const u = new URL(route.request().url()).searchParams.get('chart');
+        return answers[u] ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: answers[u] }) }) : route.continue();
+      });
+    };
+    /* one family's selection, as drawn: pills, column buttons, marked cells, the summary and notes */
+    const chosen = (page, n = 0) => page.$eval(`#ffi-sct .ffi-sct-family[data-chart="${n}"]`, (f) => ({
+      pills: [...f.querySelectorAll('.ffi-sct-pill')].map((b) => [b.tagName, b.type, b.textContent, b.getAttribute('aria-pressed')]),
+      columns: [...f.querySelectorAll('thead .ffi-sct-colbtn')].map((b) => [b.closest('th').scope, b.textContent, b.getAttribute('aria-pressed')]),
+      heads: [...f.querySelectorAll('thead th.is-selected')].map((t) => t.dataset.size),
+      cells: [...f.querySelectorAll('tbody td.is-selected')].map((t) => t.dataset.size),
+      rows: f.querySelectorAll('tbody tr').length,
+      table: [...f.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent)),
+      summary: f.querySelector('.ffi-sct-sel-line') ? f.querySelector('.ffi-sct-sel-line').textContent : null,
+      notes: [...f.querySelectorAll('.ffi-sct-fit')].map((x) => x.textContent)
+    }));
+    const pickPill = (page, size, n = 0) => page.click(`#ffi-sct .ffi-sct-family[data-chart="${n}"] .ffi-sct-pill[data-size="${size}"]`);
+    const pickColumn = (page, size, n = 0) => page.click(`#ffi-sct .ffi-sct-family[data-chart="${n}"] thead .ffi-sct-colbtn[data-size="${size}"]`);
+    const OLD_SENTENCE = /For a garment comparison, paste a chart with actual garment measurements/;
+    /* a synthetic shopper, signed up with the real handlers on this machine's in-memory store, their
+       fit profile's top-level body measurements saved, the page read again: Find Fit reads it once, as ever */
+    let shoppers = 0;
+    const withProfile = async (page, measurements) => {
+      shoppers += 1;
+      await page.evaluate(async ([m, n]) => {
+        const password = 'synthetic-shopper-passphrase-1';
+        const up = await window.Account.signup({ name: 'Synthetic Shopper', email: `synthetic.shopper.${n}.${Date.now()}@example.com`, password, confirmPassword: password });
+        if (!up.ok) throw new Error(`signup: ${JSON.stringify(up.data || up)}`);
+        const profile = window.FitProfileSchema.empty();
+        Object.assign(profile.measurements, m);
+        const saved = await window.Account.fitProfile.save(profile);
+        if (!saved.ok) throw new Error(`save: ${JSON.stringify(saved.data || saved)}`);
+      }, [measurements, shoppers]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#ffq-input');
+      await page.waitForFunction((m) => { const p = window.FindFitReference.savedProfile(); return p && p.measurements && p.measurements.unit === m.unit; }, measurements);
+    };
+
+    await test('every body-size guide (the five records) is offered as sizes to choose, from its own columns in its own order — Tall included — none chosen at first; a pill and its column heading choose the same size: its heading and every cell of its column marked, nothing else changed, its published values said in one line in the unit shown; nothing compared, no item change, no request', async () => {
+      const records = require('../api/_sizing/records');
+      const page = await openPage();
+      await serveBody(page);
+      await page.evaluate(() => { window.itemChanges = 0; document.addEventListener('fynd:item-change', () => { window.itemChanges += 1; }); });
+      for (const [url, id] of Object.entries(BODY_IDS)) {
+        const g = records.byId(id).bodyGuide;
+        if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+        await pasteLink(page, url);
+        const changes = await page.evaluate(() => window.itemChanges);
+        hits.length = 0;
+        /* the outdated sentence is gone; the explanation stays */
+        const said = await page.textContent('#ffi-found .ffi-card-reason');
+        assert.ok(!OLD_SENTENCE.test(await page.textContent('#ffi-found')) && /publishes body-size (ranges|measurements), not exact/.test(said), `${id}: ${said}`);
+        /* offered from the guide's own columns, none chosen */
+        const before = await chosen(page);
+        assert.deepStrictEqual(before.pills, g.sizes.map((sz) => ['BUTTON', 'button', sz, 'false']), id);
+        assert.deepStrictEqual(before.columns, g.sizes.map((sz) => ['col', sz, 'false']), id);
+        assert.deepStrictEqual([before.heads, before.cells, before.summary, before.notes], [[], [], null, []], `${id}: nothing chosen for the shopper`);
+        /* a pill: its column, top to bottom, and nothing else; the values themselves untouched */
+        const size = g.sizes[Math.floor(g.sizes.length / 2)];
+        await pickPill(page, size);
+        const byPill = await chosen(page);
+        assert.deepStrictEqual(byPill.pills.filter((b) => b[3] === 'true').map((b) => b[2]), [size], id);
+        assert.deepStrictEqual(byPill.columns.filter((b) => b[2] === 'true').map((b) => b[1]), [size], id);
+        assert.deepStrictEqual([byPill.heads, byPill.cells], [[size], Array(byPill.rows).fill(size)], `${id}: the whole column`);
+        assert.deepStrictEqual(byPill.table, before.table, `${id}: every value as it was`);
+        assert.strictEqual(await page.evaluate(() => document.activeElement.className + ':' + document.activeElement.dataset.size), `ffi-sct-pill:${size}`);
+        assert.ok(byPill.summary.startsWith(`Selected size ${size}`), byPill.summary);
+        /* the column's heading chooses exactly the same way */
+        const other = g.sizes[0];
+        await pickPill(page, other);
+        const otherByPill = await chosen(page);
+        await pickPill(page, size);
+        await pickColumn(page, other);
+        assert.deepStrictEqual(await chosen(page), otherByPill, `${id}: heading = pill`);
+        assert.strictEqual(await page.evaluate(() => document.activeElement.className + ':' + document.activeElement.dataset.size), `ffi-sct-colbtn:${other}`);
+        /* choosing it again keeps it chosen */
+        await pickColumn(page, other);
+        assert.deepStrictEqual((await chosen(page)).heads, [other]);
+        /* presentation only */
+        assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null, window.itemChanges]), [false, true, changes], id);
+        assert.deepStrictEqual(hits.filter((h) => /chart=|compare=1|candidate=1|decision|fit-profile/.test(h)), [], `${id}: choosing a size asks nothing`);
+        assert.deepStrictEqual(await chosen(page).then((c) => c.notes), [], `${id}: signed out, no note`);
+      }
+      /* the summary: each published value as the table shows it, the unit only after a plain number or range */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, urlOf('nike-ih1121-premium-essentials-tshirt-us'));
+      await pickPill(page, 'M');
+      assert.strictEqual((await chosen(page)).summary, 'Selected size M · Chest 37.5 - 41 in · Waist 32 - 35 in · Hip 37.5 - 41 in · Height 5\'7" - 6\'0"');
+      await page.click('#ffi-found .ffi-sct-unit[data-unit="cm"]');
+      const cmM = await chosen(page);
+      assert.deepStrictEqual([cmM.heads, cmM.summary], [['M'], 'Selected size M · Chest 96 - 104 cm · Waist 81 - 89 cm · Hip 96 - 104 cm · Height 170 - 183 cm'], 'the unit switched: the same size, Nike’s own centimetres');
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, urlOf('nike-fn3859-club-pullover-fleece-hoodie-us'));
+      await pickPill(page, 'M');
+      assert.strictEqual((await chosen(page)).summary, 'Selected size M · Men\'s Equivalent Size M · Women\'s Equivalent Size L · Chest/Bust 37.5 - 41 in · Waist 32 - 35 in · Hip 37.5 - 41 in', 'a size name never gets a unit');
+      await pickColumn(page, 'M Tall');
+      assert.strictEqual((await chosen(page)).summary, 'Selected size M Tall · Chest/Bust 37.5 - 41 in · Waist 32 - 35 in · Hip 37.5 - 41 in', 'a blank cell is left out, never filled in');
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, urlOf('carhartt-k121-loose-fit-midweight-hoodie-us'));
+      await pickPill(page, 'L');
+      assert.strictEqual((await chosen(page)).summary, 'Selected size L · Numeric size 38 · Chest 44 in · Waist 38½ in · Low hip 42¾ in', 'fractions as published');
+      await page.click('#ffi-found .ffi-sct-unit[data-unit="cm"]');
+      assert.strictEqual((await chosen(page)).summary, 'Selected size L · Numeric size 38 · Chest 111.8 cm · Waist 97.8 cm · Low hip 108.6 cm', 'converted as the table converts them');
+      /* each guide family keeps its own choice */
+      const records2 = require('../api/_sizing/records');
+      const two = withNote(chart.fromRecord(records2.byId('nike-fn3859-club-pullover-fleece-hoodie-us'), null));
+      two.charts.push({ measures: 'body', unit: 'in', title: 'Second guide', columns: ['Chest (in)'], rows: [{ size: 'A', values: ['30 - 34'] }, { size: 'B', values: ['34 - 38'] }] });
+      await page.route('**/api/size-recommendation?chart=*two-families*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: two }) }));
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, `${SHOP}/two-families`);
+      await pickPill(page, 'L');
+      await pickPill(page, 'B', 1);
+      assert.deepStrictEqual([(await chosen(page, 0)).heads, (await chosen(page, 1)).heads], [['L'], ['B']]);
+      await pickColumn(page, 'A', 1);
+      assert.deepStrictEqual([(await chosen(page, 0)).heads, (await chosen(page, 1)).heads], [['L'], ['A']], 'one family’s choice never moves another’s');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('a saved fit profile’s own body measurements (synthetic shopper, real account handlers): a chosen size says, for each measurement its guide publishes as a readable range, whether it falls within that range — inside and outside, both units, switching units and sizes; never a recommendation, never a request', async () => {
+      const page = await openPage();
+      await serveBody(page);
+      await withProfile(page, { unit: 'in', chest: 39, waist: 40, hip: 38, height: 70 });
+      hits.length = 0;
+      await pasteLink(page, urlOf('nike-ih1121-premium-essentials-tshirt-us'));
+      /* no size chosen: no note */
+      assert.deepStrictEqual((await chosen(page)).notes, []);
+      await pickPill(page, 'M');
+      /* M: chest 37.5 - 41, waist 32 - 35, hip 37.5 - 41 (in); height from Nike's own 170 - 183 cm (the inch cell is in feet) */
+      const IN_M = [
+        'Your saved chest measurement (39 in) is within this size’s published body range.',
+        'Your saved waist measurement (40 in) is outside this size’s published body range.',
+        'Your saved hip measurement (38 in) is within this size’s published body range.',
+        'Your saved height measurement (70 in) is within this size’s published body range.'];
+      assert.deepStrictEqual((await chosen(page)).notes, IN_M);
+      await page.click('#ffi-found .ffi-sct-unit[data-unit="cm"]');
+      assert.deepStrictEqual((await chosen(page)).notes, [
+        'Your saved chest measurement (99.1 cm) is within this size’s published body range.',
+        'Your saved waist measurement (101.6 cm) is outside this size’s published body range.',
+        'Your saved hip measurement (96.5 cm) is within this size’s published body range.',
+        'Your saved height measurement (177.8 cm) is within this size’s published body range.'], 'the same answers, said in the unit shown');
+      await page.click('#ffi-found .ffi-sct-unit[data-unit="in"]');
+      assert.deepStrictEqual((await chosen(page)).notes, IN_M);
+      /* another size: its own ranges (L: 41 - 44, 35 - 38, 41 - 44; 170 - 183 cm) */
+      await pickColumn(page, 'L');
+      assert.deepStrictEqual((await chosen(page)).notes, [
+        'Your saved chest measurement (39 in) is outside this size’s published body range.',
+        'Your saved waist measurement (40 in) is outside this size’s published body range.',
+        'Your saved hip measurement (38 in) is outside this size’s published body range.',
+        'Your saved height measurement (70 in) is within this size’s published body range.']);
+      const text = await page.textContent('#ffi-found');
+      assert.ok(!/recommend|best fit|perfect|will fit|your size\b/i.test(text), 'never a recommendation');
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
+      assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1|decision|fit-profile/.test(h)), [], 'nothing compared, the profile read once before and never again');
+      /* single values (Carhartt) publish no range: nothing said */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, urlOf('carhartt-k121-loose-fit-midweight-hoodie-us'));
+      await pickPill(page, 'L');
+      assert.deepStrictEqual((await chosen(page)).notes, [], 'a single published value is no range');
+      /* the Gender Neutral guide: chest, waist and hip, and no height (it publishes none) */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, urlOf('nike-fn3859-club-pullover-fleece-hoodie-us'));
+      await pickPill(page, 'M');
+      assert.deepStrictEqual((await chosen(page)).notes.map((x) => x.replace(/ measurement.*?is /, ': ').replace(/ this size’s published body range\./, '')), ['Your saved chest: within', 'Your saved waist: outside', 'Your saved hip: within']);
+      /* the profile is the shopper's, read, never written */
+      assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.savedProfile().measurements), { unit: 'in', chest: 39, waist: 40, hip: 38, height: 70 });
+      if (process.env.FYND_SHOTS) await (await page.$('#ffi-found')).screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-size-select-desktop.png') });
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('no false range claims: centimetres saved compare with Nike’s own centimetres; a measurement not saved says nothing; a worded, open-ended, unitless or one-unit-only cell says nothing; a chest exactly at a published end is within', async () => {
+      const page = await openPage();
+      /* a guide with what can't be read as a range: worded waist, open-ended height, a unitless row */
+      const records = require('../api/_sizing/records');
+      const odd = withNote(chart.fromRecord(records.byId('nike-fn3859-club-pullover-fleece-hoodie-us'), null));
+      delete odd.charts[0].guide;
+      odd.charts[0].columns = ['Chest (cm)', 'Waist (in)', 'Height (cm)', 'Hip'];
+      odd.charts[0].dims = ['chest', 'waist', 'height', null];
+      odd.charts[0].unit = 'cm';
+      odd.charts[0].rows = [{ size: 'S', values: ['88 - 96', '29 to 32 roughly', '< 170', '88 - 96'] }, { size: 'M', values: ['96 - 104', 'see guide', '170 - 183', '96 - 104'] }];
+      await serveBody(page, { [`${SHOP}/odd`]: odd });
+      /* centimetres saved, chest only: Nike's own centimetres, no conversion needed; the chest at 104 cm is at M's top end */
+      await withProfile(page, { unit: 'cm', chest: 104 });
+      await pasteLink(page, urlOf('nike-ih1121-premium-essentials-tshirt-us'));
+      await pickPill(page, 'M');
+      assert.deepStrictEqual((await chosen(page)).notes, ['Your saved chest measurement (40.9 in) is within this size’s published body range.'], 'only what was saved; the published end itself is inside');
+      await page.click('#ffi-found .ffi-sct-unit[data-unit="cm"]');
+      assert.deepStrictEqual((await chosen(page)).notes, ['Your saved chest measurement (104 cm) is within this size’s published body range.']);
+      await pickPill(page, 'L');
+      assert.deepStrictEqual((await chosen(page)).notes, ['Your saved chest measurement (104 cm) is within this size’s published body range.'], 'L starts at 104 cm: inclusive at both ends');
+      await pickPill(page, 'XL');
+      assert.deepStrictEqual((await chosen(page)).notes, ['Your saved chest measurement (104 cm) is outside this size’s published body range.']);
+      /* the odd guide: only the chest, a real range, is said; worded waist, open-ended height and the unitless hip never */
+      if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+      await pasteLink(page, `${SHOP}/odd`);
+      await pickPill(page, 'S');
+      assert.deepStrictEqual((await chosen(page)).notes, ['Your saved chest measurement (104 cm) is outside this size’s published body range.']);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* a profile with no unit, or none at all: nothing said */
+      const bare = await openPage();
+      await serveBody(bare);
+      await withProfile(bare, { unit: 'in' });
+      await pasteLink(bare, urlOf('nike-ih1121-premium-essentials-tshirt-us'));
+      await pickPill(bare, 'M');
+      assert.deepStrictEqual((await chosen(bare)).notes, [], 'no measurement saved, nothing said');
+      assert.ok((await chosen(bare)).summary.startsWith('Selected size M'));
+      assert.deepStrictEqual(bare.errors, []);
+      await bare.context().close();
+    });
+
+    await test('layout, desktop and 375px: the size pills scroll sideways in their own row, each a whole and usable target; choosing the last size brings its column into view inside the table’s own scroller — never the page, which keeps its place; no sideways page scroll', async () => {
+      for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+        const page = await openPage(viewport);
+        await serveBody(page);
+        await pasteLink(page, urlOf('nike-fn3859-club-pullover-fleece-hoodie-us'));
+        const last = '4XL Tall';
+        await page.$eval('#ffi-sct .ffi-sct-pills', (r) => r.scrollIntoView({ block: 'center' }));
+        const pageY = await page.evaluate(() => window.scrollY);
+        await page.$eval('#ffi-sct .ffi-sct-pills', (r) => { r.scrollLeft = r.scrollWidth; });
+        await pickPill(page, last);
+        const m = await page.evaluate((size) => {
+          const f = document.querySelector('#ffi-sct .ffi-sct-family');
+          const sc = f.querySelector('.ffi-sct-scroll').getBoundingClientRect();
+          const th = f.querySelector(`thead th[data-size="${size}"]`).getBoundingClientRect();
+          const corner = f.querySelector('.ffi-sct-corner').getBoundingClientRect();
+          const pills = [...f.querySelectorAll('.ffi-sct-pill')];
+          return {
+            th: [th.left, th.right], sc: [sc.left, sc.right], corner: corner.right,
+            scrolled: f.querySelector('.ffi-sct-scroll').scrollLeft,
+            pillsRow: [f.querySelector('.ffi-sct-pills').scrollWidth, f.querySelector('.ffi-sct-pills').clientWidth],
+            clipped: pills.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent),
+            heights: pills.map((b) => Math.round(b.getBoundingClientRect().height)),
+            y: window.scrollY, page: [document.documentElement.scrollWidth, document.documentElement.clientWidth]
+          };
+        }, last);
+        assert.ok(m.th[0] >= m.corner - 1 && m.th[1] <= m.sc[1] + 1, `the chosen column in view, clear of the sticky column: ${JSON.stringify(m)}`);
+        if (viewport.width < 500) assert.ok(m.scrolled > 0 && m.pillsRow[0] > m.pillsRow[1], `the table and the pills scroll on their own: ${JSON.stringify(m)}`);
+        assert.strictEqual(m.y, pageY, 'the page itself never jumps');
+        assert.deepStrictEqual(m.clipped, [], JSON.stringify(m));
+        assert.ok(m.heights.every((h) => h >= 36), JSON.stringify(m.heights));
+        assert.ok(m.page[0] <= m.page[1], `no sideways page scroll: ${JSON.stringify(m)}`);
+        if (process.env.FYND_SHOTS) await (await page.$('#ffi-found')).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-size-select-${viewport.width < 500 ? 'phone' : 'wide'}.png`) });
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
     });
 
     await test('chart families keep their own tables; a guide in both units shows its own values in each; a row in one unit only is converted and named; an empty cell stays —; a cell that isn’t a plain number or range, a height and an equivalent size are shown as published, never converted (fixture answer)', async () => {
