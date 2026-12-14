@@ -1461,10 +1461,9 @@ const linkFromInbox = (pattern) => {
     /* before any link is checked, Check link is the one primary action; Compare sizes waits */
     assert.strictEqual(await page.getAttribute('#ff-form', 'data-link-action'), 'primary');
     assert.strictEqual(await page.$eval('#ff-submit', (b) => b.classList.contains('is-waiting')), true);
-    /* no "Compare any item" card; the item's ways in: the search, then quiet lines — the product link, and Paste a size chart beside the extension's install guide */
-    assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions'), []);
-    assert.ok(!/Compare any item/.test(await page.textContent('#ff-step-target')));
-    assert.deepStrictEqual(await page.$$eval('#ffi-tools > *', (ns) => ns.map((n) => [n.tagName, n.id, n.textContent])), [['BUTTON', 'ffi-chart-toggle', 'Paste a size chart'], ['A', 'ffi-ext-link', 'Use the Fynd Chrome extension (install guide, opens in a new tab)']]);
+    /* the item's ways in: the search, then one quiet product-link line — no "Compare any item" card, no paste or extension row */
+    assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
+    assert.ok(!/Compare any item|Paste a size chart|Chrome extension/.test(await page.$eval('#ff-step-target', (n) => n.innerText)), 'nothing visible promoting a paste or the extension');
     assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
     /* the garment's kind: not assumed */
     assert.strictEqual(await page.inputValue('#ffr-type'), '');

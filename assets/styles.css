@@ -2347,7 +2347,6 @@ strong { font-weight: 600; }
 .ff .ffi-ext { text-align: left; }
 
 /* Paste a size chart and the extension's install guide: one quiet line, each link whole, wrapping as a unit on a phone */
-.ff .ffi-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .ff .ffq-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-2); }
 /* the paste box opened from "Paste a size chart": the unit choice readable beside its button, and on its own row on a phone */
 .ff .ffi-chart-paste .ffi-link-row .select-wrap { flex: 1; min-width: 0; }

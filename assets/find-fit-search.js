@@ -345,7 +345,7 @@
       input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
       say: {
         unavailable: 'Fynd’s list isn’t answering right now. Paste a product link instead.',
-        empty: () => 'Not in Fynd’s list yet. Paste its link, or use the Fynd extension on its page.',
+        empty: () => 'Not in Fynd’s list yet. Paste its product link.',
         ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
       },
       onPick: (f) => pickFound(f)

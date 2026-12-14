@@ -76,8 +76,8 @@
                         to give the item: one size's measurements copied by
                         hand from the product's chart (assets/find-fit-manual.js,
                         read by assets/fit-candidate.js — the same reader the
-                        server uses). "Paste a size chart" (#ffi-tools,
-                        under the search): its size chart pasted, read as the
+                        server uses). A size chart pasted onto the page, or
+                        from a card that offers it (#ffi-chart-paste): read as the
                         shopper's own numbers. The extension is the other:
                         it reads the product page in the shopper's own browser.
          Your garment   the garments saved on the fit profile (read with
@@ -141,11 +141,6 @@
             </div>
             <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
           </div>
-          <!-- the other ways in for any item, one quiet line: Paste a size chart
-               opens the one existing paste box below it (assets/find-fit-item.js
-               openChartPaste); the extension link is its real install guide —
-               nothing here launches or pretends to launch the extension -->
-          <p class="ffi-ext ffi-tools" id="ffi-tools"><button class="link-btn" type="button" id="ffi-chart-toggle" aria-expanded="false" aria-controls="ffi-chart-paste">Paste a size chart</button> <a class="link-btn" id="ffi-ext-link" href="https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally" target="_blank" rel="noopener noreferrer">Use the Fynd Chrome extension<span class="sr-only"> (install guide, opens in a new tab)</span></a></p>
           <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js):
                a chart copied from any shop's page, compared as the shopper's own
                numbers — never a Fynd record, never verified -->
