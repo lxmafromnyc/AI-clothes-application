@@ -953,10 +953,29 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await serveBody(page);
         await pasteLink(page, urlOf('nike-fn3859-club-pullover-fleece-hoodie-us'));
         const last = '4XL Tall';
-        await page.$eval('#ffi-sct .ffi-sct-pills', (r) => r.scrollIntoView({ block: 'center' }));
-        const pageY = await page.evaluate(() => window.scrollY);
-        await page.$eval('#ffi-sct .ffi-sct-pills', (r) => { r.scrollLeft = r.scrollWidth; });
+        /* the test's own positioning, instant and settled: the page's smooth scrolling (styles.css, html)
+           turned off for this page only, so the baseline is where the page stays, not a frame of an animation */
+        await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+        await page.$eval('#ffi-sct .ffi-sct-pills', (r) => { r.scrollIntoView({ block: 'center', behavior: 'instant' }); r.scrollLeft = r.scrollWidth; });
+        await page.evaluate(() => new Promise((done) => {
+          let last = -1;
+          let still = 0;
+          const tick = () => { const y = window.scrollY; still = y === last ? still + 1 : 0; last = y; if (still >= 3) done(); else requestAnimationFrame(tick); };
+          requestAnimationFrame(tick);
+        }));
+        /* the pill whole in the viewport, so the click itself never needs to scroll the page */
+        const seen = await page.$eval(`#ffi-sct .ffi-sct-pill[data-size="${last}"]`, (b) => { const r = b.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= window.innerHeight, r.left >= 0 && r.right <= window.innerWidth]; });
+        assert.deepStrictEqual(seen, [true, true], 'the pill in view before it is clicked');
+        /* where the page is just before, just after the click's own handler (its redraw and focus are
+           synchronous, so a listener on the document, reached last, sees them done) and once the next frames are drawn */
+        await page.evaluate(() => {
+          window.scrollAt = { before: window.scrollY };
+          document.addEventListener('click', () => { window.scrollAt.handled = window.scrollY; }, { once: true });
+        });
+        const pageY = await page.evaluate(() => window.scrollAt.before);
         await pickPill(page, last);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.scrollAt.drawn = window.scrollY; done(); }))));
+        assert.deepStrictEqual(await page.evaluate(() => window.scrollAt), { before: pageY, handled: pageY, drawn: pageY }, 'choosing a size never moves the page: not in its handler, not after its redraw and focus');
         const m = await page.evaluate((size) => {
           const f = document.querySelector('#ffi-sct .ffi-sct-family');
           const sc = f.querySelector('.ffi-sct-scroll').getBoundingClientRect();
