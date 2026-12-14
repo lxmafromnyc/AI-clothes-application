@@ -766,6 +766,10 @@ async function test(name, fn) {
           head: [...body.querySelectorAll('thead th')].map((t) => t.textContent),
           rows: [...body.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent)),
           sources: [...box.querySelectorAll('a')].map((a) => [a.closest('p,li,div') ? a.closest('p,li,div').firstChild.textContent : '', a.getAttribute('href')]).filter((x) => /Chart from/.test(x[0])).map((x) => x[1]),
+          /* the product page named as the source, with the date the record says it was read */
+          page: [...box.querySelectorAll('a')].filter((a) => /^Source: /.test(a.parentNode.firstChild.textContent)).map((a) => [a.getAttribute('href'), a.parentNode.textContent.replace(/^.*· read /, '')]),
+          badges: [...box.querySelectorAll('.size-chart-pending')].map((b) => b.textContent),
+          text: box.textContent,
           html: box.innerHTML
         };
       };
@@ -781,7 +785,13 @@ async function test(name, fn) {
       assert.deepStrictEqual(d.head, ['Size'].concat(g.rows.map((x) => x.heading)), id);
       assert.deepStrictEqual(d.rows, g.sizes.map((s, i) => [s].concat(g.rows.map((x) => x.values[i] || '—'))), id);
       /* still a body chart, pending review, in the units the brand publishes */
-      assert.strictEqual(d.name, 'Body measurementsPending review', id);
+      assert.strictEqual(d.name, 'Body measurementsReference only', id);
+      /* "Reference only", never the internal "Pending review"; the record itself still unverified */
+      assert.deepStrictEqual(d.badges, ['Reference only'], id);
+      assert.ok(!/Pending review/.test(d.text), id);
+      assert.deepStrictEqual([r.verification.status, answers[n].verification, answers[n].comparable], ['unverified', 'unverified', false], id);
+      /* the product page and the date the record says it was read, as stored: no newer date claimed */
+      assert.deepStrictEqual(d.page, [[r.product.url, r.retrievedAt]], id);
       assert.match(d.kind, /^Body measurements — the body each size fits, not the garment/, id);
       assert.strictEqual(d.unit, r.brand === 'Nike' ? 'Units: inches and centimetres, as published' : 'Units: inches, as published', id);
       /* the chest keeps its method; no other column is given one */
@@ -801,6 +811,18 @@ async function test(name, fn) {
     /* Nike's Tall columns publish no equivalent size: said once, drawn as — */
     assert.strictEqual(drawn.guides[1].gaps, 'Not published for every size: Men\'s Equivalent Size, Women\'s Equivalent Size (shown as —).');
     assert.strictEqual(drawn.plain, drawn.plainNoGuide, `${plainRecord.id}: a body chart with no guide is drawn as before`);
+  });
+
+  await test('one unverified answer with both kinds (UNIQLO E475378): its body chart says “Reference only”, its finished-garment chart keeps “Pending review” — never called reference only, never comparable', async () => {
+    const id = 'uniqlo-e475378-sweat-pullover-hoodie-us';
+    const answer = chartOf.fromRecord(sizing.byId(id), null);
+    assert.deepStrictEqual([answer.verification, answer.comparable], ['unverified', false]);
+    const names = await page.evaluate((a) => {
+      const box = document.createElement('div');
+      window.SizeChart.render(a, a.source.url, { linked: true }).forEach((n) => box.append(n));
+      return [...box.querySelectorAll('.size-chart-name')].map((n) => n.textContent);
+    }, answer);
+    assert.deepStrictEqual(names, ['Finished-garment measurementsPending review', 'Body measurementsReference only']);
   });
 
   await test('a guide reaches only the drawing: SizeChart.render leaves the answer it was given untouched — the body chart’s chest-only columns, rows and dims, as the engine reads them', async () => {
