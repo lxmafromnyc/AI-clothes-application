@@ -92,6 +92,24 @@
     "The chart continues to 5XL (64) and 6XL (68), but this product is sold XS to 4XL, so only those are recorded.",
     "Tall lengths exist (Carhartt: Regular for 5' 7\" to 5' 11\", Tall for 6' to 6' 3\"); only Regular is recorded.",
     "The chest chart is Carhartt's general \"Men Tops Size and Fit Guide\" attached to this product, not a chart for this product alone. Read from the product's own size-guide content on carhartt.com; the guide page did not render in the review browser.",
-    "2026-11-26: verification withdrawn. The only check (2026-10-10, checkedBy \"claude-code-source-audit\") was an automated source audit, not a person's approval, and no archived copy of the sources is kept. Body measurements only; unverified until a person approves it (api/_sizing/approvals.json)."
-  ]
+    "2026-11-26: verification withdrawn. The only check (2026-10-10, checkedBy \"claude-code-source-audit\") was an automated source audit, not a person's approval, and no archived copy of the sources is kept. Body measurements only; unverified until a person approves it (api/_sizing/approvals.json).",
+    "2026-12-13: bodyGuide added — Carhartt's \"Men's Body Measurement Chart\" (carhartt.com/men-size-guide) for XS to 4XL as published: each size's numeric size, and its chest, waist and low hip, single values in inches (\"Note: Measurements are in inches\"; no centimetres are published). For display only; the body chart above (chest) is unchanged and agrees with it."
+  ],
+  "bodyGuide": {
+    "about": "Display only: the brand’s whole body-size guide for this product’s sizes, as published, for Find Fit’s Size Chart table. Never compared, never read by the engine (api/_sizing/body-guide.js).",
+    "title": "Men's Body Measurement Chart",
+    "source": "https://www.carhartt.com/men-size-guide",
+    "retrievedAt": "2026-12-13",
+    "sizes": ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"],
+    "rows": [
+      { "heading": "Numeric size", "kind": "size-equivalent",
+        "values": ["26", "30", "34", "38", "42", "46", "50", "54"] },
+      { "heading": "Chest (in)", "kind": "measurement", "dim": "chest", "unit": "in",
+        "values": ["32", "36", "40", "44", "48", "52", "56", "60"] },
+      { "heading": "Waist (in)", "kind": "measurement", "dim": "waist", "unit": "in",
+        "values": ["26½", "30½", "34½", "38½", "42½", "46½", "50½", "54½"] },
+      { "heading": "Low hip (in)", "kind": "measurement", "dim": "hip", "unit": "in",
+        "values": ["31½", "35½", "39½", "42¾", "46", "49¼", "52½", "55¾"] }
+    ]
+  }
 }

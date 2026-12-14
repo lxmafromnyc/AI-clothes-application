@@ -90,6 +90,7 @@ const https = require('https');
 const zlib = require('zlib');
 const store = require('../_store');
 const sizingSchema = require('./schema');
+const bodyGuide = require('./body-guide');
 const sizingRecords = require('./records');
 const sizingEngine = require('./engine');
 const { recordFrom } = sizingRecords;
@@ -610,7 +611,10 @@ function fromRecord(record, checked) {
       /* each garment column's status as the schema decides it (measurementStatus:
          'verified' only where it may be compared); a body chart's are null */
       statuses: keys.map((k) => (measures === 'finished-garment' ? sizingSchema.measurementStatus(record, k) : null)),
-      rows: record.sizes.filter((s) => chart.sizes[s]).map((s) => ({ size: s, values: keys.map((k) => (chart.sizes[s][k] ? String(chart.sizes[s][k].text) : '')) }))
+      rows: record.sizes.filter((s) => chart.sizes[s]).map((s) => ({ size: s, values: keys.map((k) => (chart.sizes[s][k] ? String(chart.sizes[s][k].text) : '')) })),
+      /* a body chart's whole published guide (body-guide.js), for Find Fit's
+         Size Chart table only: never read as columns to compare */
+      ...(measures === 'body' && bodyGuide.toChart(record) ? { guide: bodyGuide.toChart(record) } : {})
     });
   };
   add(record.charts.garment, 'finished-garment');

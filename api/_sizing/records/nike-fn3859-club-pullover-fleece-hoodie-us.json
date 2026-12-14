@@ -96,6 +96,32 @@
     "Tall sizes (S Tall to 4XL Tall) share the regular sizes' chest ranges; only regular sizes are recorded.",
     "The chart also lists waist and hip ranges and women's equivalent sizes; neither is recorded, and women's sizing is not supported yet.",
     "The chest chart is Nike's general \"Gender Neutral (Men's Based)\" chart, which the product page's Size Guide links to; it is not specific to this product. Nike defines chest as \"around the fullest part of your chest\" (a body measurement).",
-    "2026-11-26: verification withdrawn. The only check (2026-10-10, checkedBy \"claude-code-source-audit\") was an automated source audit, not a person's approval, and no archived copy of the sources is kept. Body measurements only; unverified until a person approves it (api/_sizing/approvals.json)."
-  ]
+    "2026-11-26: verification withdrawn. The only check (2026-10-10, checkedBy \"claude-code-source-audit\") was an automated source audit, not a person's approval, and no archived copy of the sources is kept. Body measurements only; unverified until a person approves it (api/_sizing/approvals.json).",
+    "2026-12-13: bodyGuide added — Nike's Gender Neutral (Men's Based) chart as published (Men's and Women's Equivalent Size, Chest/Bust, Waist and Hip, in inches and in Nike's own centimetres, regular and Tall columns), for display only. The body chart above (chest) is unchanged; the guide's chest agrees with it cell for cell."
+  ],
+  "bodyGuide": {
+    "about": "Display only: the brand’s whole body-size guide for this product’s sizes, as published, for Find Fit’s Size Chart table. Never compared, never read by the engine (api/_sizing/body-guide.js).",
+    "title": "Gender Neutral (Men's Based) Size Chart",
+    "source": "https://www.nike.com/size-fit/gender-neutral-clothing-mens-based-alpha",
+    "retrievedAt": "2026-12-13",
+    "sizes": ["XXS", "XS", "S", "S Tall", "M", "M Tall", "L", "L Tall", "XL", "XL Tall", "XXL", "XXL Tall", "3XL", "3XL Tall", "4XL", "4XL Tall"],
+    "rows": [
+      { "heading": "Men's Equivalent Size", "kind": "size-equivalent",
+        "values": ["XXS", "XS", "S", "", "M", "", "L", "", "XL", "", "XXL", "", "3XL", "", "4XL", ""] },
+      { "heading": "Women's Equivalent Size", "kind": "size-equivalent",
+        "values": ["XS", "S", "M", "", "L", "", "XL", "", "XXL", "", "3XL", "", "4XL", "", "5XL", ""] },
+      { "heading": "Chest/Bust (in)", "kind": "measurement", "dim": "chest", "unit": "in",
+        "values": ["28.5 - 31.5", "31.5 - 35", "35 - 37.5", "35 - 37.5", "37.5 - 41", "37.5 - 41", "41 - 44", "41 - 44", "44 - 48.5", "44 - 48.5", "48.5 - 53.5", "48.5 - 53.5", "53.5 - 58", "53.5 - 58", "58 - 63", "58 - 63"] },
+      { "heading": "Chest/Bust (cm)", "kind": "measurement", "dim": "chest", "unit": "cm",
+        "values": ["72 - 80", "80 - 88", "88 - 96", "88 - 96", "96 - 104", "96 - 104", "104 - 112", "104 - 112", "112 - 124", "112 - 124", "124 - 136", "124 - 136", "136 - 148", "136 - 148", "148 - 160", "148 - 160"] },
+      { "heading": "Waist (in)", "kind": "measurement", "dim": "waist", "unit": "in",
+        "values": ["22.5 - 25.5", "25.5 - 29", "29 - 32", "29 - 32", "32 - 35", "32 - 35", "35 - 38", "35 - 38", "38 - 43", "38 - 43", "43 - 47.5", "43 - 47.5", "47.5 - 52.5", "47.5 - 52.5", "52.5 - 57", "52.5 - 57"] },
+      { "heading": "Waist (cm)", "kind": "measurement", "dim": "waist", "unit": "cm",
+        "values": ["57 - 65", "65 - 73", "73 - 81", "73 - 81", "81 - 89", "81 - 89", "89 - 97", "89 - 97", "97 - 109", "97 - 109", "109 - 121", "109 - 121", "121 - 133", "121 - 133", "133 - 145", "133 - 145"] },
+      { "heading": "Hip (in)", "kind": "measurement", "dim": "hip", "unit": "in",
+        "values": ["28.5 - 31.5", "31.5 - 35", "35 - 37.5", "35 - 37.5", "37.5 - 41", "37.5 - 41", "41 - 44", "41 - 44", "44 - 47", "44 - 47", "47 - 50.5", "47 - 50.5", "50.5 - 53.5", "50.5 - 53.5", "53.5 - 58.5", "53.5 - 58.5"] },
+      { "heading": "Hip (cm)", "kind": "measurement", "dim": "hip", "unit": "cm",
+        "values": ["72 - 80", "80 - 88", "88 - 96", "88 - 96", "96 - 104", "96 - 104", "104 - 112", "104 - 112", "112 - 120", "112 - 120", "120 - 128", "120 - 128", "128 - 136", "128 - 136", "136 - 148", "136 - 148"] }
+    ]
+  }
 }
