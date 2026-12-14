@@ -4325,8 +4325,9 @@ where every value came from and what was left out.
 **Body-size guides (display only).** A record's body chart holds only what the
 engine may read: the body chest, for the product's own sizes (`BODY_DIMENSIONS`
 in `schema.js`). A brand's guide publishes more, and five records also carry it
-whole as `bodyGuide` (`api/_sizing/body-guide.js`), for Find Fit's Size Chart
-table only:
+whole as `bodyGuide` (`api/_sizing/body-guide.js`), for drawing only — Find
+Fit's Size Chart table and the shared chart drawing (`assets/size-chart.js`, the
+search page's **View sizing chart** dialog):
 
 | Record | Guide (source, read 2026-12-13) | Rows | Sizes | Units |
 |---|---|---|---|---|
@@ -4342,10 +4343,19 @@ only for a product sold in Tall, "<size> Tall". Its chest row in the record's un
 must equal the record's body chest cell for cell. A guide breaking any rule is
 left out and reported in `records.problems`; the record still loads as before.
 The chart answer (`chart.fromRecord`) adds it to the body chart as `guide`; the
-body chart's own columns, rows and dims are unchanged, and nothing but Find Fit's
-table reads it. It is never compared, never part of a decision, and changes no
-verification: the five records stay `unverified`. `scripts/test-body-guide.js`
-checks the published values, the sources and the validator.
+body chart's own columns, rows and dims are unchanged, and only the two drawings
+read it. Find Fit's table shows it with sizes across and an in | cm toggle. The
+shared drawing (`withGuide` in `size-chart.js`) shows its rows as columns and its
+sizes down, still named "Body measurements" with Pending review. It shows the
+units the brand publishes ("inches and centimetres, as published" for Nike,
+"inches" for Carhartt, with no conversion), keeps a method only on the chest
+columns, and names the guide's own page as the chart's source. A body chart with
+no guide is drawn as before, and the answer object itself is never changed. It
+is never compared, never part of a decision, and changes no verification: the
+five records stay `unverified`. `scripts/test-body-guide.js` checks the published
+values, the sources, the validator and the real `?chart=` handler on IH1121's
+own Nike link; `scripts/test-fit-states.js` checks the dialog's drawing.
+
 ### How a size is chosen
 
 `api/_sizing/engine.js`. What the profile says becomes a range, never an exact

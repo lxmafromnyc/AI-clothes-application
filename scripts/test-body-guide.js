@@ -187,5 +187,62 @@ test('a source off the brand’s own site, or no date, is refused', () => {
   refuse((r) => { r.bodyGuide.retrievedAt = 'December'; }, /retrievedAt/);
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+console.log('\nThe real API path: GET /api/size-recommendation?chart=<IH1121’s own Nike link>');
+
+/* the handler itself, as a browser calls it: no fixture answer, the link resolved to its record by
+   checkUrl and recordFor (the style code in the link), nothing fetched from Nike */
+async function testAsync(name, fn) {
+  try { await fn(); passed += 1; console.log(`  ok    ${name}`); } catch (err) { failed += 1; console.log(`  FAIL  ${name}\n        ${String(err && err.stack || err).split('\n').slice(0, 6).join('\n        ')}`); }
+}
+(async () => {
+  process.env.AUTH_SECRET = process.env.AUTH_SECRET || 'body-guide-test-secret-of-sufficient-length';
+  const endpoint = require('../api/size-recommendation');
+  const fetched = [];
+  chart.setTransport(async (...args) => { fetched.push(String(args[0] && (args[0].url || args[0]))); throw Object.assign(new Error('offline'), { name: 'AbortError' }); });
+  const get = async (link) => {
+    const res = {
+      statusCode: 200, headers: {}, payload: null,
+      setHeader(n, v) { this.headers[n.toLowerCase()] = v; }, getHeader(n) { return this.headers[String(n).toLowerCase()]; },
+      status(c) { this.statusCode = c; return this; }, json(v) { this.payload = v; return this; }, end() { return this; }
+    };
+    await endpoint({ method: 'GET', url: `/api/size-recommendation?chart=${encodeURIComponent(link)}`, query: { chart: link }, headers: { host: 'fynd.test' }, socket: { remoteAddress: '203.0.113.41' }, on() { return this; } }, res);
+    return res;
+  };
+  const IH_URL = byId(IH1121).product.url;
+
+  await testAsync('IH1121’s stored Nike link, exactly: the handler resolves it to IH1121 and answers its body chart with the whole Men’s Tops guide — Chest, Waist, Hip and Height in Nike’s own in and cm, XS to 4XL and Tall, no XXS — and fetches nothing', async () => {
+    assert.strictEqual(IH_URL, 'https://www.nike.com/t/sportswear-premium-essentials-mens-t-shirt-KvYyYtT6/IH1121-491');
+    /* the resolution itself, on its own: the link's style code names the record */
+    assert.strictEqual((chart.recordFor(chart.checkUrl(IH_URL)) || {}).id, IH1121);
+    const res = await get(IH_URL);
+    assert.strictEqual(res.statusCode, 200);
+    const answer = res.payload.chart;
+    assert.deepStrictEqual([answer.status, answer.from, answer.productId, answer.comparable, answer.verification], ['ok', 'fynd-record', IH1121, false, 'unverified']);
+    const body = answer.charts.find((c) => c.measures === 'body');
+    assert.ok(body && body.guide, 'a body chart with its guide');
+    assert.deepStrictEqual(answer.charts.map((c) => c.measures), ['body'], 'no garment chart');
+    /* the chest-only chart the engine reads, unchanged beside it */
+    assert.deepStrictEqual([body.columns, body.dims], [['Chest (in)'], ['chest']]);
+    const g = body.guide;
+    assert.deepStrictEqual([g.title, g.unit, g.source.url], ["Men's Tops & Tees Size Chart", 'both', MT_URL]);
+    assert.deepStrictEqual(g.columns, ['Chest (in)', 'Chest (cm)', 'Waist (in)', 'Waist (cm)', 'Hip (in)', 'Hip (cm)', 'Height (in)', 'Height (cm)']);
+    assert.deepStrictEqual(g.rows.map((r) => r.size), ['XS', 'S', 'S Tall', 'M', 'M Tall', 'L', 'L Tall', 'XL', 'XL Tall', 'XXL', 'XXL Tall', '3XL', '3XL Tall', '4XL', '4XL Tall']);
+    assert.ok(!g.rows.some((r) => r.size === 'XXS'), 'sold from XS');
+    const at = (size, heading) => g.rows.find((r) => r.size === size).values[g.columns.indexOf(heading)];
+    assert.deepStrictEqual([at('XL', 'Chest (in)'), at('XL', 'Chest (cm)'), at('M', 'Waist (in)'), at('M', 'Waist (cm)'), at('4XL', 'Hip (in)'), at('4XL', 'Hip (cm)'), at('L Tall', 'Height (in)'), at('L Tall', 'Height (cm)')],
+      ['44 - 48.5', '112 - 124', '32 - 35', '81 - 89', '53.5 - 58.5', '136 - 148', '6\'0" - 6\'5"', '183 - 196'], 'Nike’s own values, in each unit');
+    /* exactly what the record's guide says, through the whole path */
+    assert.deepStrictEqual(g, JSON.parse(JSON.stringify(guide.toChart(byId(IH1121)))));
+    assert.deepStrictEqual(fetched, [], 'nothing fetched from Nike');
+  });
+
+  await testAsync('the same style code on Nike’s UK site never borrows the US record’s guide: a record answers only its own market', async () => {
+    const other = await get('https://www.nike.com/gb/t/sportswear-premium-essentials-mens-t-shirt-KvYyYtT6/IH1121-491');
+    assert.notStrictEqual(other.payload.chart.productId, IH1121, 'a UK page is not the US record');
+    assert.deepStrictEqual(fetched, [], 'nothing fetched from Nike');
+  });
+
+  chart.setTransport(null);
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();
