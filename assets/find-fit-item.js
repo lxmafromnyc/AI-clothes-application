@@ -370,7 +370,6 @@
     }
     wrap.append(head);
     tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown)));
-    wrap.append(el('p', 'ffi-sct-caption', 'Body-size guide · not garment measurements'));
     return wrap;
   }
 
@@ -820,11 +819,14 @@
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
     if (state === 'body-only') {
-      /* said once on the card, in plain words: what the chart is, what it can tell the shopper, and the way to a comparison */
+      /* said once on the card: what the chart describes. The brand's guide is named here only when the
+         identity's provenance doesn't already name it ("From Nike's body-size guide") */
       const brand = item.product && item.product.brandSaid;
-      const garment = item.type ? TYPE_WORDS[item.type].toLowerCase() : 'garment';
       const ranges = Boolean(Chest && Chest.lookupTable(chestTablesOf()));
-      return `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.`;
+      const p = item.product || {};
+      const named = p.provenance === 'record' && p.recordBrand && p.chartSource === 'size-guide';
+      const what = `${ranges ? 'ranges' : 'values'} describe body measurements, not finished-garment measurements.`;
+      return named ? `${what.charAt(0).toUpperCase()}${what.slice(1)}` : `${brand ? `${brand} body-size guide` : 'Body-size guide'} · ${what}`;
     }
     if (state === 'incomplete' && item.held) {
       const brand = item.product && item.product.recordBrand;
@@ -856,7 +858,8 @@
       ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Enter the garment’s measurements manually to compare it.')
       : reasonOf());
     reason.dataset.state = state;
-    card.append(title, reason);
+    /* a body-size guide: its one subtitle names the card, and the Size Chart is the rest of it */
+    if (state === 'body-only') { reason.id = 'ffi-card-title'; card.append(reason); } else card.append(title, reason);
     if (state === 'incomplete' && !item.held) {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
@@ -1021,10 +1024,10 @@
     }
     head.append(identityOf());
     if (!linkOpen) {
-      const edit = el('button', 'link-btn ffi-edit', 'Edit');
+      const edit = el('button', 'link-btn ffi-edit', 'Change item');
       edit.type = 'button';
       edit.id = 'ffi-edit';
-      edit.setAttribute('aria-label', 'Change the item you’re considering');
+      edit.setAttribute('aria-label', 'Change item: choose a different item to consider');
       edit.addEventListener('click', () => {
         linkOpen = true;
         draw();

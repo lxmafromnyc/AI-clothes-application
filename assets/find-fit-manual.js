@@ -260,7 +260,18 @@
     return formFilled() ? 'filled' : 'empty';
   }
   let busy = false;
+  /* a body-size guide is information only: the garment step and the Compare area (its progress,
+     button and note) are not shown at all for it, and come back for any other item */
+  const garmentStep = $('ff-step-reference');
+  const actionArea = form.querySelector('.ff-action');
+  function builderFor(st) {
+    const bodyOnly = st === 'body-only';
+    if (garmentStep) garmentStep.hidden = bodyOnly;
+    if (actionArea) actionArea.hidden = bodyOnly;
+    form.dataset.builder = bodyOnly ? 'hidden' : 'shown';
+  }
   function progress() {
+    builderFor(linkState());
     if (!progressBox) return;
     const item = itemState();
     const garment = garmentState();

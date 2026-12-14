@@ -230,9 +230,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await page.$$('#ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
       assert.ok(!/Paste a size chart|Chrome extension|Fynd extension|install guide/i.test(await page.$eval('#ff-step-target', (s) => s.innerText)), 'no paste or extension prompt on the landing screen');
       /* the search: first, labelled as before */
-      assert.strictEqual(await page.getAttribute('#ffq-input', 'placeholder'), 'Type an item casually, e.g. uniqlo hoodie');
+      assert.strictEqual(await page.getAttribute('#ffq-input', 'placeholder'), 'e.g. Nike Club or Uniqlo hoodie');
       assert.strictEqual(await page.isVisible('#ffq-input'), true);
-      assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Or search for the item');
+      assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search by brand or item');
+      assert.strictEqual(await page.textContent('#ff-step-target-title'), 'The item you’re considering');
       assert.strictEqual(await page.isVisible('#ffi-link'), false, 'the link box waits behind its toggle');
       assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
       assert.deepStrictEqual(await page.$$eval('#ffi-link-box > *', (ns) => ns.map((n) => n.id)), ['ffq', 'ffi-ext-tip', 'ffi-paste', 'ffi-chart-paste', 'ffk'], 'the paste box itself stays, hidden');
@@ -387,7 +388,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the record's own chart, unverified, its sizes as stored: no garment measurements, nothing to compare */
       /* its chart's source as the record establishes it: Nike's size chart page, which its product page links to */
       assert.strictEqual(await page.textContent('#ffi-found .ffi-provenance'), 'From Nike’s body-size guide');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Nike body-size chart');
+      assert.deepStrictEqual([await page.$('#ffi-found .ffi-card-title'), await page.textContent('#ffi-card-title')], [null, 'Ranges describe body measurements, not finished-garment measurements.'], 'one subtitle; the guide named once, by the provenance');
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-sct-table thead th', (ts) => ts.slice(1).map((t) => t.textContent)), fn3859.bodyGuide.sizes, 'the whole guide’s columns, Tall included');
       assert.strictEqual(fn3859.charts.garment, undefined);
       assert.strictEqual(await page.getAttribute('#ffi-found .ffi-store', 'href'), FN3859_URL);
@@ -527,7 +528,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     /* a body-only card's one line: the brand as the record names it, or "This chart" with none */
     /* in plain words: what the chart is, what it can tell the shopper (a chest lookup, where it publishes ranges), and the way to a comparison */
     const KIND = { hoodies: 'hoodie', sweatshirts: 'sweatshirt', tshirts: 't-shirt' };
-    const bodySaid = (brand, garment = 'garment', ranges = true) => `${brand ? `${brand} publishes` : 'This chart gives'} body-size ${ranges ? 'ranges' : 'measurements'}, not exact ${garment} measurements.`;
+    const bodySaid = (brand, garment = 'garment', ranges = true, named = false) => (named ? '' : `${brand ? `${brand} body-size guide` : 'Body-size guide'} · `) + `${named ? (ranges ? 'Ranges' : 'Values') : (ranges ? 'ranges' : 'values')} describe body measurements, not finished-garment measurements.`;
+    /* the body-only card's one caveat, said once on the whole card */
+    const CAVEAT = /not finished-garment measurements/g;
+    const caveats = async (page) => ((await page.textContent('#ffi-found')).match(CAVEAT) || []).length;
+    /* the comparison builder: the garment step and the Compare area, shown or not */
+    const builder = (page) => page.evaluate(() => [document.getElementById('ff-step-reference').hidden, document.querySelector('.ff-action').hidden,
+      ['ff-step-reference', 'ff-progress', 'ff-submit', 'ff-submit-note'].some((id) => document.getElementById(id).checkVisibility())]);
     /* a body-only card's Size Chart, as drawn: its toggle, each chart family's table and notes, its caption */
     const sizeChart = (page) => page.$eval('#ffi-found', (b) => {
       const s = b.querySelector('#ffi-sct');
@@ -543,13 +550,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           converted: [...f.querySelectorAll('tbody tr')].map((tr) => tr.dataset.converted === 'true'),
           notes: [...f.querySelectorAll('.ffi-sct-unit-note')].map((x) => x.textContent)
         })),
-        caption: s.querySelector('.ffi-sct-caption').textContent
+        caption: s.querySelector('.ffi-sct-caption') ? s.querySelector('.ffi-sct-caption').textContent : null
       };
     });
     /* inches to centimetres and back, as the card rounds them (to 0.1), worked out here on their own */
     const toUnit = (text, to) => String(text).split(/\s*-\s*/).map((n) => String(Math.round((to === 'cm' ? Number(n) * 2.54 : Number(n) / 2.54) * 10) / 10)).join('–');
     const CONVERTED = (to) => `${to} · converted from ${to === 'cm' ? 'inches' : 'centimetres'} (1 in = 2.54 cm, rounded to 0.1) — not published in ${to === 'cm' ? 'centimetres' : 'inches'}`;
-    const BODY_CAPTION = 'Body-size guide · not garment measurements';
+    /* the caption under the table is gone: the card's one subtitle says it */
+    const BODY_CAPTION = null;
     /* none of the old body-chest lookup, size pills or folded viewer is drawn */
     const OLD_BODY = '#ffi-body-chest, #ffi-body-chest-unit, .ffi-body-chest-go, #ffi-body-lookup, #ffi-body-size, #ffi-body-result, #ffi-body-match, .ffi-size-pill, #ffi-body-chart, #ffi-body-chart-toggle, #ffi-body-read, #ffi-body-how';
     const OLD_WORDS = /Body measurements?\b|Your body chest|Show my size range|View full size table|Tap a size above/;
@@ -574,7 +582,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         ['https://www.uniqlo.com/us/en/products/E429066-000/00', { state: 'unavailable', reason: 'unreviewed', title: 'We don’t have this product’s size chart yet', said: EXT_SAID, why: [], open: 'https://www.uniqlo.com/us/en/products/E429066-000/00', openSays: opens('Uniqlo.com'), hint: null }],
         [`${SHOP}/script-page`, { state: 'unavailable', reason: 'needs-script', said: 'This page builds its content with JavaScript after it loads, which Fynd doesn’t run, so no size table was in what it received.', why: [], open: `${SHOP}/script-page` }],
         /* a body chart Fynd holds: no product-page button, no extension step; one quiet hand-entry line */
-        [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: `${nike.brand} body-size chart`, said: bodySaid(nike.brand, KIND[nike.category]), why: [], open: null, openSays: null, byHand: BY_HAND_BODY, hint: null }],
+        [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: null, said: bodySaid(nike.brand, KIND[nike.category], true, true), why: [], open: null, openSays: null, byHand: BY_HAND_BODY, hint: null }],
         [`${SHOP}/unlabelled`, { state: 'incomplete', reason: 'incomplete', title: 'Size chart found, but it can’t be read reliably', said: 'Fynd found a chart for this product, but can’t read it reliably enough to compare:', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'], open: `${SHOP}/unlabelled` }],
         [`${SHOP}/lookup-fails`, { state: 'error', reason: 'lookup-failed', said: 'Fynd couldn’t look up this link just now. Try again in a moment.', why: [], open: `${SHOP}/lookup-fails` }]
       ];
@@ -587,7 +595,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         /* said once: no second helper in the card, and only a pointer to it above Compare */
         const text = await page.textContent('#ff-form');
         assert.ok(!/Use the Fynd extension on the product page|enter one size by hand|Fynd won’t guess/.test(text), url);
-        assert.strictEqual(await page.textContent('#ff-submit-note'), 'The item can’t be compared yet: its card above says why.');
+        if (want.state === 'body-only') {
+          /* a body-size guide: no garment step, no Compare area — no dead end to look at */
+          assert.deepStrictEqual(await builder(page), [true, true, false], url);
+          assert.ok(!/Your garment: not added yet|Item: can’t be compared yet|The item can’t be compared yet|Compare sizes/.test(await page.$eval('#ff-form', (f) => f.innerText)), url);
+          assert.strictEqual(await caveats(page), 1, `${url}: the caveat once`);
+        } else {
+          /* any other state keeps the builder as it was, back again after the body-size guide */
+          assert.deepStrictEqual(await builder(page), [false, false, true], url);
+          assert.strictEqual(await page.textContent('#ff-submit-note'), 'The item can’t be compared yet: its card above says why.');
+        }
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
         /* one way to enter the measurements by hand: the card's button, not the form's own toggle as well */
         assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-by-hand, #ff-manual > summary', (ns) => ns.filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim())), want.state === 'body-only' ? [] : [want.byHand || BY_HAND_OR], url);
@@ -622,11 +639,19 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const record = records.byId(id);
         const g = record.bodyGuide;
         const nike = record.brand === 'Nike';
-        if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
+        if (await page.$('#ffi-edit')) {
+          /* "Change item": says what it does, its accessible name starting with the same words, and reopens the item's controls */
+          assert.deepStrictEqual([await page.textContent('#ffi-edit'), (await page.getAttribute('#ffi-edit', 'aria-label')).startsWith('Change item')], ['Change item', true]);
+          await page.click('#ffi-edit');
+          assert.strictEqual(await page.isVisible('#ffi-link-box'), true, 'the item controls are back');
+        }
         await pasteLink(page, url);
         assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only', id);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), `${record.brand} body-size chart`, id);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), bodySaid(record.brand, KIND[record.category], nike), id);
+        const named = /body-size guide/.test(await page.textContent('#ffi-found .ffi-provenance'));
+        assert.strictEqual(await page.$('#ffi-found .ffi-card-title'), null, id);
+        assert.strictEqual(await page.textContent('#ffi-card-title'), bodySaid(record.brand, KIND[record.category], nike, named), id);
+        assert.strictEqual(await caveats(page), 1, `${id}: the caveat once`);
+        assert.deepStrictEqual(await builder(page), [true, true, false], `${id}: no comparison builder`);
         /* in view at once: no button to open it, none of the old form */
         assert.strictEqual(await page.isVisible('#ffi-sct'), true, id);
         assert.deepStrictEqual(await page.$$(OLD_BODY), [], id);
@@ -648,7 +673,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual(record.verification, { status: 'unverified', checkedBy: null, checkedAt: null }, id);
         assert.strictEqual(answers[url].verification, 'unverified', id);
         /* still said to be body measurements, not the garment's */
-        assert.ok((await page.textContent('#ffi-sct')).endsWith(BODY_CAPTION), id);
+        assert.strictEqual(await page.$('#ffi-sct .ffi-sct-caption'), null, `${id}: no second caveat under the table`);
         assert.deepStrictEqual(fam.head, ['Size'].concat(g.sizes), id);
         assert.deepStrictEqual(fam.rows, rowsIn, id);
         assert.deepStrictEqual(fam.notes, ['in · as published'], id);
@@ -786,7 +811,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         hits.length = 0;
         /* the outdated sentence is gone; the explanation stays */
         const said = await page.textContent('#ffi-found .ffi-card-reason');
-        assert.ok(!OLD_SENTENCE.test(await page.textContent('#ffi-found')) && /publishes body-size (ranges|measurements), not exact/.test(said), `${id}: ${said}`);
+        assert.ok(!OLD_SENTENCE.test(await page.textContent('#ffi-found')) && /(ranges|values|Ranges|Values) describe body measurements, not finished-garment measurements\.$/.test(said), `${id}: ${said}`);
         /* offered from the guide's own columns, none chosen */
         const before = await chosen(page);
         assert.deepStrictEqual(before.pills, g.sizes.map((sz) => ['BUTTON', 'button', sz, 'false']), id);
@@ -1159,10 +1184,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual((await help()).slice(1, 3), ['false', true]);
 
         /* 2: brand-aware words */
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Nike body-size chart');
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), bodySaid('Nike', 't-shirt'));
+        assert.strictEqual(await page.$('#ffi-found .ffi-card-title'), null);
+        assert.strictEqual(await page.textContent('#ffi-card-title'), bodySaid('Nike', 't-shirt', true, true));
         /* said exactly once on the card: no second explanation in the panel, the chart or the footer */
-        const onceSaid = async () => (await page.textContent('#ffi-found')).split('not exact t-shirt measurements').length - 1;
+        const onceSaid = () => caveats(page);
         assert.strictEqual(await onceSaid(), 1);
 
         /* 3: the Size Chart in view at once: every size across, its one published row, an empty cell as — */
@@ -1174,7 +1199,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         /* 6: no method made up, never called a garment measurement or a fit */
         const chartText = await page.textContent('#ffi-sct');
         assert.ok(!/armpit|pit to pit|flat|all the way around|circumference|recommend|will fit|best fit|your size/i.test(chartText), chartText);
-        assert.ok(chartText.endsWith(BODY_CAPTION));
+        assert.ok(!/Body-size guide · not garment measurements/.test(chartText), 'no caption repeating the caveat');
         assert.strictEqual(await onceSaid(), 1);
         /* the toggle by keyboard */
         await page.focus('#ffi-found .ffi-sct-unit[data-unit="cm"]');
@@ -1215,12 +1240,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(await page.getAttribute('#ffi-found .ffi-store', 'href'), ih.product.url);
         const end = await page.$eval('#ffi-found .ffi-card', (c) => {
           const sct = c.lastElementChild;
-          const cap = sct.lastElementChild;
+          const cap = sct.lastElementChild.lastElementChild;
           const pad = parseFloat(getComputedStyle(c).paddingBottom);
           return { last: sct.id, caption: [cap.className, cap.textContent], below: Math.round(c.getBoundingClientRect().bottom - cap.getBoundingClientRect().bottom - pad - parseFloat(getComputedStyle(c).borderBottomWidth)) };
         });
-        assert.deepStrictEqual([end.last, end.caption], ['ffi-sct', ['ffi-sct-caption', BODY_CAPTION]]);
-        assert.ok(end.below <= 1, `nothing under the caption but the card's own padding: ${JSON.stringify(end)}`);
+        assert.deepStrictEqual([end.last, end.caption[0]], ['ffi-sct', 'ffi-sct-unit-note'], 'the card ends with the chart: its unit note last');
+        assert.ok(end.below <= 1, `nothing under the chart but the card's own padding: ${JSON.stringify(end)}`);
         /* 10: no feedback or "ask the team" action anywhere on the card */
         assert.deepStrictEqual(await page.$$eval('#ffi-found button, #ffi-found a', (ns) => ns.map((n) => n.textContent).filter((t) => /ask|team|request|feedback|suggest/i.test(t))), []);
         /* 11: nothing wider than the card, every control reachable */
@@ -1232,8 +1257,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.ok(fit.scrollWidth <= fit.clientWidth + 1, `no sideways scroll: ${JSON.stringify(fit)}`);
         assert.ok(await page.$$eval('#ffi-found .ffi-sct-unit', (bs) => bs.every((b) => b.getBoundingClientRect().height >= 32 && b.tabIndex === 0)));
 
-        /* 5: a size whose cells the chart leaves empty: still a column, its cell —, in either unit; never filled in */
+        /* 5: a size whose cells the chart leaves empty: still a column, its cell —, in either unit; never filled in.
+           "Change item" (its accessible name starting with the same words) reopens the item's controls */
+        assert.deepStrictEqual([await page.textContent('#ffi-edit'), (await page.getAttribute('#ffi-edit', 'aria-label')).startsWith('Change item')], ['Change item', true]);
         await page.click('#ffi-edit');
+        assert.ok(['ffq-input', 'ffi-link'].includes(await page.evaluate(() => document.activeElement.id)) && await page.isVisible('#ffi-link-box'), 'into the item’s own search or link');
         await pasteLink(page, gapUrl);
         assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
         const xs = ih.bodyGuide.sizes.indexOf('XS') + 1;
@@ -1407,7 +1435,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const body = { where: 'product-page', measures: 'body', unit: 'cm', title: null, columns: ['Chest', 'Waist'], rows: [{ size: 'S', values: ['88-92', '72-76'] }, { size: 'M', values: ['96-100', '80-84'] }] };
       const unsaid = { where: 'product-page', measures: 'not-stated', unit: 'cm', title: null, columns: ['Chest', 'Length'], rows: [{ size: 'S', values: ['54', '68'] }, { size: 'M', values: ['57', '70'] }] };
       const cases = [
-        [tampered((p) => { p.chart = body; }), 'body-only', 'Illustrative Brand body-size chart'],
+        [tampered((p) => { p.chart = body; }), 'body-only', bodySaid('Illustrative Brand', 'hoodie')],
         [tampered((p) => { p.chart = unsaid; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
         [tampered((p) => { p.chart.columns[2] = 'Sleeve length'; p.chart.methods[2] = null; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
         /* "garment" and its unit said only by text near the table (no caption of its own): never confirmed as found */
@@ -1419,7 +1447,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         page = await openPage(null, `index.html#fynd-chart=${fragment}`);
         hits.length = 0;
         await page.waitForSelector(`#ffi-found[data-state="${state}"]`);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), title);
+        assert.strictEqual(await page.textContent('#ffi-card-title'), title);
         if (why) assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), why);
         assert.strictEqual(await page.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
         assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to confirm');
@@ -1448,8 +1476,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* a body chart from a page naming no brand: the shop's name is never said as the brand's */
       page = await openPage(null, `index.html#fynd-chart=${tampered((p) => { p.chart = body; p.product.brand = null; })}`);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Body-size chart');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), bodySaid(null, 'hoodie'));
+      assert.strictEqual(await page.textContent('#ffi-card-title'), bodySaid(null, 'hoodie'));
       assert.deepStrictEqual((await sizeChart(page)).families[0].rows, [['Chest', '88-92', '96-100'], ['Waist', '72-76', '80-84']]);
       assert.ok(!/Illustrative Shop/.test(await page.textContent('#ffi-found .ffi-card')), 'the retailer is not named as the brand');
       await page.context().close();

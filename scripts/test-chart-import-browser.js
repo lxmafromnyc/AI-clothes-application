@@ -324,7 +324,9 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await garment(page);
       await pasteInto(page, BODY_TSV);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Body-size chart');
+      /* one subtitle names the card (no brand on a pasted chart); no comparison builder for a body chart */
+      assert.match(await page.textContent('#ffi-card-title'), /^Body-size guide · (ranges|values) describe body measurements, not finished-garment measurements\.$/);
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-reference').hidden, document.querySelector('.ff-action').hidden]), [true, true]);
       assert.strictEqual(await page.$('#ffi-next'), null, 'a body chart is never offered a garment comparison');
       assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
