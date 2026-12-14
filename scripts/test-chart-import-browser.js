@@ -259,9 +259,10 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
 
     await test('a garment chart pasted into its box: labelled a shopper-imported chart, no tick, one question (its kind), then compared at once by the engine — every value the shopper’s own, never verified', async () => {
       const page = await openPage();
-      await garment(page);
       await pasteInto(page, GARMENT_TSV);
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      /* a garment chart: the garment step is shown for it */
+      await garment(page);
       assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
       assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Your pasted size chart');
       assert.match(await page.textContent('#ffi-found .ffi-status'), /^You pasted this chart, so Fynd compares it as your own numbers/);
@@ -299,7 +300,6 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
 
     await test('a chart copied from a page and pasted anywhere outside a field: the clipboard’s own table is read (units in its cells), and it is compared the same way', async () => {
       const page = await openPage();
-      await garment(page);
       await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
       await page.evaluate(([t, h]) => {
         const dt = new DataTransfer();
@@ -309,6 +309,8 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       }, [GARMENT_HTML_TEXT, GARMENT_HTML]);
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
+      /* a garment chart: the garment step is shown for it */
+      await garment(page);
       const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
       await page.selectOption('#ffi-type', 'hoodies');
       await answer;
@@ -321,7 +323,11 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
 
     await test('a pasted body chart stays a body chart; one that doesn’t say how it’s measured is said so, measurement by measurement; prose is no table — nothing compared, never ready', async () => {
       const page = await openPage();
+      /* a garment chart first, and the shopper's garment beside it: the builder shown */
+      await pasteInto(page, GARMENT_TSV);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
       await garment(page);
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-reference').hidden, document.querySelector('.ff-action').hidden]), [false, false]);
       await pasteInto(page, BODY_TSV);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
       /* one subtitle names the card (no brand on a pasted chart); no comparison builder for a body chart */
@@ -409,7 +415,6 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
 
     await test('from a held record’s card, the retailer’s chart the shopper pastes follows the shopper-imported path: labelled pasted by you, every value the shopper’s own — never a fynd-record — and the server still refuses the stored copy', async () => {
       const page = await openPage();
-      await garment(page);
       const z = RECORDS.byId('zara-00761350-basic-relaxed-fit-hoodie-us');
       await openLink(page, z.product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
@@ -419,6 +424,8 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
       assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Your pasted size chart');
+      /* a garment chart: the garment step is shown for it */
+      await garment(page);
       const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
       await page.selectOption('#ffi-type', 'hoodies');
       await answer;

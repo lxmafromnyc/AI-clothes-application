@@ -205,7 +205,8 @@
   function showErrors(errors, garmentMissing) {
     clearErrors();
     let first = null;
-    if (garmentMissing) {
+    /* the garment is asked for only where it can be given: its step is shown once the item can be compared */
+    if (garmentMissing && !(garmentStep && garmentStep.hidden)) {
       const err = $('ff-garment-error');
       err.textContent = 'Add your garment: search for it and pick its size, or enter its measurements manually.';
       err.classList.add('show');
@@ -260,15 +261,22 @@
     return formFilled() ? 'filled' : 'empty';
   }
   let busy = false;
-  /* a body-size guide is information only: the garment step and the Compare area (its progress,
-     button and note) are not shown at all for it, and come back for any other item */
+  /* the garment step and the Compare area (its progress, button and note) appear only once
+     there is an item that can be compared: a checked record (automatic), a garment chart Fynd
+     read (assisted, even before the shopper confirms it or names its kind), or measurements
+     typed by hand that pass the candidate's own checks, chest included. Nothing chosen, a
+     lookup under way, a body-size guide (information only), or an item that can't be compared
+     keeps them hidden. Showing them never makes Compare sizes ready: that is still itemState(). */
   const garmentStep = $('ff-step-reference');
   const actionArea = form.querySelector('.ff-action');
   function builderFor(st) {
-    const bodyOnly = st === 'body-only';
-    if (garmentStep) garmentStep.hidden = bodyOnly;
-    if (actionArea) actionArea.hidden = bodyOnly;
-    form.dataset.builder = bodyOnly ? 'hidden' : 'shown';
+    const shown = st === 'automatic' || st === 'assisted' || (st === 'manual' && itemState() === 'ready');
+    const was = form.dataset.builder;
+    if (garmentStep) garmentStep.hidden = !shown;
+    if (actionArea) actionArea.hidden = !shown;
+    form.dataset.builder = shown ? 'shown' : 'hidden';
+    /* the unit choice follows: never left inside the garment step while it is hidden */
+    if (was !== form.dataset.builder && Item() && Item().syncStrip) Item().syncStrip();
   }
   function progress() {
     builderFor(linkState());

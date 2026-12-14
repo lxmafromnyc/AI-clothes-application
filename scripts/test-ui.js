@@ -2866,7 +2866,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
   /* Find Fit's item, entered by hand: UNIQLO's hoodie in one size, its
      published finished-garment measurements and the methods its chart
      states, read from Fynd's own record — then Compare fit */
-  const submitItem = async (page, size) => {
+  /* the item first: the garment step and Compare sizes are shown once it can be compared */
+  const fillItem = async (page, size) => {
     const record = sizingRecords.byId('uniqlo-e475378-sweat-pullover-hoodie-us');
     const g = record.charts.garment;
     const at = size || 'S';
@@ -2883,6 +2884,10 @@ const openFallbacks = (target) => target.addInitScript(() => {
     }
     /* the shopper says the item's sleeves are set-in, as their garment's */
     await page.selectOption('#ffc-construction', 'set-in');
+    await page.waitForSelector('#ff-step-reference:not([hidden])');
+  };
+  const submitItem = async (page, size) => {
+    await fillItem(page, size);
     await page.click('#ff-submit');
     await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title', { timeout: 10000 });
   };
@@ -2890,9 +2895,9 @@ const openFallbacks = (target) => target.addInitScript(() => {
   const settled = async (file) => {
     const page = await openPage(file);
     const built = {
-      /* the home page is Find Fit: the garment's form, drawn once the
-         account is read, and the item's form beside it */
-      'index.html': '#ff-reference .ffr-form',
+      /* the home page is Find Fit: the item's form, then (below) the
+         garment's form, shown once the item can be compared */
+      'index.html': '#ffc-form',
       /* the search page reads the live searches left from /api/account;
          the audit waits for the count so its ink is checked too */
       'find-clothes.html': '#ask-usage:not(:empty)',
@@ -2910,6 +2915,10 @@ const openFallbacks = (target) => target.addInitScript(() => {
       'compare.html': '#compare-signed-out:not([hidden])'
     }[file];
     if (built) await page.waitForSelector(built, { timeout: 10000 });
+    if (file === 'index.html') {
+      await fillItem(page);
+      await page.waitForSelector('#ff-reference .ffr-form', { timeout: 10000 });
+    }
     return page;
   };
 
@@ -3075,15 +3084,17 @@ const openFallbacks = (target) => target.addInitScript(() => {
       const page = await openPage('index.html', { viewport });
       await page.waitForSelector('#ffc-form', { timeout: 10000 });
       const audit = guideAudit(page, viewport);
-      await page.waitForSelector('#ff-reference[data-state="signed-out"]');
-      await audit('step 1 signed out, and step 2: the item’s form with its instructions');
+      /* signed out, read; the garment step waits for an item that can be compared */
+      await page.waitForSelector('#ff-reference[data-state="signed-out"]', { state: 'attached' });
+      assert.strictEqual(await page.isHidden('#ff-step-reference'), true);
+      await audit('step 2: the item’s form with its instructions');
       await page.fill('#ffc-m-chestWidth', '-3');
       await page.fill('#ffc-m-bodyLength', '68');
-      /* pressed before it's ready, as a shopper might: each problem said where it is, your garment's too */
-      await page.click('#ff-submit', { force: true });
+      /* Enter before it's ready, as a shopper might (Compare sizes isn't shown yet): each problem said where it is */
+      await page.press('#ffc-m-bodyLength', 'Enter');
       await page.waitForSelector('#ffc-m-chestWidth-error.show');
       assert.strictEqual(await page.$$eval('#ffc-form .ffr-error.show', (ns) => ns.length), 3, 'the size, the chest and the length’s method, each beside its own field');
-      assert.strictEqual(await page.isVisible('#ff-garment-error'), true);
+      assert.strictEqual(await page.isHidden('#ff-step-reference'), true, 'still no garment step: the item can’t be compared');
       await audit('the item’s and your garment’s problems, each beside its field');
       /* an explanation opened, audited too */
       await page.click('button[aria-controls="ffc-m-chestWidth-info"]');
@@ -3109,6 +3120,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       let page = await openPage('index.html', { viewport });
       await page.waitForSelector('#ffc-form', { timeout: 10000 });
       let audit = guideAudit(page, viewport);
+      await fillItem(page);
       await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref[data-kind="sweatshirts"]');
       await audit('step 1: the saved reference, with a way to change it');
       await submitItem(page);
@@ -3304,6 +3316,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
     accountState = accountReply({});
     for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 740 }]) {
       const page = await openPage('index.html', { viewport });
+      await fillItem(page);
       await page.waitForSelector('#ff-reference[data-state="signed-out"][data-locked="false"] .ffr-form', { timeout: 10000 });
       await page.waitForSelector('#ff-anchors:not([hidden]) .ff-anchor', { timeout: 10000 });
       const audit = guideAudit(page, viewport);
@@ -3392,6 +3405,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
     accountState = accountReply({});
     const page = await openPage('index.html');
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await fillItem(page);
     await page.waitForSelector('#ff-reference .ffr-form', { timeout: 10000 });
     /* a garment typed in: Compare fit keeps it, then compares */
     await page.check('input[name="ff-unit"][value="cm"]');
