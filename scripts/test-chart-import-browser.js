@@ -395,11 +395,13 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.click('#ffi-stored-chart-toggle');
       await page.click('#ffi-found .ffi-paste-chart');
       assert.deepStrictEqual([await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], ['ffi-chart-text', ''], 'never prefilled with the stored numbers');
-      /* a body-size guide, by its link, offers it too */
+      /* a body-size guide, by its link: information only, no paste button of its own — the paste
+         box is still opened from Paste a size chart, under the search */
       await page.click('#ffi-edit');
       await openLink(page, RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste garment size chart');
+      assert.deepStrictEqual(await page.$$('#ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand'), []);
+      assert.strictEqual(await page.isVisible('#ffi-chart-toggle'), true);
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing unapproved compared');
       assert.deepStrictEqual(page.errors, []);

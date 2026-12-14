@@ -372,14 +372,8 @@
       const model = bodyModel(t);
       const fam = el('div', 'ffi-sct-family');
       fam.dataset.chart = String(n);
-      /* each family named as the guide names it; a stored record's chart nobody has checked yet is
-         marked "Reference only": the brand's body-size guide, never approved for a garment comparison */
-      const pending = t.origin === 'fynd-record' && t.verification === 'unverified';
-      if (t.title || pending) {
-        const name = el('p', 'ffi-sct-name', t.title ? String(t.title) : null);
-        if (pending) name.append(el('span', 'size-chart-pending', 'Reference only'));
-        fam.append(name);
-      }
+      /* each family named as the guide names it, and nothing more: the card is information only */
+      if (t.title) fam.append(el('p', 'ffi-sct-name', String(t.title)));
       const scroll = el('div', 'ffi-sct-scroll');
       scroll.tabIndex = 0;
       scroll.setAttribute('role', 'region');
@@ -706,9 +700,9 @@
       p.append(b);
       return p;
     };
-    /* the same paste box, opened from a button: the card's primary way on (secondary under a body chart) */
-    const pasteButton = (words, weight) => {
-      const b = el('button', `btn ${weight || 'btn-primary'} ffi-paste-chart`, words);
+    /* the same paste box, opened from a button: the card's primary way on */
+    const pasteButton = (words) => {
+      const b = el('button', 'btn btn-primary ffi-paste-chart', words);
       b.type = 'button';
       b.setAttribute('aria-controls', 'ffi-chart-paste');
       b.addEventListener('click', () => openChartPaste(true));
@@ -745,16 +739,10 @@
       card.append(actions);
       return card;
     }
-    /* a body chart Fynd holds: the guide itself, in view, then two secondary ways on under it —
-       the garment's own chart pasted (the way to a comparison) and hand entry */
+    /* a body chart Fynd holds: information only — the guide itself, in view, and nothing after it.
+       No action of its own: the paste box stays under the search, and nothing here compares */
     if (state === 'body-only') {
       if (bodyTables().length) card.append(bodySizeChart());
-      const actions = el('div', 'ffi-card-actions ffi-body-actions');
-      actions.append(pasteButton('Paste garment size chart', 'btn-secondary'));
-      const byHand = byHandButton('btn btn-secondary', 'Enter measurements manually');
-      byHand.hidden = Boolean(manual && manual.open);
-      actions.append(byHand);
-      card.append(actions);
       return card;
     }
     if (page) {
