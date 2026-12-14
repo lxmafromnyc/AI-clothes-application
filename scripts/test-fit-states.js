@@ -747,6 +747,69 @@ async function test(name, fn) {
     noSize(s);
   });
 
+  console.log('\nthe "View sizing chart" dialog (SizeChart.render): a record’s whole body-size guide');
+
+  await test('IH1121, FN3859 and K121, as the API answers them: the dialog draws each record’s whole guide — every row and size the brand publishes, as published, the guide’s own page named as the source — still body measurements, pending review, the chest’s method only; a body chart with no guide is drawn exactly as before', async () => {
+    const IDS = ['nike-ih1121-premium-essentials-tshirt-us', 'nike-fn3859-club-pullover-fleece-hoodie-us', 'carhartt-k121-loose-fit-midweight-hoodie-us'];
+    const answers = IDS.map((id) => chartOf.fromRecord(sizing.byId(id), null));
+    /* a record with a body chart and no guide: its own chart, drawn as before (the guide taken off changes nothing) */
+    const plainRecord = sizing.all().find((r) => r.charts.body && !r.bodyGuide);
+    const plain = chartOf.fromRecord(plainRecord, null);
+    const drawn = await page.evaluate(({ answers, plain }) => {
+      const read = (chart) => {
+        const box = document.createElement('div');
+        window.SizeChart.render(chart, chart.source.url, { linked: true }).forEach((n) => box.append(n));
+        const body = [...box.querySelectorAll('.size-chart-table')].find((t) => /Body/.test(t.querySelector('.size-chart-name').textContent));
+        const q = (sel) => (body.querySelector(sel) ? body.querySelector(sel).textContent : null);
+        return {
+          name: q('.size-chart-name'), kind: q('.size-chart-kind'), unit: q('.size-chart-unit'), method: q('.size-chart-method'), gaps: q('.size-chart-gaps'),
+          head: [...body.querySelectorAll('thead th')].map((t) => t.textContent),
+          rows: [...body.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent)),
+          sources: [...box.querySelectorAll('a')].map((a) => [a.closest('p,li,div') ? a.closest('p,li,div').firstChild.textContent : '', a.getAttribute('href')]).filter((x) => /Chart from/.test(x[0])).map((x) => x[1]),
+          html: box.innerHTML
+        };
+      };
+      const noGuide = JSON.parse(JSON.stringify(plain));
+      noGuide.charts.forEach((c) => { delete c.guide; });
+      return { guides: answers.map(read), plain: read(plain).html, plainNoGuide: read(noGuide).html };
+    }, { answers, plain });
+    IDS.forEach((id, n) => {
+      const r = sizing.byId(id);
+      const g = r.bodyGuide;
+      const d = drawn.guides[n];
+      /* the guide's rows as columns, its sizes down, each cell as published ('' drawn as —) */
+      assert.deepStrictEqual(d.head, ['Size'].concat(g.rows.map((x) => x.heading)), id);
+      assert.deepStrictEqual(d.rows, g.sizes.map((s, i) => [s].concat(g.rows.map((x) => x.values[i] || '—'))), id);
+      /* still a body chart, pending review, in the units the brand publishes */
+      assert.strictEqual(d.name, 'Body measurementsPending review', id);
+      assert.match(d.kind, /^Body measurements — the body each size fits, not the garment/, id);
+      assert.strictEqual(d.unit, r.brand === 'Nike' ? 'Units: inches and centimetres, as published' : 'Units: inches, as published', id);
+      /* the chest keeps its method; no other column is given one */
+      const chestHeads = g.rows.filter((x) => x.dim === 'chest').map((x) => x.heading);
+      assert.strictEqual(d.method, `How it’s measured — ${chestHeads.map((h) => `${h}: around the body`).join(' · ')}`, id);
+      assert.deepStrictEqual(d.sources, [g.source], `${id}: the guide’s own page named as the chart’s source`);
+    });
+    /* the cells the IH1121 complaint was about: waist, hip and height, in Nike's own inches and centimetres; no XXS row */
+    const ih = drawn.guides[0];
+    const row = (size) => ih.rows.find((x) => x[0] === size);
+    assert.deepStrictEqual(ih.head, ['Size', 'Chest (in)', 'Chest (cm)', 'Waist (in)', 'Waist (cm)', 'Hip (in)', 'Hip (cm)', 'Height (in)', 'Height (cm)']);
+    assert.deepStrictEqual(row('XL'), ['XL', '44 - 48.5', '112 - 124', '38 - 43', '97 - 109', '44 - 47', '112 - 120', '5\'7" - 6\'0"', '170 - 183']);
+    assert.ok(row('4XL Tall') && !row('XXS'));
+    /* Carhartt: single values and fractions as written, the numeric size a column of its own */
+    const k = drawn.guides[2];
+    assert.deepStrictEqual(k.rows.find((x) => x[0] === 'L'), ['L', '38', '44', '38½', '42¾']);
+    /* Nike's Tall columns publish no equivalent size: said once, drawn as — */
+    assert.strictEqual(drawn.guides[1].gaps, 'Not published for every size: Men\'s Equivalent Size, Women\'s Equivalent Size (shown as —).');
+    assert.strictEqual(drawn.plain, drawn.plainNoGuide, `${plainRecord.id}: a body chart with no guide is drawn as before`);
+  });
+
+  await test('a guide reaches only the drawing: SizeChart.render leaves the answer it was given untouched — the body chart’s chest-only columns, rows and dims, as the engine reads them', async () => {
+    const answer = chartOf.fromRecord(sizing.byId('nike-fn3859-club-pullover-fleece-hoodie-us'), null);
+    const after = await page.evaluate((a) => { const copy = JSON.parse(JSON.stringify(a)); window.SizeChart.render(copy, copy.source.url, { linked: true }); return copy; }, answer);
+    assert.deepStrictEqual(after, JSON.parse(JSON.stringify(answer)));
+    assert.deepStrictEqual([after.charts[0].columns, after.charts[0].dims, after.comparable], [['Chest/Bust (in)'], ['chest'], false]);
+  });
+
   console.log('\nlookup dates, in the viewer\'s own time zone');
 
   await test('a lookup at 03:30 UTC on the 25th reads as the 24th in Los Angeles and the 25th in Tokyo — the zone named; a record\'s calendar date stays as written', async () => {

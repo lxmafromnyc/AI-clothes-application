@@ -189,7 +189,7 @@
     /* an answer whose charts come from different places says, chart by
        chart, where each is from and whether it was checked */
     const mixed = new Set((chart.charts || []).map((c) => c.origin || '')).size > 1;
-    (chart.charts || []).forEach((c, i) => {
+    (chart.charts || []).map(withGuide).forEach((c, i) => {
       const section = el('section', 'size-chart-table');
       /* a brand's general chart is called one, whether it is the whole
          answer or sits beside the product's own */
@@ -258,6 +258,31 @@
 
     out.push(detailsOf(chart, pageUrl));
     return out;
+  }
+
+  /* A stored record's body chart that carries the brand's whole published
+     guide (api/_sizing/body-guide.js: waist, hip, height, Tall sizes,
+     equivalent sizes, the brand's own centimetres) is drawn as that guide,
+     keeping the chart's own provenance — what it measures, where it is
+     from, whether it was checked. Only the chest column keeps a method:
+     the guide's other columns say none, and none is made up. Drawing only:
+     nothing here is compared. */
+  function withGuide(c) {
+    const g = c && c.measures === 'body' ? c.guide : null;
+    if (!g || !Array.isArray(g.columns) || !Array.isArray(g.rows) || !g.columns.length || !g.rows.length) return c;
+    const dims = Array.isArray(g.dims) ? g.dims : [];
+    const at = Array.isArray(c.dims) ? c.dims.indexOf('chest') : -1;
+    const chestWords = at >= 0 && Array.isArray(c.methods) ? c.methods[at] || null : null;
+    return Object.assign({}, c, {
+      unit: g.unit || c.unit,
+      /* the values drawn are the guide's, so its page is the source named */
+      source: g.source && g.source.url ? g.source : c.source,
+      retrievedAt: g.retrievedAt || c.retrievedAt,
+      columns: g.columns.map(String),
+      rows: g.rows.map((r) => ({ size: String(r.size), values: g.columns.map((_, j) => (Array.isArray(r.values) && typeof r.values[j] === 'string' ? r.values[j] : '')) })),
+      dims,
+      methods: g.columns.map((_, j) => (dims[j] === 'chest' ? chestWords : null))
+    });
   }
 
   /* Where one chart in a mixed answer is from. */
@@ -335,7 +360,7 @@
     const fromPage = chart.status === 'ok' || chart.status === 'labels-only';
     link(fromPage ? 'Source: ' : 'Product page: ', pageUrl, src.title || pageUrl);
     if (dateOf(src.retrievedAt) && fromPage) box.lastChild.append(el('span', null, ` · read ${dateOf(src.retrievedAt)}`));
-    (chart.charts || []).forEach((c) => {
+    (chart.charts || []).map(withGuide).forEach((c) => {
       if (c.source && c.source.url && c.source.url !== pageUrl) link('Chart from: ', c.source.url, c.source.title || c.source.url);
     });
     (chart.otherSources || []).forEach((s2) => link('Also: ', s2.url, s2.what || s2.url));
