@@ -2494,6 +2494,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       for (const viewport of [null, { width: 375, height: 812 }]) {
         const page = await openPage(viewport);
         assert.deepStrictEqual(await builderNow(page), HIDDEN, JSON.stringify(viewport));
+        assert.strictEqual(await page.isHidden('#ffc-next'), true);
         assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
         assert.strictEqual(await page.isVisible('#ffq-input'), true);
         assert.deepStrictEqual(page.errors, []);
@@ -2515,6 +2516,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the form open, nothing in it */
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'manual');
       assert.deepStrictEqual(await builderNow(page), HIDDEN, 'empty');
+      /* what the item still needs, said in its own form: nothing before anything is typed */
+      const next = async () => (await page.isVisible('#ffc-next')) ? page.textContent('#ffc-next') : null;
+      assert.strictEqual(await next(), null, 'nothing said before anything is typed');
       await page.check(`input[name="ff-type"][value="${it.type}"]`);
       await page.fill('#ffc-size', it.size);
       await page.check(`input[name="ff-unit"][value="${it.unit}"]`);
@@ -2525,17 +2529,22 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.selectOption(`#ffc-how-${k}`, it.how[k]);
       }
       assert.deepStrictEqual(await builderNow(page), HIDDEN, 'no chest');
+      assert.strictEqual(await next(), 'Before you add your garment: enter the item’s chest width — every comparison needs it.');
       /* a chest that isn't a measurement: still hidden */
       await page.selectOption('#ffc-how-chestWidth', it.how.chestWidth);
       await page.fill('#ffc-m-chestWidth', '-5');
       assert.deepStrictEqual(await builderNow(page), HIDDEN, 'invalid chest');
+      assert.strictEqual(await next(), 'Before you add your garment: Enter the chest width as a number above zero, like 56 or 22.5.');
+      assert.strictEqual(await page.getAttribute('#ffc-next', 'aria-live'), 'polite');
       /* a valid one: shown, and Compare sizes still not ready without the garment */
       await page.fill('#ffc-m-chestWidth', String(it.measurements.chestWidth));
       assert.deepStrictEqual(await builderNow(page), SHOWN, 'valid');
+      assert.strictEqual(await next(), null, 'nothing left to say once it can be compared');
       assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'true');
       /* emptied again: hidden at once */
       await page.fill('#ffc-m-chestWidth', '');
       assert.deepStrictEqual(await builderNow(page), HIDDEN, 'chest cleared');
+      assert.match(await next(), /chest width/);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });

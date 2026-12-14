@@ -269,6 +269,17 @@
      keeps them hidden. Showing them never makes Compare sizes ready: that is still itemState(). */
   const garmentStep = $('ff-step-reference');
   const actionArea = form.querySelector('.ff-action');
+  /* a hand-entered item started but not yet comparable: its first problem, said in the form
+     itself, since Compare sizes (and its note) aren't shown to say it */
+  const itemNext = $('ffc-next');
+  function sayItemNext(st) {
+    if (!itemNext) return;
+    const item = st === 'manual' ? itemState() : null;
+    const text = item === 'no-chest' ? 'Before you add your garment: enter the item’s chest width — every comparison needs it.'
+      : item === 'incomplete' ? `Before you add your garment: ${itemProblem || 'finish its measurements.'}` : '';
+    if (itemNext.textContent !== text) itemNext.textContent = text;
+    itemNext.hidden = !text;
+  }
   function builderFor(st) {
     const shown = st === 'automatic' || st === 'assisted' || (st === 'manual' && itemState() === 'ready');
     const was = form.dataset.builder;
@@ -277,6 +288,7 @@
     form.dataset.builder = shown ? 'shown' : 'hidden';
     /* the unit choice follows: never left inside the garment step while it is hidden */
     if (was !== form.dataset.builder && Item() && Item().syncStrip) Item().syncStrip();
+    sayItemNext(st);
   }
   function progress() {
     builderFor(linkState());

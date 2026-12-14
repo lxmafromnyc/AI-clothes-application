@@ -3440,7 +3440,11 @@ ready: Compare sizes stays unavailable until `itemState()` and the garment say
 so. While the builder is hidden, the cm | in choice is never left inside the
 garment's hidden form (`syncStrip` in `assets/find-fit-item.js`), the garment is
 never named as missing or focused, and the item form's own Enter still shows
-each problem beside its field. So the item comes first: a saved, remembered or
+each problem beside its field. Once something is typed by hand, the form itself
+says the first thing the item still needs (`#ffc-next`, polite live region, e.g.
+"Before you add your garment: enter the item's chest width — every comparison
+needs it."), since Compare sizes and its note aren't shown to say it; it goes as
+soon as the item can be compared. So the item comes first: a saved, remembered or
 anchored garment is read at load and appears with the step.
 
 **The result** leads with the recommended size, then why, then each measurement
