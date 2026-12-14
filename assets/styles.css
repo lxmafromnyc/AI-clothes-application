@@ -1735,6 +1735,8 @@ strong { font-weight: 600; }
   max-width: 600px; margin: 36px auto 0; text-align: left;
 }
 .ff .ff-step { display: flex; flex-direction: column; gap: 12px; }
+/* the garment step and the Compare area, not shown for a body-size guide (assets/find-fit-manual.js) */
+.ff .ff-step[hidden], .ff .ff-action[hidden] { display: none; }
 .ff .ff-step-title { font-size: 12.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--color-text-muted); }
 .ff .ff-muted { font-size: 13.5px; color: var(--color-text-muted); }
 .ff .ff-reference-intro { font-size: 14.5px; color: var(--color-text-2); }
@@ -2480,6 +2482,8 @@ strong { font-weight: 600; }
     gap: 20px; max-width: 1040px; margin-top: 24px;
   }
   .ff .ff-flow > .ff-setup, .ff .ff-flow > .ff-action { grid-column: 1 / -1; }
+  /* a body-size guide alone (the garment step not shown): the item's card takes the whole row */
+  .ff .ff-flow[data-builder="hidden"] > #ff-step-target { grid-column: 1 / -1; }
   .ff .ff-result { max-width: calc(1040px + 2 * var(--pad)); margin-top: 20px; }
   /* the result's own card, widest where it has room */
   .ff .ff-result-card { padding: 24px 28px; }

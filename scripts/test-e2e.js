@@ -1803,7 +1803,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(charts.length, 1, 'one lookup for one paste');
     /* found: the box folds into the product Fynd read, a checkmark and Edit */
     assert.strictEqual(await page.isHidden('#ffi-link-box'), true);
-    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Edit$/);
+    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Change item$/);
     assert.strictEqual(await page.isHidden('#ff-manual'), true, 'no hand entry offered for a link that worked');
     assert.strictEqual(compares.length, 0, 'no garment yet: nothing compared');
     /* the garment: one of Fynd's checked products, then its size — compared at once, once */
@@ -1903,7 +1903,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.inputValue('#ffi-link'), UQ_HOODIE_LINK);
     assert.strictEqual(charts.length, 1, 'one lookup');
     /* the confirmation: checkmark, name, sizes, Edit — the figures behind View measurements */
-    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Edit$/);
+    assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Change item$/);
     assert.ok((await page.$$eval('#ffi-found .ffi-sizes li', (ls) => ls.length)) > 0);
     assert.strictEqual((await page.textContent('#ffi-details > summary')).trim(), 'View measurements');
     assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), false);
@@ -2507,7 +2507,7 @@ const linkFromInbox = (pattern) => {
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
     /* Carhartt publishes one body-chest value per size: said as measurements, not ranges; its guide in view as a table, never a chest match */
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Carhartt publishes body-size measurements, not exact hoodie measurements.');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Carhartt body-size guide · values describe body measurements, not finished-garment measurements.');
     assert.strictEqual(await page.isVisible('#ffi-sct'), true);
     assert.deepStrictEqual(await page.$$('#ffi-body-chest, #ffi-body-result, #ffi-body-lookup, #ffi-found .ffi-size-pill'), []);
     assert.strictEqual(await page.isHidden('#fit-result'), true);
