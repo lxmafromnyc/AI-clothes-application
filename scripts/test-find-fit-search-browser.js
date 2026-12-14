@@ -222,24 +222,21 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffq-box:not([hidden]):not([data-state="loading"])[data-state]');
     };
 
-    await test('no “Compare any item” card: the item step leads with the search, then one quiet product-link line, then Paste a size chart and the extension’s real install guide — in that order, nothing repeated', async () => {
+    await test('the landing screen is the search and one quiet product-link line, nothing else: no “Compare any item” card, no Paste a size chart or extension row, nothing put in their place', async () => {
       const page = await openPage();
       assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, .ffh-paste'), [], 'the hero card is gone');
       assert.ok(!/Compare any item|Paste a retailer’s garment size chart or use the Fynd extension/.test(await page.textContent('#ff-step-target')));
-      assert.deepStrictEqual(await page.$eval('#ffi-chart-toggle', (b) => [b.tagName, b.type, b.className, b.textContent, b.getAttribute('aria-controls'), b.getAttribute('aria-expanded')]),
-        ['BUTTON', 'button', 'link-btn', 'Paste a size chart', 'ffi-chart-paste', 'false']);
-      /* the extension: a link to its real install guide (extension/README.md "Install it locally"), never a button pretending to launch it */
-      assert.deepStrictEqual(await page.$eval('#ffi-ext-link', (a) => [a.tagName, a.getAttribute('href'), a.target, a.rel, a.textContent]),
-        ['A', 'https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally', '_blank', 'noopener noreferrer', 'Use the Fynd Chrome extension (install guide, opens in a new tab)']);
-      assert.deepStrictEqual([await page.isVisible('#ffi-chart-toggle'), await page.isVisible('#ffi-ext-link')], [true, true]);
-      assert.ok(/^## Install it locally$/m.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'extension', 'README.md'), 'utf8')), 'the anchor the link names exists');
+      /* no Paste a size chart or extension row, and nothing promoting either in its place */
+      assert.deepStrictEqual(await page.$$('#ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
+      assert.ok(!/Paste a size chart|Chrome extension|Fynd extension|install guide/i.test(await page.$eval('#ff-step-target', (s) => s.innerText)), 'no paste or extension prompt on the landing screen');
       /* the search: first, labelled as before */
       assert.strictEqual(await page.getAttribute('#ffq-input', 'placeholder'), 'Type an item casually, e.g. uniqlo hoodie');
       assert.strictEqual(await page.isVisible('#ffq-input'), true);
       assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Or search for the item');
       assert.strictEqual(await page.isVisible('#ffi-link'), false, 'the link box waits behind its toggle');
       assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
-      assert.deepStrictEqual(await page.$$eval('#ffi-link-box > *', (ns) => ns.map((n) => n.id)), ['ffq', 'ffi-ext-tip', 'ffi-paste', 'ffi-tools', 'ffi-chart-paste', 'ffk']);
+      assert.deepStrictEqual(await page.$$eval('#ffi-link-box > *', (ns) => ns.map((n) => n.id)), ['ffq', 'ffi-ext-tip', 'ffi-paste', 'ffi-chart-paste', 'ffk'], 'the paste box itself stays, hidden');
+      assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true);
       /* no primary action in the item's entry before anything is found: the card that carried one is gone */
       assert.deepStrictEqual(await page.$$eval('#ffi-link-box .btn-primary', (bs) => bs.filter((b) => b.checkVisibility()).map((b) => b.textContent)), []);
       assert.deepStrictEqual(page.errors, []);
@@ -279,7 +276,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(hits.filter((h) => h === '/api/search' || h === '/api/interpret'), []);
       assert.match(await page.textContent('#ffq-status'), /^\d+ match(es)? from Fynd’s list — not every store yet$/);
       await typeQuery(page, 'patagonia fleece');
-      assert.strictEqual(await page.textContent('#ffq-status'), 'Not in Fynd’s list yet. Paste its link, or use the Fynd extension on its page.');
+      assert.strictEqual(await page.textContent('#ffq-status'), 'Not in Fynd’s list yet. Paste its product link.');
       assert.deepStrictEqual(hits.filter((h) => h === '/api/search' || h === '/api/interpret'), [], 'nor does a search with no match');
       await typeQuery(page, 'uniqlo hoodie');
       /* keyboard: down, down, up lands on the first; Escape closes; Enter picks */
@@ -716,9 +713,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* only the links pasted were looked up; switching units fetched nothing (checked per record above) */
       assert.deepStrictEqual([...new Set(asked)].sort(), Object.keys(IDS).sort());
       assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1|decision/.test(h)), [], 'nothing compared');
-      /* the paste box itself is still there for any item: Paste a size chart, under the search, opens it empty */
-      assert.strictEqual(await page.isVisible('#ffi-chart-toggle'), true);
-      await page.click('#ffi-chart-toggle');
+      /* no landing row to open it from; the paste box itself is still there, and opens empty (FindFitItem.openChartPaste) */
+      assert.deepStrictEqual(await page.$$('#ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
+      await page.evaluate(() => window.FindFitItem.openChartPaste(true));
       assert.deepStrictEqual([await page.isVisible('#ffi-chart-paste'), await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], [true, 'ffi-chart-text', ''], 'never prefilled');
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.deepStrictEqual(page.errors, []);
@@ -1766,8 +1763,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await allCards(page), [], 'no record card anywhere');
       assert.deepStrictEqual(await page.$$('#ffg, #ffg-list, #ffg-title, .ffk--info, .ffk-pick'), []);
       assert.ok(!/browse size guides|for reference only|pending review|body-size guide/i.test(await page.$eval('#ff-step-target', (s) => s.innerText)));
-      /* Paste a size chart and the extension stay the item step's ways in */
-      assert.deepStrictEqual([await page.isVisible('#ffi-chart-toggle'), await page.isVisible('#ffi-ext-link')], [true, true]);
+      /* the landing screen keeps no paste or extension row */
+      assert.deepStrictEqual(await page.$$('#ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
       assert.deepStrictEqual(await blanks(page), [], 'no blank pill, tile or line');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
@@ -1814,21 +1811,19 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('the ways on, once each: one Paste a size chart, one extension link, one product-link toggle; the chart box (the only one) is hidden at load, opens focused right under its line, and closes again', async () => {
+    await test('the ways on, once each: one product-link toggle, no paste or extension link; the chart box (the only one) is hidden at load, by the attribute and the layout, and still opens focused and empty', async () => {
       const page = await openPage();
       await shelfRead(page);
       const controls = await page.$$eval('#ff-step-target a, #ff-step-target button', (ns) => ns.filter((n) => n.checkVisibility()).map((n) => n.textContent.trim()));
-      assert.deepStrictEqual(controls.filter((t) => /Chrome extension/i.test(t)), ['Use the Fynd Chrome extension (install guide, opens in a new tab)']);
-      assert.deepStrictEqual(controls.filter((t) => /paste/i.test(t)), ['Or paste a product link', 'Paste a size chart']);
+      assert.deepStrictEqual(controls.filter((t) => /Chrome extension/i.test(t)), []);
+      assert.deepStrictEqual(controls.filter((t) => /paste/i.test(t)), ['Or paste a product link']);
       assert.strictEqual(await page.$('#ffk-empty, #ffk-paste, #ffk-extension'), null, 'no empty-state callout');
       assert.strictEqual(await page.$$eval('textarea', (ts) => ts.length), 1, 'one chart textarea on the page');
       /* the chart box: closed at load, by the attribute and by the layout */
       assert.deepStrictEqual(await page.evaluate(() => { const b = document.getElementById('ffi-chart-paste'); return [b.hidden, getComputedStyle(b).display, document.getElementById('ffi-chart-text').getBoundingClientRect().height]; }), [true, 'none', 0]);
-      await page.click('#ffi-chart-toggle');
-      assert.deepStrictEqual([await page.isVisible('#ffi-chart-text'), await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text'), await page.getAttribute('#ffi-chart-toggle', 'aria-expanded')], [true, 'ffi-chart-text', '', 'true']);
-      assert.strictEqual(await page.evaluate(() => document.getElementById('ffi-tools').nextElementSibling.id), 'ffi-chart-paste', 'opens right under its line');
-      await page.click('#ffi-chart-toggle');
-      assert.deepStrictEqual([await page.isHidden('#ffi-chart-paste'), await page.getAttribute('#ffi-chart-toggle', 'aria-expanded')], [true, 'false']);
+      /* still opened by the item module's own entry point, focused and empty, without an error for the toggle that is gone */
+      await page.evaluate(() => window.FindFitItem.openChartPaste(true));
+      assert.deepStrictEqual([await page.isVisible('#ffi-chart-text'), await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], [true, 'ffi-chart-text', '']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -1857,11 +1852,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('the records list unreadable: the verified shelf stays hidden — no empty heading — and Paste a size chart still stands', async () => {
+    await test('the records list unreadable: the verified shelf stays hidden — no empty heading — and the search still stands', async () => {
       const page = await openPage(null, null, (context) => context.route((u) => /size-recommendation\?records=1$/.test(String(u)), (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
       await page.waitForTimeout(300);
       assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$('#ffg')], [true, null]);
-      assert.strictEqual(await page.isVisible('#ffi-chart-toggle'), true);
+      assert.strictEqual(await page.isVisible('#ffq-input'), true);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -1928,25 +1923,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       }
     });
 
-    await test('layout, desktop and 375px: Paste a size chart and the extension link, both inside the item step, neither clipped nor overlapping, each at least 24px tall; the paste box opened fits; no sideways scroll, nothing blank', async () => {
+    await test('layout, desktop and 375px: the landing screen with no paste or extension row — the search, then the product-link line; the paste box, opened, fits; no sideways scroll, nothing blank', async () => {
       for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
         const page = await openPage(viewport);
         await shelfRead(page);
-        const m = await page.evaluate(() => {
-          const box = (id) => document.getElementById(id).getBoundingClientRect();
-          const step = box('ff-step-target');
-          const [a, b] = [box('ffi-chart-toggle'), box('ffi-ext-link')];
-          const clipped = ['ffi-chart-toggle', 'ffi-ext-link'].filter((id) => { const n = document.getElementById(id); return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1; });
-          const overlap = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
-          return { a: [a.top, a.left, a.right, a.height], b: [b.top, b.left, b.right, b.height], step: [step.left, step.right], clipped, overlap,
-            scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth };
-        });
-        assert.ok(m.a[3] >= 24 && m.b[3] >= 24, JSON.stringify(m));
-        assert.deepStrictEqual([m.clipped, m.overlap], [[], false], `nothing clipped or overlapping: ${JSON.stringify(m)}`);
-        assert.ok(m.a[1] >= m.step[0] - 0.5 && m.a[2] <= m.step[1] + 0.5 && m.b[1] >= m.step[0] - 0.5 && m.b[2] <= m.step[1] + 0.5, `inside the item step: ${JSON.stringify(m)}`);
+        assert.deepStrictEqual(await page.$$('#ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
+        const m = await page.evaluate(() => ({ tip: document.getElementById('ffi-ext-tip').getBoundingClientRect().height, scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+        assert.ok(m.tip > 0, JSON.stringify(m));
         assert.ok(m.scroll <= m.client, JSON.stringify(m));
         assert.deepStrictEqual(await blanks(page), [], 'no blank pill, tile or line');
-        await page.click('#ffi-chart-toggle');
+        await page.evaluate(() => window.FindFitItem.openChartPaste(true));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'the open paste box fits');
         assert.deepStrictEqual(page.errors, []);
         await page.context().close();
@@ -1971,7 +1957,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       });
     });
 
-    await test('a verified pick, by keyboard (in-memory fixture, approvals.json untouched): Tab from the search reaches it after the product-link toggle, Paste a size chart and the extension link, Enter loads that exact record by its id and own link — no link pasted', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+    await test('a verified pick, by keyboard (in-memory fixture, approvals.json untouched): Tab from the search reaches it straight after the product-link toggle, Enter loads that exact record by its id and own link — no link pasted', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       const ID = 'uniqlo-e475378-sweat-pullover-hoodie-us';
       const record = RECORDS.byId(ID);
       const page = await openPage();
@@ -1979,10 +1965,6 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.focus('#ffq-input');
       await page.keyboard.press('Tab');
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-paste-toggle');
-      await page.keyboard.press('Tab');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-toggle');
-      await page.keyboard.press('Tab');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-ext-link');
       await page.keyboard.press('Tab');
       assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.recordId), ID, 'the verified pick is next in tab order');
       const asked = page.waitForRequest((r) => /size-recommendation\?chart=/.test(r.url()));

@@ -20,8 +20,9 @@
                         Fynd", still compared only once the shopper ticks
                         that it matches the product page
 
-   And the homepage's quiet "Paste a size chart" line under the search
-   (no "Compare any item" card), opening this same box; no card for a stored or
+   And the homepage, with no paste or extension row of its own (no
+   "Compare any item" card, no "Paste a size chart" line): the same box
+   opened by FindFitItem.openChartPaste or a card's paste; no card for a stored or
    body-guide record; a stored garment chart nobody has reviewed, opened
    by its link, is still held (never compared), with the paste as its way
    on. The whole journey: a chart pasted with no garment yet says what is
@@ -159,7 +160,7 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
   }
   /* a paste into the chart box: the text the browser puts in, then the paste event with the clipboard's data */
   async function pasteInto(page, text, html) {
-    if (await page.isHidden('#ffi-chart-paste')) await page.click('#ffi-chart-toggle');
+    if (await page.isHidden('#ffi-chart-paste')) await page.evaluate(() => window.FindFitItem.openChartPaste(true));
     await page.fill('#ffi-chart-text', text);
     await page.evaluate(([t, h]) => {
       const dt = new DataTransfer();
@@ -173,14 +174,12 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
   try {
     console.log('\nPaste Size Chart: compared at once as the shopper’s own numbers');
 
-    await test('Paste a size chart (no hero card) opens the one paste box under it, focused, with its unit choice; the extension is its install guide, beside it', async () => {
+    await test('the landing screen has no paste or extension row; the one paste box is still on the page, hidden, and opens focused with its unit choice', async () => {
       const page = await openPage();
-      assert.strictEqual(await page.textContent('#ffi-chart-toggle'), 'Paste a size chart');
-      assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-ext'), [], 'no Compare any item card');
-      assert.strictEqual(await page.getAttribute('#ffi-ext-link', 'href'), 'https://github.com/lxmafromnyc/AI-clothes-application/tree/main/extension#install-it-locally');
+      assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-ext, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), [], 'no Compare any item card, no paste or extension row');
       assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true);
-      await page.click('#ffi-chart-toggle');
-      assert.strictEqual(await page.getAttribute('#ffi-chart-toggle', 'aria-expanded'), 'true');
+      await page.evaluate(() => window.FindFitItem.openChartPaste(true));
+      assert.strictEqual(await page.isVisible('#ffi-chart-paste'), true);
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
       assert.deepStrictEqual(await page.$$eval('#ffi-chart-unit option', (os) => os.map((o) => o.value)), ['', 'cm', 'in']);
       assert.deepStrictEqual(page.errors, []);
@@ -376,14 +375,13 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
-    await test('with nothing approved (today), no record card and no callout: Paste a size chart opens the paste, closed at load; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
+    await test('with nothing approved (today), no record card and no callout: the paste box closed at load, opened by a held card’s paste; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
       assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card at all');
       assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no empty-state callout of its own');
       assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true, 'closed at load');
-      await page.click('#ffi-chart-toggle');
-      assert.deepStrictEqual([await page.isVisible('#ffi-chart-paste'), await page.evaluate(() => document.activeElement.id)], [true, 'ffi-chart-text']);
+      assert.strictEqual(await page.$('#ffi-chart-toggle'), null, 'no landing-screen toggle');
       /* a stored garment chart, by its link: held, its card's way on is the paste */
       await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
@@ -401,7 +399,6 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await openLink(page, RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
       assert.deepStrictEqual(await page.$$('#ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand'), []);
-      assert.strictEqual(await page.isVisible('#ffi-chart-toggle'), true);
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing unapproved compared');
       assert.deepStrictEqual(page.errors, []);

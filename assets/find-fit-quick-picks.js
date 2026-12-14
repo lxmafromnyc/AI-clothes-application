@@ -21,9 +21,8 @@
    they are never a homepage card. Only the hoodies and sweatshirts Fynd
    focuses on, at most six. With nothing to show, or a list that can't be
    read, the shelf and its heading stay hidden: no placeholder card. The
-   ways to compare anything else — Paste a size chart and the extension —
-   are the quiet line under the search (#ffi-tools), never
-   repeated here.
+   ways to compare anything else — a size chart pasted onto the page,
+   and the extension — are never repeated here.
    ========================================================= */
 
 (function (global) {
