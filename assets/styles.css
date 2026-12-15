@@ -2093,10 +2093,10 @@ strong { font-weight: 600; }
 .ff .ffi-sct p { margin: 0; }
 .ff .ffi-sct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ff .ffi-sct-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
-.ff .ffi-sct-units { display: inline-flex; padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); }
-.ff .ffi-sct-unit { min-width: 44px; min-height: 32px; padding: 4px 12px; border: 0; border-radius: var(--r-pill); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text-2); cursor: pointer; }
-.ff .ffi-sct-unit[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
-.ff .ffi-sct-unit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-sct-units, .ff .ffi-chest-units { display: inline-flex; padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); }
+.ff .ffi-sct-unit, .ff .ffi-chest-unit { min-width: 44px; min-height: 32px; padding: 4px 12px; border: 0; border-radius: var(--r-pill); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text-2); cursor: pointer; }
+.ff .ffi-sct-unit[aria-pressed="true"], .ff .ffi-chest-unit[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ffi-sct-unit:focus-visible, .ff .ffi-chest-unit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ffi-sct-family { display: grid; gap: 6px; min-width: 0; }
 .ff .ffi-sct-name { font-size: 13px; color: var(--color-text-2); overflow-wrap: anywhere; }
 .ff .ffi-sct-scroll { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--r-sm); }
@@ -2122,6 +2122,14 @@ strong { font-weight: 600; }
 .ff .ffi-sct-sel { display: grid; gap: 4px; }
 .ff .ffi-sct-sel-line { font-size: 14px; line-height: 1.4; color: var(--color-text); overflow-wrap: anywhere; }
 .ff .ffi-sct-fit { font-size: 13px; line-height: 1.4; color: var(--color-text-2); }
+.ff .ffi-sct-store { margin: 0; }
+.ff .ffi-sct-store .ffi-store { min-height: 44px; }
+.ff .ffi-chest { display: grid; gap: 6px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--color-border); }
+.ff .ffi-chest-label { font-size: 13.5px; font-weight: 600; color: var(--color-text); }
+.ff .ffi-chest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ff .ffi-chest-input { width: 7.5em; min-height: 44px; }
+.ff .ffi-chest-result { font-size: 13.5px; line-height: 1.5; color: var(--color-text); overflow-wrap: anywhere; }
+.ff .ffi-chest-match { min-height: 32px; padding: 0 2px; font-size: 13.5px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 /* on a phone a long row label ("Women's Equivalent Size") wraps, so the sticky first column leaves room for a size's column */
 @media (max-width: 480px) { .ff .ffi-sct-table th[scope="row"] { white-space: normal; min-width: 5.5em; max-width: 7em; } }
 .ff .ffi-sct-unit-note { font-size: 13px; color: var(--color-text-2); }

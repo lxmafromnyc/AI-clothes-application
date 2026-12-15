@@ -369,6 +369,13 @@
       head.append(seg);
     }
     wrap.append(head);
+    /* the product's store page, the card's one action: where its sizes are bought */
+    const a = storeLink(item.product, 'btn btn-primary ffi-store');
+    if (a) {
+      const act = el('p', 'ffi-sct-store');
+      act.append(a);
+      wrap.append(act);
+    }
     tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown)));
     return wrap;
   }
@@ -478,12 +485,17 @@
       line.append(el('strong', null, `Selected size ${chosen}`));
       if (parts.length) line.append(doc.createTextNode(` · ${parts.join(' · ')}`));
       sum.append(line);
-      profileNotes(t, model, chosen, shown).forEach((x) => {
+      const notes = profileNotes(t, model, chosen, shown);
+      notes.forEach((x) => {
         const p = el('p', 'ffi-sct-fit', x.words);
         p.dataset.dim = x.dim;
         p.dataset.within = String(x.within);
         sum.append(p);
       });
+      if (!notes.some((x) => x.dim === 'chest')) {
+        const check = chestCheck(t, model, n, chosen, shown);
+        if (check) sum.append(check);
+      }
       fam.append(sum);
     }
     fam.append(scroll);
@@ -576,6 +588,21 @@
     return /^(chest|bust|chest\/bust)\b/i.test(r.label) ? 'chest' : /^waist\b/i.test(r.label) ? 'waist' : /\bhips?\b/i.test(r.label) ? 'hip' : /^height\b/i.test(r.label) ? 'height' : null;
   }
   const fmtVal = (n) => String(Math.round(n * 10) / 10);
+  /* a row's published range for one size: a low and a high end, in a unit the guide itself
+     publishes for that row, tried in the order given. A single value, an open-ended or worded
+     cell, a cell whose own unit disagrees with its column, or a row with no unit is no range */
+  function publishedRange(model, r, size, order) {
+    let range = null;
+    order.filter((u) => r.cols[u] !== undefined).some((u) => {
+      const text = model.cell(size, r.cols[u]);
+      const got = text === null ? null : numbersOf(text);
+      if (!got || got.values.length !== 2 || (got.said && got.said !== u) || !(got.values[0] < got.values[1])) return false;
+      range = { lo: got.values[0], hi: got.values[1], unit: u };
+      return true;
+    });
+    return range;
+  }
+  const otherUnit = (u) => (u === 'in' ? 'cm' : 'in');
   function profileNotes(t, model, size, shown) {
     const mine = savedBody();
     if (!mine) return [];
@@ -584,15 +611,7 @@
       const dim = rowDim(t, r);
       if (!dim || mine.values[dim] === undefined || notes.some((x) => x.dim === dim)) return;
       /* a published range only: the profile's own unit first, else the other */
-      const order = [mine.unit, mine.unit === 'in' ? 'cm' : 'in'].filter((u) => r.cols[u] !== undefined);
-      let range = null;
-      order.some((u) => {
-        const text = model.cell(size, r.cols[u]);
-        const got = text === null ? null : numbersOf(text);
-        if (!got || got.values.length !== 2 || (got.said && got.said !== u) || !(got.values[0] < got.values[1])) return false;
-        range = { lo: got.values[0], hi: got.values[1], unit: u };
-        return true;
-      });
+      const range = publishedRange(model, r, size, [mine.unit, otherUnit(mine.unit)]);
       if (!range) return;
       const v = mine.values[dim];
       const inRangeUnit = range.unit === mine.unit ? v : convert(v, mine.unit);
@@ -602,6 +621,141 @@
       notes.push({ dim, within, words: `Your saved ${DIM_WORDS[dim]} measurement (${said}) is ${within ? 'within' : 'outside'} this size’s published body range.` });
     });
     return notes;
+  }
+
+  /* ---------- the shopper's chest, typed here: which published chest ranges it falls in ----------
+     For a guide family that publishes a readable chest range (a low and a high end) for at least
+     one size, and only beside a chosen size: one number and its unit, checked as it is typed against
+     those ranges with publishedRange — the same reading as the saved-profile notes, both ends
+     inclusive, 1 in = 2.54 cm exactly, nothing rounded before the check. Not offered when the
+     saved profile's chest already said it (profileNotes), nor for single values (Carhartt).
+     Every size whose range holds the chest is named, in the guide's own order, never ranked; one
+     can be chosen from here. Information only: nothing saved, nothing sent, no source, never
+     ready — a body chest against a body range, never a fit of the garment */
+  const chestRowOf = (t, model) => model.rows.find((r) => Object.keys(r.cols).length && rowDim(t, r) === 'chest') || null;
+  function chestState(shown) {
+    if (!item.chestCheck) item.chestCheck = { text: '', unit: UNITS.includes(shown) ? shown : 'in', typed: null, typedUnit: null };
+    return item.chestCheck;
+  }
+  /* what the typed chest establishes for this family, with the chosen size: { words, sizes } —
+     sizes are the matching ones, said as buttons inside the words */
+  function chestVerdict(model, row, chosen, cc) {
+    if (!filled(cc.text)) return null;
+    const v = cc.typed;
+    const u = cc.typedUnit;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return { words: ['Enter your chest measurement as a number, like 39 or 99.'], sizes: [] };
+    const S = global.FitProfileSchema;
+    const plausible = S && typeof S.rangeOf === 'function' ? S.rangeOf('chest', u) : null;
+    if (plausible && (v < plausible[0] || v > plausible[1])) return { words: [`Enter a body chest measurement between ${plausible[0]} and ${plausible[1]} ${u}.`], sizes: [] };
+    const holds = (rg) => Boolean(rg) && (rg.unit === u ? v : convert(v, u)) >= rg.lo && (rg.unit === u ? v : convert(v, u)) <= rg.hi;
+    const ranges = model.sizes.map((sz) => ({ size: sz, range: publishedRange(model, row, sz, [u, otherUnit(u)]) }));
+    const matches = ranges.filter((x) => holds(x.range)).map((x) => x.size);
+    const mine = ranges.find((x) => x.size === chosen);
+    const sel = mine ? mine.range : null;
+    if (!matches.length) return { words: ['Your chest is outside the published ranges for this guide.'], sizes: [] };
+    if (matches.includes(chosen)) {
+      /* this size first; any other whose range also holds it (a Tall twin, a shared end) named too, unranked.
+         Said in the unit chosen for the input (the check itself used the value as typed) */
+      const others = matches.filter((sz) => sz !== chosen);
+      const du = UNITS.includes(cc.unit) ? cc.unit : u;
+      const said = publishedRange(model, row, chosen, [du, otherUnit(du)]) || sel;
+      const own = `Your ${fmtVal(du === u ? v : convert(v, u))} ${du} chest is within this size’s published chest range (${fmtVal(said.lo)}–${fmtVal(said.hi)} ${said.unit}).`;
+      return others.length ? { words: [`${own} It also falls within the published ranges for `, others, '.'], sizes: others } : { words: [own], sizes: [] };
+    }
+    const lead = sel ? 'Your chest is outside this size’s range. ' : 'This size publishes no readable chest range. ';
+    if (matches.length === 1) return { words: [`${lead}Chest range match: `, matches, '.'], sizes: matches };
+    return { words: [`${lead}Your chest falls within the published ranges for `, matches, '.'], sizes: matches };
+  }
+  function drawChestResult(out, model, row, chosen, n) {
+    const verdict = chestVerdict(model, row, chosen, item.chestCheck);
+    out.replaceChildren();
+    out.hidden = !verdict;
+    if (!verdict) return;
+    out.dataset.matches = verdict.sizes.join('|');
+    verdict.words.forEach((w) => {
+      if (typeof w === 'string') { out.append(doc.createTextNode(w)); return; }
+      /* each matching size, a button that chooses it: the guide's order, none ranked */
+      w.forEach((sz, i) => {
+        if (i) out.append(doc.createTextNode(i === w.length - 1 ? ' and ' : ', '));
+        const b = el('button', 'link-btn ffi-chest-match', sz);
+        b.type = 'button';
+        b.dataset.size = sz;
+        b.setAttribute('aria-label', `Choose size ${sz}`);
+        b.addEventListener('click', () => {
+          if (!item.bodySel) item.bodySel = {};
+          item.bodySel[n] = sz;
+          redrawFamily(n, { focus: 'pill', size: sz });
+        });
+        out.append(b);
+      });
+    });
+  }
+  /* every family's check, drawn again from the one typed chest (input and unit kept in step) */
+  function syncChest(except) {
+    box.querySelectorAll('.ffi-sct-family').forEach((fam) => {
+      const n = Number(fam.dataset.chart);
+      const t = bodyTables()[n];
+      const wrap = fam.querySelector('.ffi-chest');
+      if (!t || !wrap) return;
+      const model = bodyModel(t);
+      const input = wrap.querySelector('.ffi-chest-input');
+      if (input && input !== except && input.value !== item.chestCheck.text) input.value = item.chestCheck.text;
+      wrap.querySelectorAll('.ffi-chest-unit').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.unit === item.chestCheck.unit)));
+      drawChestResult(wrap.querySelector('.ffi-chest-result'), model, chestRowOf(t, model), selectedIn(n), n);
+    });
+  }
+  function chestCheck(t, model, n, chosen, shown) {
+    const row = chestRowOf(t, model);
+    if (!row || !model.sizes.some((sz) => publishedRange(model, row, sz, UNITS))) return null;
+    const cc = chestState(shown);
+    const wrap = el('div', 'ffi-chest');
+    wrap.setAttribute('role', 'group');
+    const id = `ffi-chest-in-${n}`;
+    wrap.setAttribute('aria-labelledby', `${id}-label`);
+    const label = el('label', 'ffi-chest-label', 'Check your chest measurement');
+    label.id = `${id}-label`;
+    label.htmlFor = id;
+    const line = el('div', 'ffi-chest-row');
+    const input = el('input', 'profile-input ffi-chest-input');
+    input.id = id;
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+    input.value = cc.text;
+    input.setAttribute('aria-describedby', `${id}-result`);
+    input.addEventListener('input', () => {
+      const text = input.value;
+      const num = /^\s*\d+(?:[.,]\d+)?\s*$/.test(text) ? Number(text.trim().replace(',', '.')) : NaN;
+      Object.assign(item.chestCheck, { text, typed: num, typedUnit: item.chestCheck.unit });
+      syncChest(input);
+    });
+    const seg = el('div', 'ffi-chest-units');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Chest measurement unit');
+    UNITS.forEach((u) => {
+      const b = el('button', 'ffi-chest-unit', u);
+      b.type = 'button';
+      b.dataset.unit = u;
+      b.setAttribute('aria-pressed', String(u === cc.unit));
+      b.setAttribute('aria-label', UNIT_NAME[u]);
+      b.addEventListener('click', () => {
+        const c = item.chestCheck;
+        if (c.unit === u) return;
+        c.unit = u;
+        /* the same chest, shown in the other unit: converted from what was typed, so switching
+           back and forth never drifts, and the check still uses the typed value itself */
+        if (typeof c.typed === 'number' && Number.isFinite(c.typed) && c.typed > 0) c.text = c.typedUnit === u ? String(c.typed) : round1(convert(c.typed, c.typedUnit));
+        syncChest(null);
+      });
+      seg.append(b);
+    });
+    line.append(input, seg);
+    const out = el('p', 'ffi-chest-result');
+    out.id = `${id}-result`;
+    out.setAttribute('aria-live', 'polite');
+    wrap.append(label, line, out);
+    drawChestResult(out, model, row, chosen, n);
+    return wrap;
   }
 
   /* whether the guide publishes body-chest ranges or single values (assets/body-chest-lookup.js):
@@ -751,6 +905,16 @@
     svg.append(path);
     return svg;
   }
+  /* the product's own store page (productPageOf: never a shop's home page), opened in a new tab;
+     none without one. Drawn once per card: in the identity line, or a body-size guide's actions */
+  function storeLink(p, cls) {
+    if (!p || !p.store) return null;
+    const a = el('a', cls, 'View on store');
+    a.href = p.store;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  }
   function identityOf() {
     const p = item.product;
     const wrap = el('div', 'ffi-id');
@@ -797,14 +961,9 @@
       prov.setAttribute('aria-describedby', 'ffi-unverified-help');
       help = text;
     }
-    const store = p.store;
-    if (store) {
-      const a = el('a', 'guide-link ffi-store', 'View on store');
-      a.href = store;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      line.append(doc.createTextNode(' · '), a);
-    }
+    /* a body-size guide's store link sits with its sizes instead (bodySizeChart): one per card */
+    const a = state === 'body-only' && bodyTables().length ? null : storeLink(p, 'guide-link ffi-store');
+    if (a) line.append(doc.createTextNode(' · '), a);
     text.append(line);
     if (help) text.append(help);
     wrap.append(media, text);
