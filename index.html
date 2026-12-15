@@ -116,8 +116,33 @@
         </fieldset>
       </div>
 
-      <section class="ff-step" id="ff-step-target" aria-labelledby="ff-step-target-title">
-        <h2 class="ff-step-title" id="ff-step-target-title">The item you&rsquo;re considering</h2>
+      <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title">
+        <h2 class="ff-step-title" id="ff-step-reference-title">Step 1 · A garment you already own</h2>
+        <!-- signed in with a saved garment, or signed in without one: said
+             here first (assets/find-fit-reference.js); signed out, nothing -->
+        <div class="ff-ref-account" id="ff-ref-account" role="status" hidden></div>
+        <!-- products Fynd holds checked garment measurements for, as the
+             garment in one click; hidden when there are none -->
+        <div class="ff-anchors" id="ff-anchors" hidden>
+          <h3 class="ff-anchors-title" id="ff-anchors-title">Own one of these?</h3>
+          <div class="ff-anchor-list" role="group" aria-labelledby="ff-anchors-title"></div>
+        </div>
+        <!-- the saved reference garments, or a garment described right
+             here for this visit: drawn by assets/find-fit-reference.js -->
+        <div class="ff-reference" id="ff-reference" aria-live="polite">
+          <p class="ff-muted">Loading&hellip;</p>
+        </div>
+        <p class="form-error ffr-error" id="ff-garment-error" role="alert"></p>
+      </section>
+
+      <!-- step 1 done: Next opens the item step, only once the garment can be the reference (its own measurements, or an exact product Fynd holds checked measurements for: assets/find-fit-manual.js, FindFitReference.usable) -->
+      <div class="ff-next-step" id="ff-next-step">
+        <p class="ff-next-note" id="ff-next-note" aria-live="polite">Choose a garment you own and the size on its label.</p>
+        <button class="btn btn-primary ff-next-btn" type="button" id="ff-next" aria-describedby="ff-next-note" disabled>Next: choose the item</button>
+      </div>
+
+      <section class="ff-step" id="ff-step-target" aria-labelledby="ff-step-target-title" hidden>
+        <h2 class="ff-step-title" id="ff-step-target-title">Step 2 · The item you&rsquo;re considering</h2>
         <!-- the item: typed casually and picked from Fynd's own list and
              records (assets/find-fit-search.js, FyndSuggest casual), or its
              link pasted. Either way its sizes and garment measurements are
@@ -376,25 +401,6 @@
             <p class="ff-muted ffc-next" id="ffc-next" aria-live="polite" hidden></p>
           </div>
         </details>
-      </section>
-
-      <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title" hidden>
-        <h2 class="ff-step-title" id="ff-step-reference-title">Compare against a garment you own</h2>
-        <!-- signed in with a saved garment, or signed in without one: said
-             here first (assets/find-fit-reference.js); signed out, nothing -->
-        <div class="ff-ref-account" id="ff-ref-account" role="status" hidden></div>
-        <!-- products Fynd holds checked garment measurements for, as the
-             garment in one click; hidden when there are none -->
-        <div class="ff-anchors" id="ff-anchors" hidden>
-          <h3 class="ff-anchors-title" id="ff-anchors-title">Own one of these?</h3>
-          <div class="ff-anchor-list" role="group" aria-labelledby="ff-anchors-title"></div>
-        </div>
-        <!-- the saved reference garments, or a garment described right
-             here for this visit: drawn by assets/find-fit-reference.js -->
-        <div class="ff-reference" id="ff-reference" aria-live="polite">
-          <p class="ff-muted">Loading&hellip;</p>
-        </div>
-        <p class="form-error ffr-error" id="ff-garment-error" role="alert"></p>
       </section>
 
       <!-- the one action, right under the item: what is still needed, then

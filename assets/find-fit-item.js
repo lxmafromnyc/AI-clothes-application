@@ -1354,7 +1354,7 @@
     lookUp(false);
   }
   listen(doc, 'paste', (e) => {
-    if (inEditable(e.target) || inEditable(doc.activeElement)) return;
+    if (!stepShown() || inEditable(e.target) || inEditable(doc.activeElement)) return;
     const text = e.clipboardData ? String(e.clipboardData.getData('text/plain') || '').trim() : '';
     if (ONE_URL.test(text)) {
       e.preventDefault();
@@ -1377,7 +1377,9 @@
 
   /* on a desktop, the link box is ready for typing or pasting the moment the page opens */
   const desktop = () => Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
-  if (desktop() && !(linkBox && linkBox.hidden) && (!doc.activeElement || doc.activeElement === doc.body)) linkInput.focus({ preventScroll: true });
+  /* the item step waits for the shopper's garment (step 1): nothing is focused or taken in while it is hidden */
+  const stepShown = () => { const s = doc.getElementById('ff-step-target'); return !(s && s.hidden); };
+  if (stepShown() && desktop() && !(linkBox && linkBox.hidden) && (!doc.activeElement || doc.activeElement === doc.body)) linkInput.focus({ preventScroll: true });
 
   /* the unit strip: only while something is typed by hand (here, or the garment's measurements) */
   const strip = $('ff-units-strip');

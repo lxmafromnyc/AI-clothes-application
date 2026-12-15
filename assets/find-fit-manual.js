@@ -205,8 +205,8 @@
   function showErrors(errors, garmentMissing) {
     clearErrors();
     let first = null;
-    /* the garment is asked for only where it can be given: its step is shown once the item can be compared */
-    if (garmentMissing && !(garmentStep && garmentStep.hidden)) {
+    /* the garment missing: said beside its own step, which is always shown (step 1) */
+    if (garmentMissing) {
       const err = $('ff-garment-error');
       err.textContent = 'Add your garment: search for it and pick its size, or enter its measurements manually.';
       err.classList.add('show');
@@ -274,13 +274,83 @@
     return formFilled() ? 'filled' : 'empty';
   }
   let busy = false;
-  /* the garment step and the Compare area (its progress, button and note) appear only once
-     there is an item that can be compared: a checked record (automatic), a garment chart Fynd
-     read (assisted, even before the shopper confirms it or names its kind), or measurements
-     typed by hand that pass the candidate's own checks, chest included. Nothing chosen, a
-     lookup under way, a body-size guide (information only), or an item that can't be compared
-     keeps them hidden. Showing them never makes Compare sizes ready: that is still itemState(). */
-  const garmentStep = $('ff-step-reference');
+  /* ---------- two steps: the garment the shopper owns, then the item ----------
+     Step 1 (#ff-step-reference) is there from the start. Next opens step 2 (#ff-step-target)
+     only once the garment can be the reference (FindFitReference.usable): measurements taken
+     from the actual garment, its chest and at least two more, or an exact product, in the size
+     on its label, that Fynd's own check says it holds checked garment measurements for. A size
+     label alone, a listing, a body-size guide or a product Fynd holds no checked measurements
+     for never opens it. The garment let go, or changed to one Fynd can't use, closes step 2
+     again: the item stays as it was, its result goes (stale). Whether the two garments share
+     enough to compare is still the size engine's, on the server. */
+  const itemStep = $('ff-step-target');
+  const nextBox = $('ff-next-step');
+  const nextBtn = $('ff-next');
+  const nextNote = $('ff-next-note');
+  let stepTwo = false;
+  /* the shopper changed the garment (fynd:reference-change by 'shopper'): only that closes step 2.
+     A change the page made itself — the account read after signing in, the garment just saved to
+     the profile and read back — leaves step 2 and its result where they are */
+  let shopperChanged = false;
+  const REF_SAY = {
+    none: 'Choose a garment you own and the size on its label.',
+    picking: 'Pick the size on its label.',
+    filled: 'Press “Use this garment” to keep the garment you’ve described.',
+    checking: 'Checking what Fynd holds for this product…',
+    'label-only': 'Fynd needs measurements taken from your actual garment — a size label alone isn’t a measurement. Enter its chest and at least two more, or pick the exact product if Fynd holds checked measurements for it.',
+    'no-chest': 'Add your garment’s chest width — every comparison needs it, with at least two more measurements.'
+  };
+  const refSay = (u) => (u.why === 'too-few'
+    ? `Add ${3 - u.have} more measurement${3 - u.have === 1 ? '' : 's'} taken from your garment — Fynd needs its chest and at least two more.`
+    : REF_SAY[u.why] || REF_SAY.none);
+  function referenceState() {
+    const R = global.FindFitReference;
+    if (garmentState() === 'filled') return { ok: false, why: 'filled' };
+    if (R && R.picking && R.picking()) return { ok: false, why: 'picking' };
+    return R && R.usable ? R.usable() : { ok: false, why: 'none' };
+  }
+  function stepsFor() {
+    const ref = referenceState();
+    /* a saved garment of another kind than the item (mismatch) keeps step 2: the item is what changed */
+    /* while Fynd's check of a newly chosen product is on its way, nothing is decided yet: the
+       shopper's change is kept until it answers (a closet switch, a pick kept before its check) */
+    if (ref.why !== 'checking') {
+      if (stepTwo && !ref.ok && shopperChanged && garmentState() !== 'mismatch') {
+        stepTwo = false;
+        /* its result was for the garment that went: never left on the page */
+        dropResult();
+      }
+      shopperChanged = false;
+    }
+    const was = form.dataset.step;
+    if (itemStep) itemStep.hidden = !stepTwo;
+    if (nextBox) nextBox.hidden = stepTwo;
+    if (nextBtn) nextBtn.disabled = !ref.ok;
+    if (nextNote) {
+      const text = ref.ok ? 'Your garment can be compared with. Next, choose the item you’re considering.' : refSay(ref);
+      if (nextNote.textContent !== text) nextNote.textContent = text;
+      nextNote.dataset.state = ref.ok ? 'ready' : ref.why;
+    }
+    form.dataset.step = stepTwo ? '2' : '1';
+    /* the unit choice follows: never left inside a hidden step */
+    if (was !== form.dataset.step && Item() && Item().syncStrip) Item().syncStrip();
+  }
+  if (nextBtn) nextBtn.addEventListener('click', () => {
+    if (!referenceState().ok) return;
+    stepTwo = true;
+    progress();
+    const paste = $('ffi-paste');
+    const field = paste && paste.hidden && $('ffq-input') ? $('ffq-input') : $('ffi-link');
+    if (field) field.focus();
+    /* an item already found (from the extension, say) compares now, by the same rules */
+    maybeCompare();
+  });
+  /* the Compare area (its progress, button and note), in step 2, appears only once there is
+     an item that can be compared: a checked record (automatic), a garment chart Fynd read
+     (assisted, even before the shopper confirms it or names its kind), or measurements typed by
+     hand that pass the candidate's own checks, chest included. Nothing chosen, a lookup under
+     way, a body-size guide (information only), or an item that can't be compared keeps it
+     hidden. Showing it never makes Compare sizes ready: that is still itemState(). */
   const actionArea = form.querySelector('.ff-action');
   /* a hand-entered item started but not yet comparable: its first problem, said in the form
      itself, since Compare sizes (and its note) aren't shown to say it */
@@ -288,24 +358,21 @@
   function sayItemNext(st) {
     if (!itemNext) return;
     const item = st === 'manual' ? itemState() : null;
-    const text = item === 'no-chest' ? 'Before you add your garment: enter the item’s chest width — every comparison needs it.'
-      : item === 'incomplete' ? `Before you add your garment: ${itemProblem || 'finish its measurements.'}`
+    const text = item === 'no-chest' ? 'To compare sizes, enter the item’s chest width — every comparison needs it.'
+      : item === 'incomplete' ? `Still needed for the item: ${itemProblem || 'finish its measurements.'}`
         : item === 'few' ? moreNeeded() : '';
     if (itemNext.textContent !== text) itemNext.textContent = text;
     itemNext.hidden = !text;
   }
   function builderFor(st) {
-    /* a valid chest is enough to show the builder; Compare sizes waits for the minimum (progress) */
-    const shown = st === 'automatic' || st === 'assisted' || (st === 'manual' && ['ready', 'few'].includes(itemState()));
-    const was = form.dataset.builder;
-    if (garmentStep) garmentStep.hidden = !shown;
+    /* a valid chest is enough to show the Compare area; Compare sizes waits for the minimum (progress) */
+    const shown = stepTwo && (st === 'automatic' || st === 'assisted' || (st === 'manual' && ['ready', 'few'].includes(itemState())));
     if (actionArea) actionArea.hidden = !shown;
     form.dataset.builder = shown ? 'shown' : 'hidden';
-    /* the unit choice follows: never left inside the garment step while it is hidden */
-    if (was !== form.dataset.builder && Item() && Item().syncStrip) Item().syncStrip();
     sayItemNext(st);
   }
   function progress() {
+    stepsFor();
     builderFor(linkState());
     if (!progressBox) return;
     const item = itemState();
@@ -314,7 +381,8 @@
     progressBox.dataset.garment = garment === 'empty' ? 'empty' : 'ready';
     setPill('ff-progress-garment', garment === 'saved' ? 'Your garment: from your fit profile' : garment === 'mismatch' ? 'Your garment: none of this kind saved' : garment === 'ready' ? 'Your garment: added' : garment === 'filled' ? 'Your garment: being entered' : 'Your garment: not added yet');
     setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', few: 'Item: more measurements needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
-    const ready = garment !== 'empty' && garment !== 'mismatch' && item === 'ready';
+    /* ready only with a garment that can be the reference (step 1's own test) and an item that can be compared */
+    const ready = garment !== 'empty' && garment !== 'mismatch' && item === 'ready' && referenceState().ok;
     submit.textContent = busy ? submit.textContent : BUTTON_TEXT;
     let next;
     if (busy) next = 'Comparing…';
@@ -346,9 +414,13 @@
   let latest = 0;
   /* anything changed: a result for what was there before goes */
   function stale() {
+    dropResult();
+    progress();
+  }
+  /* whatever was compared, or failed, before no longer stands: the same
+     two selections may be compared again, and an answer still on its way is dropped */
+  function dropResult() {
     latest += 1;
-    /* whatever was compared, or failed, before no longer stands: the same
-       two selections may be compared again */
     autoDone = '';
     failedKey = '';
     if (!result.hidden && !busy) {
@@ -357,7 +429,6 @@
       if (global.FindFitMeasureMore) global.FindFitMeasureMore.hide();
       hideFeedback();
     }
-    progress();
   }
   /* the link box speaks through the item's own events (fynd:item-change): a
      keystroke, or leaving the box, changes nothing until the item does */
@@ -368,7 +439,7 @@
      change the page made itself — the account read after signing in, say
      — leaves the result, and any offer to save, where they are */
   doc.addEventListener('fynd:reference-change', (event) => {
-    if (event && event.detail && event.detail.by === 'shopper') stale();
+    if (event && event.detail && event.detail.by === 'shopper') { shopperChanged = true; stale(); }
     else progress();
     maybeCompare();
   });
@@ -407,7 +478,8 @@
     return id ? JSON.stringify([id, item.version ? item.version() : null, item.type(), 'typed']) : null;
   }
   function maybeCompare() {
-    if (busy || !usingLink() || itemState() !== 'ready') return;
+    /* never before step 2 is open, nor with a garment Fynd can't (yet) use: the garment first, then the item */
+    if (busy || !stepTwo || !usingLink() || itemState() !== 'ready' || !referenceState().ok) return;
     const g = garmentState();
     if (g !== 'saved' && g !== 'ready' && g !== 'filled') return;
     const key = g === 'filled' ? typedKey() : compareKey();
@@ -482,6 +554,7 @@
   /* the item from its link: every size, one request */
   async function compareLink() {
     const garment = garmentState();
+    if (!stepTwo || !referenceState().ok) { inFlightKey = ''; progress(); return; }
     if (garment === 'empty' || garment === 'mismatch' || itemState() !== 'ready') { inFlightKey = ''; progress(); if (garment === 'empty') showErrors([], true); return; }
     clearErrors();
     busy = true;
@@ -568,6 +641,8 @@
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (busy) return;
+    /* step 1 only (Enter in the garment's fields), or a garment Fynd can't use: nothing is compared */
+    if (!stepTwo || !referenceState().ok) { progress(); return; }
     if (usingLink()) { await compareLink(); return; }
     const read = Candidate.readCandidate(raw());
     const garment = garmentState();

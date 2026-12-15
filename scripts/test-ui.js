@@ -164,6 +164,18 @@ const server = http.createServer((req, res) => {
       const reply = { statusCode: 200, setHeader() {}, getHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { res.statusCode = this.statusCode; res.end(JSON.stringify(p)); return this; }, end() { return this; } };
       return sizingEndpoint({ method: 'GET', query: { anchors: '1' }, url: '/api/size-recommendation?anchors=1', headers: { host: 'fynd.test' }, socket: { remoteAddress: '192.0.2.44' }, on() { return this; } }, reply);
     }
+    /* What Fynd holds for a product (POST ?check=1, step 1 of Find Fit): the real endpoint's own answer */
+    if (req.method === 'POST' && url.searchParams.get('check') === '1') {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        let body = {};
+        try { body = JSON.parse(raw || '{}'); } catch (err) { body = {}; }
+        const reply = { statusCode: 200, setHeader() {}, getHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { res.statusCode = this.statusCode; res.end(JSON.stringify(p)); return this; }, end() { return this; } };
+        sizingEndpoint({ method: 'POST', query: { check: '1' }, url: '/api/size-recommendation?check=1', headers: req.headers, body, socket: { remoteAddress: '192.0.2.44' }, on() { return this; } }, reply);
+      });
+      return undefined;
+    }
     /* Find Fit's brand menu, a brand's products, and a picked product's
        chart: the real brand modules, with no network */
     if (url.searchParams.has('brands') || url.searchParams.has('brand')) {
@@ -2866,11 +2878,31 @@ const openFallbacks = (target) => target.addInitScript(() => {
   /* Find Fit's item, entered by hand: UNIQLO's hoodie in one size, its
      published finished-garment measurements and the methods its chart
      states, read from Fynd's own record — then Compare fit */
-  /* the item first: the garment step and Compare sizes are shown once it can be compared */
+  /* step 1: a guest's garment, typed (Carhartt L, four measurements) and kept for the visit */
+  const keepGarment = async (page) => {
+    await page.waitForSelector('#ff-reference .ffr-form', { timeout: 10000 });
+    await page.selectOption('#ffr-type', 'hoodies');
+    await page.selectOption('#ffr-size', 'L');
+    await page.fill('#ffr-brand', 'Carhartt');
+    await page.check('input[name="ff-unit"][value="cm"]');
+    for (const [k, v] of Object.entries({ chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 })) await page.fill(`#ffr-m-${k}`, String(v));
+    await page.selectOption('#ffr-construction', 'set-in');
+    await page.click('#ffr-use');
+    await page.waitForSelector('.ff-ref--visit');
+  };
+  /* step 1 done (a garment Fynd can use): Next opens step 2, the item */
+  const toItem = async (page) => {
+    if (!(await page.isHidden('#ff-step-target'))) return;
+    await page.waitForSelector('#ff-next:not([disabled])', { timeout: 10000 });
+    await page.click('#ff-next');
+    await page.waitForSelector('#ff-step-target:not([hidden])');
+  };
+  /* step 2: the item, typed — Compare sizes is shown once it can be compared */
   const fillItem = async (page, size) => {
     const record = sizingRecords.byId('uniqlo-e475378-sweat-pullover-hoodie-us');
     const g = record.charts.garment;
     const at = size || 'S';
+    await toItem(page);
     await page.waitForSelector('#ffc-form', { timeout: 10000 });
     await page.check(`input[name="ff-type"][value="${record.category}"]`);
     await page.evaluate(() => { document.getElementById('ffc-more').open = true; });
@@ -2884,7 +2916,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
     }
     /* the shopper says the item's sleeves are set-in, as their garment's */
     await page.selectOption('#ffc-construction', 'set-in');
-    await page.waitForSelector('#ff-step-reference:not([hidden])');
+    await page.waitForSelector('.ff-action:not([hidden])');
   };
   const submitItem = async (page, size) => {
     await fillItem(page, size);
@@ -2895,9 +2927,9 @@ const openFallbacks = (target) => target.addInitScript(() => {
   const settled = async (file) => {
     const page = await openPage(file);
     const built = {
-      /* the home page is Find Fit: the item's form, then (below) the
-         garment's form, shown once the item can be compared */
-      'index.html': '#ffc-form',
+      /* the home page is Find Fit: step 1, the garment's form; then (below)
+         the garment kept and step 2, the item's form */
+      'index.html': '#ff-reference .ffr-form',
       /* the search page reads the live searches left from /api/account;
          the audit waits for the count so its ink is checked too */
       'find-clothes.html': '#ask-usage:not(:empty)',
@@ -2916,8 +2948,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
     }[file];
     if (built) await page.waitForSelector(built, { timeout: 10000 });
     if (file === 'index.html') {
+      await keepGarment(page);
       await fillItem(page);
-      await page.waitForSelector('#ff-reference .ffr-form', { timeout: 10000 });
     }
     return page;
   };
@@ -3082,11 +3114,13 @@ const openFallbacks = (target) => target.addInitScript(() => {
     accountState = accountReply({});
     for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 740 }]) {
       const page = await openPage('index.html', { viewport });
-      await page.waitForSelector('#ffc-form', { timeout: 10000 });
+      await page.waitForSelector('#ff-reference[data-state="signed-out"]');
       const audit = guideAudit(page, viewport);
-      /* signed out, read; the garment step waits for an item that can be compared */
-      await page.waitForSelector('#ff-reference[data-state="signed-out"]', { state: 'attached' });
-      assert.strictEqual(await page.isHidden('#ff-step-reference'), true);
+      /* step 1 kept, then step 2: the item's form, Compare sizes not shown until it can be compared */
+      await keepGarment(page);
+      await toItem(page);
+      await page.waitForSelector('#ffc-form', { timeout: 10000 });
+      assert.strictEqual(await page.isHidden('.ff-action'), true);
       await audit('step 2: the item’s form with its instructions');
       await page.fill('#ffc-m-chestWidth', '-3');
       await page.fill('#ffc-m-bodyLength', '68');
@@ -3094,7 +3128,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.press('#ffc-m-bodyLength', 'Enter');
       await page.waitForSelector('#ffc-m-chestWidth-error.show');
       assert.strictEqual(await page.$$eval('#ffc-form .ffr-error.show', (ns) => ns.length), 3, 'the size, the chest and the length’s method, each beside its own field');
-      assert.strictEqual(await page.isHidden('#ff-step-reference'), true, 'still no garment step: the item can’t be compared');
+      assert.strictEqual(await page.isHidden('.ff-action'), true, 'still no Compare sizes: the item can’t be compared');
       await audit('the item’s and your garment’s problems, each beside its field');
       /* an explanation opened, audited too */
       await page.click('button[aria-controls="ffc-m-chestWidth-info"]');
@@ -3118,9 +3152,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       /* UNIQLO's checked Sweatshirt, by its link, beside UNIQLO's checked hoodie */
       fitProfileState = withReference({ sweatshirts: Object.assign(Schema.emptyGarment('sweatshirts'), { favorite: 'perfect', anchor: { brand: 'UNIQLO', size: 'S', product: { name: null, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' } } }) });
       let page = await openPage('index.html', { viewport });
-      await page.waitForSelector('#ffc-form', { timeout: 10000 });
       let audit = guideAudit(page, viewport);
-      await fillItem(page);
       await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref[data-kind="sweatshirts"]');
       await audit('step 1: the saved reference, with a way to change it');
       await submitItem(page);
@@ -3137,7 +3169,6 @@ const openFallbacks = (target) => target.addInitScript(() => {
       /* a home-measured hoodie: only two dimensions measured the same way as UNIQLO's — too few to compare */
       fitProfileState = withReference({ hoodies: Object.assign(Schema.emptyGarment('hoodies'), { favorite: 'perfect', anchor: { brand: 'Carhartt', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 } } }) });
       page = await openPage('index.html', { viewport });
-      await page.waitForSelector('#ffc-form', { timeout: 10000 });
       audit = guideAudit(page, viewport);
       await submitItem(page);
       await page.waitForSelector('#fit-compare[data-verdict="too-few"]:not([hidden]) .fit-compare-title');
@@ -3164,7 +3195,6 @@ const openFallbacks = (target) => target.addInitScript(() => {
     fitProfileState = fitProfileReply(fixtureProfile);
     const page = await openPage('index.html', { viewport: { width: 1280, height: 900 } });
     await page.route('**/api/size-recommendation?compare=1&candidate=1', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comparison: answer, decision: sizingDecision.decide(fixtureProfile, checked, { via: 'compare' }) }) }));
-    await page.waitForSelector('#ffc-form', { timeout: 10000 });
     await submitItem(page);
     await page.waitForSelector('#fit-compare .fit-compare-differences', { state: 'attached' });
     assert.strictEqual(await page.textContent('#fit-compare .fit-compare-reference'), 'Compared with: Carhartt L (measured at home).');
@@ -3195,7 +3225,6 @@ const openFallbacks = (target) => target.addInitScript(() => {
     assert.strictEqual(aroundAnswer.recommended, 'M');
     const aroundPage = await openPage('index.html', { viewport: { width: 1280, height: 900 } });
     await aroundPage.route('**/api/size-recommendation?compare=1&candidate=1', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comparison: aroundAnswer, decision: sizingDecision.decide(fixtureProfile, aroundChecked, { via: 'compare' }) }) }));
-    await aroundPage.waitForSelector('#ffc-form', { timeout: 10000 });
     await submitItem(aroundPage);
     await aroundPage.waitForSelector('#fit-compare .fit-compare-differences', { state: 'attached' });
     assert.match(await aroundPage.textContent('#fit-compare .fit-compare-differs'), /^Size M against your reference: chest circumference 4 cm wider, /);
@@ -3244,7 +3273,6 @@ const openFallbacks = (target) => target.addInitScript(() => {
     const showing = async (viewport, key) => {
       const page = await openPage('index.html', { viewport });
       await page.route('**/api/size-recommendation?compare=1&candidate=1', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comparison: answers[key], decision: decisions[key] }) }));
-      await page.waitForSelector('#ffc-form', { timeout: 10000 });
       await submitItem(page);
       await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
       return page;
@@ -3316,11 +3344,10 @@ const openFallbacks = (target) => target.addInitScript(() => {
     accountState = accountReply({});
     for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 740 }]) {
       const page = await openPage('index.html', { viewport });
-      await fillItem(page);
       await page.waitForSelector('#ff-reference[data-state="signed-out"][data-locked="false"] .ffr-form', { timeout: 10000 });
       await page.waitForSelector('#ff-anchors:not([hidden]) .ff-anchor', { timeout: 10000 });
       const audit = guideAudit(page, viewport);
-      await audit('both halves at once: the progress, the wardrobe anchors, the garment form and the item’s form');
+      await audit('step 1: the wardrobe anchors, the garment form and Next, waiting');
       await page.click('#ffr-use');
       await page.waitForSelector('#ffr-brand-error.show');
       await audit('the garment form, measurements open, with an error');
@@ -3332,7 +3359,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.selectOption('#ffr-construction', 'set-in');
       await page.click('#ffr-use');
       await page.waitForSelector('.ff-ref--visit');
-      await audit('the garment kept for this visit');
+      await audit('the garment kept for this visit, and Next');
       await submitItem(page);
       await page.waitForSelector('#ff-save[data-state="offer"]');
       assert.notStrictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'loading');
@@ -3405,14 +3432,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
     accountState = accountReply({});
     const page = await openPage('index.html');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await fillItem(page);
-    await page.waitForSelector('#ff-reference .ffr-form', { timeout: 10000 });
-    /* a garment typed in: Compare fit keeps it, then compares */
-    await page.check('input[name="ff-unit"][value="cm"]');
-    await page.selectOption('#ffr-size', 'L');
-    await page.fill('#ffr-brand', 'Carhartt');
-    for (const [k, v] of Object.entries({ chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 })) await page.fill(`#ffr-m-${k}`, String(v));
-      await page.selectOption('#ffr-construction', 'set-in');
+    /* a garment typed in and kept, then Next, the item and Compare */
+    await keepGarment(page);
     await submitItem(page);
     await page.waitForSelector('#fit-result[data-state="done"]');
     const moving = await page.evaluate(() => [...document.querySelectorAll('#find-fit *, #fit-result *')]
@@ -3573,7 +3594,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
         cta: (() => { const b = document.createElement('button'); b.className = 'btn btn-primary'; document.body.appendChild(b); const ok = getComputedStyle(b).backgroundColor === primary; b.remove(); return ok; })(),
         mark: getComputedStyle(document.querySelector('.brand-mark')).backgroundColor === primary,
         current: getComputedStyle(document.querySelector('.nav-links a[aria-current="page"]'), '::after').backgroundColor === primary,
-        progress: getComputedStyle(document.querySelector('.ff-progress-dot')).backgroundColor === rgbOf('--color-border'),
+        /* the garment kept on the settled page: its progress dot in the ready token */
+        progress: getComputedStyle(document.querySelector('#ff-progress-garment .ff-progress-dot')).backgroundColor === rgbOf('--color-success'),
         defined: ['--color-bg', '--color-surface', '--color-text', '--color-text-muted', '--color-border',
           '--color-primary', '--color-primary-hover', '--color-accent', '--color-success', '--color-warning']
           .every((t) => val(t) !== '')
