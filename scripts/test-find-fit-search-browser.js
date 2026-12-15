@@ -2561,6 +2561,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.previewValues()), null);
       assert.deepStrictEqual(await notes(page), ['Tick “These match the size chart on the product page” above to preview this item’s numbers.']);
       assert.strictEqual(await page.isDisabled('#ffp-size'), true);
+      assert.deepStrictEqual(posted, [], 'nothing compared before the tick');
+      /* the tick's comparison held on its way back until every preview edit below is made, as on a slow
+         machine: the preview never retires it, so it is never asked for again */
+      let releaseCompare = () => {};
+      const compareHeld = new Promise((r) => { releaseCompare = r; });
+      await page.route(/[?&]compare=1&candidate=1/, async (route) => { await compareHeld; return route.continue(); });
       await page.check('#ffi-confirm');
       assert.strictEqual(await page.textContent('#ffp-length-hint'), 'Measured top of the shoulder to hem, the way this item’s chart measures it.');
       assert.deepStrictEqual(await page.$$eval('#ffp-diagram .ffp-arrow-length', (gs) => gs.map((x) => [x.dataset.method, x.getAttribute('display')])),
@@ -2578,12 +2584,18 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         ['chestWidth', '0.4 in wider than yours', 'Size M: 22.4 in · Yours: 22.0 in'],
         ['bodyLength', '0.4 in shorter than yours', 'Size M: 27.6 in · Yours: 28.0 in']]);
       assert.deepStrictEqual(await page.$$eval('#ffp [data-ffp-unit]', (ns) => ns.map((n) => n.textContent)), ['in', 'in']);
+      /* the comparison answers now: one request, shown, after all those preview edits */
+      releaseCompare();
+      await page.waitForFunction(() => document.getElementById('fit-result').dataset.state === 'done');
+      assert.strictEqual(posted.length, 1, `one comparison, the preview's edits asking for none: ${posted.join(' ')}`);
       /* unticked: the numbers are no longer the shopper's confirmed ones, so nothing is set beside them */
       await page.uncheck('#ffi-confirm');
       assert.strictEqual(await page.$$eval('#ffp-result .ffp-bar', (bs) => bs.length), 0);
-      await page.waitForTimeout(200);
-      /* the one comparison is the tick's own, against the step-1 garment: the preview asks for none */
-      assert.ok(posted.length <= 1 && posted.every((x) => /[?&]compare=1&candidate=1$/.test(x)), posted.join(' '));
+      /* the one comparison is the tick's own, against the step-1 garment, asked once: every preview edit
+         above (its boxes, size and unit) came while it could still be under way, and none asked again */
+      await page.waitForTimeout(600);
+      assert.strictEqual(posted.length, 1, posted.join(' '));
+      assert.match(posted[0], /[?&]compare=1&candidate=1$/);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -2779,6 +2791,57 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(ok.errors, []);
       await ok.context().close();
     }));
+
+    await test('a product Fynd holds no checked garment measurements for, kept as the garment: what its check said is kept with it — Nike FN3859 by its link (body-size guide only, no size list), and a product from Fynd’s list kept while its size list is still loading or after it came — said at once, never "Checking", no second check; step 2 only once the shopper’s own measurements are added', async () => {
+      const NIKE = 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD';
+      const CASES = ['Nike FN3859 by its link', 'from Fynd’s list, kept while its sizes load', 'from Fynd’s list, kept after its sizes came'];
+      for (const how of CASES) {
+        let release = () => {};
+        const sizesHeld = new Promise((r) => { release = r; });
+        const checks = [];
+        const page = await openPage(null, null, async (context) => {
+          /* the product's size list (GET ?brand=&detail=): held back, the garment is kept while its sizes still load */
+          await context.route(/\/api\/size-recommendation\?brand=[^&]+&detail=/, async (route) => { if (how === CASES[1]) await sizesHeld; return route.continue(); });
+          await context.route(/\/api\/size-recommendation\?check=1/, (route) => { checks.push(route.request().postData() || ''); return route.continue(); });
+        }, { step: 1 });
+        await page.waitForSelector('#ff-reference .ffr-form #ffr-search');
+        if (how === CASES[0]) {
+          await page.fill('#ffr-search', NIKE);
+          await page.press('#ffr-search', 'Enter');
+        } else {
+          await page.fill('#ffr-search', 'uniqlo hoodie');
+          await page.waitForSelector('#ffr-suggest-box[data-state="ready"] .ff-suggest-option[data-code="E475378-000"]');
+          await page.click('#ffr-suggest .ff-suggest-option[data-code="E475378-000"]');
+        }
+        /* the check answered: no checked garment measurements for it */
+        await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])');
+        assert.notStrictEqual(await page.getAttribute('#ffr-held', 'data-status'), 'checked', how);
+        if (how === CASES[0]) assert.strictEqual(await page.isHidden('#ffr-pick'), true, 'no size list for it');
+        if (how === CASES[1]) assert.strictEqual(await page.getAttribute('#ffr-pick', 'data-status'), 'loading', 'its sizes still loading');
+        if (how === CASES[2]) await page.waitForSelector('#ffr-pick[data-status="ready"]');
+        const asked = checks.length;
+        /* the size on its label, said in the form, and kept */
+        await page.evaluate(() => { const l = document.getElementById('ffr-manual-link'); if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click(); });
+        if (await page.isVisible('#ffr-type')) await page.selectOption('#ffr-type', 'hoodies');
+        await page.selectOption('#ffr-size', 'M');
+        await page.click('#ffr-use');
+        await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+        /* at once: the reason, never "Checking", and no way on to step 2 */
+        assert.deepStrictEqual(await nextNow(page), { next: true, enabled: false, says: STEP1_LABEL, step2: false }, how);
+        release();
+        await page.waitForTimeout(400);
+        assert.deepStrictEqual(await nextNow(page), { next: true, enabled: false, says: STEP1_LABEL, step2: false }, `${how}: still`);
+        assert.strictEqual(checks.length, asked, `${how}: the answer kept, no second check`);
+        /* no body range, nor any chart, carried into the garment */
+        const kept = await page.evaluate(() => window.FindFitReference.current().garment.anchor);
+        assert.ok(!kept.measurements || Object.values(kept.measurements).every((v) => typeof v !== 'number'), JSON.stringify(kept));
+        /* the shopper's own chest and two more of the garment itself: now it can be the reference */
+        await regarment(page, { chestWidth: 57, shoulderWidth: 50, bodyLength: 70 });
+        assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false }, how);
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
 
     await test('step 2, a hand-entered item: the Compare area appears once the item passes the candidate’s own checks, chest included; Compare sizes only with three measurements; nothing sent until it is pressed', async () => {
       const page = await openPage();

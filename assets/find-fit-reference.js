@@ -619,6 +619,11 @@
     }
     return null;
   }
+  /* what Fynd's check (POST ?check=1) said of the product picked, kept as state with that exact
+     product's link — { url, status, text } — apart from its size list and from what the card shows.
+     A new pick clears it; it is only ever read back for the same link */
+  let pickHeld = null;
+  const heldFor = (url) => (pickHeld && url && sameUrl(pickHeld.url, url) ? { status: pickHeld.status, text: pickHeld.text } : null);
   /* a product picked: its sizes looked up, and drawn when they come — unless another pick came since */
   async function startPick(product, brandName, brandId) {
     const mine = pickAsk;
@@ -815,6 +820,8 @@
       pickAsk += 1;
       needsMeasures = false;
       held.hidden = true;
+      /* a new search: what Fynd's check said of the last product no longer stands */
+      pickHeld = null;
       /* a new search: the last garment's sizes no longer stand */
       pick = null;
       drawPick();
@@ -849,6 +856,7 @@
      nothing is fetched to answer), and that is used as a pick */
   async function useLink(url, search, held) {
     const mine = ++pickAsk;
+    pickHeld = null;
     held.dataset.status = 'checking';
     held.replaceChildren(el('p', null, 'Looking up that link…'));
     held.hidden = false;
@@ -873,8 +881,11 @@
     set('ffr-product', t.url || url);
     if (t.brand) set('ffr-brand', t.brand);
     pickedHow = 'link';
+    const noneSaid = `Fynd holds no measurements for this product${t.brand ? ` from ${t.brand}` : ''}. Choose the size on its label and, if you can, enter its measurements below.`;
+    /* the server's answer, kept with this exact link: no checked measurements of it */
+    pickHeld = { url: t.url || url, status: 'none', text: noneSaid };
     held.dataset.status = 'none';
-    held.replaceChildren(el('p', null, `Fynd holds no measurements for this product${t.brand ? ` from ${t.brand}` : ''}. Choose the size on its label and, if you can, enter its measurements below.`));
+    held.replaceChildren(el('p', null, noneSaid));
     const manualBox = doc.getElementById('ffr-manual');
     if (manualBox) manualBox.open = true;
   }
@@ -882,6 +893,7 @@
   /* a match picked: the fields filled from what the server listed, then the server asked what it holds */
   async function usePicked(f, size, search, held, already, fromLive) {
     if (!already) pickedHow = 'search';
+    pickHeld = null;
     needsMeasures = false;
     const set = (id, value) => { const n = doc.getElementById(id); if (n && value !== null && value !== undefined) n.value = value; };
     if (KINDS.includes(f.product.category)) {
@@ -918,6 +930,8 @@
     const check = got && got.ok && got.data && got.data.check;
     const [status, text] = check && typeof check === 'object' ? heldSay(check)
       : ['unknown', 'What Fynd holds for this product couldn’t be checked just now. You can still use it — Fynd checks again when it compares.'];
+    /* the answer, kept with this product at once: whatever its size list or its card does next */
+    pickHeld = { url: f.product.url, status, text };
     held.dataset.status = status;
     held.replaceChildren(el('p', null, text), ...lines);
     /* nothing Fynd can stand in with: for a pick from the live search, its
@@ -946,6 +960,7 @@
      measurements: no brand chart, no other model's numbers. */
   async function useListing(p, size, search, held) {
     const mine = ++pickAsk;
+    pickHeld = null;
     pickedHow = 'search';
     needsMeasures = false;
     held.dataset.status = 'checking';
@@ -970,6 +985,7 @@
     if (size && size.kind === 'letter' && Schema.LETTER_SIZES.includes(size.letter)) set('ffr-size', size.letter);
     search.value = [p.brand, p.name].filter(Boolean).join(' · ');
     needsMeasures = true;
+    pickHeld = { url: p.productUrl, status: 'listing', text: 'Fynd doesn’t have verified measurements for this exact garment yet.' };
     held.dataset.status = 'listing';
     const brandWords = p.brand ? `a general ${p.brand} size chart` : 'a general size chart';
     held.replaceChildren(
@@ -1062,11 +1078,12 @@
        not the separate lookup of its size list has finished (a pick still 'loading' its sizes) */
     const same = pick && kept && kept.url && sameUrl(kept.url, pick.url) ? pick : null;
     const picked = same && same.status !== 'loading' ? same : null;
-    /* what Fynd said it holds for it, shown on its card */
+    /* what Fynd said it holds for it: the answer kept with this exact product (pickHeld), else as its card shows it */
     const heldBox = doc.getElementById('ffr-held');
-    const heldNow = same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
-      ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null;
-    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow } : null;
+    const heldNow = heldFor(kept && kept.url) || (same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
+      ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null);
+    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow }
+      : heldNow ? { url: kept.url, name: kept.name || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow } : null;
     const value = checked(said);
     const target = closetTarget;
     closetTarget = null;

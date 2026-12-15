@@ -432,7 +432,9 @@
   }
   /* the link box speaks through the item's own events (fynd:item-change): a
      keystroke, or leaving the box, changes nothing until the item does */
-  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && t.id !== 'ffi-link' && t.id !== 'ffq-input';
+  /* the preview (#ffp) is display only: its boxes, size and unit never change the item, so they never
+     retire a comparison (stale) — one under way would be dropped and asked for again */
+  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
   form.addEventListener('input', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   form.addEventListener('change', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   /* the shopper changed their garment: a result for the old one goes. A
