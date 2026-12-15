@@ -274,10 +274,30 @@ async function browserTests() {
   try {
     console.log('\nin the browser, with no product source');
 
-    await test('Find Fit with no product source: the item is entered by hand from its own chart — no product list, and nothing asks a product source until a search is asked for', async () => {
+    await test('Find Fit with no product source: the garment owned first (step 1), then the item entered by hand from its own chart — no product list, and nothing asks a product source until a search is asked for', async () => {
       hits.length = 0;
       requested.length = 0;
       const page = await openPage('index.html');
+      /* step 1 in view; the item's step and its form wait for a garment Fynd can use */
+      await page.waitForSelector('#ff-reference .ffr-form');
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled]), [true, true]);
+      assert.strictEqual(await page.isVisible('#ffc-form'), false, 'no item form before step 1');
+      /* the measurements of the garment owned, behind "Enter measurements manually" when still folded */
+      await page.evaluate(() => {
+        const l = document.getElementById('ffr-manual-link');
+        if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click();
+        const d = document.getElementById('ffr-manual');
+        if (d) d.open = true;
+      });
+      await page.selectOption('#ffr-type', 'hoodies');
+      await page.selectOption('#ffr-size', 'M');
+      await page.check('input[name="ff-unit"][value="cm"]');
+      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await page.fill(`#ffr-m-${k}`, String(v));
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      await page.waitForSelector('#ff-next:not([disabled])');
+      await page.click('#ff-next');
+      await page.waitForSelector('#ff-step-target:not([hidden])');
       await page.waitForSelector('#ffc-form');
       assert.strictEqual(await page.$('#fit-browser, #fit-url, #fit-live'), null, 'no list, link box or live search');
       await page.fill('#ffc-size', 'M');

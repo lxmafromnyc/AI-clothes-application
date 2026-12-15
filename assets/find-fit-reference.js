@@ -1058,12 +1058,15 @@
     visitHow = pickedHow || 'manual';
     needsMeasures = false;
     const kept = said.garment.anchor.product;
-    const picked = pick && pick.status !== 'loading' && kept && kept.url && sameUrl(kept.url, pick.url) ? pick : null;
+    /* the product picked, kept with it: what Fynd's check said of it stands on its own, whether or
+       not the separate lookup of its size list has finished (a pick still 'loading' its sizes) */
+    const same = pick && kept && kept.url && sameUrl(kept.url, pick.url) ? pick : null;
+    const picked = same && same.status !== 'loading' ? same : null;
     /* what Fynd said it holds for it, shown on its card */
     const heldBox = doc.getElementById('ffr-held');
-    const heldNow = picked && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
+    const heldNow = same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
       ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null;
-    const pickValue = picked ? { url: picked.url, name: picked.name, brand: picked.brand, sizes: picked.sizes, held: heldNow } : null;
+    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow } : null;
     const value = checked(said);
     const target = closetTarget;
     closetTarget = null;

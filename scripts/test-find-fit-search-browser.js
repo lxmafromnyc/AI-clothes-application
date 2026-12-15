@@ -2545,9 +2545,17 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     assert.strictEqual(require('../api/_sizing/approvals.json').approvals.length, approvals.length, 'approvals.json is never written');
 
     await test('a chart the shopper hasn’t ticked gives the preview nothing; once ticked, its own numbers (length from the top of the shoulder, as it says), and switching unit converts both sides — still nothing compared', async () => {
-      const page = await openPage(null, `index.html#fynd-chart=${extFragment()}`);
+      const page = await openPage(null, `index.html#fynd-chart=${extFragment()}`, null, { step: 1 });
       const posted = [];
       page.on('request', (r) => { if (/compare=1/.test(r.url())) posted.push(r.url()); });
+      /* the imported chart is the item, held in step 2 until the garment owned is given: no preview, nothing compared */
+      await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ffp').checkVisibility()]), [true, false]);
+      /* step 1: the garment owned, measured (chest and three more), kept; then Next */
+      await ownGarment(page);
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(posted, [], 'nothing compared before step 2');
+      await toItem(page);
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
       await page.waitForSelector('#ffp:not([hidden])');
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.previewValues()), null);
@@ -2716,7 +2724,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await nextNow(page), { next: true, enabled: false, says: 'Add your garment’s chest width — every comparison needs it, with at least two more measurements.', step2: false }, 'no chest');
       await regarment(page, { chestWidth: 57, shoulderWidth: 50, bodyLength: 70 });
       assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false }, 'its chest and two more');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ff-next', 'kept: on to Next');
+      /* kept: focus moves on to Next once it is enabled for this garment (find-fit-reference.js commit, a task later) */
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ff-next');
       assert.deepStrictEqual(await builderNow(page), HIDDEN, 'nothing to compare yet');
       await page.click('#ff-next');
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_READY, step2: true });

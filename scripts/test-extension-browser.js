@@ -449,11 +449,41 @@ async function launch(extDir) {
       assert.strictEqual(u.search, '');
       const m = /^#fynd-chart=([A-Za-z0-9_-]+)$/.exec(u.hash);
       assert.ok(m, handed[0].slice(0, 120));
-      /* the real Find Fit opened it: the fragment gone from its address at once, the item shown, nothing compared */
-      await opened.waitForSelector('#ffi-found[data-state="assisted"]');
+      /* the real Find Fit opened it: the fragment gone from its address at once, the chart kept as the
+         item being considered — never the garment owned. Step 2 waits for that garment, nothing compared */
+      const compares = [];
+      opened.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) compares.push(r.url()); });
+      await opened.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
       assert.strictEqual(new URL(opened.url()).hash, '');
+      assert.deepStrictEqual(await opened.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled, window.FindFitReference.current(), window.FindFitItem.state()]), [true, true, null, 'assisted'], 'the imported chart: the item, held in step 2 — no garment of the shopper’s');
+      /* the measurements of the garment owned, behind "Enter measurements manually" when still folded (the form drawn once the account is read) */
+      await opened.waitForSelector('#ff-reference .ffr-form #ffr-manual-link', { state: 'attached' });
+      await opened.evaluate(() => {
+        const l = document.getElementById('ffr-manual-link');
+        if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click();
+        const d = document.getElementById('ffr-manual');
+        if (d) d.open = true;
+      });
+      await opened.selectOption('#ffr-type', 'hoodies');
+      await opened.selectOption('#ffr-size', 'M');
+      await opened.check('input[name="ff-unit"][value="cm"]');
+      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await opened.fill(`#ffr-m-${k}`, String(v));
+      await opened.click('#ffr-use');
+      await opened.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      await opened.waitForSelector('#ff-next:not([disabled])');
+      await opened.click('#ff-next');
+      await opened.waitForSelector('#ff-step-target:not([hidden])');
+      /* step 2 open: the imported chart, as it came — its name, provenance and numbers, the tick still asked */
+      await opened.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
       assert.strictEqual(await opened.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.deepStrictEqual(await opened.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']]);
+      assert.strictEqual(await opened.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
+      assert.strictEqual(await opened.evaluate(() => window.FindFitItem.ready()), false, 'not ready until the shopper ticks');
+      /* the garment owned is the one typed, never the chart */
+      assert.deepStrictEqual(await opened.evaluate(() => window.FindFitReference.current().garment.anchor.measurements), { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 });
+      await opened.waitForTimeout(300);
+      assert.deepStrictEqual(compares, [], 'nothing compared because a chart was imported');
       const read = Payload.decode(m[1]);
       assert.ok(read.payload, read.error);
       const p = read.payload;
