@@ -99,7 +99,7 @@
     <h1 id="find-fit-title">Find the size closest to the clothes you love.</h1>
     <p class="lead ff-lead">Compare a new hoodie or sweatshirt with one you already own.</p>
 
-    <form class="ff-flow" id="ff-form" novalidate>
+    <form class="ff-flow" id="ff-form" data-builder="hidden" novalidate>
       <!-- the unit for measurements typed by hand, in either section: shown
            only while a hand-entry form is open (assets/find-fit-item.js), and
            never chosen for the shopper — a link or the extension brings its
@@ -371,11 +371,14 @@
                 </div>
               </div>
             </details>
+            <!-- what the item still needs before the garment step and Compare sizes
+                 appear (assets/find-fit-manual.js, builderFor) -->
+            <p class="ff-muted ffc-next" id="ffc-next" aria-live="polite" hidden></p>
           </div>
         </details>
       </section>
 
-      <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title">
+      <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title" hidden>
         <h2 class="ff-step-title" id="ff-step-reference-title">Compare against a garment you own</h2>
         <!-- signed in with a saved garment, or signed in without one: said
              here first (assets/find-fit-reference.js); signed out, nothing -->
@@ -396,7 +399,7 @@
 
       <!-- the one action, right under the item: what is still needed, then
            the button (assets/find-fit-manual.js draws both) -->
-      <div class="ff-action">
+      <div class="ff-action" hidden>
         <div class="ff-progress sr-only" id="ff-progress" data-item="empty" data-garment="empty" aria-label="What Compare sizes needs">
           <span class="ff-progress-pill" id="ff-progress-garment"><span class="ff-progress-dot" aria-hidden="true"></span><span class="ff-progress-text">Your garment: not added yet</span></span>
           <span class="ff-progress-pill" id="ff-progress-item"><span class="ff-progress-dot" aria-hidden="true"></span><span class="ff-progress-text">Item: not entered yet</span></span>

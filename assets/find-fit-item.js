@@ -1223,7 +1223,9 @@
   /* the unit strip: only while something is typed by hand (here, or the garment's measurements) */
   const strip = $('ff-units-strip');
   /* it sits inside the hand-entry form being filled in — the one opened last —
-     so the choice is beside the numbers it applies to; with none open, it is hidden */
+     so the choice is beside the numbers it applies to; with none open, it is hidden.
+     A form inside a hidden section (the garment step, until there is an item to
+     compare) doesn't count: the choice is never left where it can't be reached */
   const stripHome = strip ? strip.parentNode : null;
   const stripBefore = strip ? strip.nextSibling : null;
   let lastOpened = null;
@@ -1231,15 +1233,16 @@
     if (!strip) return;
     if (into && into.open) lastOpened = into.id;
     const last = lastOpened && doc.getElementById(lastOpened);
-    const target = last && last.open ? last : [manual, doc.getElementById('ffr-manual')].find((d) => d && d.open);
+    const target = usable(last) ? last : [manual, doc.getElementById('ffr-manual')].find(usable);
     if (target) {
       const summary = target.querySelector(':scope > summary');
       if (strip.parentNode !== target) (summary || target.firstChild).after(strip);
     } else if (strip.parentNode !== stripHome) stripHome.insertBefore(strip, stripBefore);
   }
+  const usable = (d) => Boolean(d && d.open && !d.closest('[hidden]'));
   function syncStrip(into) {
     if (!strip) return;
-    strip.hidden = !((manual && manual.open) || Boolean(doc.querySelector('#ffr-manual[open]')));
+    strip.hidden = ![manual, doc.getElementById('ffr-manual')].some(usable);
     placeStrip(into);
   }
   doc.addEventListener('toggle', (e) => {
