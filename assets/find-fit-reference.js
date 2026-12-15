@@ -31,10 +31,11 @@
    before. A returning shopper never has to wonder whether to type
    their garment again.
 
-   The form is there from the start, beside the item: the two can be
-   given in either order, and changing the item never takes away what
+   The form is there from the start, as step 1: the garment comes first,
+   and the item's step opens (Next) only once this garment can be the
+   reference (usable(), below). Changing the item never takes away what
    was typed. Whether the two can be compared is the server's to say,
-   when Compare fit is pressed (assets/find-fit-manual.js).
+   when they are compared (assets/find-fit-manual.js).
 
    Find your garment: a box at the top of the form searches Fynd's
    catalogue and its checked records as the shopper types
@@ -618,6 +619,11 @@
     }
     return null;
   }
+  /* what Fynd's check (POST ?check=1) said of the product picked, kept as state with that exact
+     product's link — { url, status, text } — apart from its size list and from what the card shows.
+     A new pick clears it; it is only ever read back for the same link */
+  let pickHeld = null;
+  const heldFor = (url) => (pickHeld && url && sameUrl(pickHeld.url, url) ? { status: pickHeld.status, text: pickHeld.text } : null);
   /* a product picked: its sizes looked up, and drawn when they come — unless another pick came since */
   async function startPick(product, brandName, brandId) {
     const mine = pickAsk;
@@ -814,6 +820,8 @@
       pickAsk += 1;
       needsMeasures = false;
       held.hidden = true;
+      /* a new search: what Fynd's check said of the last product no longer stands */
+      pickHeld = null;
       /* a new search: the last garment's sizes no longer stand */
       pick = null;
       drawPick();
@@ -848,6 +856,7 @@
      nothing is fetched to answer), and that is used as a pick */
   async function useLink(url, search, held) {
     const mine = ++pickAsk;
+    pickHeld = null;
     held.dataset.status = 'checking';
     held.replaceChildren(el('p', null, 'Looking up that link…'));
     held.hidden = false;
@@ -872,8 +881,11 @@
     set('ffr-product', t.url || url);
     if (t.brand) set('ffr-brand', t.brand);
     pickedHow = 'link';
+    const noneSaid = `Fynd holds no measurements for this product${t.brand ? ` from ${t.brand}` : ''}. Choose the size on its label and, if you can, enter its measurements below.`;
+    /* the server's answer, kept with this exact link: no checked measurements of it */
+    pickHeld = { url: t.url || url, status: 'none', text: noneSaid };
     held.dataset.status = 'none';
-    held.replaceChildren(el('p', null, `Fynd holds no measurements for this product${t.brand ? ` from ${t.brand}` : ''}. Choose the size on its label and, if you can, enter its measurements below.`));
+    held.replaceChildren(el('p', null, noneSaid));
     const manualBox = doc.getElementById('ffr-manual');
     if (manualBox) manualBox.open = true;
   }
@@ -881,6 +893,7 @@
   /* a match picked: the fields filled from what the server listed, then the server asked what it holds */
   async function usePicked(f, size, search, held, already, fromLive) {
     if (!already) pickedHow = 'search';
+    pickHeld = null;
     needsMeasures = false;
     const set = (id, value) => { const n = doc.getElementById(id); if (n && value !== null && value !== undefined) n.value = value; };
     if (KINDS.includes(f.product.category)) {
@@ -917,6 +930,8 @@
     const check = got && got.ok && got.data && got.data.check;
     const [status, text] = check && typeof check === 'object' ? heldSay(check)
       : ['unknown', 'What Fynd holds for this product couldn’t be checked just now. You can still use it — Fynd checks again when it compares.'];
+    /* the answer, kept with this product at once: whatever its size list or its card does next */
+    pickHeld = { url: f.product.url, status, text };
     held.dataset.status = status;
     held.replaceChildren(el('p', null, text), ...lines);
     /* nothing Fynd can stand in with: for a pick from the live search, its
@@ -945,6 +960,7 @@
      measurements: no brand chart, no other model's numbers. */
   async function useListing(p, size, search, held) {
     const mine = ++pickAsk;
+    pickHeld = null;
     pickedHow = 'search';
     needsMeasures = false;
     held.dataset.status = 'checking';
@@ -969,6 +985,7 @@
     if (size && size.kind === 'letter' && Schema.LETTER_SIZES.includes(size.letter)) set('ffr-size', size.letter);
     search.value = [p.brand, p.name].filter(Boolean).join(' · ');
     needsMeasures = true;
+    pickHeld = { url: p.productUrl, status: 'listing', text: 'Fynd doesn’t have verified measurements for this exact garment yet.' };
     held.dataset.status = 'listing';
     const brandWords = p.brand ? `a general ${p.brand} size chart` : 'a general size chart';
     held.replaceChildren(
@@ -1057,12 +1074,16 @@
     visitHow = pickedHow || 'manual';
     needsMeasures = false;
     const kept = said.garment.anchor.product;
-    const picked = pick && pick.status !== 'loading' && kept && kept.url && sameUrl(kept.url, pick.url) ? pick : null;
-    /* what Fynd said it holds for it, shown on its card */
+    /* the product picked, kept with it: what Fynd's check said of it stands on its own, whether or
+       not the separate lookup of its size list has finished (a pick still 'loading' its sizes) */
+    const same = pick && kept && kept.url && sameUrl(kept.url, pick.url) ? pick : null;
+    const picked = same && same.status !== 'loading' ? same : null;
+    /* what Fynd said it holds for it: the answer kept with this exact product (pickHeld), else as its card shows it */
     const heldBox = doc.getElementById('ffr-held');
-    const heldNow = picked && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
-      ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null;
-    const pickValue = picked ? { url: picked.url, name: picked.name, brand: picked.brand, sizes: picked.sizes, held: heldNow } : null;
+    const heldNow = heldFor(kept && kept.url) || (same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
+      ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null);
+    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow }
+      : heldNow ? { url: kept.url, name: kept.name || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow } : null;
     const value = checked(said);
     const target = closetTarget;
     closetTarget = null;
@@ -1097,10 +1118,14 @@
     adding = false;
     prefill = null;
     redraw();
-    /* on to the item, when it hasn't been given yet — never when restoring by itself */
-    const paste = doc.getElementById('ffi-paste');
-    const next = paste && paste.hidden && doc.getElementById('ffq-input') ? doc.getElementById('ffq-input') : doc.getElementById('ffi-link');
-    if (!quiet && next && !next.value && !(global.FindFitItem && global.FindFitItem.state() !== 'none')) next.focus();
+    /* on to Next, when the garment can be the reference — never when restoring by itself. After
+       the change is said (keep: a task later), so Next is already enabled for it */
+    if (!quiet) {
+      global.setTimeout(() => {
+        const next = doc.getElementById('ff-next');
+        if (next && !next.disabled && !next.closest('[hidden]')) next.focus();
+      }, 0);
+    }
   }
 
   /* ---------- using a garment from the closet ----------
@@ -1748,6 +1773,54 @@
     if (!savedInUse && !visit) restoreSaved();
   }
 
+  /* ---------- whether the garment can be the reference (step 1's Next) ----------
+     Only a garment with measurements Fynd can use: the shopper's own, taken from the actual
+     garment (its chest and at least two more), or an exact product, in the size on its label,
+     that Fynd's own check (POST ?check=1) says it holds checked garment measurements for. A
+     size label alone is not a measurement, and nothing stands in for one: no brand chart, no
+     body-size guide, no other model. This only decides when the item step opens; whether the
+     two garments really share enough is still the size engine's, on the server */
+  const MEASURES = ['chestWidth', 'shoulderWidth', 'bodyLength', 'sleeveLength'];
+  const MIN_OWN = 3;
+  const measuredDims = (anchor) => {
+    const m = anchor && anchor.measurements;
+    return m ? MEASURES.filter((d) => typeof m[d] === 'number' && Number.isFinite(m[d]) && m[d] > 0) : [];
+  };
+  /* a garment known by its product, with no answer of Fynd's check kept for it (a saved garment,
+     or one kept before the check answered): what Fynd holds for it, asked once per link */
+  const savedHeld = {};
+  function heldForSaved(anchor) {
+    const url = anchor && anchor.product && anchor.product.url;
+    if (!url) return null;
+    if (savedHeld[url]) return savedHeld[url];
+    savedHeld[url] = 'checking';
+    const sizing = global.Account && global.Account.sizing;
+    const ask = sizing && sizing.check ? sizing.check({ url }, null) : Promise.resolve(null);
+    Promise.resolve(ask).then((got) => {
+      const check = got && got.ok && got.data && got.data.check;
+      savedHeld[url] = check && typeof check === 'object' ? heldSay(check)[0] : 'unknown';
+    }, () => { savedHeld[url] = 'unknown'; }).then(() => changed('page'));
+    return 'checking';
+  }
+  function referenceUsable() {
+    const c = global.FindFitReference && global.FindFitReference.choice();
+    /* a closet garment being checked before it is used (a switch, or the next one after a removal): not decided yet */
+    if ((!c || !c.garment) && checkingId) return { ok: false, why: 'checking' };
+    if (!c || !c.garment || !c.garment.anchor) return { ok: false, why: 'none' };
+    const a = c.garment.anchor;
+    const dims = measuredDims(a);
+    if (dims.includes('chestWidth') && dims.length >= MIN_OWN) return { ok: true, how: 'measured' };
+    const url = a.product && a.product.url;
+    if (url && a.size) {
+      const kept = c.source === 'visit' && visitPick && sameUrl(visitPick.url, url) && visitPick.held ? visitPick.held.status : null;
+      const held = kept && kept !== 'checking' ? kept : heldForSaved(a);
+      if (held === 'checked') return { ok: true, how: 'checked-product' };
+      if (held === 'checking') return { ok: false, why: 'checking' };
+    }
+    if (dims.length) return { ok: false, why: dims.includes('chestWidth') ? 'too-few' : 'no-chest', have: dims.length };
+    return { ok: false, why: 'label-only' };
+  }
+
   /* the item's kind known or changed: the matching saved garment is chosen, unless the shopper chose */
   doc.addEventListener('fynd:item-change', (event) => {
     const t = event && event.detail ? event.detail.type : null;
@@ -1783,6 +1856,8 @@
     savedProfile: () => lastProfile,
     unlock: () => {},
     locked: () => false,
+    /* whether the garment chosen can be the reference: { ok, how } or { ok: false, why } */
+    usable: referenceUsable,
     useAnchor,
     /* a garment found by search whose size is still to be picked: not yet a garment to compare */
     picking: () => Boolean(pick) && !((doc.getElementById('ffr-size') || {}).value),
