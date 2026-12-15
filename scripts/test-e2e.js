@@ -3028,6 +3028,43 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
+  await test('Find Fit by hand with a saved hoodie and no chest: shoulders, length and sleeve alone are never sent — by Enter or a forced press, focus goes to the chest and the form keeps saying it is needed; with the chest and two others, compared as usual', async () => {
+    const context = await openContext();
+    const page = await signedIn(context, 'nochest@e2e.test');
+    await fitProfiles.saveGuide((await users.byEmail('nochest@e2e.test')).id, { garments: { hoodies: { favorite: 'perfect', anchor: { brand: 'Carhartt', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: '58', bodyLength: '68', shoulderWidth: '50', sleeveLength: '62' } } } } });
+    await open(page, 'index.html');
+    await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+    const asked = byHandAsked();
+    const CHEST = 'Before you add your garment: enter the item’s chest width — every comparison needs it.';
+    await enterItem(page, { type: 'hoodies', size: 'L', unit: 'cm', measurements: { shoulderWidth: 50, bodyLength: 68, sleeveLength: 62 } });
+    assert.strictEqual(await page.textContent('#ffc-next'), CHEST);
+    assert.strictEqual(await page.isVisible('#ffc-next'), true);
+    /* Enter in the form: nothing sent, the chest focused, still said */
+    await page.press('#ffc-m-sleeveLength', 'Enter');
+    await page.waitForTimeout(300);
+    assert.strictEqual(byHandAsked(), asked, 'nothing sent by Enter');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffc-m-chestWidth');
+    assert.deepStrictEqual([await page.isVisible('#ffc-next'), await page.textContent('#ffc-next')], [true, CHEST]);
+    /* a forced press on the button, hidden with the builder (a script's click: its submit runs all the same): the same */
+    await page.focus('#ffc-size');
+    await page.$eval('#ff-submit', (b) => b.click());
+    await page.waitForTimeout(300);
+    assert.strictEqual(byHandAsked(), asked, 'nothing sent by a forced press');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffc-m-chestWidth');
+    assert.deepStrictEqual([await page.isVisible('#ffc-next'), await page.textContent('#ffc-next')], [true, CHEST]);
+    assert.strictEqual(await page.isHidden('#fit-result'), true);
+    /* the chest and two others (the sleeve cleared): the usual three-measurement comparison */
+    await page.fill('#ffc-m-sleeveLength', '');
+    await page.fill('#ffc-m-chestWidth', '58');
+    await page.selectOption('#ffc-how-chestWidth', FORM_HOW.chestWidth);
+    assert.strictEqual(await page.isHidden('#ffc-next'), true);
+    assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'false');
+    await compareByHand(page);
+    assert.strictEqual(byHandAsked(), asked + 1);
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), 'Recommended size: L');
+    await context.close();
+  });
+
   await test('Find Fit by hand, methods: a chart measuring the sleeve and length from the centre back, or not saying how it measures the chest, is never set beside yours — said to be unreliable, no size', async () => {
     const context = await openContext();
     const page = await context.newPage();

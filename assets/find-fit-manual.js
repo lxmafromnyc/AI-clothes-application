@@ -571,16 +571,20 @@
     if (usingLink()) { await compareLink(); return; }
     const read = Candidate.readCandidate(raw());
     const garment = garmentState();
-    if (read.errors.length || garment === 'empty') { showErrors(read.errors, garment === 'empty'); progress(); return; }
-    /* too few measurements to compare (the form's Enter, or a press past aria-disabled): nothing
-       sent; the form says how many more, and focus goes to the first one still empty */
-    if (itemState() === 'few') {
+    if (read.errors.length) { showErrors(read.errors, garment === 'empty'); progress(); return; }
+    /* nothing is sent unless the item itself is ready (the form's Enter, or a press past
+       aria-disabled): without a chest, the form keeps saying it is needed and focus goes to it;
+       with too few measurements, it says how many more and focus goes to the first one empty */
+    const item = itemState();
+    if (item !== 'ready') {
       clearErrors();
       progress();
-      const empty = DIMS.map((d) => $(`ffc-m-${d}`)).find((n) => n && !n.value.trim());
-      if (empty) empty.focus();
+      const at = item === 'no-chest' ? $('ffc-m-chestWidth')
+        : item === 'few' ? DIMS.map((d) => $(`ffc-m-${d}`)).find((n) => n && !n.value.trim()) : null;
+      if (at) at.focus();
       return;
     }
+    if (garment === 'empty') { showErrors([], true); progress(); return; }
     clearErrors();
     busy = true;
     submit.disabled = true;
