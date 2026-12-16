@@ -3202,7 +3202,13 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
         await page.waitForSelector('#ffr-held:not([data-status="checking"])');
         assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'a body-size guide picked: Next still hidden');
-        await audit('a body-size guide picked: the chart, its sizes, the garment’s own fields');
+        await page.waitForSelector('#ffr-product-head');
+        await audit('a body-size guide picked: the product header, its sizes, the folded guide, the three measurement cards');
+        await page.click('#ffr-guide summary');
+        await page.waitForSelector('#ffr-guide[open] table');
+        await audit('the brand’s size guide opened, in inches');
+        await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="cm"]');
+        await audit('the brand’s size guide opened, in centimetres');
         await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
         await page.waitForSelector('#ffr-m-chestWidth-error.show');
         assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'its size alone: Next still hidden');

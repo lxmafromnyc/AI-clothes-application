@@ -213,6 +213,9 @@
   /* One measurement, as the item's are drawn beside it: its label and an
      info button, the value with its unit in the box, and — never hidden —
      how this form measures it (one way: GARMENT_MEASURES). */
+  /* an example to type, never a value: in the garment's likely range, in the unit shown
+     (find-fit-manual.js labelUnits picks the one for the unit chosen) */
+  const EXAMPLES = { chestWidth: ['22.5', '57'], shoulderWidth: ['19.5', '49.5'], bodyLength: ['27.5', '70'], sleeveLength: ['25', '63.5'] };
   function measureRow(k, value) {
     const spec = Schema.GARMENT_MEASURES[k];
     const row = el('div', 'ff-mrow');
@@ -225,23 +228,47 @@
     label.htmlFor = id;
     const [button, text] = info(`${id}-info`, `How to measure: ${label.textContent.toLowerCase()}`, spec.how);
     head.append(label, button);
+    /* how this form measures it (one way: GARMENT_MEASURES), in a few words — never hidden */
+    const words = global.FitCandidate ? (global.FitCandidate.METHODS[k].find((m) => m.id === spec.method) || {}).label : null;
+    const fixed = el('p', 'ff-method-fixed', words || spec.how);
+    fixed.id = `${id}-method`;
+    fixed.dataset.method = spec.method;
     const box = el('span', 'measure');
-    const control = input(id, 'text', value, { inputmode: 'decimal', autocomplete: 'off', 'data-measure': '', 'aria-describedby': `${id}-method ${id}-info ${id}-error` });
+    const [inEx, cmEx] = EXAMPLES[k] || ['', ''];
+    const control = input(id, 'text', value, { inputmode: 'decimal', autocomplete: 'off', 'data-measure': '', 'data-example-in': inEx, 'data-example-cm': cmEx, placeholder: inEx, 'aria-describedby': `${id}-method ${id}-info ${id}-error` });
     box.append(control, el('span', 'measure-unit', ''));
     box.lastChild.dataset.part = 'unit-label';
     const err = el('p', 'form-error ffr-error');
     err.id = `${id}-error`;
     err.setAttribute('role', 'alert');
-    fieldBox.append(head, box, text, err);
-    const method = el('div', 'ff-mmethod');
-    const words = global.FitCandidate ? (global.FitCandidate.METHODS[k].find((m) => m.id === spec.method) || {}).label : null;
-    method.append(el('p', 'profile-label', 'Measured'));
-    const fixed = el('p', 'ff-method-fixed', words || spec.how);
-    fixed.id = `${id}-method`;
-    fixed.dataset.method = spec.method;
-    method.append(fixed);
-    row.append(fieldBox, method);
+    fieldBox.append(head, fixed, box, text, err);
+    row.append(fieldBox);
     return row;
+  }
+  /* A garment laid flat, drawn inline, with where each of the three is measured as this form
+     measures them (GARMENT_MEASURES): the chest straight across from armpit to armpit, the body
+     length from the top of the shoulder beside the collar down to the hem, the sleeve from the
+     shoulder seam to the cuff. No image is fetched. */
+  function measureCue() {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 160 120');
+    svg.setAttribute('class', 'ffr-cue');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('aria-label', 'A garment laid flat: chest straight across from armpit to armpit; body length from the top of the shoulder beside the collar to the hem; sleeve from the shoulder seam to the cuff.');
+    const part = (tag, attrs) => { const n = doc.createElementNS(SVG_NS, tag); Object.entries(attrs).forEach(([a, v]) => n.setAttribute(a, v)); svg.append(n); return n; };
+    part('path', { class: 'ffr-cue-garment', d: 'M70 14 Q80 24 90 14 L105 20 L142 74 L130 80 L103 42 L103 108 L57 108 L57 42 L30 80 L18 74 L55 20 Z' });
+    /* chest: armpit to armpit */
+    part('line', { class: 'ffr-cue-line', 'data-dim': 'chestWidth', x1: '58', y1: '46', x2: '102', y2: '46' });
+    /* body length: the top of the shoulder, beside the collar, straight down to the hem */
+    part('line', { class: 'ffr-cue-line', 'data-dim': 'bodyLength', x1: '68', y1: '16', x2: '68', y2: '107' });
+    /* sleeve: the shoulder seam to the cuff */
+    part('line', { class: 'ffr-cue-line', 'data-dim': 'sleeveLength', x1: '106', y1: '22', x2: '136', y2: '76' });
+    [['Chest', '80', '41'], ['Length', '72', '90'], ['Sleeve', '128', '44']].forEach(([t, x, y]) => {
+      const n = part('text', { class: 'ffr-cue-text', x, y, 'text-anchor': t === 'Chest' ? 'middle' : 'start' });
+      n.textContent = t;
+    });
+    return svg;
   }
 
   function input(id, type, value, attrs) {
@@ -332,7 +359,6 @@
       field('How it fits', select('ffr-favorite', [['perfect', 'Just how I like'], ['close', 'Close to how I like']], (g && g.favorite) || 'perfect'))
     );
     details.append(row2);
-    area.append(details);
 
     /* the four measurements, laid flat, in the unit chosen at the top of
        Find Fit (kept in step by assets/find-fit-manual.js); any can be left
@@ -341,20 +367,29 @@
     const more = el('details', 'ffr-measure');
     more.id = 'ffr-manual';
     if (a.measurements) more.open = true;
-    more.append(el('summary', 'ffr-more-summary', 'Or enter its measurements, laid flat'));
-    const moreHead = el('div', 'ff-mlabel ffr-measure-head');
-    const [measureInfo, measureText] = info('ffr-measure-info', 'About measuring your garment', 'Lay it flat and measure it as each line says. Leave blank any you can’t take: Fynd compares only what both garments share, and needs at least three including the chest.');
-    /* the disclosure's own summary names it; here, only how to take them */
-    moreHead.append(el('p', 'ffr-measure-how', 'Lay it flat and measure it as each line says.'), measureInfo);
-    more.append(moreHead, measureText);
+    /* step 2 of the card: three quick measurements. The unit choice (#ff-units-strip, shared with
+       the item and kept by find-fit-manual.js) is placed right after this summary while it is open */
+    const summary = el('summary', 'ffr-more-summary ffr-step-title');
+    summary.append(el('span', 'ffr-step-num', '2. '), doc.createTextNode('Enter 3 quick measurements from your garment'));
+    more.append(summary);
+    const intro = el('div', 'ffr-measure-intro');
+    intro.append(el('p', 'ffr-measure-how', 'Lay your garment flat and measure across. These measurements let Fynd compare the garment you own with the item you’re considering.'), measureCue());
+    more.append(intro);
     /* the unit: the garment's own, or the one chosen at the top — never assumed */
     const unit = input('ffr-unit', 'hidden', m.unit || topChoice('ff-unit', ''));
     more.append(unit);
-    const grid = el('div', 'ff-measures');
-    /* in the item's order, row for row */
-    const order = global.FitCandidate ? global.FitCandidate.DIMS.filter((k) => Schema.GARMENT_MEASURE_KEYS.includes(k)) : Schema.GARMENT_MEASURE_KEYS;
-    order.forEach((k) => grid.append(measureRow(k, m[k])));
+    /* the three every comparison leans on, then the shoulder — optional, as every one is */
+    const CORE = ['chestWidth', 'bodyLength', 'sleeveLength'].filter((k) => Schema.GARMENT_MEASURE_KEYS.includes(k));
+    const grid = el('div', 'ff-measures ffr-core');
+    CORE.forEach((k) => grid.append(measureRow(k, m[k])));
     more.append(grid);
+    const rest = Schema.GARMENT_MEASURE_KEYS.filter((k) => !CORE.includes(k));
+    if (rest.length) {
+      const extra = el('div', 'ff-measures ffr-optional');
+      extra.append(el('p', 'ffr-optional-title', 'Optional'));
+      rest.forEach((k) => extra.append(measureRow(k, m[k])));
+      more.append(extra);
+    }
     /* how its sleeves are attached, only as the shopper says it: seam measurements are compared
        only between garments stated to be made the same way, never assumed (api/_sizing/engine.js) */
     const sleeves = select('ffr-construction', [['', 'Don’t know'], ['set-in', 'Set-in: a seam around the top of the arm'], ['raglan', 'Raglan: a seam from the underarm to the collar'], ['drop-shoulder', 'Dropped: the shoulder seam sits down the arm']], a.construction || '');
@@ -362,6 +397,8 @@
     more.append(field('How the sleeves are attached', sleeves,
       'Shoulders and sleeves measured from a seam are compared only when both garments are made the same way. Fynd doesn’t guess.'));
     area.append(more);
+    /* the brand, product and fit: optional, after the measurements */
+    area.append(details);
 
     const actions = el('div', 'ffr-actions');
     /* by hand only: a garment found and its size picked is kept by the pick itself */
@@ -629,7 +666,10 @@
     const mine = pickAsk;
     /* a record's body-size guide goes with this exact product only: display, never a measurement */
     const guide = global.FyndSuggest && global.FyndSuggest.guideOf ? global.FyndSuggest.guideOf(product.guide) : null;
-    pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null, sizes: null, guide, status: 'loading' };
+    /* its photo only as Fynd's list or records gave it (an https address), else its kind's outline */
+    const imageUrl = typeof product.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(product.imageUrl) ? product.imageUrl : null;
+    pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null,
+      category: KINDS.includes(product.category) ? product.category : null, imageUrl, sizes: null, guide, chosen: null, status: 'loading' };
     drawPick();
     let list = null;
     /* the sizes the record of this exact product lists, else Fynd's other data */
@@ -646,10 +686,109 @@
     const wrap = el('div', 'ffr-pick');
     wrap.id = 'ffr-pick';
     wrap.hidden = true;
-    wrap.setAttribute('aria-live', 'polite');
     /* filled by unsavedState once the form is on the page (drawPick), in the
        same step that draws it — never left empty for a moment after a redraw */
     return wrap;
+  }
+
+  /* ---------- the garment picked: its header, its size, its brand's guide ---------- */
+
+  /* a plain outline of the garment's kind, drawn inline: no image is fetched */
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const OUTLINES = {
+    /* a hood above a long-sleeved body */
+    hoodies: 'M18 12 Q24 2 30 12 L38 15 L45 34 L39 37 L35 27 L35 44 L13 44 L13 27 L9 37 L3 34 L10 15 Z M20 13 Q24 20 28 13',
+    /* a crew neck, long sleeves */
+    sweatshirts: 'M18 9 Q24 15 30 9 L38 12 L45 33 L39 36 L35 25 L35 44 L13 44 L13 25 L9 36 L3 33 L10 12 Z',
+    /* a crew neck, short sleeves */
+    tshirts: 'M18 9 Q24 15 30 9 L38 12 L45 22 L39 26 L35 21 L35 44 L13 44 L13 21 L9 26 L3 22 L10 12 Z'
+  };
+  function outline(kind) {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('class', 'ffr-product-outline');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.dataset.kind = OUTLINES[kind] ? kind : 'sweatshirts';
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', OUTLINES[kind] || OUTLINES.sweatshirts);
+    svg.append(path);
+    return svg;
+  }
+  /* the product picked, as a shop shows one: its photo (or its kind's outline), its name, brand and code, and Change */
+  function productHeader(p) {
+    const head = el('div', 'ffr-product');
+    head.id = 'ffr-product-head';
+    const media = el('div', 'ffr-product-media');
+    media.setAttribute('aria-hidden', 'true');
+    const fallback = () => { media.replaceChildren(outline(p.category)); media.dataset.media = 'outline'; };
+    if (p.imageUrl) {
+      const img = el('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', fallback);
+      img.src = p.imageUrl;
+      media.dataset.media = 'photo';
+      media.append(img);
+    } else fallback();
+    const text = el('div', 'ffr-product-text');
+    text.append(el('p', 'ffr-product-name', p.name || 'Product'));
+    const meta = [p.brand, p.code ? `Style ${p.code}` : null].filter(Boolean).join(' · ');
+    if (meta) text.append(el('p', 'ffr-product-meta', meta));
+    const change = el('button', 'link-btn ffr-product-change', 'Change');
+    change.type = 'button';
+    change.id = 'ffr-change';
+    change.setAttribute('aria-label', `Change the garment (${[p.brand, p.name].filter(Boolean).join(' ')})`);
+    change.addEventListener('click', clearPick);
+    head.append(media, text, change);
+    return head;
+  }
+  /* Change: the product let go — its photo, size, guide and Fynd's check of it — and the search back */
+  function clearPick() {
+    pickAsk += 1;
+    needsMeasures = false;
+    pickHeld = null;
+    pick = null;
+    pickedHow = null;
+    ['ffr-product', 'ffr-size', 'ffr-brand'].forEach((id) => { const n = doc.getElementById(id); if (n) n.value = ''; });
+    const tf = doc.getElementById('ffr-type-field');
+    if (tf) tf.hidden = false;
+    const held = doc.getElementById('ffr-held');
+    if (held) { held.hidden = true; held.replaceChildren(); delete held.dataset.status; }
+    drawPick();
+    const search = doc.getElementById('ffr-search');
+    if (search) { search.value = ''; search.focus(); }
+  }
+  /* the unit a measurement column of a guide is in, from its own heading (body-guide.js: "(in)" or "(cm)") */
+  const guideUnit = (g, j) => (g.kinds && g.kinds[j] === 'measurement' ? ((/\((in|cm)\)$/.exec(g.columns[j]) || [])[1] || null) : null);
+  const guideUnits = (g) => [...new Set(g.columns.map((_, j) => guideUnit(g, j)).filter(Boolean))];
+  /* the unit the guide is shown in: the one chosen, else the first it publishes */
+  const guideShownUnit = (p) => {
+    const units = guideUnits(p.guide);
+    return units.includes(p.guideUnit) ? p.guideUnit : units[0] || null;
+  };
+  /* "Selected: M · Nike body chest: 37.5 - 41 in" — the chosen size, and the guide's own body chest
+     for exactly that size in the unit shown, only where the guide publishes one. Never the garment's */
+  function sizeSummary(p) {
+    if (!p.chosen) return '';
+    const bits = [`Selected: ${p.chosen}`];
+    const g = p.guide;
+    const row = g ? g.rows.find((r) => r.size === p.chosen) : null;
+    if (row) {
+      const unit = guideShownUnit(p);
+      const j = g.columns.findIndex((_, i) => g.dims && g.dims[i] === 'chest' && guideUnit(g, i) === unit);
+      const value = j >= 0 ? String(row.values[j] || '').trim() : '';
+      if (value) bits.push(`${p.brand || 'Brand'} body chest: ${value} ${unit}`);
+    }
+    return bits.join(' · ');
+  }
+  function drawSummary() {
+    const n = doc.getElementById('ffr-size-summary');
+    if (!n || !pick) return;
+    const text = sizeSummary(pick);
+    if (n.textContent !== text) n.textContent = text;
+    n.hidden = !text;
   }
   function drawPick() {
     const wrap = doc.getElementById('ffr-pick');
@@ -657,19 +796,28 @@
     drawAnchors();
     const hint = doc.getElementById('ffr-search-hint');
     if (hint) hint.hidden = Boolean(pick);
+    /* the search folds away behind the product's header while one is picked; Change brings it back */
+    const find = wrap.closest('.ffr-find');
+    if (find) { if (pick) find.dataset.picked = ''; else delete find.dataset.picked; }
+    /* the size's own select stands in only when there are no size buttons to press */
+    const sizeField = doc.getElementById('ffr-size') && doc.getElementById('ffr-size').closest('.ffr-field');
+    if (sizeField) sizeField.hidden = Boolean(pick && pick.status === 'ready');
     if (global.FindFitManual && global.FindFitManual.progress) global.FindFitManual.progress();
     if (!pick) { wrap.hidden = true; wrap.replaceChildren(); return; }
     wrap.hidden = false;
     wrap.dataset.status = pick.status;
-    const nodes = [];
-    if (pick.guide) nodes.push(bodyGuideBox(pick));
-    if (pick.status === 'loading') nodes.push(el('p', 'ffr-hint', 'Finding its sizes…'));
-    else if (pick.status === 'none') nodes.push(el('p', 'ffr-hint', 'Fynd doesn’t list this garment’s sizes. Choose the size on its label below.'));
+    const nodes = [productHeader(pick)];
+    const step = el('section', 'ffr-step ffr-step-size');
+    step.setAttribute('aria-labelledby', 'ffr-size-title');
+    const title = el('h3', 'ffr-step-title', '1. Which size do you wear in this?');
+    title.id = 'ffr-size-title';
+    step.append(title);
+    if (pick.status === 'loading') step.append(el('p', 'ffr-hint', 'Finding its sizes…'));
+    else if (pick.status === 'none') step.append(el('p', 'ffr-hint', 'Fynd doesn’t list this garment’s sizes. Choose the size on its label below.'));
     else {
-      nodes.push(el('p', 'ffr-pick-label', 'Which size do you own?'));
       const list = el('div', 'ffr-sizes');
       list.setAttribute('role', 'group');
-      list.setAttribute('aria-label', 'Sizes it comes in');
+      list.setAttribute('aria-labelledby', 'ffr-size-title');
       const kept = visit && visit.garment && visit.garment.anchor && visit.garment.anchor.product && sameUrl(visit.garment.anchor.product.url, pick.url) ? visit.garment.anchor.size : null;
       let unkeepable = false;
       [...new Set(pick.sizes)].forEach((label) => {
@@ -682,7 +830,8 @@
           b.title = 'Fynd can’t compare this size yet';
           unkeepable = true;
         } else {
-          b.setAttribute('aria-pressed', String(Boolean(editing && kept === form)));
+          const on = pick.chosen ? pick.chosen === label : Boolean(editing && kept === form);
+          b.setAttribute('aria-pressed', String(on));
           b.addEventListener('click', () => chooseSize(form, b));
         }
         list.append(b);
@@ -697,54 +846,100 @@
         e.preventDefault();
         pills[(to + pills.length) % pills.length].focus();
       });
-      nodes.push(list);
-      if (unkeepable) nodes.push(el('p', 'ffr-hint', 'Sizes shown greyed out can’t be compared yet — enter that garment’s measurements manually instead.'));
+      step.append(list);
+      if (unkeepable) step.append(el('p', 'ffr-hint', 'Sizes struck through can’t be compared yet — enter that garment’s measurements instead.'));
+      const err = el('p', 'form-error ffr-error');
+      err.id = 'ffr-sizes-error';
+      err.setAttribute('role', 'alert');
+      step.append(err);
     }
-    if (pick.guide) nodes.push(el('p', 'ffr-guide-next', 'To use it as your reference, measure your own garment laid flat below — its chest and at least two more. The chart above is never used as your garment’s measurements.'));
+    const summary = el('p', 'ffr-size-summary');
+    summary.id = 'ffr-size-summary';
+    summary.setAttribute('aria-live', 'polite');
+    summary.hidden = true;
+    step.append(summary);
+    if (pick.guide) step.append(bodyGuideBox(pick));
+    nodes.push(step);
     wrap.replaceChildren(...nodes);
+    drawSummary();
   }
   /* A record's whole published body-size guide (api/_sizing/body-guide.js toChart, as the server
-     sent it), drawn as the brand published it: its title, units, headings and values, each value
-     as text. It measures the body each size fits, not the garment: shown to help choose the size
-     on the label only. Nothing here is copied into a field, compared, or makes the garment usable. */
+     sent it), folded away behind "View full brand size guide": its title, units, headings and values
+     as stored, each value as text — measurements down the side, sizes across. It measures the body
+     each size fits, not the garment: shown to help choose the size on the label only. Nothing here
+     is copied into a field, compared, converted, or makes the garment usable. A guide in both
+     units shows one unit's own rows at a time (in | cm): a filter of what it publishes, never a conversion. */
   function bodyGuideBox(p) {
     const g = p.guide;
-    const box = el('section', 'ffr-guide');
+    const box = el('details', 'ffr-guide');
     box.id = 'ffr-guide';
     box.dataset.measures = 'body';
-    box.setAttribute('aria-labelledby', 'ffr-guide-title');
-    const title = el('h3', 'ffr-guide-title', g.title);
+    box.append(el('summary', 'ffr-guide-toggle', 'View full brand size guide'));
+    const body = el('div', 'ffr-guide-body');
+    const title = el('h4', 'ffr-guide-title', g.title);
     title.id = 'ffr-guide-title';
-    const UNITS = { in: 'inches', cm: 'centimetres', both: 'inches and centimetres' };
-    box.append(title,
-      el('p', 'ffr-guide-kind', 'Body measurements — the body each size fits, not the garment’s own measurements.'),
-      el('p', 'ffr-guide-unit', `Units: ${UNITS[g.unit] || 'as each heading says'}, as ${p.brand || 'the brand'} publishes them.`));
-    const scroll = el('div', 'size-chart-scroll ffr-guide-scroll');
+    body.append(title, el('p', 'ffr-guide-kind', 'Body measurements — the body each size fits, not the garment’s own measurements.'));
+    const units = guideUnits(g);
+    const table = el('table', 'ffr-guide-table');
+    const draw = () => {
+      const shown = guideShownUnit(p);
+      table.querySelectorAll('tbody tr').forEach((tr) => {
+        const unit = tr.dataset.unit;
+        tr.hidden = Boolean(unit && units.length > 1 && unit !== shown);
+      });
+      box.querySelectorAll('.ffr-guide-unit-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.unit === shown)));
+      box.dataset.unit = shown || '';
+      drawSummary();
+    };
+    if (units.length > 1) {
+      const seg = el('div', 'ffr-guide-units');
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Show the guide’s own values in');
+      units.forEach((u) => {
+        const b = el('button', 'ffr-guide-unit-btn', u);
+        b.type = 'button';
+        b.dataset.unit = u;
+        b.addEventListener('click', () => { p.guideUnit = u; draw(); });
+        seg.append(b);
+      });
+      body.append(seg);
+    } else {
+      const words = { in: 'Inches', cm: 'Centimetres' };
+      body.append(el('p', 'ffr-guide-unit', units.length ? `${words[units[0]]}, as ${p.brand || 'the brand'} publishes them` : 'Units as each heading says'));
+    }
+    const scroll = el('div', 'ffr-guide-scroll');
     scroll.tabIndex = 0;
     scroll.setAttribute('role', 'region');
     scroll.setAttribute('aria-labelledby', 'ffr-guide-title');
-    const table = el('table', 'compare-table ffr-guide-table');
     table.append(el('caption', 'sr-only', `${g.title}: body measurements by size`));
     const head = el('thead');
     const hr = el('tr');
-    ['Size'].concat(g.columns).forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+    const corner = el('th', 'ffr-guide-corner', 'Size');
+    corner.scope = 'col';
+    hr.append(corner);
+    g.rows.forEach((r) => { const th = el('th', null, r.size); th.scope = 'col'; hr.append(th); });
     head.append(hr);
-    const body = el('tbody');
-    g.rows.forEach((r) => {
+    const tbody = el('tbody');
+    g.columns.forEach((heading, j) => {
       const tr = el('tr');
-      const th = el('th', null, r.size);
+      const unit = guideUnit(g, j);
+      if (unit) tr.dataset.unit = unit;
+      tr.dataset.kind = (g.kinds && g.kinds[j]) || 'measurement';
+      const th = el('th', null, heading);
       th.scope = 'row';
-      tr.append(th, ...r.values.map((v) => el('td', null, v || '—')));
-      body.append(tr);
+      tr.append(th, ...g.rows.map((r) => el('td', null, r.values[j] || '—')));
+      tbody.append(tr);
     });
-    table.append(head, body);
+    table.append(head, tbody);
     scroll.append(table);
-    box.append(scroll);
+    body.append(scroll);
     const src = el('p', 'ffr-guide-source');
     const url = g.source && g.source.url;
     if (url && global.SizeChart && global.SizeChart.safeLink) src.append(el('span', null, 'Source: '), global.SizeChart.safeLink(url, `${p.brand || 'The brand'}’s size guide`));
     if (g.retrievedAt) src.append(el('span', null, `${url ? ' · ' : ''}copied ${g.retrievedAt}`));
-    if (src.childNodes.length) box.append(src);
+    if (src.childNodes.length) body.append(src);
+    box.append(body);
+    draw();
     return box;
   }
   /* a size picked: the garment is kept at once, by the form's own checks */
@@ -754,6 +949,8 @@
     size.value = form;
     const wrap = doc.getElementById('ffr-pick');
     if (wrap) wrap.querySelectorAll('.ffr-size-pill').forEach((b) => { if (!b.disabled) b.setAttribute('aria-pressed', String(b === button)); });
+    if (pick && button) pick.chosen = button.dataset.size;
+    drawSummary();
     if (!quiet && global.FyndMetrics) global.FyndMetrics.manualInput('ffr-size');
     apply(quiet === true);
   }
@@ -1087,6 +1284,15 @@
     root.querySelectorAll('[aria-invalid]').forEach((n) => n.removeAttribute('aria-invalid'));
     let first = null;
     list.forEach(({ id, message }) => {
+      /* the size asked for while its buttons stand in for the select: said under the buttons, the first focused */
+      const sizeField = id === 'ffr-size' && doc.getElementById('ffr-size') && doc.getElementById('ffr-size').closest('.ffr-field');
+      const pill = sizeField && sizeField.hidden ? doc.querySelector('#ffr-pick .ffr-size-pill:not([disabled])') : null;
+      const pillsErr = pill && doc.getElementById('ffr-sizes-error');
+      if (pillsErr) {
+        if (!pillsErr.textContent) { pillsErr.textContent = message; pillsErr.classList.add('show'); }
+        if (!first) first = pill;
+        return;
+      }
       const target = doc.getElementById(id) || doc.getElementById('ffr-brand');
       if (target.closest('#ffr-manual-area')) revealManual(false);
       const err = doc.getElementById(`${target.id}-error`);

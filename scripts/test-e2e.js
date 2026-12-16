@@ -1497,9 +1497,10 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(await visibleNow().then((ids) => ids.filter((id) => /^ffr-(type|size)$/.test(id))), ['ffr-type', 'ffr-size']);
     await page.waitForFunction(() => document.getElementById('ff-units-strip').parentElement.id === 'ffr-manual');
     assert.deepStrictEqual(await page.$$eval('input[name="ff-unit"]', (rs) => rs.map((r) => [r.value, r.checked])), [['cm', false], ['in', false]]);
+    /* the three quick ones first, as cards, then the shoulder, optional */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-mrow', (rs) => rs.map((r) => [r.dataset.dim, r.querySelector('label').textContent, r.querySelector('.ff-method-fixed').dataset.method])), [
-      ['chestWidth', 'Chest width', 'flat-width-armpit-to-armpit'], ['shoulderWidth', 'Shoulder width', 'seam-to-seam'],
-      ['bodyLength', 'Body length', 'high-point-shoulder-to-hem'], ['sleeveLength', 'Sleeve length', 'shoulder-seam-to-cuff']]);
+      ['chestWidth', 'Chest width', 'flat-width-armpit-to-armpit'], ['bodyLength', 'Body length', 'high-point-shoulder-to-hem'],
+      ['sleeveLength', 'Sleeve length', 'shoulder-seam-to-cuff'], ['shoulderWidth', 'Shoulder width', 'seam-to-seam']]);
     const rowHeights = await page.$$eval('#ff-reference .ff-mrow .profile-input', (is) => [...new Set(is.filter((i) => i.offsetParent).map((i) => Math.round(i.getBoundingClientRect().height)))]);
     assert.deepStrictEqual(rowHeights, [44], 'one input height');
     /* the garment kept, with measurements Fynd can use: Next */
@@ -3473,6 +3474,12 @@ const linkFromInbox = (pattern) => {
 
 
   /* Find your garment: the garment form's own search, from Fynd's catalogue */
+  /* a new search for the garment owned: with a product picked, the search is folded behind its
+     header, so Change lets that product go first — as a shopper does */
+  const refSearchFor = async (page, text) => {
+    if (await page.isHidden('#ffr-search') && await page.isVisible('#ffr-change')) await page.click('#ffr-change');
+    await page.fill('#ffr-search', text);
+  };
   const refSettled = (page) => page.waitForSelector('#ffr-suggest-box:is([data-state="ready"], [data-state="empty"], [data-state="error"])');
   const refOptions = (page) => page.$$eval('#ffr-suggest .ff-suggest-option .ff-suggest-name', (ns) => ns.map((n) => n.textContent));
   const held = async (page) => {
@@ -3547,7 +3554,7 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ffr-search');
     /* ambiguous: the brand alone — several products, none chosen for the shopper */
-    await page.fill('#ffr-search', 'uniqlo');
+    await refSearchFor(page, 'uniqlo');
     await refSettled(page);
     const several = await refOptions(page);
     assert.ok(several.length > 1, several.join(' | '));
@@ -3559,7 +3566,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await held(page), 'unchecked');
     assert.deepStrictEqual(checks, [{ target: { brand: 'uniqlo', code: 'E475377-000' } }]);
     /* jeans by waist and inseam: the size read apart, the model number kept as words, and nothing matched in Fynd's list */
-    await page.fill('#ffr-search', 'Levi’s 511 32x32');
+    await refSearchFor(page, 'Levi’s 511 32x32');
     assert.strictEqual(await page.isHidden('#ffr-held'), true, 'the last product’s answer goes once the search changes');
     await refSettled(page);
     assert.strictEqual(await page.getAttribute('#ffr-suggest-box', 'data-state'), 'empty');
@@ -3567,7 +3574,7 @@ const linkFromInbox = (pattern) => {
     assert.match(await page.textContent('#ffr-suggest-status'), /^Nothing on Fynd’s list matches “Levi’s 511”\. Press Search shops \(or Enter\) to look across retailers, or enter its measurements below\. Waist and inseam 32x32 read apart from the product’s name\. Fynd’s list: .*not UNIQLO’s full range\.$/);
     assert.strictEqual(await page.getAttribute('#ffr-suggest-box', 'data-size'), '32x32');
     /* a number after "size" is a size; a size the form doesn't take is said, never chosen */
-    await page.fill('#ffr-search', 'supima tee size 10');
+    await refSearchFor(page, 'supima tee size 10');
     await refSettled(page);
     assert.deepStrictEqual(await refOptions(page), ['SUPIMA® Cotton T-Shirt']);
     await page.keyboard.press('Enter');
@@ -3575,7 +3582,7 @@ const linkFromInbox = (pattern) => {
     assert.match(await page.textContent('#ffr-held'), /Size 10 isn’t one this form takes — choose the size on its label\./);
     assert.strictEqual(await page.inputValue('#ffr-size'), '', 'not chosen for them');
     /* nothing suitable: the details by hand, as ever */
-    await page.fill('#ffr-search', 'zzqx nothing');
+    await refSearchFor(page, 'zzqx nothing');
     await refSettled(page);
     assert.strictEqual(await page.getAttribute('#ffr-suggest-box', 'data-state'), 'empty');
     await page.keyboard.press('Escape');
@@ -3602,19 +3609,19 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ffr-search');
     /* the catalogue and Fynd's records both answering 503: nothing to offer, said so */
     await page.route('**/api/size-recommendation?brand=uniqlo&q=*', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'down' }) }));
-    await page.fill('#ffr-search', 'hoodie');
+    await refSearchFor(page, 'hoodie');
     await page.waitForSelector('#ffr-suggest-box[data-state="error"]');
     assert.strictEqual(await page.textContent('#ffr-suggest-status'), 'Fynd’s list isn’t available right now. Press Search shops, or enter its measurements below.');
     assert.deepStrictEqual(await refOptions(page), []);
     /* the catalogue alone down: Fynd's own records still answer, each as a record */
     await page.unroute(/\/api\/size-recommendation\?records=1$/, recordsDown);
-    await page.fill('#ffr-search', 'carhartt');
+    await refSearchFor(page, 'carhartt');
     await page.waitForSelector('#ffr-suggest-box[data-state="ready"]');
     assert.deepStrictEqual(await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => [n.dataset.from, n.dataset.code]).sort()), [['record', 'K121'], ['record', 'K124']]);
     await page.unroute('**/api/size-recommendation?brand=uniqlo&q=*');
     /* a product's check that fails: said as not known — the fields stay, and nothing says checked */
     await page.route('**/api/size-recommendation?check=1', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
-    await page.fill('#ffr-search', 'sweatshirt');
+    await refSearchFor(page, 'sweatshirt');
     await refSettled(page);
     await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
     assert.strictEqual(await held(page), 'unknown');
@@ -3624,9 +3631,9 @@ const linkFromInbox = (pattern) => {
     /* two searches, the first answered last: only the newer is drawn */
     await page.route('**/api/size-recommendation?brand=uniqlo&q=sweat*', async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
     const slow = page.waitForResponse((r) => /[?&]q=sweat(&|$)/.test(r.url()));
-    await page.fill('#ffr-search', 'sweat');
+    await refSearchFor(page, 'sweat');
     await page.waitForRequest((r) => /[?&]q=sweat(&|$)/.test(r.url()));
-    await page.fill('#ffr-search', 'supima');
+    await refSearchFor(page, 'supima');
     await refSettled(page);
     assert.deepStrictEqual(await refOptions(page), ['SUPIMA® Cotton T-Shirt']);
     await slow;
@@ -3642,7 +3649,7 @@ const linkFromInbox = (pattern) => {
     await fresh.route(/\/api\/size-recommendation\?records=1$/, recordsDown);
     await open(fresh, 'index.html');
     await fresh.waitForSelector('#ffr-search');
-    await fresh.fill('#ffr-search', 'hoodie');
+    await refSearchFor(fresh, 'hoodie');
     await fresh.waitForSelector('#ffr-suggest-box[data-state="error"]');
     assert.strictEqual(await fresh.textContent('#ffr-suggest-status'), 'Fynd’s list isn’t available right now. Press Search shops, or enter its measurements below.');
     assert.ok(await fresh.isEditable('#ffr-brand'));
@@ -3653,7 +3660,7 @@ const linkFromInbox = (pattern) => {
     await third.route('**/api/size-recommendation?brands=1', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await open(third, 'index.html');
     await third.waitForSelector('#ffr-search');
-    await third.fill('#ffr-search', 'K121');
+    await refSearchFor(third, 'K121');
     await third.waitForSelector('#ffr-suggest-box[data-state="ready"]');
     assert.deepStrictEqual(await third.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => [n.dataset.from, n.dataset.code])), [['record', 'K121']]);
     await context3.close();
@@ -3666,7 +3673,7 @@ const linkFromInbox = (pattern) => {
     page.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) compares.push(r.postDataJSON()); });
     await open(page, 'index.html');
     await page.waitForSelector('#ffr-search');
-    await page.fill('#ffr-search', 'uniqlo sweatshirt M');
+    await refSearchFor(page, 'uniqlo sweatshirt M');
     await refSettled(page);
     await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
     assert.strictEqual(await held(page), 'checked');
@@ -3754,7 +3761,7 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ff-reference .ffr-form #ffr-search');
     assert.strictEqual(await page.isHidden('#ff-next-step'), true);
-    await page.fill('#ffr-search', 'Nike Club');
+    await refSearchFor(page, 'Nike Club');
     await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="FN3859"][data-readiness="body-only"]');
     await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
     await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide[data-measures="body"]');

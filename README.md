@@ -3431,7 +3431,9 @@ already own") is in view from the start, with every existing way to give the
 garment: a saved fit-profile garment, the closet remembered on this device, the
 garment search and wardrobe anchors, a product link, or measurements typed by
 hand. Step 2 (`#ff-step-target`, "The item you're considering") and the Compare
-area are hidden in `index.html` itself. **Next** (`#ff-next`) opens step 2. Its
+area are hidden in `index.html` itself. **Next** (`#ff-next`, "Next: Pick the
+item you're considering →", the card's one solid primary action, at the foot of
+the step 1 card) opens step 2. Its
 whole bar (`#ff-next-step`) is hidden in `index.html` too, and is shown, enabled,
 only once the garment can be the reference (`FindFitReference.usable()`):
 measurements taken from the actual garment (its chest and at least two more), or
@@ -3461,16 +3463,40 @@ checked by its id as well as its link (`recordId`, used only when the link is
 exactly that record's own: `chart.recordById`, as `?chart=` does), so FN3859,
 whose link names no style code, is checked against its own record.
 
-**A body-size-guide product as the garment owned** (`bodyGuideBox` in
-`assets/find-fit-reference.js`). A record with a body-size guide and no garment
-measurements (readiness `none`), picked from step 1's list, shows the guide's
-title, "Body measurements — the body each size fits, not the garment's own
-measurements.", its units, every heading and value as stored (an empty cell is
-"—"), and its source, in a table that scrolls sideways in its own box on a
-phone. Its own sizes follow as buttons (sizes the profile can't keep are greyed
-out, as for any product). Its measurement fields open below at once, empty, with
-one line saying to measure the garment laid flat (its chest and at least two
-more) and that the chart is never used as its measurements. Nothing from the
+**The step 1 card, a product picked** (`drawPick`, `productHeader`,
+`bodyGuideBox` and `measureRow` in `assets/find-fit-reference.js`). A product
+picked folds the search away behind a **product header**: a 64 × 64 photo (only
+the `imageUrl` Fynd's list or records already hold, an https address; nothing is
+fetched or looked up for it), or an inline outline of its kind (hoodie,
+sweatshirt or T-shirt) when there is none or it fails to load; its name; its
+brand and style code; and **Change**, which lets the product go — its photo,
+size, guide, summary and Fynd's check of it — and brings the empty search back.
+Then **"1. Which size do you wear in this?"**: the product's own sizes as pills
+(those the profile can't keep struck through, in a muted ink that keeps its
+contrast); while they are shown, the size select gives way to them. A size
+chosen is said in one line, with the guide's own body chest for exactly that
+size in the unit shown where the guide publishes one ("Selected: M · Nike body
+chest: 37.5 - 41 in"): always "body chest", never the garment's. A record with a
+body-size guide and no garment measurements (readiness `none`) has that guide
+folded behind **View full brand size guide**: its title, "Body measurements —
+the body each size fits, not the garment's own measurements.", its source, and
+a table with its rows down the side (size equivalents included) and its sizes
+across, every value as stored ("—" where empty), scrolling sideways in its own
+box with the row names held in view. Only a guide that publishes both units has
+an **in | cm** filter, which shows that unit's own rows (never a conversion);
+it starts on the first unit the guide publishes. No guide, no toggle. Then
+**"2. Enter 3 quick measurements from your garment"** (the hand-entry
+fold, `#ffr-manual`, numbered only while a product is picked): one line on
+laying it flat, an inline flat-lay cue of exactly the three ways this form
+measures (chest straight across armpit to armpit, length from the top of the
+shoulder beside the collar to the hem, sleeve from the shoulder seam to the
+cuff), the shared cm | in choice (`#ff-units-strip`, kept and converted by
+`assets/find-fit-manual.js` as ever) as a segmented control, and three cards —
+chest width, body length, sleeve length — each with the schema's own method in a
+few words, the full instruction behind its info button, and an example
+placeholder in the unit chosen (never a value). The shoulder and how the sleeves
+are attached follow as optional; the brand, product and fit fold comes last.
+A body-guide product's measurement fields open at once, empty. Nothing from the
 chart is copied into a field. A size chosen fills only the size on its label, and
 "Use this garment" asks for the garment's own measurements before keeping it
 (the same rule as a listing from the live search), so a body-guide product
