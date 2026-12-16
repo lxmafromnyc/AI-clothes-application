@@ -164,6 +164,11 @@ const server = http.createServer((req, res) => {
       const reply = { statusCode: 200, setHeader() {}, getHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { res.statusCode = this.statusCode; res.end(JSON.stringify(p)); return this; }, end() { return this; } };
       return sizingEndpoint({ method: 'GET', query: { anchors: '1' }, url: '/api/size-recommendation?anchors=1', headers: { host: 'fynd.test' }, socket: { remoteAddress: '192.0.2.44' }, on() { return this; } }, reply);
     }
+    /* every record Fynd holds (step 1's search and its body-size guides): the real endpoint's own answer */
+    if (url.searchParams.has('records')) {
+      const reply = { statusCode: 200, setHeader() {}, getHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { res.statusCode = this.statusCode; res.end(JSON.stringify(p)); return this; }, end() { return this; } };
+      return sizingEndpoint({ method: 'GET', query: { records: '1' }, url: '/api/size-recommendation?records=1', headers: { host: 'fynd.test' }, socket: { remoteAddress: '192.0.2.44' }, on() { return this; } }, reply);
+    }
     /* What Fynd holds for a product (POST ?check=1, step 1 of Find Fit): the real endpoint's own answer */
     if (req.method === 'POST' && url.searchParams.get('check') === '1') {
       let raw = '';
@@ -512,7 +517,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
   const openPage = async (file, options) => {
     const opts = options || {};
     const page = await browser.newPage();
-    await openFallbacks(page);
+    /* folded: the page as a shopper first sees it, its folds left as drawn */
+    if (!opts.folded) await openFallbacks(page);
     if (opts.viewport) await page.setViewportSize(opts.viewport);
     /* apiOverride: false leaves the page to find its API the way a real
        visitor's page does — from its own origin and its meta tag */
@@ -3140,6 +3146,68 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.check('input[name="ff-unit"][value="in"]');
       assert.strictEqual(await page.inputValue('#ffc-m-chestWidth'), '22.05');
       await audit('the item in inches');
+      await page.close();
+    }
+  });
+
+  await test('Find Fit step 1: “Can’t find your garment? Enter measurements manually” lies wholly inside the step 1 card, wrapped, clear of its border, at desktop and phone widths; the Next bar is hidden as served and on load; a body-size guide picked (Nike FN3859) — its chart, sizes and the garment’s own fields — is set in a palette ink, legible, and fits a phone', async () => {
+    accountState = accountReply({});
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.match(html, /<div class="ff-next-step" id="ff-next-step" hidden>/, 'hidden as served, before any script');
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 768, height: 1024 }, { width: 375, height: 812 }, { width: 320, height: 640 }]) {
+      const page = await openPage('index.html', { viewport, folded: true });
+      await page.waitForSelector('#ff-reference[data-state="signed-out"] #ffr-manual-link');
+      assert.strictEqual(await page.isHidden('#ff-next-step'), true, `${viewport.width}px: Next hidden on load`);
+      const geo = await page.evaluate(() => {
+        const card = document.getElementById('ff-step-reference');
+        const c = card.getBoundingClientRect();
+        const cs = getComputedStyle(card);
+        const link = document.getElementById('ffr-manual-link');
+        const l = link.getBoundingClientRect();
+        /* the text itself, line by line, not just the button's box */
+        const range = document.createRange();
+        range.selectNodeContents(link);
+        const lines = [...range.getClientRects()];
+        const inner = { left: c.left + parseFloat(cs.borderLeftWidth), right: c.right - parseFloat(cs.borderRightWidth), bottom: c.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom) };
+        return {
+          inside: l.left >= inner.left - 0.5 && l.right <= inner.right + 0.5 && l.bottom <= inner.bottom + 0.5,
+          textInside: lines.every((r) => r.left >= l.left - 0.5 && r.right <= l.right + 0.5 && r.bottom <= l.bottom + 0.5),
+          gap: Math.round(c.bottom - l.bottom),
+          paddingBottom: parseFloat(cs.paddingBottom),
+          overflows: link.scrollWidth > link.clientWidth + 1,
+          clipped: ['hidden', 'clip'].includes(cs.overflowY) || ['hidden', 'clip'].includes(getComputedStyle(link).overflowY),
+          wraps: getComputedStyle(link).whiteSpace,
+          lineCount: new Set(lines.map((r) => Math.round(r.top))).size,
+          page: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      assert.strictEqual(geo.inside, true, `${viewport.width}px: the link inside the card's padding — ${JSON.stringify(geo)}`);
+      assert.strictEqual(geo.textInside, true, `${viewport.width}px: its text inside the link — ${JSON.stringify(geo)}`);
+      assert.ok(geo.gap >= geo.paddingBottom && geo.paddingBottom >= 16, `${viewport.width}px: clear of the card's bottom border — ${JSON.stringify(geo)}`);
+      assert.deepStrictEqual([geo.overflows, geo.clipped, geo.wraps, geo.page], [false, false, 'normal', 0], `${viewport.width}px: ${JSON.stringify(geo)}`);
+      if (viewport.width <= 375) assert.ok(geo.lineCount >= 2, `${viewport.width}px: wraps to the card's width — ${JSON.stringify(geo)}`);
+      await page.close();
+    }
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }]) {
+      const page = await openPage('index.html', { viewport });
+      await page.waitForSelector('#ff-reference[data-state="signed-out"] #ffr-search');
+      {
+        /* a body-size guide picked: its chart, its sizes and the garment's own fields, audited */
+        const audit = guideAudit(page, viewport);
+        await page.fill('#ffr-search', 'FN3859');
+        await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="FN3859"][data-readiness="body-only"]');
+        await audit('step 1’s search, a body-size chart only');
+        await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
+        await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide');
+        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
+        await page.waitForSelector('#ffr-held:not([data-status="checking"])');
+        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'a body-size guide picked: Next still hidden');
+        await audit('a body-size guide picked: the chart, its sizes, the garment’s own fields');
+        await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+        await page.waitForSelector('#ffr-m-chestWidth-error.show');
+        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'its size alone: Next still hidden');
+        await audit('its size chosen: the garment’s own measurements asked for');
+      }
       await page.close();
     }
   });

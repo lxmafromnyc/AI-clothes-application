@@ -627,10 +627,14 @@
   /* a product picked: its sizes looked up, and drawn when they come — unless another pick came since */
   async function startPick(product, brandName, brandId) {
     const mine = pickAsk;
-    pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null, sizes: null, status: 'loading' };
+    /* a record's body-size guide goes with this exact product only: display, never a measurement */
+    const guide = global.FyndSuggest && global.FyndSuggest.guideOf ? global.FyndSuggest.guideOf(product.guide) : null;
+    pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null, sizes: null, guide, status: 'loading' };
     drawPick();
     let list = null;
-    try { list = await sizesFor(product, brandId); } catch (err) { list = null; }
+    /* the sizes the record of this exact product lists, else Fynd's other data */
+    const own = Array.isArray(product.sizes) && product.sizes.length && product.sizes.every((x) => typeof x === 'string' && x) ? product.sizes.slice() : null;
+    try { list = own || await sizesFor(product, brandId); } catch (err) { list = null; }
     if (mine !== pickAsk || !pick || !sameUrl(pick.url, product.url)) return;
     pick.sizes = list;
     pick.status = list ? 'ready' : 'none';
@@ -658,6 +662,7 @@
     wrap.hidden = false;
     wrap.dataset.status = pick.status;
     const nodes = [];
+    if (pick.guide) nodes.push(bodyGuideBox(pick));
     if (pick.status === 'loading') nodes.push(el('p', 'ffr-hint', 'Finding its sizes…'));
     else if (pick.status === 'none') nodes.push(el('p', 'ffr-hint', 'Fynd doesn’t list this garment’s sizes. Choose the size on its label below.'));
     else {
@@ -695,7 +700,52 @@
       nodes.push(list);
       if (unkeepable) nodes.push(el('p', 'ffr-hint', 'Sizes shown greyed out can’t be compared yet — enter that garment’s measurements manually instead.'));
     }
+    if (pick.guide) nodes.push(el('p', 'ffr-guide-next', 'To use it as your reference, measure your own garment laid flat below — its chest and at least two more. The chart above is never used as your garment’s measurements.'));
     wrap.replaceChildren(...nodes);
+  }
+  /* A record's whole published body-size guide (api/_sizing/body-guide.js toChart, as the server
+     sent it), drawn as the brand published it: its title, units, headings and values, each value
+     as text. It measures the body each size fits, not the garment: shown to help choose the size
+     on the label only. Nothing here is copied into a field, compared, or makes the garment usable. */
+  function bodyGuideBox(p) {
+    const g = p.guide;
+    const box = el('section', 'ffr-guide');
+    box.id = 'ffr-guide';
+    box.dataset.measures = 'body';
+    box.setAttribute('aria-labelledby', 'ffr-guide-title');
+    const title = el('h3', 'ffr-guide-title', g.title);
+    title.id = 'ffr-guide-title';
+    const UNITS = { in: 'inches', cm: 'centimetres', both: 'inches and centimetres' };
+    box.append(title,
+      el('p', 'ffr-guide-kind', 'Body measurements — the body each size fits, not the garment’s own measurements.'),
+      el('p', 'ffr-guide-unit', `Units: ${UNITS[g.unit] || 'as each heading says'}, as ${p.brand || 'the brand'} publishes them.`));
+    const scroll = el('div', 'size-chart-scroll ffr-guide-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-labelledby', 'ffr-guide-title');
+    const table = el('table', 'compare-table ffr-guide-table');
+    table.append(el('caption', 'sr-only', `${g.title}: body measurements by size`));
+    const head = el('thead');
+    const hr = el('tr');
+    ['Size'].concat(g.columns).forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+    head.append(hr);
+    const body = el('tbody');
+    g.rows.forEach((r) => {
+      const tr = el('tr');
+      const th = el('th', null, r.size);
+      th.scope = 'row';
+      tr.append(th, ...r.values.map((v) => el('td', null, v || '—')));
+      body.append(tr);
+    });
+    table.append(head, body);
+    scroll.append(table);
+    box.append(scroll);
+    const src = el('p', 'ffr-guide-source');
+    const url = g.source && g.source.url;
+    if (url && global.SizeChart && global.SizeChart.safeLink) src.append(el('span', null, 'Source: '), global.SizeChart.safeLink(url, `${p.brand || 'The brand'}’s size guide`));
+    if (g.retrievedAt) src.append(el('span', null, `${url ? ' · ' : ''}copied ${g.retrievedAt}`));
+    if (src.childNodes.length) box.append(src);
+    return box;
   }
   /* a size picked: the garment is kept at once, by the form's own checks */
   function chooseSize(form, button, quiet) {
@@ -808,7 +858,9 @@
     };
     go.addEventListener('click', liveSearch);
     const suggest = global.FyndSuggest.attach({
-      input: search, box, list, status, idPrefix: 'ffr-suggest', anchors: true,
+      /* every product Fynd holds a record of, as well as its list and the checked records: each
+         says what Fynd holds of the garment's own measurements (catalog-suggest.js `owned`) */
+      input: search, box, list, status, idPrefix: 'ffr-suggest', anchors: true, casual: true, owned: true,
       onPick: (f, size) => usePicked(f, size, search, held),
       say: {
         unavailable: 'Fynd’s list isn’t available right now. Press Search shops, or enter its measurements below.',
@@ -908,6 +960,8 @@
     set('ffr-product', f.product.url);
     if (['men', 'women', 'unisex'].includes(f.product.line)) set('ffr-line', f.product.line);
     const lines = [];
+    /* a new product: the size chosen for the last one never carries over to it */
+    set('ffr-size', '');
     if (size && size.kind === 'letter' && Schema.LETTER_SIZES.includes(size.letter)) {
       set('ffr-size', size.letter);
       lines.push(el('p', 'ffr-held-size', `Size ${size.letter} is from your search — check it’s the size on its label.`));
@@ -921,10 +975,22 @@
     held.replaceChildren(el('p', null, 'Checking what Fynd holds for this product…'), ...lines);
     held.hidden = false;
     const mine = ++pickAsk;
-    /* its sizes, from Fynd's data, looked up beside the check */
-    pickDone = startPick(f.product, f.brand.name, f.brand.id);
+    /* its sizes, from Fynd's data, looked up beside the check. A body-size guide is shown only for
+       a product Fynd holds no garment measurements of (readiness 'none'): never beside a garment chart */
+    pickDone = startPick(f.readiness === 'none' ? f.product : Object.assign({}, f.product, { guide: null }), f.brand.name, f.brand.id);
+    /* a record holding only the brand's body-size guide, no checked garment measurements: the
+       guide is shown to choose the size on its label, and the garment's own measurements are the
+       only way on — open at once, and asked for before the garment is kept. Fynd's check, below,
+       still decides what it holds; nothing here makes the garment usable */
+    const bodyOnly = Boolean(pick && pick.guide) && f.readiness !== 'verified';
+    if (bodyOnly) {
+      needsMeasures = true;
+      revealManual(true);
+    }
     const sizing = global.Account && global.Account.sizing;
-    const target = f.brand.id && f.product.code ? { brand: f.brand.id, code: f.product.code } : { url: f.product.url };
+    /* a record picked names itself: the server uses it only for exactly that record's own link */
+    const target = f.brand.id && f.product.code ? { brand: f.brand.id, code: f.product.code }
+      : Object.assign({ url: f.product.url }, typeof f.product.recordId === 'string' ? { recordId: f.product.recordId } : {});
     const got = already || (sizing && sizing.check ? await sizing.check(target, null) : null);
     if (mine !== pickAsk) return;
     const check = got && got.ok && got.data && got.data.check;
@@ -934,13 +1000,14 @@
     pickHeld = { url: f.product.url, status, text };
     held.dataset.status = status;
     held.replaceChildren(el('p', null, text), ...lines);
-    /* nothing Fynd can stand in with: for a pick from the live search, its
-       measurements are the only way on, so they open; otherwise they wait
-       behind "Enter measurements manually", and the held line says so */
-    if (status !== 'checked' && fromLive) {
+    /* nothing Fynd can stand in with: for a pick from the live search, or a
+       product Fynd holds only a body-size guide for, its measurements are the
+       only way on, so they open; otherwise they wait behind "Enter
+       measurements manually", and the held line says so */
+    if (status !== 'checked' && (fromLive || bodyOnly || status === 'body-only')) {
       needsMeasures = true;
       revealManual(true);
-    }
+    } else if (status === 'checked' && bodyOnly) needsMeasures = false;
   }
 
   /* the kind of garment, only from a listing's own name */

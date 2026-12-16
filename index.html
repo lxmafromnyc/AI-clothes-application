@@ -132,11 +132,14 @@
         <div class="ff-reference" id="ff-reference" aria-live="polite">
           <p class="ff-muted">Loading&hellip;</p>
         </div>
+        <!-- a garment kept that can't be the reference yet: what it still needs, while the Next
+             bar is hidden (assets/find-fit-manual.js, stepsFor) -->
+        <p class="ff-ref-need" id="ff-ref-need" role="status" aria-live="polite" hidden></p>
         <p class="form-error ffr-error" id="ff-garment-error" role="alert"></p>
       </section>
 
       <!-- step 1 done: Next opens the item step, only once the garment can be the reference (its own measurements, or an exact product Fynd holds checked measurements for: assets/find-fit-manual.js, FindFitReference.usable) -->
-      <div class="ff-next-step" id="ff-next-step">
+      <div class="ff-next-step" id="ff-next-step" hidden>
         <p class="ff-next-note" id="ff-next-note" aria-live="polite">Choose a garment you own and the size on its label.</p>
         <button class="btn btn-primary ff-next-btn" type="button" id="ff-next" aria-describedby="ff-next-note" disabled>Next: choose the item</button>
       </div>

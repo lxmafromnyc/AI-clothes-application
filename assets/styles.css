@@ -1736,7 +1736,8 @@ strong { font-weight: 600; }
 }
 .ff .ff-step { display: flex; flex-direction: column; gap: 12px; }
 /* the garment step and the Compare area, not shown for a body-size guide (assets/find-fit-manual.js) */
-.ff .ff-step[hidden], .ff .ff-action[hidden], .ff .ff-next-step[hidden] { display: none; }
+.ff .ff-step[hidden], .ff .ff-action[hidden], .ff .ff-next-step[hidden], .ff .ff-ref-need[hidden] { display: none; }
+.ff .ff-ref-need { font-size: 14px; line-height: 1.45; color: var(--color-warning-ink); }
 /* step 1's Next: what the garment still needs, then the button, available only once it can be the reference */
 .ff .ff-next-step { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .ff .ff-next-note { flex: 1 1 260px; font-size: 14px; line-height: 1.45; color: var(--color-text-2); }
@@ -1990,7 +1991,7 @@ strong { font-weight: 600; }
 /* the item search: what Fynd holds of each match's garment measurements */
 .ff .ff-suggest-badge { align-self: flex-start; margin-top: 3px; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); font-size: 12px; font-weight: 500; color: var(--color-text-2); }
 .ff .ff-suggest-badge[data-readiness="verified"] { color: var(--color-success-ink); }
-.ff .ff-suggest-badge[data-readiness="none"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); color: var(--color-warning-ink); }
+.ff .ff-suggest-badge[data-readiness="none"], .ff .ff-suggest-badge[data-readiness="body-only"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); color: var(--color-warning-ink); }
 .ff .ffq[hidden], .ff .ffi-paste[hidden] { display: none; }
 .ff .ffi-paste { display: grid; gap: 6px; }
 .ff .ffi-chart-text { width: 100%; min-height: 120px; resize: vertical; font-size: 15px; font-family: inherit; }
@@ -2473,8 +2474,22 @@ strong { font-weight: 600; }
 .ff .ffr-size-pill:hover:not([disabled]) { border-color: var(--color-text); }
 .ff .ffr-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ffr-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
-.ff .ffr-size-pill[disabled] { opacity: .4; cursor: not-allowed; text-decoration: line-through; }
-.ff .ffr-manual-link { justify-self: start; align-self: flex-start; font-size: 14px; font-weight: 500; color: var(--color-text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-border-strong); }
+/* a size the profile can't keep: struck through and dashed, in a muted ink that still reads (no fading) */
+.ff .ffr-size-pill[disabled] { border-style: dashed; color: var(--color-text-muted); cursor: not-allowed; text-decoration: line-through; }
+/* the hand-entry link, last in the step 1 card: a button that wraps like text, never wider than
+   the card (a flex item sized to its one-line text otherwise runs past it), and whose padding
+   stays inside the card's own padding */
+.ff .ffr-manual-link { justify-self: start; align-self: flex-start; display: block; min-width: 0; max-width: 100%; margin: 0; padding: 6px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.45; font-size: 14px; font-weight: 500; color: var(--color-text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-border-strong); }
+/* a record's body-size guide, for choosing the size on the label: information only */
+.ff .ffr-guide { display: grid; gap: 6px; min-width: 0; padding: 14px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); }
+.ff .ffr-guide-title { font-size: 15px; font-weight: 650; color: var(--color-text); }
+.ff .ffr-guide-kind { font-size: 13.5px; font-weight: 600; color: var(--color-warning-ink); }
+.ff .ffr-guide-unit, .ff .ffr-guide-source { font-size: 13px; color: var(--color-text-2); }
+.ff .ffr-guide-scroll { margin-top: 2px; max-width: 100%; }
+.ff .ffr-guide-scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffr-guide-table { min-width: 0; font-size: 13.5px; }
+.ff .ffr-guide-table th, .ff .ffr-guide-table td { padding: 8px 10px; white-space: nowrap; }
+.ff .ffr-guide-next { font-size: 13.5px; color: var(--color-text); }
 .ff .ffr-manual-area { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px; background: var(--color-bg-subtle); }
 .ff .ffr-cancel-row { justify-content: flex-start; }
 .ff .ff-ref-size { margin-top: 2px; font-size: 14px; color: var(--color-text-2); }
