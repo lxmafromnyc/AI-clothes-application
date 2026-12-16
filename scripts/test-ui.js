@@ -3189,7 +3189,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.close();
     }
     for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }]) {
-      const page = await openPage('index.html', { viewport });
+      /* folded as served: the garment's own fields wait for Use, as a shopper sees them */
+      const page = await openPage('index.html', { viewport, folded: true });
       await page.waitForSelector('#ff-reference[data-state="signed-out"] #ffr-search');
       {
         /* a body-size guide picked: its chart, its sizes and the garment's own fields, audited */
@@ -3198,21 +3199,31 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="FN3859"][data-readiness="body-only"]');
         await audit('step 1’s search, a body-size chart only');
         await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
-        await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide');
-        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
+        await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide table');
         await page.waitForSelector('#ffr-held:not([data-status="checking"])');
         assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'a body-size guide picked: Next still hidden');
         await page.waitForSelector('#ffr-product-head');
-        await audit('a body-size guide picked: the product header, its sizes, the folded guide, the three measurement cards');
-        await page.click('#ffr-guide summary');
-        await page.waitForSelector('#ffr-guide[open] table');
-        await audit('the brand’s size guide opened, in inches');
-        await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="cm"]');
-        await audit('the brand’s size guide opened, in centimetres');
+        await page.waitForSelector('#ffr-use');
+        await audit('a body-size guide picked: the product header, its sizes, the guide in view, Use this garment');
         await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
-        await page.waitForSelector('#ffr-m-chestWidth-error.show');
+        await page.waitForSelector('#ffr-guide thead th.is-chosen');
         assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'its size alone: Next still hidden');
-        await audit('its size chosen: the garment’s own measurements asked for');
+        await audit('its size chosen: its column marked in the guide, in inches');
+        await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="cm"]');
+        await audit('the brand’s size guide in centimetres, its size still marked');
+        await page.click('#ffr-use');
+        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open] #ffr-m-chestWidth');
+        await page.waitForSelector('#ffr-use-note:not([hidden])');
+        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'Use: Next still hidden');
+        await audit('Use: the garment’s own measurements asked for — the three measurement cards, said why');
+        await page.click('#ffr-use');
+        await page.waitForSelector('#ffr-m-chestWidth-error.show');
+        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'nothing typed: Next still hidden');
+        await audit('Use again with nothing typed: the chest asked for');
+        /* the optional brand and product details, opened too */
+        await page.click('#ffr-details > summary');
+        await page.waitForSelector('#ffr-details[open] #ffr-brand');
+        await audit('the optional brand, product and fit details opened');
       }
       await page.close();
     }
