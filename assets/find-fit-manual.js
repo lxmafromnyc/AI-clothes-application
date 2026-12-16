@@ -116,6 +116,11 @@
     const u = unitNow();
     /* written only when it changes: the garment's form is watched for changes, and this is inside it */
     form.querySelectorAll('[data-part="unit-label"]').forEach((n) => { if (n.textContent !== (u || '')) n.textContent = u || ''; });
+    /* each example to type, in the unit chosen (inches until one is): a placeholder, never a value */
+    form.querySelectorAll('input[data-example-in]').forEach((n) => {
+      const ex = n.getAttribute(u === 'cm' ? 'data-example-cm' : 'data-example-in') || '';
+      if (n.getAttribute('placeholder') !== ex) n.setAttribute('placeholder', ex);
+    });
   }
   /* the garment's form, drawn or redrawn: shown in the chosen unit */
   function syncReferenceUnit() {

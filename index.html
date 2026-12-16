@@ -136,13 +136,12 @@
              bar is hidden (assets/find-fit-manual.js, stepsFor) -->
         <p class="ff-ref-need" id="ff-ref-need" role="status" aria-live="polite" hidden></p>
         <p class="form-error ffr-error" id="ff-garment-error" role="alert"></p>
+        <!-- step 1 done: Next opens the item step, only once the garment can be the reference (its own measurements, or an exact product Fynd holds checked measurements for: assets/find-fit-manual.js, FindFitReference.usable) — the card's one primary action, at its foot -->
+        <div class="ff-next-step" id="ff-next-step" hidden>
+          <p class="ff-next-note" id="ff-next-note" aria-live="polite">Choose a garment you own and the size on its label.</p>
+          <button class="btn btn-primary ff-next-btn" type="button" id="ff-next" aria-describedby="ff-next-note" disabled>Next: Pick the item you&rsquo;re considering <span aria-hidden="true">&rarr;</span></button>
+        </div>
       </section>
-
-      <!-- step 1 done: Next opens the item step, only once the garment can be the reference (its own measurements, or an exact product Fynd holds checked measurements for: assets/find-fit-manual.js, FindFitReference.usable) -->
-      <div class="ff-next-step" id="ff-next-step" hidden>
-        <p class="ff-next-note" id="ff-next-note" aria-live="polite">Choose a garment you own and the size on its label.</p>
-        <button class="btn btn-primary ff-next-btn" type="button" id="ff-next" aria-describedby="ff-next-note" disabled>Next: choose the item</button>
-      </div>
 
       <section class="ff-step" id="ff-step-target" aria-labelledby="ff-step-target-title" hidden>
         <h2 class="ff-step-title" id="ff-step-target-title">Step 2 · The item you&rsquo;re considering</h2>
