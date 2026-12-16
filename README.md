@@ -3470,21 +3470,39 @@ the `imageUrl` Fynd's list or records already hold, an https address; nothing is
 fetched or looked up for it), or an inline outline of its kind (hoodie,
 sweatshirt or T-shirt) when there is none or it fails to load; its name; its
 brand and style code; and **Change**, which lets the product go — its photo,
-size, guide, summary and Fynd's check of it — and brings the empty search back.
+size, guide, column mark and Fynd's check of it, and any measurement fields Use
+opened for it with nothing typed — and brings the empty search back.
 Then **"1. Which size do you wear in this?"**: the product's own sizes as pills
 (those the profile can't keep struck through, in a muted ink that keeps its
-contrast); while they are shown, the size select gives way to them. A size
-chosen is said in one line, with the guide's own body chest for exactly that
-size in the unit shown where the guide publishes one ("Selected: M · Nike body
-chest: 37.5 - 41 in"): always "body chest", never the garment's. A record with a
-body-size guide and no garment measurements (readiness `none`) has that guide
-folded behind **View full brand size guide**: its title, "Body measurements —
-the body each size fits, not the garment's own measurements.", its source, and
-a table with its rows down the side (size equivalents included) and its sizes
-across, every value as stored ("—" where empty), scrolling sideways in its own
-box with the row names held in view. Only a guide that publishes both units has
-an **in | cm** filter, which shows that unit's own rows (never a conversion);
-it starts on the first unit the guide publishes. No guide, no toggle. Then
+contrast); while they are shown, the size select gives way to them. A record
+with a body-size guide and no garment measurements (readiness `none`) shows that
+guide right under the pills, with no accordion: its title, "Body measurements —
+the body each size fits, not the garment's own measurements.", its source and
+the date it was copied, and a table with its rows down the side (size
+equivalents included) and its sizes across, every value as stored ("—" where
+empty), scrolling sideways in its own box with the row names held in view. Only
+a guide that publishes both units has an **in | cm** filter, which shows that
+unit's own rows (never a conversion); it starts on the first unit the guide
+publishes. No guide, no table. A size chosen — by its pill, or by its column's
+heading in the guide (a button for each size the product is sold in) — marks
+its whole column, heading included, and scrolls that column into view inside the
+guide's own box (at once where motion is reduced; the page never moves). The mark
+survives a unit switch. Choosing a size fills only the size on its label: it
+keeps nothing.
+
+**Use this garment** (`useGarment`) is the card's one action, at its foot and
+outside the hand-entry fields, so a product picked shows it while its
+measurements stay folded away. Nothing picked, it runs `apply` as ever (hand
+entry, a link or listing Fynd holds no record of). A product picked waits for
+Fynd's check of that exact product (POST `?check=1`; a one-click pick or a kept
+garment opened again asks afresh): while it is pending, Use says so and keeps
+nothing. Only a check that says `checked` (`heldSay`) lets Use keep the product
+and the size chosen through `apply` and `commit`, with no measurements asked for.
+Anything else — not checked, a body-size chart only, not covered, or no answer —
+needs the garment's own measurements: the first press opens them, focuses the
+chest and says why; the next keeps them only once the chest and at least two
+more are typed (then `apply`'s own unit and schema checks). The guide never fills
+a field. Next still follows `FindFitReference.usable()` alone. Then
 **"2. Enter 3 quick measurements from your garment"** (the hand-entry
 fold, `#ffr-manual`, numbered only while a product is picked): one line on
 laying it flat, an inline flat-lay cue of exactly the three ways this form
@@ -3496,10 +3514,8 @@ chest width, body length, sleeve length — each with the schema's own method in
 few words, the full instruction behind its info button, and an example
 placeholder in the unit chosen (never a value). The shoulder and how the sleeves
 are attached follow as optional; the brand, product and fit fold comes last.
-A body-guide product's measurement fields open at once, empty. Nothing from the
-chart is copied into a field. A size chosen fills only the size on its label, and
-"Use this garment" asks for the garment's own measurements before keeping it
-(the same rule as a listing from the live search), so a body-guide product
+A product's measurement fields stay folded until Use asks for them, then open
+empty. Nothing from the chart is copied into a field, so a body-guide product
 becomes the reference only through the measurements route above. A product with
 published garment measurements shows no body chart. A new pick clears the last
 product's size, chart and check.

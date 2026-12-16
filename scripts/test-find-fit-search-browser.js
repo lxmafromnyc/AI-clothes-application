@@ -2799,6 +2799,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await nextNow(ok), { next: false, enabled: false, says: 'Pick the size on its label.', step2: false }, 'its size still to pick');
       await ok.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
       await ok.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      assert.strictEqual(await ok.getAttribute('#ff-reference', 'data-visit'), 'empty', 'the size alone keeps nothing');
+      await ok.click('#ffr-use');
       await ok.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       assert.deepStrictEqual(await nextNow(ok), { next: true, enabled: true, says: STEP1_READY, step2: false }, 'an exact, checked product');
       await ok.click('#ff-next');
@@ -2835,17 +2837,42 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         if (how === CASES[1]) assert.strictEqual(await page.getAttribute('#ffr-pick', 'data-status'), 'loading', 'its sizes still loading');
         if (how === CASES[2]) await page.waitForSelector('#ffr-pick[data-status="ready"]');
         const asked = checks.length;
-        /* the size on its label, said in the form, and kept */
+        if (how !== CASES[0]) {
+          /* a product from Fynd's list it holds no checked measurements of: its size alone is never kept — Use
+             opens its measurements, and only the shopper's chest and two more keep it; the check's answer kept
+             with it, while its sizes load or after they came, never asked again */
+          if (how === CASES[2]) {
+            assert.strictEqual(await page.isHidden('#ffr-size'), true, 'the select gives way to the size buttons');
+            await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+          }
+          await page.click('#ffr-use');
+          await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open] #ffr-m-chestWidth');
+          assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', `${how}: the size alone keeps nothing`);
+          if (how === CASES[1]) {
+            assert.strictEqual(await page.getAttribute('#ffr-pick', 'data-status'), 'loading', 'its sizes still loading');
+            await page.selectOption('#ffr-size', 'M');
+          }
+          await page.check('input[name="ff-unit"][value="cm"]');
+          for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70 })) await page.fill(`#ffr-m-${k}`, String(v));
+          await page.click('#ffr-use');
+          await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+          assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false }, how);
+          release();
+          await page.waitForTimeout(400);
+          assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false }, `${how}: still`);
+          assert.strictEqual(checks.length, asked, `${how}: the answer kept, no second check`);
+          const kept = await page.evaluate(() => window.FindFitReference.current().garment.anchor);
+          assert.deepStrictEqual(Object.fromEntries(Object.entries(kept.measurements).filter(([, v]) => typeof v === 'number')), { chestWidth: 57, shoulderWidth: 50, bodyLength: 70 }, `${how}: only the shopper's own`);
+          assert.notStrictEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fynd:find-fit:reference-pick')).held.status), 'checked', how);
+          assert.deepStrictEqual(page.errors, []);
+          await page.context().close();
+          continue;
+        }
+        /* a link Fynd holds no record of: the size on its label, said in the form, and kept */
         await page.evaluate(() => { const l = document.getElementById('ffr-manual-link'); if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click(); });
         if (await page.isVisible('#ffr-type')) await page.selectOption('#ffr-type', 'hoodies');
-        if (how === CASES[2]) {
-          /* its sizes came: the size select gives way to its size buttons, and a size pressed keeps it at once */
-          assert.strictEqual(await page.isHidden('#ffr-size'), true, 'the select gives way to the size buttons');
-          await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
-        } else {
-          await page.selectOption('#ffr-size', 'M');
-          await page.click('#ffr-use');
-        }
+        await page.selectOption('#ffr-size', 'M');
+        await page.click('#ffr-use');
         await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
         /* at once: the reason, never "Checking", and no way on to step 2 */
         assert.deepStrictEqual(await nextNow(page), { next: false, enabled: false, says: STEP1_LABEL, step2: false }, how);
@@ -3071,17 +3098,22 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffr-suggest-box:not([hidden]):not([data-state="loading"])[data-state]');
       return ownOptions(page);
     };
-    /* the body-size guide in step 1, folded behind "View full brand size guide": whether it is open,
-       its title, what it measures, its unit filter, its source, its sizes across and its rows down
-       (every row, and which are shown) */
+    /* the body-size guide in step 1, shown under the sizes: whether it is folded (a toggle) and its
+       table in view, its title, what it measures, its unit filter, its source and date, its sizes
+       across and its rows down (every row, and which are shown), and the column marked as chosen */
     const guideShown = (page) => page.evaluate(() => {
       const g = document.getElementById('ffr-guide');
       if (!g) return null;
       const q = (s) => (g.querySelector(s) ? g.querySelector(s).textContent : null);
+      const table = g.querySelector('table');
       return {
-        open: g.open,
-        toggle: q('summary'),
+        folded: g.tagName === 'DETAILS' || Boolean(g.querySelector('summary')),
+        visible: Boolean(table && table.getClientRects().length && getComputedStyle(table).visibility === 'visible'),
         measures: g.dataset.measures,
+        sourceLine: q('.ffr-guide-source'),
+        marked: [...new Set([...g.querySelectorAll('.is-chosen')].map((n) => n.dataset.size))],
+        markedCells: g.querySelectorAll('.is-chosen').length,
+        headPressed: [...g.querySelectorAll('thead .ffr-guide-size[aria-pressed="true"]')].map((b) => b.dataset.size),
         title: q('.ffr-guide-title'),
         kind: q('.ffr-guide-kind'),
         unitText: q('.ffr-guide-unit'),
@@ -3106,6 +3138,15 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const unitOfHeading = (h) => ((/\((in|cm)\)$/.exec(h) || [])[1] || null);
     const pillsShown = (page) => page.$$eval('#ffr-pick .ffr-size-pill', (bs) => bs.map((b) => [b.dataset.size, b.disabled, b.getAttribute('aria-pressed')]));
     const measuresNow = (page) => page.$$eval('#ffr-manual input[data-measure]', (ns) => ns.map((n) => n.value));
+    /* what of the garment's own measurement fields is in view: the hand-entry area, the unit choice, the cue,
+       the chest box, the sleeve construction and the brand details — and Use, and the link to enter by hand */
+    const fieldsShown = (page) => page.evaluate(() => {
+      const seen = (sel) => { const n = document.querySelector(sel); return Boolean(n && n.getClientRects().length && !n.closest('[hidden]')); };
+      return { area: seen('#ffr-manual-area'), units: seen('#ff-units-strip'), cue: seen('#ffr-manual .ffr-cue'), chest: seen('#ffr-m-chestWidth'),
+        construction: seen('#ffr-construction'), details: seen('#ffr-details'), use: seen('#ffr-use'), link: seen('#ffr-manual-link') };
+    });
+    const FIELDS_FOLDED = { area: false, units: false, cue: false, chest: false, construction: false, details: false, use: true, link: false };
+    const FIELDS_OPEN = { area: true, units: true, cue: true, chest: true, construction: true, details: true, use: true, link: false };
 
     await test('step 1’s search finds every product Fynd holds a record of — Nike and Carhartt as well as UNIQLO — by brand, name or code, every word matched, nothing approximate; each badge says what Fynd holds of the garment’s own measurements', async () => {
       const page = await openPage(null, null, null, { step: 1 });
@@ -3156,7 +3197,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       }
     });
 
-    await test('Nike FN3859 and Carhartt K121 picked in step 1: a product header (their own stored photos, name, brand, style code, Change); "1. Which size do you wear in this?" with only their own sizes; the brand’s whole stored guide folded behind “View full brand size guide” — opened, every value as published, measurements down and sizes across, its source, an in | cm filter of its own rows only where it publishes both; the selected size’s body chest said as body chest; the garment’s own fields open at once, empty — nothing from the guide copied in', async () => {
+    await test('Nike FN3859 and Carhartt K121 picked in step 1: a product header (their own stored photos, name, brand, style code, Change); "1. Which size do you wear in this?" with only their own sizes; the brand’s whole stored guide in view at once, no accordion — every value as published, measurements down and sizes across, its source and date, an in | cm filter of its own rows only where it publishes both; a size chosen by its button or its column heading marks its whole column, across a unit switch, with no summary line and nothing kept; the garment’s own fields folded until Use asks for them, then empty — nothing from the guide copied in', async () => {
       const { records: listed } = await (await fetch(`${ORIGIN}/api/size-recommendation?records=1`)).json();
       for (const [code, query] of [['FN3859', 'Nike Club'], ['K121', 'Carhartt']]) {
         const r = recordOf(code);
@@ -3184,17 +3225,15 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const pills = await pillsShown(page);
         assert.deepStrictEqual(pills.map((p) => p[0]), r.sizes, code);
         assert.ok(pills.every((p) => p[2] === null || p[2] === 'false'), JSON.stringify(pills));
-        assert.strictEqual(await page.isHidden('#ffr-size-summary'), true, 'nothing said before a size is chosen');
-        /* the guide: folded by default */
-        let shown = await guideShown(page);
-        assert.deepStrictEqual([shown.open, shown.toggle, shown.measures], [false, 'View full brand size guide', 'body'], code);
-        assert.strictEqual(await page.isVisible('#ffr-guide table'), false, 'no table in view until asked');
-        await page.click('#ffr-guide summary');
-        await page.waitForSelector('#ffr-guide[open] table');
-        shown = await guideShown(page);
+        assert.strictEqual(await page.$('#ffr-size-summary'), null, 'no summary line');
+        /* the guide: in view at once, under the sizes — no accordion to open */
+        const shown = await guideShown(page);
+        assert.deepStrictEqual([shown.folded, shown.visible, shown.measures, shown.marked, shown.markedCells], [false, true, 'body', [], 0], code);
+        assert.ok(await page.evaluate(() => document.querySelector('#ffr-pick .ffr-sizes').compareDocumentPosition(document.getElementById('ffr-guide')) & Node.DOCUMENT_POSITION_FOLLOWING), 'the guide under the sizes');
         assert.strictEqual(shown.title, chart.title, code);
         assert.strictEqual(shown.kind, 'Body measurements — the body each size fits, not the garment’s own measurements.');
         assert.strictEqual(shown.source, new URL(chart.source.url).href, code);
+        if (chart.retrievedAt) assert.ok(shown.sourceLine.includes(`copied ${chart.retrievedAt}`), shown.sourceLine);
         /* sizes across, each row one of the guide's own rows, every value as stored ('' as —) */
         assert.deepStrictEqual(shown.head, ['Size'].concat(chart.rows.map((row) => row.size)), code);
         assert.deepStrictEqual(shown.rows, chart.columns.map((h, j) => [h].concat(chart.rows.map((row) => row.values[j] || '—'))), `${code}: every row, every value as stored`);
@@ -3214,31 +3253,55 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           assert.match(shown.unitText, /^Inches, as Carhartt publishes them$/);
           assert.deepStrictEqual(shown.shown, chart.columns, code);
         }
-        /* its own measurement fields, open below without another click, and empty */
-        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
-        assert.strictEqual(await page.isHidden('#ffr-manual-link'), true);
-        assert.deepStrictEqual(await measuresNow(page), ['', '', '', ''], `${code}: nothing copied from the guide`);
+        /* its own measurement fields: folded away, Use in view at the card's foot */
         assert.strictEqual(await page.inputValue('#ffr-product'), r.product.url);
         assert.notStrictEqual(await heldStatus(page), 'checked', code);
         assert.ok(checks.some((c) => c.target && c.target.url === r.product.url && c.target.recordId === r.id), JSON.stringify(checks));
-        /* a size chosen: pressed, said with the guide's own body chest for exactly that size, in the unit shown */
+        assert.deepStrictEqual(await fieldsShown(page), FIELDS_FOLDED, code);
+        assert.ok(await page.evaluate(() => document.getElementById('ffr-use').getBoundingClientRect().top >= document.getElementById('ffr-guide').getBoundingClientRect().bottom), 'Use under the guide');
+        /* a size chosen by its button: pressed, its whole column marked (heading and every row), nothing said, nothing kept */
         await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
         assert.deepStrictEqual((await pillsShown(page)).filter((p) => p[2] === 'true').map((p) => p[0]), ['M']);
         assert.strictEqual(await page.inputValue('#ffr-size'), 'M');
-        const at = chart.rows.findIndex((row) => row.size === 'M');
-        const chestCol = chart.columns.findIndex((h, j) => chart.dims[j] === 'chest' && unitOfHeading(h) === 'in');
-        const chestM = chart.rows[at].values[chestCol];
-        assert.ok(chestM, `${code}: the guide publishes M's body chest in inches`);
-        assert.strictEqual(await page.textContent('#ffr-size-summary'), `Selected: M · ${r.brand} body chest: ${chestM} in`);
-        assert.doesNotMatch(await page.textContent('#ffr-size-summary'), /garment/i);
+        let g = await guideShown(page);
+        assert.deepStrictEqual([g.marked, g.markedCells, g.headPressed], [['M'], 1 + chart.columns.length, ['M']], code);
+        assert.doesNotMatch(await page.textContent('#ff-step-reference'), /Selected:|body chest:/, 'no summary line');
+        assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'choosing a size keeps nothing');
+        /* a size chosen by its column's heading: the same choice — its button pressed, its column marked */
+        await page.click('#ffr-guide thead .ffr-guide-size[data-size="L"]');
+        assert.deepStrictEqual((await pillsShown(page)).filter((p) => p[2] === 'true').map((p) => p[0]), ['L']);
+        assert.strictEqual(await page.inputValue('#ffr-size'), 'L');
+        g = await guideShown(page);
+        assert.deepStrictEqual([g.marked, g.markedCells, g.headPressed], [['L'], 1 + chart.columns.length, ['L']], code);
+        /* by keyboard too: the heading's button takes Enter */
+        await page.focus('#ffr-guide thead .ffr-guide-size[data-size="M"]');
+        await page.keyboard.press('Enter');
+        assert.deepStrictEqual((await guideShown(page)).marked, ['M'], `${code}: Enter on a heading`);
+        await page.click('#ffr-guide thead .ffr-guide-size[data-size="L"]');
         if (units.length > 1) {
-          const chestCm = chart.rows[at].values[chart.columns.findIndex((h, j) => chart.dims[j] === 'chest' && unitOfHeading(h) === 'cm')];
+          /* the unit switched: the same size and column still marked, the guide's own rows of that unit */
           await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="cm"]');
-          assert.strictEqual(await page.textContent('#ffr-size-summary'), `Selected: M · ${r.brand} body chest: ${chestCm} cm`, `${code}: the guide’s own centimetres`);
+          g = await guideShown(page);
+          assert.deepStrictEqual([g.marked, g.shown, g.rows], [['L'], rowsIn('cm'), shown.rows], `${code}: cm, L kept, nothing converted`);
+          assert.deepStrictEqual((await pillsShown(page)).filter((p) => p[2] === 'true').map((p) => p[0]), ['L']);
+          await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="in"]');
+          assert.deepStrictEqual((await guideShown(page)).marked, ['L']);
         }
-        assert.deepStrictEqual(await measuresNow(page), ['', '', '', ''], `${code}: still nothing copied`);
+        assert.deepStrictEqual(await fieldsShown(page), FIELDS_FOLDED, `${code}: a size chosen opens nothing`);
         assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'a size alone is not kept as a reference');
+        /* Use: no checked measurements of this garment, so its own are asked for — opened, the chest focused, said why; still empty */
+        await page.click('#ffr-use');
+        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open] #ffr-m-chestWidth');
+        assert.deepStrictEqual(await fieldsShown(page), FIELDS_OPEN, code);
+        assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffr-m-chestWidth');
+        assert.match(await page.textContent('#ffr-use-note'), /needs measurements taken from yours/);
+        assert.deepStrictEqual(await measuresNow(page), ['', '', '', ''], `${code}: nothing copied from the guide`);
+        assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'opening the fields keeps nothing');
+        /* Use again with nothing typed: asked for beside the chest, nothing kept */
+        await page.click('#ffr-use');
         await page.waitForSelector('#ffr-m-chestWidth-error.show');
+        assert.deepStrictEqual(await measuresNow(page), ['', '', '', ''], `${code}: still nothing copied`);
+        assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
         const next = await nextNow(page);
         assert.deepStrictEqual([next.next, next.enabled, next.step2], [false, false, false], code);
         assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false);
@@ -3272,7 +3335,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a body-size-guide product becomes the reference only with the shopper’s own measurements: its size alone, one or two measurements never; its chest and two more, kept, yes — the exact product and its size kept with them, no body value; let go, Next hides again', async () => {
+    await test('a body-size-guide product becomes the reference only with the shopper’s own measurements: its size alone, the chest alone, two measurements, or three without the chest are never kept; its chest and two more, in a unit chosen, kept through Use — the exact product and its size kept with them, no body value; let go, Next hides again', async () => {
       const r = recordOf('FN3859');
       const page = await openPage(null, null, null, { step: 1 });
       await page.waitForSelector('#ffr-search');
@@ -3282,21 +3345,37 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await heldStatus(page);
       await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
       assert.strictEqual((await nextNow(page)).next, false, 'the size alone');
-      await page.check('input[name="ff-unit"][value="cm"]');
-      /* one measurement, the chest: kept, but not enough */
+      /* Use: the measurements opened, nothing kept */
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-manual[open] #ffr-m-chestWidth');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
+      const tryUse = async (m, errorOn) => {
+        for (const k of ['chestWidth', 'shoulderWidth', 'bodyLength', 'sleeveLength']) await page.fill(`#ffr-m-${k}`, m[k] === undefined ? '' : String(m[k]));
+        await page.click('#ffr-use');
+        await page.waitForSelector(`#ffr-m-${errorOn}-error.show`);
+        assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', JSON.stringify(m));
+        assert.strictEqual((await nextNow(page)).next, false, JSON.stringify(m));
+        assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false);
+      };
+      /* typed, but no unit chosen: asked for, nothing kept */
       await page.fill('#ffr-m-chestWidth', '60');
+      await page.fill('#ffr-m-bodyLength', '70');
+      await page.fill('#ffr-m-shoulderWidth', '54');
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ff-unit-error.show');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'no unit');
+      await page.check('input[name="ff-unit"][value="cm"]');
+      /* the chest alone; the chest and one more; three without the chest: none kept */
+      await tryUse({ chestWidth: 60 }, 'bodyLength');
+      await tryUse({ chestWidth: 60, bodyLength: 70 }, 'sleeveLength');
+      await tryUse({ shoulderWidth: 54, bodyLength: 70, sleeveLength: 61 }, 'chestWidth');
+      /* its chest and two more */
+      await page.fill('#ffr-m-chestWidth', '60');
+      await page.fill('#ffr-m-bodyLength', '70');
+      await page.fill('#ffr-m-shoulderWidth', '54');
+      await page.fill('#ffr-m-sleeveLength', '');
       await page.click('#ffr-use');
       await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
-      assert.deepStrictEqual(await nextNow(page), { next: false, enabled: false, says: 'Add 2 more measurements taken from your garment — Fynd needs its chest and at least two more.', step2: false });
-      assert.strictEqual(await needNow(page), 'Add 2 more measurements taken from your garment — Fynd needs its chest and at least two more.');
-      /* two */
-      await regarment(page, { chestWidth: 60, bodyLength: 70 });
-      assert.strictEqual((await nextNow(page)).next, false, 'two measurements');
-      /* three, without the chest */
-      await regarment(page, { shoulderWidth: 54, bodyLength: 70, sleeveLength: 61 });
-      assert.strictEqual((await nextNow(page)).next, false, 'no chest');
-      /* its chest and two more */
-      await regarment(page, { chestWidth: 60, bodyLength: 70, shoulderWidth: 54 });
       assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false });
       assert.strictEqual(await needNow(page), null);
       assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'measured' });
@@ -3314,7 +3393,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('Change lets the product go: Nike FN3859 with M chosen and its guide open, then Change and Carhartt K121 — Carhartt’s own header, photo, chart (folded again), no size chosen, no summary, its own check; then UNIQLO — no body chart beside its garment chart', async () => {
+    await test('Change lets the product go: Nike FN3859 with M chosen and its measurements opened by Use, then Change and Carhartt K121 — Carhartt’s own header, photo, chart, no size chosen or marked, no summary, its own check, its measurements folded again; then UNIQLO — no body chart beside its garment chart', async () => {
       const { records: listed } = await (await fetch(`${ORIGIN}/api/size-recommendation?records=1`)).json();
       const photoOf = (code) => listed.find((x) => x.code === code).imageUrl;
       const page = await openPage(null, null, async (context) => {
@@ -3325,9 +3404,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
       await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
       await heldStatus(page);
-      await page.click('#ffr-guide summary');
       await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
       assert.strictEqual(await page.inputValue('#ffr-size'), 'M');
+      assert.deepStrictEqual((await guideShown(page)).marked, ['M']);
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open]');
       const nikeHead = await headerShown(page);
       assert.strictEqual(nikeHead.image, photoOf('FN3859'));
       /* Change: everything of Nike's goes, and the search comes back, empty and focused */
@@ -3335,6 +3416,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([await page.isVisible('#ffr-search'), await page.inputValue('#ffr-search'), await page.evaluate(() => document.activeElement.id)], [true, '', 'ffr-search']);
       assert.deepStrictEqual([await headerShown(page), await guideShown(page), await page.isHidden('#ffr-pick'), await page.isHidden('#ffr-held')], [null, null, true, true]);
       assert.deepStrictEqual([await page.inputValue('#ffr-size'), await page.inputValue('#ffr-product')], ['', '']);
+      /* the fields Use opened for Nike, with nothing typed, fold away again; the hand-entry link is back */
+      assert.deepStrictEqual(await fieldsShown(page), Object.assign({}, FIELDS_FOLDED, { use: false, link: true }));
+      assert.strictEqual(await page.isHidden('#ffr-use-note'), true);
       await ownSearch(page, 'K121');
       await page.click('#ffr-suggest .ff-suggest-option[data-code="K121"]');
       await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide');
@@ -3344,11 +3428,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([head.media, head.image], ['photo', photoOf('K121')], 'Carhartt’s own photo, not Nike’s');
       assert.notStrictEqual(head.image, nikeHead.image);
       const g = await guideShown(page);
-      assert.deepStrictEqual([g.open, g.title], [false, bodyGuide.toChart(k).title], 'Carhartt’s own guide, folded again');
+      assert.deepStrictEqual([g.folded, g.visible, g.title, g.marked], [false, true, bodyGuide.toChart(k).title, []], 'Carhartt’s own guide, in view, nothing marked');
+      assert.deepStrictEqual(await fieldsShown(page), FIELDS_FOLDED, 'its measurements folded until Use');
       assert.strictEqual(await page.inputValue('#ffr-size'), '', 'Nike’s size not carried');
       assert.deepStrictEqual((await pillsShown(page)).filter((p) => p[2] === 'true'), []);
       assert.deepStrictEqual((await pillsShown(page)).map((p) => p[0]), k.sizes);
-      assert.strictEqual(await page.isHidden('#ffr-size-summary'), true);
+      assert.strictEqual(await page.$('#ffr-size-summary'), null);
       assert.strictEqual(await page.inputValue('#ffr-product'), k.product.url);
       assert.notStrictEqual(await heldStatus(page), 'checked');
       /* a product with published garment measurements: no body chart shown for it */
@@ -3362,7 +3447,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a verified exact garment (approved in memory, approvals.json untouched), picked from step 1’s list: badged verified, no body chart, its size picked — usable through the existing checked path, Next shown and enabled', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+    await test('a verified exact garment (approved in memory, approvals.json untouched), picked from step 1’s list: badged verified, no body chart, its size picked — nothing kept by the size alone; Use keeps it at once through the existing checked path, with no measurements asked for; Next shown and enabled', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       const page = await openPage(null, null, null, { step: 1 });
       await page.waitForSelector('#ffr-search');
       const found = await ownSearch(page, 'uniqlo hoodie');
@@ -3373,12 +3458,57 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
       assert.strictEqual(await guideShown(page), null);
       assert.strictEqual((await nextNow(page)).next, false, 'its size still to pick');
+      assert.deepStrictEqual(await fieldsShown(page), FIELDS_FOLDED);
+      /* Use before a size: the size asked for beside its buttons, nothing kept */
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-sizes-error.show');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
       await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.waitForTimeout(300);
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'choosing the size saves nothing');
+      assert.strictEqual((await nextNow(page)).next, false, 'Next waits for Use');
+      await page.click('#ffr-use');
       await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      const kept = await page.evaluate(() => window.FindFitReference.current().garment.anchor);
+      assert.deepStrictEqual([kept.size, kept.measurements], ['M', undefined], 'the product and its size, no measurements asked for');
       assert.deepStrictEqual(await nextNow(page), { next: true, enabled: true, says: STEP1_READY, step2: false });
       assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'checked-product' });
       await page.click('#ff-next');
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_READY, step2: true }, 'hidden beside step 2');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
+
+    await test('a check still pending never keeps a product, even one badged verified: Use says so and keeps nothing; a check that fails is never taken as verified — Use asks for the garment’s own measurements instead', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+      let release = null;
+      const answered = new Promise((resolve) => { release = resolve; });
+      const page = await openPage(null, null, async (context) => {
+        await context.route(/\/api\/size-recommendation\?check=1/, async (route) => { await answered; return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server"}' }); });
+      }, { step: 1 });
+      await page.waitForSelector('#ffr-search');
+      const found = await ownSearch(page, 'uniqlo hoodie');
+      assert.strictEqual(found.find((o) => o.code === 'E475378-000').readiness, 'verified');
+      await page.click('#ffr-suggest .ff-suggest-option[data-code="E475378-000"]');
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      assert.strictEqual(await page.getAttribute('#ffr-held', 'data-status'), 'checking');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-use-note:not([hidden])');
+      assert.match(await page.textContent('#ffr-use-note'), /still checking/);
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'nothing kept while the check is pending');
+      assert.deepStrictEqual(await fieldsShown(page), FIELDS_FOLDED);
+      assert.strictEqual((await nextNow(page)).next, false);
+      /* the check fails: not verified, whatever the list's badge said — its own measurements are the way on */
+      release();
+      assert.strictEqual(await heldStatus(page), 'unknown');
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open] #ffr-m-chestWidth');
+      assert.match(await page.textContent('#ffr-use-note'), /needs measurements taken from yours/);
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-m-chestWidth-error.show');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'never kept as verified');
+      assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false);
+      assert.strictEqual((await nextNow(page)).next, false);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     }));
@@ -3444,13 +3574,28 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('the redesigned card on a phone (375px): header, size buttons, the guide opened — its table scrolls sideways in its own box with the measurement names held in view — and the three measurement cards, one under another; nothing wider than the screen', async () => {
+    await test('the redesigned card on a phone (375px): header, size buttons, the guide in view — a size chosen far to the right scrolls its column into view inside the guide’s own box, never the page; the table scrolls sideways with the measurement names held in view — and, after Use, the three measurement cards, one under another; nothing wider than the screen', async () => {
       const page = await openPage({ width: 375, height: 812 }, null, null, { step: 1 });
       await page.waitForSelector('#ffr-search');
       await ownSearch(page, 'FN3859');
       await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
       await page.waitForSelector('#ffr-pick[data-status="ready"] #ffr-guide');
-      await page.click('#ffr-guide summary');
+      await heldStatus(page);
+      /* the last size the guide and the product share: its column scrolled into the guide's own view */
+      const last = await page.$$eval('#ffr-guide thead .ffr-guide-size', (bs) => bs[bs.length - 1].dataset.size);
+      const before = await page.evaluate(() => ({ x: window.scrollX, left: document.querySelector('#ffr-guide .ffr-guide-scroll').scrollLeft }));
+      assert.deepStrictEqual(before, { x: 0, left: 0 });
+      await page.click(`#ffr-pick .ffr-size-pill[data-size="${last}"]`);
+      await page.waitForFunction(() => {
+        const s = document.querySelector('#ffr-guide .ffr-guide-scroll');
+        const th = document.querySelector('#ffr-guide thead th.is-chosen');
+        const corner = document.querySelector('#ffr-guide .ffr-guide-corner').getBoundingClientRect();
+        const b = th.getBoundingClientRect();
+        return b.left >= corner.right - 0.5 && b.right <= s.getBoundingClientRect().right + 0.5;
+      });
+      assert.deepStrictEqual(await page.evaluate(() => ({ x: window.scrollX, page: document.documentElement.scrollWidth - window.innerWidth, scrolled: document.querySelector('#ffr-guide .ffr-guide-scroll').scrollLeft > 0 })), { x: 0, page: 0, scrolled: true });
+      assert.deepStrictEqual((await guideShown(page)).marked, [last]);
+      await page.click('#ffr-use');
       await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
       const geo = await page.evaluate(() => {
         const card = document.getElementById('ff-step-reference').getBoundingClientRect();
@@ -3577,9 +3722,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the size read apart from the words, the product the record's own page */
       assert.strictEqual(await page.inputValue('#ffr-size'), 'M');
       assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
-      /* its sizes, from the record; M picked keeps it */
-      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      /* its sizes, from the record, the size from the search already pressed; M picked, and Use keeps it */
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"][aria-pressed="true"]');
       await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'the size alone keeps nothing');
+      await page.click('#ffr-use');
       await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       const sent = [];
       page.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) sent.push(r.postDataJSON()); });

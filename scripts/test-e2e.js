@@ -465,6 +465,18 @@ const linkFromInbox = (pattern) => {
     return context;
   }
 
+  /* Use this garment pressed, as a shopper does once a size is chosen: choosing a size keeps nothing. A
+     press while Fynd's check of a product picked has yet to answer keeps nothing either, and says so — pressed
+     again once it has */
+  const pressUse = async (page) => {
+    for (let i = 0; i < 50; i += 1) {
+      await page.click('#ffr-use');
+      const waiting = await page.evaluate(() => { const n = document.getElementById('ffr-use-note'); return Boolean(n && !n.hidden && /still checking/.test(n.textContent)); });
+      if (!waiting) return;
+      await page.waitForTimeout(100);
+    }
+    throw new Error('Fynd’s check of the product never answered');
+  };
   const open = async (page, file, origin) => {
     await page.goto(`${origin || ORIGIN}/${file}`, { waitUntil: 'domcontentloaded' });
     return page;
@@ -1809,8 +1821,10 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(await page.$$eval('#ffr-pick .ffr-size-pill', (bs) => bs.map((b) => b.dataset.size)), recordSizes);
     assert.deepStrictEqual(await page.$$eval('#ffr-pick .ffr-size-pill[disabled]', (bs) => bs.map((b) => b.dataset.size)), recordSizes.filter((x) => !Schema.LETTER_SIZES.includes(x)));
     assert.strictEqual(await page.isHidden('#ffr-manual-area'), true, 'the size on its label is the one question, asked by the pills');
-    /* one click: the garment kept, no "Use this garment" */
+    /* the size chosen keeps nothing; Use this garment keeps it */
     await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+    assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'a size chosen keeps nothing');
+    await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-name'), /UNIQLO · Sweat Pullover Hoodie/);
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-size'), /^ — Size M/);
@@ -1819,6 +1833,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ffr-pick .ffr-size-pill[aria-pressed="true"]');
     assert.strictEqual(await page.getAttribute('#ffr-pick .ffr-size-pill[aria-pressed="true"]', 'data-size'), 'M');
     await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+    await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-size'), /^ — Size L/);
     await context.close();
@@ -1840,6 +1855,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ffr-pick[data-status="ready"]');
     assert.strictEqual(await page.isDisabled('#ff-next'), true, 'a garment without its size is not ready');
     await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+    await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-name'), /UNIQLO · Sweatshirt/);
     assert.strictEqual(compares.length, 0, 'no item yet: nothing compared');
@@ -1879,6 +1895,7 @@ const linkFromInbox = (pattern) => {
     });
     await page.click('.ff-ref-edit');
     await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+    await pressUse(page);
     await page.waitForFunction(() => document.getElementById('fit-result').dataset.state === 'error', null, { timeout: 15000 });
     await page.waitForTimeout(800);
     assert.strictEqual(compares.length, 3, 'tried once, not again by itself');
@@ -1999,6 +2016,7 @@ const linkFromInbox = (pattern) => {
   const pickAnchor = async (page, id, size) => {
     await page.click(`#ff-anchors .ff-anchor[data-id="${id}"]`);
     await page.click(`#ffr-pick .ffr-size-pill[data-size="${size}"]`);
+    await pressUse(page);
   };
   const stored = (id, url, brand, name, type, size, extra) => Object.assign({ id, url, brandId: null, code: null, name, brand, type, line: 'men', size, savedAt: '2026-11-01T10:00:00.000Z', validatedAt: null, status: 'ok', problem: null }, extra || {});
   /* a page whose device holds these values before Fynd loads (written once per tab) */
@@ -2038,6 +2056,8 @@ const linkFromInbox = (pattern) => {
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
+    assert.strictEqual(await page.getAttribute('#ffr-pick .ffr-size-pill[aria-pressed="true"]', 'data-size'), 'L');
+    await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit[data-remembered="true"]');
     /* in the closet: what identifies it and the size — never a measurement — and the default */
     const closet = await closetOf(page);
@@ -2177,6 +2197,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ff-anchors .ff-anchor[data-id="uniqlo-e475377-sweatshirt-us"]');
     await page.evaluate(() => { document.getElementById('ffr-line').value = 'not-sure'; });
     await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+    await pressUse(page);
     await page.waitForSelector('.ff-ref--visit[data-remembered="true"]');
     let first = (await closetOf(page)).items[0];
     assert.deepStrictEqual([first.url, first.size, first.line], [UQ_CREW, 'L', 'not-sure']);
@@ -2352,6 +2373,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="L"]');
     assert.strictEqual(await page.$('#ffr-pick .ffr-size-pill[data-size="XXL"]'), null, 'no size made up');
     await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+    await pressUse(page);
     /* updated, it can be the reference: Next, then the item, compared once */
     await toItem(page);
     await pasteOnPage(page, UQ_HOODIE_LINK);
@@ -2493,6 +2515,7 @@ const linkFromInbox = (pattern) => {
     const elsewhere = (k, at, size) => page.evaluate(([key, i, sz]) => { const c = JSON.parse(localStorage.getItem(key)); c.items[i].size = sz; localStorage.setItem(key, JSON.stringify(c)); return c; }, [k, at, size]);
     const changed = await elsewhere(CLOSET_KEY, 0, 'S');
     await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+    await pressUse(page);
     await page.waitForSelector('#ff-closet-full');
     assert.deepStrictEqual((await closetOf(page)).items, changed.items, 'the changed garment kept; this one asks for a place instead');
     /* the full-closet choice, gone stale before it is made: nothing replaced, asked again */
@@ -2524,6 +2547,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-anchors:not([hidden]) .ff-anchor');
     await page.click('#ff-anchors .ff-anchor[data-id="uniqlo-e475377-sweatshirt-us"]');
     await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+    await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await toItem(page);
     await pasteOnPage(page, UQ_HOODIE_LINK);
@@ -2532,6 +2556,7 @@ const linkFromInbox = (pattern) => {
     /* while L's answer is held back: the size changed to M */
     await page.click('.ff-ref-edit');
     await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+    await pressUse(page);
     await page.waitForTimeout(300);
     release();
     await page.waitForFunction(() => document.getElementById('fit-result').dataset.state === 'done' && /size M/.test(document.getElementById('fit-compare').textContent), null, { timeout: 15000 });
@@ -3537,11 +3562,14 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(checks, [{ target: { brand: 'uniqlo', code: 'E475378-000' } }], 'the product picked, by brand and code — no garment sent');
     assert.match(await page.textContent('#ffr-held'), /^Fynd has this product’s chart, but it hasn’t been checked, so it won’t stand in for your garment\. Add any measurements you can take, below\.Size M is from your search — check it’s the size on its label\.$/);
     assert.deepStrictEqual(compares, [], 'nothing compared');
-    /* kept: this unchecked product's chart never stands in for the garment, so it has only its label — Next waits, nothing compared */
-    await page.click('#ffr-use');
-    await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
-    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden]), [true, true]);
-    assert.match(await page.textContent('#ff-next-note'), /a size label alone isn’t a measurement/);
+    /* Use: this unchecked product's chart never stands in for the garment, so its own measurements are asked
+       for — nothing kept on its label alone, Next waits, nothing compared */
+    await pressUse(page);
+    await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
+    if (await page.isHidden('#ffr-m-chestWidth-error.show')) await page.click('#ffr-use');
+    await page.waitForSelector('#ffr-m-chestWidth-error.show');
+    assert.strictEqual(await page.$('#ff-reference .ff-ref--visit'), null, 'never kept on its label alone');
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden, document.getElementById('ff-next-step').hidden]), [true, true, true]);
     assert.deepStrictEqual(compares, [], 'never compared on a pick');
     await context.close();
   });
@@ -3625,7 +3653,7 @@ const linkFromInbox = (pattern) => {
     await refSettled(page);
     await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
     assert.strictEqual(await held(page), 'unknown');
-    assert.strictEqual(await page.textContent('#ffr-held'), 'What Fynd holds for this product couldn’t be checked just now. You can still use it — Fynd checks again when it compares.');
+    assert.strictEqual(await page.textContent('#ffr-held'), 'What Fynd holds for this product couldn’t be checked just now, so it needs measurements taken from your own garment.');
     assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
     await page.unroute('**/api/size-recommendation?check=1');
     /* two searches, the first answered last: only the newer is drawn */
@@ -3860,6 +3888,7 @@ const linkFromInbox = (pattern) => {
       assert.deepStrictEqual(await page.$$eval('#ffr-pick .ffr-size-pill[aria-pressed="true"]', (bs) => bs.length), 0, 'none pressed for them');
       await page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains('ffr-size-pill'));
       await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await pressUse(page);
       await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       /* then the item, entered by hand from UNIQLO's hoodie chart, and compared */
       await compareItem(page, UQ_HOODIE_M);
