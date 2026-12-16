@@ -4401,6 +4401,42 @@ outcome but `OK` the engine's `recommended`, `alternative` and `leading` are wit
 (`decision.heldComparison`, `decision.heldRecommendation`), its summary is the
 decision's words, and the pages say no reliability without a recommendation.
 
+**A body-size estimate from the garment owned (server only).** A shopper who
+owns a product Fynd holds, in a size on its label, but hasn't measured it, can be
+given a `body-estimate` from that exact product's body chart
+(`api/_sizing/estimate.js`, `POST /api/size-recommendation?product=<target>&estimate=1`).
+Why it is safe to offer: it adds no method, threshold or weight. It runs the
+engine's existing `body-chart` or `body-plus-ease` method through
+`decision.decideWithDetail` (`via: 'recommend'`). The profile it builds holds only
+the brand, the size, the line and the shopper's fit answers, with no product and no
+measurements, so it can never become a reference garment. Its `records` option limits
+the labels read to the one record owned. Without that, `readShopper` reads a label
+against the first record of its brand and garment family, which need not be the
+product owned (a Nike crew owner would be read on the Nike hoodie's chart).
+
+Conditions, each refused with its own reason when unmet (`estimate.reasons`, and no
+decision):
+- the product is found by its own link, or by an id from Fynd's list only when the
+  link is exactly that record's (`chart.recordFor`, `chart.recordById`);
+- its record is verified (`schema.isVerified`: a human approval) and has a body
+  chest for the size;
+- the sizing line is the shopper's when it agrees with the record's size scale, or
+  else the record's own, said as `lineFrom: 'record'`;
+- the garment has no measurements of its own (measured, it is compared garment to
+  garment instead);
+- the target is the same family of top, and is verified, which the decision checks
+  first.
+
+Only the body chest is read: a guide's waist, hip and height never are. Confidence
+is low (a chest from a label), `resultType` is `body-estimate` whenever the engine
+made the estimate, and a size is named only with `OK`. A garment comparison here is
+thrown as a fault, never returned. `?check=1` also returns `estimate` (`eligible`,
+`reasons`, the chart's `sizes`, the record's `line`) for the product checked, and
+never changes `comparable`. With `approvals.json` empty, no record is eligible today:
+every estimate is refused as `unverified-data` until the owned and target records
+are approved. Find Fit's pages don't call it yet. `scripts/test-body-estimate.js`
+covers it.
+
 ### The data
 
 `api/_sizing/records/*.json`, one per product, region and sizing line, validated
@@ -4555,6 +4591,8 @@ GET  /api/size-recommendation                       -> { products }        what 
 GET  /api/size-recommendation?product=<id>          -> { recommendation }  for the signed-in shopper
 GET  /api/size-recommendation?fit=<type>&items=<JSON> -> { fit }           up to 24 search listings, matched and sized from that type only
 GET  /api/size-recommendation?chart=<link>           -> { chart }         a product's sizing chart from its link; no account needed (see Find Fit)
+POST /api/size-recommendation?product=<id>&estimate=1 { reference } | { referenceType, ownedRecordId? }
+                                                     -> { estimate, decision, recommendation, resultType }  a body-size estimate from the exact product owned
 GET  /api/fit-profile?part=feedback                    -> { feedback }
 POST /api/fit-profile { action: "feedback-consent", consent: { store, improve } }
 POST /api/fit-profile { action: "feedback-add", entry } -> { feedback, entry }
@@ -4642,6 +4680,9 @@ node scripts/test-size-eval.js   # the evaluation set and its metrics
 
 ### Not built yet
 
+- Find Fit using the body-size estimate: step 1's Use and `FindFitReference.usable()`,
+  and step 2's result, still need measurements or a checked product. The server path
+  (`?estimate=1`) exists, and is refused for every record until approvals are made.
 - Women's sizing, Tall lengths, and every category beyond hoodies, sweatshirts and T-shirts.
 - T-shirt suggestions for shoppers: the records are unverified, so until they are
   checked every T-shirt answer is "not enough data: unverified". One product per

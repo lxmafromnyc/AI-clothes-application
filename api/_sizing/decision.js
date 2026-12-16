@@ -656,7 +656,13 @@ function fromChart(chart) {
    { chart } (a chart read from a page). opts.via: 'compare' (the
    shopper's reference garment only), 'recommend' (the rest of the
    profile only) or omitted (the reference first, then the rest — as the
-   search page's listings always have). */
+   search page's listings always have). opts.records: the sizing records
+   recommend() reads the shopper's size labels against, in place of the
+   whole catalogue — a body-size estimate from one exact product the
+   shopper owns passes only that product's record (./estimate.js), so no
+   other record of its brand can stand in for it. Nothing else changes:
+   the target is still held to verification first, and compare() is
+   never given it. */
 function decideWithDetail(profile, target, opts) {
   const o = opts || {};
   const detail = { compare: null, recommend: null };
@@ -709,7 +715,7 @@ function decideWithDetail(profile, target, opts) {
   }
   /* no reference garment: the rest of the profile — a chest measurement,
      or a size label read only as its brand chart's chest range */
-  const r = engine.recommend(profile || null, record);
+  const r = engine.recommend(profile || null, record, Array.isArray(o.records) ? { records: o.records } : undefined);
   detail.recommend = r;
   if (r.status === 'ok') return done(Object.assign(fromRecommend(r, record), { comparison: r.method === 'body-chart' ? 'body-to-body-chart' : 'body-plus-assumed-room', dimensions: [] }));
   return done(result(OUTCOMES.INSUFFICIENT_DATA, Object.assign(base, { via: o.via || null, reasons: recommendReasons(r, false) })));

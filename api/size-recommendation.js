@@ -14,6 +14,11 @@
                                                        recordId: a pick from Fynd's
                                                        list, used only when url is
                                                        exactly that record's own
+   POST ?product=<id>&estimate=1  { reference: { type, garment } } | { referenceType }
+                            -> { estimate, decision,   a body-size estimate from the
+                                 recommendation,       exact product the shopper owns,
+                                 resultType }          by the size on its label (see An
+                                                       estimate from the garment owned)
    POST ?product=<id>&compare=1[&unit=in|cm]  { reference: { type, garment } }
                             -> { comparison }          the same, for a reference
                                                        garment not saved: a visitor
@@ -151,6 +156,24 @@
    suggestion is logged.
 
    ---------------------------------------------------------
+   An estimate from the garment owned
+   ---------------------------------------------------------
+   POST ?product=<id>&estimate=1 estimates a size of that product from a
+   garment the shopper owns, known only by its exact product and the size
+   on its label (./_sizing/estimate.js): the reference sent in the body,
+   or the signed-in shopper's saved garment of `referenceType` (else the
+   one Find Fit would compare with). `ownedRecordId`, a pick from Fynd's
+   own list, is used only when the garment's link is exactly that
+   record's. The owned product's record must be verified and carry a body
+   chart for that size; the answer is the decision's own, by
+   engine.recommend on that one record — `resultType` "body-estimate"
+   whenever the engine made the estimate (a size only when the decision
+   is OK), never "garment-comparison". Not eligible: 200,
+   `estimate.eligible` false with its reasons, no decision. Paced with
+   the other comparisons; read-only, kept nowhere. ?check=1 also says,
+   as `estimate`, whether the product checked could stand for one.
+
+   ---------------------------------------------------------
    Honest by construction
    ---------------------------------------------------------
    A product whose sizing nobody has checked against the brand's own
@@ -175,6 +198,8 @@ const engine = require('./_sizing/engine');
 /* the one place a size is decided: the engine's answers held to one policy */
 const decision = require('./_sizing/decision');
 const selectMeasurements = require('./_sizing/select-measurements');
+/* a body-size estimate from the exact product the shopper owns, by its label */
+const estimates = require('./_sizing/estimate');
 /* A photo for a record Fynd's list doesn't carry, by its product code, from the brand's own photo
    file (_sizing/brands/<brand>-photos.json, each with where it was read) — only an https address
    on that brand's own image host, the one its official product pages name, else none. A photo
@@ -387,7 +412,10 @@ async function checkFirst(req, res) {
       product: null,
       dimensions: []
     };
-  return res.status(200).json({ check: { target: targetOut, chart, validation, comparable: Boolean(validation.ready) } });
+  /* whether this product, owned in a size its chart covers, could stand for a body-size estimate
+     (./_sizing/estimate.js): never a garment comparison, and never makes it `comparable` */
+  const estimate = record ? estimates.recordEligibility(record) : null;
+  return res.status(200).json({ check: { target: targetOut, chart, validation, comparable: Boolean(validation.ready), estimate } });
 }
 
 /* A garment comparison's answer, wherever it's asked: the engine's every
@@ -409,6 +437,48 @@ function comparedAnswer(profile, record, unit) {
   const ask = selectMeasurements.request(compared, selected, record);
   if (ask) out.measurementRequest = ask;
   return out;
+}
+
+/* A body-size estimate from the garment the shopper owns (see "An
+   estimate from the garment owned"): the reference sent in the body, or
+   the signed-in shopper's saved one. Read-only, kept nowhere. */
+async function estimateFromOwned(req, res) {
+  const query = req.query || Object.fromEntries(new URL(req.url || '/', 'http://fynd.local').searchParams);
+  const product = typeof query.product === 'string' ? query.product.trim() : '';
+  if (!PRODUCT_ID.test(product)) return res.status(400).json({ error: 'That is not a product id.', reason: 'invalid-product' });
+  const record = sizing.byId(product);
+  if (!record) return res.status(404).json({ error: 'Fynd has no sizing data for that product.', reason: 'unknown-product' });
+  const address = auth.addressSubject(req);
+  const gate = await limits.check('sizing:compare-unsaved', address);
+  if (!gate.allowed) {
+    res.setHeader('Retry-After', String(gate.retryAfter || 60));
+    return res.status(429).json({ error: 'Too many comparisons at once. Try again in a few minutes.', reason: 'rate-limited' });
+  }
+  await limits.note('sizing:compare-unsaved', address);
+  const body = await readJson(req);
+  const sent = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  let profile = null;
+  let type = null;
+  if (sent.reference !== undefined && sent.reference !== null) {
+    const read = unsavedProfile(sent.reference);
+    if (read.error) return res.status(400).json(read.error);
+    profile = read.profile;
+    type = sent.reference.type;
+  } else {
+    const identity = await identify(req, res, users);
+    if (!identity.user) return res.status(401).json({ error: 'Sign in to Fynd to estimate from a garment saved on your fit profile.', reason: 'sign-in-required' });
+    const stored = await fitProfiles.read(identity.user.id);
+    if (stored.reason === 'unsupported-version') return res.status(409).json({ error: 'Your fit profile was saved by a newer version of Fynd. Reload the page.', reason: 'unsupported-version' });
+    profile = stored.profile || null;
+    if (sent.referenceType !== undefined) type = ProfileSchema.SIZED_TYPES.includes(sent.referenceType) ? sent.referenceType : null;
+    else {
+      const found = engine.referenceEntry(profile, record.category);
+      type = found ? found.category : null;
+    }
+  }
+  const garment = type && profile && profile.garments ? profile.garments[type] : null;
+  if (!garment || !garment.anchor) return res.status(404).json({ error: 'Choose the garment you own, and the size on its label.', reason: 'reference-not-found' });
+  return res.status(200).json(estimates.estimateFor(garment, type, record, sent.ownedRecordId));
 }
 
 /* A comparison with a reference garment that isn't saved (see "A
@@ -516,6 +586,7 @@ async function handler(req, res) {
       if (q.metrics === '1') return await metrics.handler(req, res);
       if (q.check === '1') return await checkFirst(req, res);
       if (q.candidate === '1') return await compareCandidate(req, res);
+      if (q.estimate === '1') return await estimateFromOwned(req, res);
       return await compareUnsaved(req, res);
     } catch (err) {
       console.error('Size comparison failed', err && err.message);
