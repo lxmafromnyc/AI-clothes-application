@@ -287,6 +287,7 @@
   const nextBox = $('ff-next-step');
   const nextBtn = $('ff-next');
   const nextNote = $('ff-next-note');
+  const refNeed = $('ff-ref-need');
   let stepTwo = false;
   /* the shopper changed the garment (fynd:reference-change by 'shopper'): only that closes step 2.
      A change the page made itself — the account read after signing in, the garment just saved to
@@ -324,7 +325,17 @@
     }
     const was = form.dataset.step;
     if (itemStep) itemStep.hidden = !stepTwo;
-    if (nextBox) nextBox.hidden = stepTwo;
+    /* the whole Next bar only once the garment can be the reference (FindFitReference.usable,
+       through referenceState): never for a garment still loading, a size label alone or one Fynd
+       can't use, and never beside step 2 */
+    if (nextBox) nextBox.hidden = stepTwo || !ref.ok;
+    /* the bar hidden for a garment kept that can't be the reference yet: what it still needs,
+       said in the step itself (never for nothing chosen yet, a size still to pick, or a check under way) */
+    if (refNeed) {
+      const need = !stepTwo && !ref.ok && ['label-only', 'too-few', 'no-chest'].includes(ref.why) ? refSay(ref) : '';
+      if (refNeed.textContent !== need) refNeed.textContent = need;
+      refNeed.hidden = !need;
+    }
     if (nextBtn) nextBtn.disabled = !ref.ok;
     if (nextNote) {
       const text = ref.ok ? 'Your garment can be compared with. Next, choose the item you’re considering.' : refSay(ref);

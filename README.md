@@ -3431,16 +3431,52 @@ already own") is in view from the start, with every existing way to give the
 garment: a saved fit-profile garment, the closet remembered on this device, the
 garment search and wardrobe anchors, a product link, or measurements typed by
 hand. Step 2 (`#ff-step-target`, "The item you're considering") and the Compare
-area are hidden in `index.html` itself. **Next** (`#ff-next`) opens step 2, and
-it is enabled only once the garment can be the reference: measurements taken from
-the actual garment (its chest and at least two more), or an exact product, in the
-size on its label, that Fynd's own check (POST `?check=1`) says it holds checked
-garment measurements for. The note beside it (`#ff-next-note`) says what is still
-needed otherwise: the size on its label to pick, "Use this garment" to keep what
-was typed, the chest or how many more measurements, or that a size label alone
-isn't a measurement. A body-size guide (Nike, Carhartt), a listing, or a product
-Fynd holds no checked measurements for never opens step 2 on its own, and no
-body range is carried into the garment; the shopper's own measurements of it do.
+area are hidden in `index.html` itself. **Next** (`#ff-next`) opens step 2. Its
+whole bar (`#ff-next-step`) is hidden in `index.html` too, and is shown, enabled,
+only once the garment can be the reference (`FindFitReference.usable()`):
+measurements taken from the actual garment (its chest and at least two more), or
+an exact product, in the size on its label, that Fynd's own check (POST
+`?check=1`) says it holds checked garment measurements for. With nothing chosen,
+a product still loading or being checked, a size label alone, or anything else
+Fynd can't use, the bar stays hidden, and it hides again when the garment is let
+go or changed to one Fynd can't use, and whenever step 2 is open. For a garment
+kept that can't be the reference yet, step 1 itself says what is still needed
+(`#ff-ref-need`, the same words as `#ff-next-note`): the chest, how many more
+measurements, or that a size label alone isn't a measurement. A body-size guide
+(Nike, Carhartt), a listing, or a product Fynd holds no checked measurements for
+never opens step 2 on its own, and no body range is carried into the garment; the
+shopper's own measurements of it do.
+
+**Step 1's search** (`FyndSuggest.attach` with `casual` and `owned` in
+`assets/find-fit-reference.js`) finds every product Fynd holds a record of, as
+well as its catalogue and the checked records: "nike", "Nike Club", "FN3859",
+"carhartt", "Carhartt Marquette" and "K121" find the Nike and Carhartt records,
+by the same word matching as the item's search (every word the start of one of
+the product's words; nothing approximate). Each match's badge says what Fynd
+holds of the garment's own measurements (`OWNED_READINESS`): verified, published
+but unverified, a body-size chart only, or none. `GET ?records=1` carries each
+record's own `sizes` and its whole body-size guide as `body-guide.js` `toChart`
+validates and shapes it (`guide`, or null). A record picked from the list is
+checked by its id as well as its link (`recordId`, used only when the link is
+exactly that record's own: `chart.recordById`, as `?chart=` does), so FN3859,
+whose link names no style code, is checked against its own record.
+
+**A body-size-guide product as the garment owned** (`bodyGuideBox` in
+`assets/find-fit-reference.js`). A record with a body-size guide and no garment
+measurements (readiness `none`), picked from step 1's list, shows the guide's
+title, "Body measurements — the body each size fits, not the garment's own
+measurements.", its units, every heading and value as stored (an empty cell is
+"—"), and its source, in a table that scrolls sideways in its own box on a
+phone. Its own sizes follow as buttons (sizes the profile can't keep are greyed
+out, as for any product). Its measurement fields open below at once, empty, with
+one line saying to measure the garment laid flat (its chest and at least two
+more) and that the chart is never used as its measurements. Nothing from the
+chart is copied into a field. A size chosen fills only the size on its label, and
+"Use this garment" asks for the garment's own measurements before keeping it
+(the same rule as a listing from the live search), so a body-guide product
+becomes the reference only through the measurements route above. A product with
+published garment measurements shows no body chart. A new pick clears the last
+product's size, chart and check.
 A garment let go, or changed to one Fynd can't use, closes step 2 again and drops
 its result; the item stays. Nothing in step 2 is taken in or compared while it is
 closed (a link pasted on the page, the extension's chart, an automatic compare,

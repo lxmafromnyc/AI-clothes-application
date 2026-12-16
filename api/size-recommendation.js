@@ -7,10 +7,13 @@
    GET ?product=<id>&compare=1[&unit=in|cm]
                             -> { comparison }          their fit reference beside
                                                        every size (engine.compare)
-   POST ?check=1  { target: { url } | { brand, code }, reference? }
+   POST ?check=1  { target: { url, recordId? } | { brand, code }, reference? }
                             -> { check }               before comparing: can this
                                                        item be compared with this
                                                        reference? (see Checking first)
+                                                       recordId: a pick from Fynd's
+                                                       list, used only when url is
+                                                       exactly that record's own
    POST ?product=<id>&compare=1[&unit=in|cm]  { reference: { type, garment } }
                             -> { comparison }          the same, for a reference
                                                        garment not saved: a visitor
@@ -65,7 +68,10 @@
                                                        the brand's body-size chart; browse:
                                                        its Quick Picks group (chart.js
                                                        browseEvidence: ready, garment-stored,
-                                                       body-guide or null)
+                                                       body-guide or null); sizes: the
+                                                       product's own sizes; guide: its
+                                                       body-size guide (body-guide.js
+                                                       toChart), display only, or null
    GET ?brand=<id>[&q=<words>][&category=][&line=][&inStock=1][&offset=][&limit=]
                                -> { brand, products, total, offset, limit, facets,
                                     partial, unmatched }  one page of a brand's products
@@ -162,6 +168,8 @@ const intake = require('./_intake');
 const users = require('./_users');
 const fitProfiles = require('./_fit-profile');
 const sizing = require('./_sizing/records');
+/* a record's published body-size guide, validated, for display only (GET ?records=1) */
+const bodyGuide = require('./_sizing/body-guide');
 const sizingSchema = require('./_sizing/schema');
 const engine = require('./_sizing/engine');
 /* the one place a size is decided: the engine's answers held to one policy */
@@ -333,7 +341,10 @@ async function checkFirst(req, res) {
     return res.status(200).json({ check: { target: { status: checked.error === 'blocked-address' ? 'blocked-address' : 'invalid-url' }, chart: 'none', validation: null, comparable: false } });
   }
   const access = pageAccess.permission(checked.host);
-  const record = checked.brand ? charts.recordFor(checked) : null;
+  /* a pick from Fynd's own list names its record: used only when this link is exactly that
+     record's own (chart.recordById, as ?chart= does) — FN3859's own link names no style code */
+  const recordId = typeof target.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(target.recordId) ? target.recordId : undefined;
+  const record = checked.brand ? charts.recordFor(checked) || charts.recordById(recordId, checked) : null;
   const general = !record && checked.brand ? officialCharts.fallbackFor(checked) : null;
   /* what a chart lookup would be able to show, without anyone reading anything now */
   const chart = record ? 'record' : general ? 'general' : access.allowed ? 'page' : 'none';
@@ -540,6 +551,11 @@ async function handler(req, res) {
            (records.summary comparable: checked, approved, a garment measurement eligible),
            and the brand publishes a body-size guide for it */
         comparable: s.comparable === true, bodyGuide: s.charts.includes('body'),
+        /* the exact product's own sizes, and its whole published body-size guide as validated
+           (_sizing/body-guide.js toChart), or null: for Find Fit's garment owned to show and
+           pick a size from only. A guide measures the body each size fits, never the garment:
+           nothing here is compared, and no value is ever a garment measurement */
+        sizes: s.sizes.slice(), guide: bodyGuide.toChart(r),
         /* which Browse group it may be listed in, worked out here from the record alone
            (api/_sizing/chart.js browseEvidence): ready, garment-stored, body-guide or null */
         browse: charts.browseEvidence(r) };
