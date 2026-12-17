@@ -1406,24 +1406,18 @@ const linkFromInbox = (pattern) => {
 
 
 
-  /* a garment described on Find Fit, in the form's own fields */
+  /* A garment of the shopper's own kept for the visit, as the page keeps one (sessionStorage
+     'fynd:find-fit:reference', the fit profile's own shape) and restores on load. Find Fit no longer has
+     a form to type a garment's measurements in: this fixture stands in for a garment kept with them
+     (from an earlier visit), so the item side and the server's comparison can still be exercised. */
   const describe = async (page, g) => {
-    await page.waitForSelector('#ff-reference .ffr-form');
-    if (await page.isHidden('#ffr-type')) await page.click('#ffr-manual-link');
-    /* the brand among the optional details, folded until wanted */
-    await page.evaluate(() => { const d = document.getElementById('ffr-details'); if (d) d.open = true; });
-    await page.selectOption('#ffr-type', g.type);
-    await page.selectOption('#ffr-size', g.size);
-    await page.fill('#ffr-brand', g.brand);
-    if (g.product) { await page.evaluate(() => { document.getElementById('ffr-details').open = true; }); await page.fill('#ffr-product', g.product); }
-    if (g.measurements) {
-      /* the unit is chosen once, at the top, before the values are typed: switching after would convert them */
-      await page.check(`input[name="ff-unit"][value="${g.measurements.unit}"]`);
-      for (const [k, v] of Object.entries(g.measurements)) if (k !== 'unit') await page.fill(`#ffr-m-${k}`, String(v));
-      /* how its sleeves are attached: set-in unless the test says otherwise ('' is "Don't know") */
-      await page.selectOption('#ffr-construction', g.construction === undefined ? 'set-in' : g.construction);
-    }
-    await page.click('#ffr-use');
+    await page.waitForSelector('#ff-reference .ffr-form, #ff-reference .ff-ref');
+    const product = g.product ? (/^https?:\/\//i.test(g.product) ? { url: g.product } : { name: g.product }) : undefined;
+    const anchor = Object.assign({ brand: g.brand || null, size: g.size }, product ? { product } : {},
+      g.measurements ? { measurements: Object.assign({}, g.measurements) } : {},
+      g.measurements && (g.construction === undefined ? 'set-in' : g.construction) ? { construction: g.construction === undefined ? 'set-in' : g.construction } : {});
+    await page.evaluate((v) => sessionStorage.setItem('fynd:find-fit:reference', JSON.stringify(v)), { type: g.type, garment: { favorite: 'perfect', line: null, anchor } });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
   };
   /* ---------- Find Fit with the item entered by hand ---------- */
@@ -1811,7 +1805,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference .ffr-form');
     await page.fill('#ffr-search', UQ_HOODIE_LINK);
     await page.keyboard.press('Enter');
-    await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])');
+    await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
     assert.strictEqual(await page.getAttribute('#ffr-held', 'data-status'), 'checked');
     assert.strictEqual(await page.isHidden('#ffr-type-field'), true, 'the kind isn’t asked');
     assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
@@ -3508,7 +3502,7 @@ const linkFromInbox = (pattern) => {
   const refSettled = (page) => page.waitForSelector('#ffr-suggest-box:is([data-state="ready"], [data-state="empty"], [data-state="error"])');
   const refOptions = (page) => page.$$eval('#ffr-suggest .ff-suggest-option .ff-suggest-name', (ns) => ns.map((n) => n.textContent));
   const held = async (page) => {
-    await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])');
+    await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
     return page.getAttribute('#ffr-held', 'data-status');
   };
 

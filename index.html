@@ -67,32 +67,22 @@
   <!-- Find Fit: does one size of an item fit like a garment the shopper
        already owns? Two cards, then the result:
 
-         The item       its link, looked up as soon as it is pasted or
-                        typed (once per link): identified, every size and
-                        its finished-garment measurements found where Fynd
-                        holds or can read them, only what's uncertain shown
-                        to check, folded into a confirmation with Edit
-                        (assets/find-fit-item.js). Only when the link fails
-                        to give the item: one size's measurements copied by
-                        hand from the product's chart (assets/find-fit-manual.js,
-                        read by assets/fit-candidate.js — the same reader the
-                        server uses). A size chart pasted onto the page, or
-                        from a card that offers it (#ffi-chart-paste): read as the
-                        shopper's own numbers. The extension is the other:
-                        it reads the product page in the shopper's own browser.
-         Your garment   the garments saved on the fit profile (read with
-                        the shopper's own session), or one found here by one
-                        search and a size from the sizes Fynd's data lists
-                        for it — or, behind "Enter measurements manually",
-                        described by hand — for this visit, no account
-                        needed (assets/find-fit-reference.js).
-         →  compared by itself once both are ready (one comparison per
-            item and garment), or by "Compare sizes" under the cards, with
-            what is still missing said beside it (#ff-progress). It sends
-            both to the server (/api/size-recommendation?compare=1&candidate=1),
-            and the result is drawn by assets/fit-compare.js: a size only
-            when the server's decision is OK; otherwise what is missing,
-            measurement by measurement.
+       Search and pick only: no measurement is typed on this page (the fit
+       profile and the extension keep their own measurement entry).
+
+         Step 1         a garment the shopper owns: the garments saved on
+                        the fit profile, or one found here by search, the
+                        size on its label picked from the sizes Fynd's data
+                        lists, then "Use this garment" — for this visit, no
+                        account needed (assets/find-fit-reference.js).
+         Step 2         the item they want to buy: searched and picked, or
+                        its link pasted, and looked up (assets/find-fit-item.js).
+         →  compared by itself once both are ready, on the server only
+            (assets/find-fit-manual.js): garment to garment (compare=1) when
+            the garment owned has approved garment measurements, else a
+            body-size estimate (estimate=1) from the exact product and size
+            owned. The result is drawn by assets/fit-compare.js: a size only
+            when the server's decision is OK; otherwise one neutral line.
          →  after the result, an offer to save a garment described here
             to a fit profile (assets/find-fit-save.js) -->
   <section class="container ff-hero" id="find-fit" aria-labelledby="find-fit-title">
@@ -100,22 +90,6 @@
     <p class="lead ff-lead">Compare a new hoodie or sweatshirt with one you already own.</p>
 
     <form class="ff-flow" id="ff-form" data-builder="hidden" novalidate>
-      <!-- the unit for measurements typed by hand, in either section: shown
-           only while a hand-entry form is open (assets/find-fit-item.js), and
-           never chosen for the shopper — a link or the extension brings its
-           own unit -->
-      <div class="ff-setup ff-setup--units" id="ff-units-strip" hidden>
-        <fieldset class="ff-units" id="ff-units" aria-describedby="ff-unit-hint">
-          <legend class="ff-setup-label">Measurements are in</legend>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="ff-unit" value="cm"><span>cm</span></label>
-            <label class="choice"><input type="radio" name="ff-unit" value="in"><span>in</span></label>
-          </div>
-          <p class="ff-units-hint" id="ff-unit-hint">For everything you type. Switching converts it.</p>
-          <p class="form-error ffr-error" id="ff-unit-error" role="alert"></p>
-        </fieldset>
-      </div>
-
       <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title">
         <h2 class="ff-step-title" id="ff-step-reference-title">Step 1 · A garment you already own</h2>
         <!-- signed in with a saved garment, or signed in without one: said
@@ -158,7 +132,7 @@
              check (assets/find-fit-item.js) -->
         <div class="ffi-link" id="ffi-link-box">
           <div class="ff-smart ffq" id="ffq">
-            <label class="ffq-label" for="ffq-input">Search by brand or item</label>
+            <label class="ffq-label" for="ffq-input">Search the item you want to buy</label>
             <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list">
             <div class="ff-suggest" id="ffq-box" hidden>
               <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
@@ -174,20 +148,6 @@
             </div>
             <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
           </div>
-          <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js):
-               a chart copied from any shop's page, compared as the shopper's own
-               numbers — never a Fynd record, never verified -->
-          <div class="ffi-paste ffi-chart-paste" id="ffi-chart-paste" hidden>
-            <label class="ffi-link-label" for="ffi-chart-text">Paste a size chart</label>
-            <p class="ffr-hint" id="ffi-chart-hint">Copy the size chart from the product page &mdash; its headings and every size &mdash; and paste it here. Fynd compares it as your own numbers, measured as its headings say; it isn&rsquo;t checked by Fynd.</p>
-            <textarea class="profile-input ffi-chart-text" id="ffi-chart-text" name="pasted-chart" rows="5" autocomplete="off" spellcheck="false" aria-describedby="ffi-chart-hint ffi-chart-error" placeholder="Size    Chest width (laid flat)    Length (from high point of shoulder)"></textarea>
-            <div class="ffi-link-row">
-              <label class="sr-only" for="ffi-chart-unit">The chart&rsquo;s unit</label>
-              <span class="select-wrap"><select class="profile-input profile-select" id="ffi-chart-unit"><option value="">Unit: as the chart says</option><option value="cm">Centimetres</option><option value="in">Inches</option></select></span>
-              <button class="btn btn-secondary" type="button" id="ffi-chart-go">Compare pasted chart</button>
-            </div>
-            <p class="form-error ffr-error" id="ffi-chart-error" role="alert"></p>
-          </div>
           <!-- Fynd Verified Picks (assets/find-fit-quick-picks.js): only records
                the server says are ready to compare (browse 'ready', comparable,
                garment 'verified'), each through the same lookup as the search.
@@ -198,217 +158,6 @@
           </div>
         </div>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
-
-        <!-- a two-measurement preview (assets/find-fit-preview.js): the
-             shopper's own chest width and length beside one size of the item,
-             only where the item's chart measures them the same way. Never a
-             fit comparison: nothing here is sent anywhere, and Compare sizes
-             still uses every measurement both garments share -->
-        <section class="ffp" id="ffp" aria-labelledby="ffp-title" hidden>
-          <h3 class="ffp-title" id="ffp-title">Measurement difference preview</h3>
-          <p class="ffp-lead" id="ffp-lead">Lay a hoodie or sweatshirt you own flat and measure two things. This shows only how far one size of this item differs from yours; it isn&rsquo;t a fit verdict or a size recommendation.</p>
-          <div class="ffp-body">
-            <svg class="ffp-diagram" id="ffp-diagram" viewBox="0 0 160 150" role="img" aria-labelledby="ffp-diagram-label" focusable="false">
-              <title id="ffp-diagram-label">Where to measure: chest straight across from armpit to armpit; length from the top of the garment to the hem.</title>
-              <path class="ffp-garment" d="M60 14 Q80 28 100 14 L128 24 L152 70 L136 78 L118 54 L118 140 L42 140 L42 54 L24 78 L8 70 L32 24 Z"/>
-              <g class="ffp-arrow ffp-arrow-chest">
-                <line x1="45" y1="60" x2="115" y2="60"/>
-                <polyline points="51,55 45,60 51,65"/>
-                <polyline points="109,55 115,60 109,65"/>
-              </g>
-              <g class="ffp-arrow ffp-arrow-length" data-method="center-back-to-hem">
-                <line x1="80" y1="22" x2="80" y2="137"/>
-                <polyline points="75,28 80,22 85,28"/>
-                <polyline points="75,131 80,137 85,131"/>
-              </g>
-              <g class="ffp-arrow ffp-arrow-length" data-method="high-point-shoulder-to-hem" display="none">
-                <line x1="62" y1="16" x2="62" y2="137"/>
-                <polyline points="57,22 62,16 67,22"/>
-                <polyline points="57,131 62,137 67,131"/>
-              </g>
-              <text class="ffp-diagram-text" x="96" y="76">Chest</text>
-              <text class="ffp-diagram-text" x="86" y="112">Length</text>
-            </svg>
-            <div class="ffp-fields">
-              <div class="ffp-row">
-                <label class="ffp-label" for="ffp-chest">Chest width</label>
-                <span class="measure"><input class="profile-input" type="text" id="ffp-chest" inputmode="decimal" autocomplete="off" aria-describedby="ffp-chest-hint ffp-chest-error"><span class="measure-unit" data-ffp-unit>in</span></span>
-                <p class="ff-info-text ffp-hint" id="ffp-chest-hint">Measured flat, armpit to armpit.</p>
-                <p class="form-error ffr-error" id="ffp-chest-error" role="alert"></p>
-              </div>
-              <div class="ffp-row">
-                <label class="ffp-label" for="ffp-length">Garment length</label>
-                <span class="measure"><input class="profile-input" type="text" id="ffp-length" inputmode="decimal" autocomplete="off" aria-describedby="ffp-length-hint ffp-length-error"><span class="measure-unit" data-ffp-unit>in</span></span>
-                <p class="ff-info-text ffp-hint" id="ffp-length-hint">Top to bottom, the way this item&rsquo;s chart measures it.</p>
-                <p class="form-error ffr-error" id="ffp-length-error" role="alert"></p>
-              </div>
-              <div class="ffp-row ffp-row--pair">
-                <div>
-                  <label class="ffp-label" for="ffp-unit">Unit</label>
-                  <span class="select-wrap"><select class="profile-input profile-select" id="ffp-unit">
-                    <option value="in">Inches</option>
-                    <option value="cm">Centimetres</option>
-                  </select></span>
-                </div>
-                <div>
-                  <label class="ffp-label" for="ffp-size">Item size</label>
-                  <span class="select-wrap"><select class="profile-input profile-select" id="ffp-size">
-                    <option value="">Choose a size</option>
-                  </select></span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="ffp-result" id="ffp-result" aria-live="polite"></div>
-        </section>
-
-        <!-- the fallback: one size's measurements typed from the product's
-             chart (assets/find-fit-manual.js). Offered once a link has
-             failed to give the item (assets/find-fit-item.js). Nothing is
-             chosen for the shopper: the kind, the size, the unit and each
-             method are theirs -->
-        <details class="ff-manual" id="ff-manual" hidden>
-          <summary class="ff-manual-summary">Enter its measurements yourself</summary>
-          <p class="ff-col-desc">Copy one size from the retailer&rsquo;s chart of <strong>garment</strong> measurements.
-            <button class="ff-info" type="button" aria-expanded="false" aria-controls="ffc-help" aria-label="About garment measurements">i</button></p>
-          <div class="ff-info-text" id="ffc-help" hidden>
-            <p>Use the <strong>finished-garment</strong> measurements &mdash; what the garment itself measures, often called &ldquo;product measurements&rdquo;. Not a body-size chart: that says who a size is made for, not how big the garment is.</p>
-            <p>Leave blank any the chart doesn&rsquo;t give. The chest is needed for any comparison, and Fynd needs at least three measurements taken the same way as yours.</p>
-          </div>
-          <fieldset class="ff-type" id="ff-type">
-            <legend class="ff-setup-label">What kind of garment?</legend>
-            <div class="ff-type-options">
-              <label class="ff-type-card"><input type="radio" name="ff-type" value="hoodies"><span class="ff-type-body"><span class="ff-type-name">Hoodie</span><span class="ff-type-sub">Pullover or zip, with a hood</span></span></label>
-              <label class="ff-type-card"><input type="radio" name="ff-type" value="sweatshirts"><span class="ff-type-body"><span class="ff-type-name">Sweatshirt</span><span class="ff-type-sub">Crew neck, no hood</span></span></label>
-            </div>
-            <p class="form-error ffr-error" id="ff-type-error" role="alert"></p>
-          </fieldset>
-          <div class="ffc-form" id="ffc-form">
-            <div class="ffr-row">
-              <div class="ffr-field">
-                <label class="profile-label" for="ffc-size">Size</label>
-                <input class="profile-input" type="text" id="ffc-size" name="size" maxlength="20" autocomplete="off" placeholder="Like M or 42" aria-describedby="ffc-size-error">
-                <p class="form-error ffr-error" id="ffc-size-error" role="alert"></p>
-              </div>
-            </div>
-            <div class="ff-measures" role="group" aria-label="The item’s measurements">
-            <div class="ff-mrow" data-dim="chestWidth">
-              <div class="ff-mfield">
-                <div class="ff-mlabel">
-                  <label class="profile-label" for="ffc-m-chestWidth">Chest width</label>
-                  <button class="ff-info" type="button" aria-expanded="false" aria-controls="ffc-m-chestWidth-info" aria-label="About chest width">i</button>
-                </div>
-                <span class="measure"><input class="profile-input" type="text" id="ffc-m-chestWidth" name="chestWidth" inputmode="decimal" autocomplete="off" data-measure aria-describedby="ffc-m-chestWidth-info ffc-m-chestWidth-error"><span class="measure-unit" data-part="unit-label">cm</span></span>
-                <p class="ff-info-text" id="ffc-m-chestWidth-info" hidden>Usually “chest” or “½ chest” on the chart. Flat means straight across, half the way around; a chart that gives the whole way around says so.</p>
-                <p class="form-error ffr-error" id="ffc-m-chestWidth-error" role="alert"></p>
-              </div>
-              <div class="ff-mmethod">
-                <label class="profile-label" for="ffc-how-chestWidth">How the chart measures it</label>
-                <span class="select-wrap"><select class="profile-input profile-select" id="ffc-how-chestWidth" name="how-chestWidth" aria-describedby="ffc-how-chestWidth-error">
-                    <option value="">Choose…</option>
-                    <option value="flat-width-armpit-to-armpit">Flat, armpit to armpit</option>
-                    <option value="garment-circumference">All the way around</option>
-                    <option value="not-stated">The chart doesn’t say</option>
-                  </select></span>
-                <p class="form-error ffr-error" id="ffc-how-chestWidth-error" role="alert"></p>
-              </div>
-            </div>
-            <div class="ff-mrow" data-dim="shoulderWidth">
-              <div class="ff-mfield">
-                <div class="ff-mlabel">
-                  <label class="profile-label" for="ffc-m-shoulderWidth">Shoulder width</label>
-                  <button class="ff-info" type="button" aria-expanded="false" aria-controls="ffc-m-shoulderWidth-info" aria-label="About shoulder width">i</button>
-                </div>
-                <span class="measure"><input class="profile-input" type="text" id="ffc-m-shoulderWidth" name="shoulderWidth" inputmode="decimal" autocomplete="off" data-measure aria-describedby="ffc-m-shoulderWidth-info ffc-m-shoulderWidth-error"><span class="measure-unit" data-part="unit-label">cm</span></span>
-                <p class="ff-info-text" id="ffc-m-shoulderWidth-info" hidden>Usually “shoulder” or “shoulder width”: across the back, seam to seam, unless the chart says otherwise.</p>
-                <p class="form-error ffr-error" id="ffc-m-shoulderWidth-error" role="alert"></p>
-              </div>
-              <div class="ff-mmethod">
-                <label class="profile-label" for="ffc-how-shoulderWidth">How the chart measures it</label>
-                <span class="select-wrap"><select class="profile-input profile-select" id="ffc-how-shoulderWidth" name="how-shoulderWidth" aria-describedby="ffc-how-shoulderWidth-error">
-                    <option value="">Choose…</option>
-                    <option value="seam-to-seam">Seam to seam</option>
-                    <option value="broadest-part-of-shoulders">Broadest part of the shoulders</option>
-                    <option value="not-stated">The chart doesn’t say</option>
-                  </select></span>
-                <p class="form-error ffr-error" id="ffc-how-shoulderWidth-error" role="alert"></p>
-              </div>
-            </div>
-            <div class="ff-mrow" data-dim="bodyLength">
-              <div class="ff-mfield">
-                <div class="ff-mlabel">
-                  <label class="profile-label" for="ffc-m-bodyLength">Body length</label>
-                  <button class="ff-info" type="button" aria-expanded="false" aria-controls="ffc-m-bodyLength-info" aria-label="About body length">i</button>
-                </div>
-                <span class="measure"><input class="profile-input" type="text" id="ffc-m-bodyLength" name="bodyLength" inputmode="decimal" autocomplete="off" data-measure aria-describedby="ffc-m-bodyLength-info ffc-m-bodyLength-error"><span class="measure-unit" data-part="unit-label">cm</span></span>
-                <p class="ff-info-text" id="ffc-m-bodyLength-info" hidden>Usually “length” or “body length”. “Back length” is usually measured from the centre back of the neck.</p>
-                <p class="form-error ffr-error" id="ffc-m-bodyLength-error" role="alert"></p>
-              </div>
-              <div class="ff-mmethod">
-                <label class="profile-label" for="ffc-how-bodyLength">How the chart measures it</label>
-                <span class="select-wrap"><select class="profile-input profile-select" id="ffc-how-bodyLength" name="how-bodyLength" aria-describedby="ffc-how-bodyLength-error">
-                    <option value="">Choose…</option>
-                    <option value="high-point-shoulder-to-hem">Top of the shoulder to hem</option>
-                    <option value="center-back-to-hem">Centre back of the neck to hem</option>
-                    <option value="not-stated">The chart doesn’t say</option>
-                  </select></span>
-                <p class="form-error ffr-error" id="ffc-how-bodyLength-error" role="alert"></p>
-              </div>
-            </div>
-            <div class="ff-mrow" data-dim="sleeveLength">
-              <div class="ff-mfield">
-                <div class="ff-mlabel">
-                  <label class="profile-label" for="ffc-m-sleeveLength">Sleeve length</label>
-                  <button class="ff-info" type="button" aria-expanded="false" aria-controls="ffc-m-sleeveLength-info" aria-label="About sleeve length">i</button>
-                </div>
-                <span class="measure"><input class="profile-input" type="text" id="ffc-m-sleeveLength" name="sleeveLength" inputmode="decimal" autocomplete="off" data-measure aria-describedby="ffc-m-sleeveLength-info ffc-m-sleeveLength-error"><span class="measure-unit" data-part="unit-label">cm</span></span>
-                <p class="ff-info-text" id="ffc-m-sleeveLength-info" hidden>Usually “sleeve”. A very long sleeve figure is often measured from the centre back of the neck, not the shoulder seam.</p>
-                <p class="form-error ffr-error" id="ffc-m-sleeveLength-error" role="alert"></p>
-              </div>
-              <div class="ff-mmethod">
-                <label class="profile-label" for="ffc-how-sleeveLength">How the chart measures it</label>
-                <span class="select-wrap"><select class="profile-input profile-select" id="ffc-how-sleeveLength" name="how-sleeveLength" aria-describedby="ffc-how-sleeveLength-error">
-                    <option value="">Choose…</option>
-                    <option value="shoulder-seam-to-cuff">Shoulder seam to cuff</option>
-                    <option value="center-back-to-cuff">Centre back of the neck to cuff</option>
-                    <option value="not-stated">The chart doesn’t say</option>
-                  </select></span>
-                <p class="form-error ffr-error" id="ffc-how-sleeveLength-error" role="alert"></p>
-              </div>
-            </div>
-            </div>
-            <div class="ffr-field ffc-construction">
-              <label class="profile-label" for="ffc-construction">How the sleeves are attached</label>
-              <span class="select-wrap"><select class="profile-input profile-select" id="ffc-construction" name="construction" aria-describedby="ffc-construction-hint ffc-construction-error">
-                  <option value="">Don’t know</option>
-                  <option value="set-in">Set-in: a seam around the top of the arm</option>
-                  <option value="raglan">Raglan: a seam from the underarm to the collar</option>
-                  <option value="drop-shoulder">Dropped: the shoulder seam sits down the arm</option>
-                </select></span>
-              <p class="ff-info-text ffc-construction-hint" id="ffc-construction-hint">Shoulders and sleeves measured from a seam are compared only when both garments are made the same way. Fynd doesn’t guess.</p>
-              <p class="form-error ffr-error" id="ffc-construction-error" role="alert"></p>
-            </div>
-            <p class="form-error ffr-error" id="ffc-measurements-error" role="alert"></p>
-            <details class="ffr-more ffc-more" id="ffc-more">
-              <summary class="ffr-more-summary">Brand and product name (optional)</summary>
-              <div class="ffr-row">
-                <div class="ffr-field">
-                  <label class="profile-label" for="ffc-brand">Brand</label>
-                  <input class="profile-input" type="text" id="ffc-brand" name="brand" maxlength="80" autocomplete="off" aria-describedby="ffc-brand-error">
-                  <p class="form-error ffr-error" id="ffc-brand-error" role="alert"></p>
-                </div>
-                <div class="ffr-field">
-                  <label class="profile-label" for="ffc-name">Product name</label>
-                  <input class="profile-input" type="text" id="ffc-name" name="name" maxlength="80" autocomplete="off" aria-describedby="ffc-name-error">
-                  <p class="form-error ffr-error" id="ffc-name-error" role="alert"></p>
-                </div>
-              </div>
-            </details>
-            <!-- what the item still needs before the garment step and Compare sizes
-                 appear (assets/find-fit-manual.js, builderFor) -->
-            <p class="ff-muted ffc-next" id="ffc-next" aria-live="polite" hidden></p>
-          </div>
-        </details>
       </section>
 
       <!-- the one action, right under the item: what is still needed, then
@@ -432,10 +181,6 @@
       <h2 class="fit-result-title" id="fit-result-title" tabindex="-1">Your garment and the item</h2>
       <p class="fit-result-product" id="fit-result-product"></p>
       <div class="fit-compare ff-verdict" id="fit-compare" aria-live="polite" hidden></div>
-      <!-- when the product's chart measures a dimension another way than
-           the garment was measured, and measuring it that way would let it
-           compare: asked for here (assets/find-fit-measure-more.js) -->
-      <div class="ff-measure-more" id="ff-measure-more" aria-live="polite" hidden></div>
       <!-- after a comparison with a garment described here, and only
            then: an offer to save it (assets/find-fit-save.js) — beside
            the result, never in its place -->
@@ -485,14 +230,12 @@
 <script src="assets/fit-metrics.js"></script>
 <script src="assets/find-fit-reference.js"></script>
 <script src="assets/find-fit-save.js"></script>
-<script src="assets/find-fit-measure-more.js"></script>
 <script src="assets/fit-feedback-form.js"></script>
 <script src="assets/find-fit-item.js"></script>
 <script src="assets/interpret.js"></script>
 <script src="assets/search.js"></script>
 <script src="assets/find-fit-search.js"></script>
 <script src="assets/find-fit-quick-picks.js"></script>
-<script src="assets/find-fit-preview.js"></script>
 <script src="assets/find-fit-manual.js"></script>
 <script src="assets/app.js"></script>
 </body>

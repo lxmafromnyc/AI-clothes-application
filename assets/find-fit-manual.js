@@ -185,8 +185,10 @@
   });
 
   /* ---------- reading the item ---------- */
+  /* the hand-entry form, where a page still has one: Find Fit itself has none (search and pick only) */
+  const handEntry = () => Boolean($('ff-manual'));
   function raw() {
-    const v = (id) => $(id).value;
+    const v = (id) => ($(id) ? $(id).value : '');
     const measurements = {};
     const methods = { registry: Candidate.REGISTRY };
     DIMS.forEach((d) => { measurements[d] = v(`ffc-m-${d}`); methods[d] = v(`ffc-how-${d}`) || null; });
@@ -213,7 +215,7 @@
     /* the garment missing: said beside its own step, which is always shown (step 1) */
     if (garmentMissing) {
       const err = $('ff-garment-error');
-      err.textContent = 'Add your garment: search for it and pick its size, or enter its measurements manually.';
+      err.textContent = 'Add your garment: search for it and pick the size on its label.';
       err.classList.add('show');
       first = $('ffr-search') || $('ffr-brand') || $('ff-step-reference');
     }
@@ -309,12 +311,10 @@
     picking: 'Pick the size on its label.',
     filled: 'Press “Use this garment” to keep the garment you’ve described.',
     checking: 'Checking what Fynd holds for this product…',
-    'label-only': 'Fynd needs measurements taken from your actual garment — a size label alone isn’t a measurement. Enter its chest and at least two more, or pick the exact product if Fynd holds checked measurements for it.',
-    'no-chest': 'Add your garment’s chest width — every comparison needs it, with at least two more measurements.'
+    'label-only': 'Search for the exact garment you own, pick the size on its label, then press “Use this garment”.',
+    'no-chest': 'Search for the exact garment you own, pick the size on its label, then press “Use this garment”.'
   };
-  const refSay = (u) => (u.why === 'too-few'
-    ? `Add ${3 - u.have} more measurement${3 - u.have === 1 ? '' : 's'} taken from your garment — Fynd needs its chest and at least two more.`
-    : REF_SAY[u.why] || REF_SAY.none);
+  const refSay = (u) => REF_SAY[u.why] || REF_SAY['label-only'];
   function referenceState() {
     const R = global.FindFitReference;
     if (garmentState() === 'filled') return { ok: false, why: 'filled' };
@@ -345,7 +345,9 @@
     /* the whole Next bar only once the garment can be the reference (FindFitReference.usable,
        through referenceState): never for a garment still loading, a size label alone or one Fynd
        can't use, and never beside step 2 */
-    if (nextBox) nextBox.hidden = stepTwo || !opens(ref);
+    /* never beside the garment's own Use this garment (a product being picked): one primary action */
+    const pickOpen = Boolean($('ffr-pick') && !$('ffr-pick').hidden);
+    if (nextBox) nextBox.hidden = stepTwo || !opens(ref) || pickOpen;
     /* the bar hidden for a garment kept that can't be the reference yet: what it still needs,
        said in the step itself (never for nothing chosen yet, a size still to pick, or a check under way) */
     if (refNeed) {
@@ -446,7 +448,7 @@
     setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', few: 'Item: more measurements needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
     /* ready only with a garment that can open the item step (step 1's own test) and an item that can be compared */
     const refNow = referenceState();
-    const ready = garment !== 'empty' && garment !== 'mismatch' && opens(refNow) && (item === 'ready' || (!refNow.ok && labelItemReady()));
+    const ready = garment !== 'empty' && garment !== 'mismatch' && opens(refNow) && (item === 'ready' || (!refNow.ok && labelItemReady()) || itemUnsupported());
     submit.textContent = busy ? submit.textContent : BUTTON_TEXT;
     let next;
     if (busy) next = 'Comparing…';
@@ -528,11 +530,18 @@
   let inFlightKey = '';
   /* the item a label can be estimated against: one of Fynd's records, by its id (or null) */
   const itemRecord = () => (Item() && Item().recordId ? Item().recordId() : null);
-  /* a garment kept by its label: what step 2 needs of the item is only that it is a record Fynd can be asked about */
-  const labelItemReady = () => usingLink() && Boolean(itemRecord()) && linkState() !== 'loading';
+  /* a garment kept by its label: what step 2 needs of the item is only that its lookup has answered —
+     a record is asked about (estimate=1); anything else can only be said to have no size available */
+  const labelItemReady = () => usingLink() && !['loading', 'error'].includes(linkState());
+  /* an item whose lookup answered but that can't be compared garment to garment (no checked
+     garment chart, a body chart only, a chart that can't be read): said to have no size available */
+  const UNSUPPORTED = ['unavailable', 'body-only', 'incomplete'];
+  const itemUnsupported = () => usingLink() && UNSUPPORTED.includes(linkState());
   function compareKey() {
     const item = Item();
-    const id = item && item.identity ? item.identity() || (itemRecord() ? `record:${itemRecord()}` : null) : null;
+    /* an item with nothing to compare (no source) is still one product: its record, else its page */
+    const page = item && item.product && item.product() ? item.product().url || null : null;
+    const id = item && item.identity ? item.identity() || (itemRecord() ? `record:${itemRecord()}` : page ? `page:${page}` : null) : null;
     const ref = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
     if (!id || !ref || !ref.garment) return null;
     const a = ref.garment.anchor || {};
@@ -550,7 +559,7 @@
   function maybeCompare() {
     /* never before step 2 is open, nor with a garment Fynd can't (yet) use: the garment first, then the item */
     const refNow = referenceState();
-    if (busy || !stepTwo || !usingLink() || !opens(refNow) || !(itemState() === 'ready' || (!refNow.ok && labelItemReady()))) return;
+    if (busy || !stepTwo || !usingLink() || !opens(refNow) || !(itemState() === 'ready' || (!refNow.ok && labelItemReady()) || itemUnsupported())) return;
     const g = garmentState();
     if (g !== 'saved' && g !== 'ready' && g !== 'filled') return;
     const key = g === 'filled' ? typedKey() : compareKey();
@@ -627,7 +636,7 @@
     const garment = garmentState();
     const refState = referenceState();
     if (!stepTwo || !opens(refState)) { inFlightKey = ''; progress(); return; }
-    const itemOk = itemState() === 'ready' || (!refState.ok && labelItemReady());
+    const itemOk = itemState() === 'ready' || (!refState.ok && labelItemReady()) || itemUnsupported();
     if (garment === 'empty' || garment === 'mismatch' || !itemOk) { inFlightKey = ''; progress(); if (garment === 'empty') showErrors([], true); return; }
     clearErrors();
     busy = true;
@@ -653,11 +662,12 @@
       hideFeedback();
       result.hidden = false;
       result.dataset.state = 'loading';
-      $('fit-result-product').textContent = `${[product.brand, product.name].filter(Boolean).join(' · ') || 'The item'}${refState.ok ? ' — every size' : ''}`;
+      const direct = refState.ok && itemState() === 'ready';
+      $('fit-result-product').textContent = `${[product.brand, product.name].filter(Boolean).join(' · ') || 'The item'}${direct ? ' — every size' : ''}`;
       compare.hidden = false;
       compare.dataset.verdict = 'loading';
-      compare.replaceChildren(el('h3', 'fit-compare-title', refState.ok ? 'Comparing…' : 'Checking…'),
-        el('p', 'size-chart-loading', refState.ok ? 'Setting every size beside your garment…' : 'Asking Fynd what it can say about this item’s sizes…'));
+      compare.replaceChildren(el('h3', 'fit-compare-title', direct ? 'Comparing…' : 'Checking…'),
+        el('p', 'size-chart-loading', direct ? 'Setting every size beside your garment…' : 'Asking Fynd what it can say about this item’s sizes…'));
       progress();
       metrics.event('comparison_started');
       noteReference(ref);
@@ -668,15 +678,17 @@
       const reference = { type: ref.type, garment: ref.garment };
       /* a garment kept by its label: never compared garment to garment — the server's body-size
          estimate for this exact item, when it is one of Fynd's records; nothing asked otherwise */
-      if (!refState.ok) {
+      if (!refState.ok || itemState() !== 'ready') {
         let est = null;
-        const target = itemRecord();
+        /* asked only for a label, of an item that is one of Fynd's records: a reference garment set
+           beside an item that can't be compared garment to garment gets no estimate in its place */
+        const target = refState.ok ? null : itemRecord();
         if (target && sizing.estimate) {
-          const body = Object.assign(ref.source === 'saved' ? { referenceType: ref.type } : { reference }, refState.label.recordId ? { ownedRecordId: refState.label.recordId } : {});
+          const body = Object.assign(ref.source === 'saved' ? { referenceType: ref.type } : { reference }, refState.label && refState.label.recordId ? { ownedRecordId: refState.label.recordId } : {});
           try { est = await sizing.estimate(target, body); } catch (err) { est = { ok: false, status: 0, data: null }; }
         }
         if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label, storeUrl: product.store || product.url || null });
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, storeUrl: product.store || product.url || null });
         if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         autoDone = key || '';
         failedKey = '';
@@ -708,8 +720,19 @@
       }
       autoDone = key || '';
       failedKey = '';
+      /* a size only from the server's own OK decision on a garment-to-garment answer: anything else
+         (INSUFFICIENT_DATA, NO_MATCH, another result type) is one neutral line, no closest size and
+         nothing to measure — the item and its store link stay where they are */
+      const decided = got.data && got.data.decision;
+      if (!(decided && decided.outcome === 'OK' && got.data.resultType === 'garment-comparison')) {
+        global.FitCompare.showEstimate(null, compare, { storeUrl: product.store || product.url || null });
+        result.dataset.state = 'done';
+        metrics.completed(outcomeOf(decided && decided.outcome === 'NO_MATCH' ? 'no-match' : 'insufficient'));
+        /* the garment described here may still be saved, as after any comparison: that offer is about the garment, not a size */
+        if (global.FindFitSave) global.FindFitSave.offer();
+        return;
+      }
       global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null });
-      if (global.FindFitMeasureMore) global.FindFitMeasureMore.show(got && got.ok ? got.data : null);
       offerFeedback(got, {
         productId: src.mode === 'record' ? src.productId : null,
         product: src.mode === 'chart' && src.chart ? { url: src.chart.url, brand: product.brand, name: product.name } : null,
@@ -737,6 +760,8 @@
     const refNow = referenceState();
     if (!stepTwo || !opens(refNow)) { progress(); return; }
     if (usingLink()) { await compareLink(); return; }
+    /* no item found yet, and no hand entry on this page: nothing to compare */
+    if (!handEntry()) { progress(); return; }
     /* a garment kept by its label and an item typed by hand: no record of the item to estimate
        from, so no size — said plainly, nothing sent */
     if (!refNow.ok) {

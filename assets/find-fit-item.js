@@ -495,7 +495,9 @@
         p.dataset.within = String(x.within);
         sum.append(p);
       });
-      if (!notes.some((x) => x.dim === 'chest')) {
+      /* a body-chest box of the shopper's own (chestCheck) only where a page offers hand entry:
+         Find Fit asks for no measurement */
+      if (manual && !notes.some((x) => x.dim === 'chest')) {
         const check = chestCheck(t, model, n, chosen, shown);
         if (check) sum.append(check);
       }
@@ -1017,7 +1019,7 @@
           : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
     const reason = el('p', 'ffi-status ffi-card-reason', notFetched
-      ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Enter the garment’s measurements manually to compare it.')
+      ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Fynd doesn’t hold this product’s size chart yet.')
       : reasonOf());
     reason.dataset.state = state;
     /* a body-size guide: its one subtitle names the card, and the Size Chart is the rest of it */
@@ -1027,8 +1029,10 @@
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
       card.append(ul);
     }
-    /* the existing hand entry, opened from here */
+    /* the existing hand entry and the Paste Size Chart box, offered only where the page has them:
+       Find Fit has neither (search and pick only), so nothing here asks for a measurement */
     const byHandButton = (cls, words) => {
+      if (!manual) return null;
       const b = el('button', `${cls} ffi-by-hand`, words);
       b.type = 'button';
       b.addEventListener('click', () => openManual(true));
@@ -1036,6 +1040,7 @@
     };
     /* the Paste Size Chart fallback, opened from here: a chart the shopper copies is compared as their own numbers */
     const pasteLine = (lead, words, cls) => {
+      if (!$('ffi-chart-paste')) return null;
       const p = el('p', cls || 'ffi-card-alt ffi-card-paste');
       if (lead) p.append(doc.createTextNode(lead));
       const b = el('button', 'link-btn ffi-paste-chart', words);
@@ -1046,6 +1051,7 @@
     };
     /* the same paste box, opened from a button: the card's primary way on */
     const pasteButton = (words) => {
+      if (!$('ffi-chart-paste')) return null;
       const b = el('button', 'btn btn-primary ffi-paste-chart', words);
       b.type = 'button';
       b.setAttribute('aria-controls', 'ffi-chart-paste');
@@ -1054,6 +1060,7 @@
     };
     /* one quiet line: the hand entry as a link-like button (hidden, with its line, once the hand entry is open) */
     const quiet = (lead, words) => {
+      if (!manual) return null;
       const p = el('p', 'ffi-card-alt');
       if (lead) p.append(doc.createTextNode(lead));
       p.append(byHandButton('link-btn', words));
@@ -1071,16 +1078,16 @@
          paste box, opened empty — nothing of the stored chart is ever put in it); then, secondary, the
          stored chart to read (read-only, marked "Pending review") and hand entry */
       const actions = el('div', 'ffi-card-actions ffi-stored-actions');
-      actions.append(pasteButton('Paste the retailer’s size chart'));
+      const pasteFirst = pasteButton('Paste the retailer’s size chart');
+      if (pasteFirst) actions.append(pasteFirst);
       if (item.storedChart) {
         const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Saved garment measurements, not yet reviewed', ['View saved measurements', 'Hide saved measurements']);
         actions.append(toggle);
         card.append(region);
       }
       const byHand = byHandButton('btn btn-secondary', 'Enter measurements manually');
-      byHand.hidden = Boolean(manual && manual.open);
-      actions.append(byHand);
-      card.append(actions);
+      if (byHand) { byHand.hidden = Boolean(manual && manual.open); actions.append(byHand); }
+      if (actions.childNodes.length) card.append(actions);
       return card;
     }
     /* a body chart Fynd holds: information only — the guide itself, in view, and nothing after it.
@@ -1102,16 +1109,18 @@
       actions.append(open);
       card.append(actions);
       if (!notFetched) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
-      card.append(pasteLine(null, 'Or copy its size chart and paste it here'));
-      card.append(quiet(null, 'Or enter the garment measurements manually'));
+      [pasteLine(null, 'Or copy its size chart and paste it here'), quiet(null, 'Or enter the garment measurements manually')].forEach((n) => { if (n) card.append(n); });
       return card;
     }
-    const actions = el('div', 'ffi-card-actions');
     const byHand = byHandButton('btn btn-primary', 'Enter measurements manually');
-    byHand.hidden = Boolean(manual && manual.open);
-    actions.append(byHand);
-    card.append(actions);
-    card.append(pasteLine(null, 'Or paste a size chart'));
+    if (byHand) {
+      const actions = el('div', 'ffi-card-actions');
+      byHand.hidden = Boolean(manual && manual.open);
+      actions.append(byHand);
+      card.append(actions);
+    }
+    const pasteAlt = pasteLine(null, 'Or paste a size chart');
+    if (pasteAlt) card.append(pasteAlt);
     return card;
   }
 

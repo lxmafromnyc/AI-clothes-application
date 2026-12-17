@@ -175,6 +175,10 @@
   function showAnswer(got, compare, opts) {
     const o = opts || {};
     drawn.delete(compare);
+    /* only a garment-to-garment answer is drawn as one: any other result type (a body-size estimate
+       has its own renderer, showEstimate) is never read as a comparison */
+    const type = got && got.ok && got.data && typeof got.data === 'object' ? got.data.resultType : undefined;
+    if (type !== undefined && type !== 'garment-comparison') { showEstimate(null, compare, { storeUrl: o.storeUrl || null }); return; }
     drawAnswer(got, compare, { verdict: true, unsaved: o.unsaved || null, profileHref: 'fit-profile.html?from=find-fit', lines: [], candidate: Boolean(o.single), everySize: !o.single, basis: o.basis || null });
   }
   /* every size the engine set beside the reference: its signed difference per
@@ -897,7 +901,7 @@
      the engine's own reason and caveats — never a garment comparison, never "verified". Anything
      else draws no size at all: one plain sentence, and the server's own reason when it gave one.
      Returns what it drew: 'estimate', 'unavailable' or 'error'. */
-  const UNAVAILABLE = 'A reliable size estimate isn’t available for these products yet.';
+  const UNAVAILABLE = 'A reliable size recommendation isn’t available for these products yet.';
   const num = (v) => String(Math.round(v * 100) / 100);
   function storeLink(href) {
     if (typeof href !== 'string' || !/^https:\/\/[^\s"'<>]+$/i.test(href)) return null;
@@ -931,9 +935,10 @@
     const rec = data && data.recommendation && typeof data.recommendation === 'object' ? data.recommendation : null;
     const ok = Boolean(est && est.eligible === true && decided && decided.outcome === 'OK' && data.resultType === 'body-estimate'
       && rec && rec.leading === decided.size);
+    /* one short neutral line, and the item's own store page: no size, no closest size, no reason
+       that reads as a measuring task */
     if (!ok) {
-      const why = est && est.eligible === false && Array.isArray(est.reasons) && est.reasons[0] && typeof est.reasons[0].message === 'string' ? est.reasons[0].message : null;
-      done([el('h3', 'fit-compare-title', UNAVAILABLE), why ? el('p', 'ff-estimate-why', why) : null, store], 'estimate-unavailable');
+      done([el('h3', 'fit-compare-title', UNAVAILABLE), store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});

@@ -3464,17 +3464,15 @@ exactly that record's own: `chart.recordById`, as `?chart=` does), so FN3859,
 whose link names no style code, is checked against its own record.
 
 **The step 1 card, a product picked** (`drawPick`, `productHeader`,
-`bodyGuideBox` and `measureRow` in `assets/find-fit-reference.js`). A product
+and `bodyGuideBox` in `assets/find-fit-reference.js`). A product
 picked folds the search away behind a **product header**: a 64 × 64 photo (only
 the `imageUrl` Fynd's list or records already hold, an https address; nothing is
 fetched or looked up for it), or an inline outline of its kind (hoodie,
 sweatshirt or T-shirt) when there is none or it fails to load; its name; its
 brand and style code; and **Change**, which lets the product go — its photo,
-size, guide, column mark and Fynd's check of it, and any measurement fields Use
-opened for it with nothing typed — and brings the empty search back.
-Then **"1. Which size do you wear in this?"**: the product's own sizes as pills
-(those the profile can't keep struck through, in a muted ink that keeps its
-contrast); while they are shown, the size select gives way to them. A record
+size, guide, column mark and Fynd's check of it — and brings the empty search
+back. Then **"Which size is on its label?"**: the product's own sizes as pills,
+only those the fit profile can keep (with none listed, its label sizes). A record
 with a body-size guide and no garment measurements (readiness `none`) shows that
 guide right under the pills, with no accordion: its title, "Body measurements —
 the body each size fits, not the garment's own measurements.", its source and
@@ -3490,69 +3488,80 @@ guide's own box (at once where motion is reduced; the page never moves). The mar
 survives a unit switch. Choosing a size fills only the size on its label: it
 keeps nothing.
 
-**Use this garment** (`useGarment`) is the card's one action, at its foot. The
-picked card shows only the header, the size pills, the guide and Use: no
-measurement field, unit choice, flat-lay cue or measuring instruction, and the
-words Fynd's check gives (`heldSay`) say what Fynd holds, never what to measure.
-Nothing picked, Use runs `apply` as ever (hand entry, a link or listing Fynd
-holds no record of), and Next opens step 2 as before. A product picked waits for
+**Search and pick only (no measurement forms).** Find Fit asks for no
+measurement in either step. Step 1 has no hand-entry link or area
+(`#ffr-manual-link`, `#ffr-manual-area`, `#ffr-manual`), no cm | in choice
+(`#ff-units-strip`, `#ffr-unit`), no flat-lay cue (`measureCue`), no chest,
+length, sleeve or shoulder fields, no sleeve-construction choice, no brand,
+product and fit fold, and no "sizes struck through" warning: a product's sizes
+that the fit profile can't keep are simply not offered. Step 2 has no hand-entry
+form (`#ff-manual`), no measurement difference preview (`#ffp`), no Paste
+Size Chart box (`#ffi-chart-paste`), no "Check your chest measurement" box,
+and no "measure more" request after a result (`#ff-measure-more`); the item
+card offers none of them (`byHandButton` and `pasteLine` draw nothing where
+the page has no such form). All of these still exist in the code paths that use
+them elsewhere: the fit profile page, the extension, the backend, the schema and
+the engine are unchanged. Step 1 shows only **Search a garment you own**, the
+product found (photo or outline, name, brand, style code, Change), its size
+pills (with none listed, the label sizes the fit profile keeps), its body-size
+guide with the chosen size's column marked, and **Use this garment**, the one
+primary button. Its kind is asked (`#ffr-type-field`) only for a product
+picked that doesn't say what it is.
+
+**Use this garment** (`useGarment`) acts only on a product picked. It waits for
 Fynd's check of that exact product (POST `?check=1`; a one-click pick or a kept
 garment opened again asks afresh, with its record id): while it is pending, Use
-says so and keeps nothing. Then, with the size on its label chosen:
+says so and keeps nothing. Then, with the size on its label chosen, two states
+are kept apart:
 
-- the check says `checked` (Fynd holds approved finished-garment measurements of
-  this exact product): kept through `apply` and `commit` as before, a reference
-  garment (`usable()` ok, `checked-product`), compared garment to garment;
-- anything else: kept by its label alone (`keepLabel`): the exact product's
-  link, its record id where Fynd's list gave one, its brand, kind, size and
-  sizing line — never a measurement, and never through `apply`'s
-  measured-garment checks. This is its own state,
-  `FindFitReference.labelReference()`, only for a product the server's check
-  answered as one of Fynd's records. `usable()` is unchanged and never ok for
-  it;
-- the shopper opened the hand-entry fields and typed measurements: kept as a
-  measured garment through `apply`, with the chest-and-two-more rule first.
+- the check says `checked` (Fynd holds approved finished-garment measurements
+  of this exact product): kept through `apply` and `commit` as before, a
+  reference garment (`usable()` ok, `checked-product`), compared garment to
+  garment (`compare=1`);
+- anything else, whether a record not reviewed, a body-size chart only, or a
+  link or listing Fynd holds no record of: kept by its label alone
+  (`keepLabel`): the exact product's link, its record id where Fynd's list gave
+  one, its brand, kind, size and sizing line. It never holds a measurement and
+  never goes through `apply`'s measured-garment checks. This is its own state,
+  `FindFitReference.labelReference()` (`record` says whether the server's check
+  answered it as one of Fynd's records). `usable()` is unchanged and never ok
+  for it.
 
-Either of the first two opens step 2 at once (`fynd:reference-use`, heard by
-`assets/find-fit-manual.js`), focuses the item search, and shows **Comparing
-against: [brand] [product] · Size [X]** above it, with **Change** back to step 1
-(the item stays). Opening step 2 promises no result. Then, under the hand-entry
-link, **"2. Enter 3 quick measurements from your garment"** (the hand-entry
-fold, `#ffr-manual`): one line on
-laying it flat, an inline flat-lay cue of exactly the three ways this form
-measures (chest straight across armpit to armpit, length from the top of the
-shoulder beside the collar to the hem, sleeve from the shoulder seam to the
-cuff), the shared cm | in choice (`#ff-units-strip`, kept and converted by
-`assets/find-fit-manual.js` as ever) as a segmented control, and three cards —
-chest width, body length, sleeve length — each with the schema's own method in a
-few words, the full instruction behind its info button, and an example
-placeholder in the unit chosen (never a value). The shoulder and how the sleeves
-are attached follow as optional; the brand, product and fit fold comes last.
-A product's measurement fields stay folded: Use never opens them for a product
-picked. Nothing from the chart is ever copied into a field, so a body-guide
-product becomes a reference garment only through the shopper's own
-measurements. A product with published garment measurements shows no body
-chart. A new pick clears the last product's size, chart and check.
+Either way Use is the shopper's word that this is their garment
+(`canAdvanceToStep2`), not a promise of a size (`canCompare` is the server's
+answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
+`assets/find-fit-manual.js`), the item search (**Search the item you want to
+buy**) is focused, and **Comparing against: [brand] [product] · Size [X]** is
+shown above it, with **Change** back to step 1 (the garment and the item stay as
+they were). Choosing a size keeps nothing until Use is pressed. Nothing from a
+body-size chart is ever copied into a garment measurement.
 
-**Step 2's answer, by the kind of garment kept.** A reference garment is
-compared garment to garment, exactly as before (`compare=1`). Where both sides
-are approved records (the exact product owned, and the item), the result says
-**"Based on verified garment measurements"** (`basisOf`, from the comparison's
-own `dataStatus` and `reference.source`). A label is never compared garment to
-garment. For an item that is one of Fynd's records, step 2 asks
-`POST ?product=<item>&estimate=1` with the garment kept and the owned record's
-id, and draws `FitCompare.showEstimate`. **"Estimated size: [size]"** is shown
-only when the server says the estimate was eligible, its decision is `OK`, its
-`resultType` is `body-estimate` and its recommendation leads with that size. It
-is labelled **"Estimated from [brand] Size [X] body-size chart"**, with the
-decision's confidence (low), the chest range used, the engine's first reason, an
-alternative where the decision names one, the engine's caveats, and **View on
-store**. Anything else shows no size: "A reliable size estimate isn't available
-for these products yet.", the server's own reason when it gave one, and View on
-store. This covers an unapproved owned or target record, no chart range for the
-size, a wrong line or family, a decision other than `OK`, or an item that isn't
-one of Fynd's records (a page's chart, or one typed by hand: nothing is sent).
-With `approvals.json` empty, that is every label today.
+**Step 2's answer.** Only the server says a size, and only from its own `OK`
+decision:
+
+- A reference garment set beside an item that can be compared
+  (`automatic`, or `assisted` and ticked) is compared garment to garment
+  (`compare=1`). **"Recommended size: [size]"** is drawn only when the
+  decision is `OK` and `resultType` is `garment-comparison`; where both sides
+  are approved records it says **"Based on verified garment measurements"**
+  (`basisOf`). `FitCompare.showAnswer` itself draws no other result type.
+- A label, set beside an item that is one of Fynd's records, asks
+  `POST ?product=<item>&estimate=1` with the garment kept and the owned record's
+  id, drawn by its own renderer (`FitCompare.showEstimate`, never the
+  comparison renderer). **"Estimated size: [size]"** is shown only when the
+  estimate was eligible, its decision is `OK`, its `resultType` is
+  `body-estimate` and its recommendation leads with that size, labelled
+  **"Estimated from [brand] Size [X] body-size chart"**, with its (low)
+  confidence and the body-chest range used. Only body chest is used.
+- Anything else shows no size and no closest size: one line, "A reliable size
+  recommendation isn't available for these products yet.", and **View on
+  store** where the item's product page is known. This covers a decision of
+  `INSUFFICIENT_DATA` or `NO_MATCH`, an unapproved owned or target record, no
+  chart range for the size, a wrong line or family, a label set beside an item
+  that isn't one of Fynd's records, and a reference garment set beside an item
+  that can't be compared (`unavailable`, `body-only`, `incomplete`).
+
+With `approvals.json` empty, every label gets that line today.
 A garment let go, or changed to one Fynd can't use, closes step 2 again and drops
 its result; the item stays. Nothing in step 2 is taken in or compared while it is
 closed (a link pasted on the page, the extension's chart, an automatic compare,
@@ -4715,7 +4724,10 @@ node scripts/test-size-eval.js   # the evaluation set and its metrics
 ### Not built yet
 
 - Body-size estimates in practice: Find Fit asks for them (above), but the server
-  refuses every one until the owned and target records are approved. A garment
+  refuses every one until the owned and target records are approved.
+- Find Fit has no way to enter a garment's measurements: a garment Fynd holds
+  no approved record of can be picked and used, but gets no size until its
+  record is approved. A garment
   saved on the fit profile keeps its link only, not its record id, so a record
   whose own link names no style code (Nike FN3859) can't be estimated from it.
 - Women's sizing, Tall lengths, and every category beyond hoodies, sweatshirts and T-shirts.
