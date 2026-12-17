@@ -282,6 +282,34 @@ function isEstimate(a) {
     assert.deepStrictEqual([a.decision.outcome, a.decision.reasons.map((r) => r.code), a.resultType], [INSUFFICIENT_DATA, ['unverified-data'], null]);
   }));
 
+  await test('a size the owned chart gives no body chest for, and a kind Fynd doesn’t size, are refused', () => {
+    /* TEST FIXTURE: the Nike chart with its XXS row taken out, approved as edited, in memory */
+    const gap = JSON.parse(JSON.stringify(sizing.byId(NIKE)));
+    delete gap.charts.body.sizes.XXS;
+    delete gap.bodyGuide;
+    const edited = approvedCopy(gap);
+    try {
+      asChecked([CARHARTT], () => sizing.withCollection(sizing.all().map((r) => (r.id === NIKE ? edited : r)), () => {
+        const a = estimates.estimateFor(owned(NIKE, 'XXS'), 'hoodies', sizing.byId(CARHARTT), NIKE);
+        assert.deepStrictEqual([a.estimate.eligible, codes(a.estimate.reasons), a.decision], [false, ['size-not-in-chart'], null]);
+      }));
+    } finally { edited.release(); }
+    const jeans = Object.assign({}, sizing.byId(NIKE), { category: 'jeans' });
+    assert.ok(codes(estimates.recordEligibility(jeans).reasons).includes('category-not-covered'));
+  });
+
+  await test('no production code asks the engine or the decision for unverified data', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const root = path.join(__dirname, '..');
+    const scan = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+      ? (['node_modules', 'vendor'].includes(e.name) ? [] : scan(path.join(dir, e.name))) : [path.join(dir, e.name)]));
+    const found = ['api', 'assets', 'extension'].flatMap((d) => scan(path.join(root, d)))
+      .filter((f) => /\.(js|html)$/.test(f) && /includeUnverified\s*:\s*true/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(root, f).replace(/\\/g, '/'));
+    assert.deepStrictEqual(found, []);
+  });
+
   /* ---------- the garment comparison is untouched ---------- */
 
   await test('the same garment, compared garment to garment, still abstains: a label and a body chart are no reference garment', () => asChecked(APPROVED, () => {

@@ -70,6 +70,9 @@
     delete box.dataset.state;
   }
   const privacy = () => el('p', 'ff-save-privacy', 'Only your account can read your fit profile.');
+  /* the confirmation of a save just made: saving makes it the reference, so the item is compared again
+     against it (which clears this box first) — the confirmation is drawn again once, beside that result */
+  let justSaved = null;
 
   function notNow(ref) {
     decline(ref);
@@ -184,7 +187,9 @@
       const view = el('a', 'guide-link', 'View your fit profile');
       view.href = 'fit-profile.html?from=find-fit';
       done.append(view);
-      draw('saved', [el('h3', 'ff-save-title', 'Saved'), done]);
+      const nodes = [el('h3', 'ff-save-title', 'Saved'), done];
+      justSaved = { type: ref.type, show: () => draw('saved', nodes) };
+      justSaved.show();
       if (global.FindFitReference) {
         global.FindFitReference.forget();
         await global.FindFitReference.refresh();
@@ -199,11 +204,20 @@
   /* after a comparison attempt: offered when there is a garment from
      this visit, not turned down, and not already the saved one */
   function offerNow() {
+    /* the comparison that follows a save, against the garment just saved: its confirmation again, once */
+    const chosen = global.FindFitReference && global.FindFitReference.choice();
+    if (justSaved && chosen && chosen.source === 'saved' && chosen.type === justSaved.type) {
+      const saved = justSaved;
+      justSaved = null;
+      saved.show();
+      return;
+    }
     const ref = global.FindFitReference && global.FindFitReference.current();
     if (!ref || declined(ref)) { hide(); return; }
     const profile = global.FindFitReference.savedProfile();
     const same = profile && profile.garments && profile.garments[ref.type];
     if (same && JSON.stringify(same.anchor) === JSON.stringify(ref.garment.anchor)) { hide(); return; }
+    justSaved = null;
     if (signedIn()) confirmSave(ref);
     else offer(ref);
   }

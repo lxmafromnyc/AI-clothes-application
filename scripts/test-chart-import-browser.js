@@ -3,31 +3,32 @@
    Fynd — a shopper-imported size chart on Find Fit, in a browser
 
    index.html in Chromium against Fynd's REAL /api/size-recommendation
-   handler (the engine and decision, unchanged), offline. Two ways a
-   shopper brings a chart Fynd doesn't hold:
+   handler (the engine and decision, unchanged), offline. Find Fit is
+   search and pick only: it has no Paste Size Chart box and no measurement
+   form in either step, so a chart the shopper pastes — into the page,
+   anywhere outside a field — is never taken in (a product link pasted
+   the same way still is). The one way a shopper brings a chart Fynd
+   doesn't hold:
 
-     Paste Size Chart   copied from any shop's page and pasted — into its
-                        own box, or anywhere on the page with the
-                        clipboard's own table. A garment chart whose
-                        headings state every method is compared at once,
-                        as the shopper's own numbers (no tick, as with
-                        hand entry), labelled "Shopper-imported chart —
-                        pasted by you". A body chart, a chart that doesn't
-                        say what it measures or how, or a unit at odds with
-                        the chart's, is said so: nothing compared
      the extension      #fynd-chart=… as the Fynd extension opens Find Fit:
-                        labelled "Shopper-imported chart — not verified by
-                        Fynd", still compared only once the shopper ticks
-                        that it matches the product page
+                        consumed from the address, held as the item (never
+                        the garment owned), labelled "Shopper-imported
+                        chart — not verified by Fynd", and compared only
+                        once the shopper ticks that it matches the product
+                        page. A body chart, a chart that doesn't say how it
+                        measures, or one with no unit, is said so: never
+                        ready, nothing compared
 
-   And the homepage, with no paste or extension row of its own (no
-   "Compare any item" card, no "Paste a size chart" line): the same box
-   opened by FindFitItem.openChartPaste or a card's paste; no card for a stored or
-   body-guide record; a stored garment chart nobody has reviewed, opened
-   by its link, is still held (never compared), with the paste as its way
-   on. The whole journey: a chart pasted with no garment yet says what is
-   next; the garment added, the existing engine decides — and a real
-   recommendation, with its folded breakdown, only when it says OK.
+   The garment owned comes from step 1's search (UNIQLO's sweatshirt, its
+   label size, Use this garment). Where a comparison needs Fynd's checked
+   measurements for it, the test approves the UNIQLO pair in its own
+   memory only (fixtures/as-checked.js) — never on disk. The whole
+   journey: the chart handed over, the garment used, the tick, and the
+   existing engine decides — a recommended size, with its folded
+   breakdown, only when it says OK. And the homepage: no card for a
+   stored or body-guide record; a stored garment chart nobody has
+   reviewed, opened by its link, is still held (never compared, no paste
+   or hand entry in its place), and the server refuses its stored copy.
 
    Fixture charts only (an invented product): no retailer was read, and
    the browser can reach only this server.
@@ -53,6 +54,8 @@ const chart = require('../api/_sizing/chart');
 chart.setTransport(async () => { throw Object.assign(new Error('offline'), { name: 'AbortError' }); });
 const sizingHandler = require('../api/size-recommendation');
 const Payload = require('../assets/fynd-payload.js');
+/* in-memory approvals for a test's own duration (never on disk): fixtures/as-checked.js */
+const { asChecked, UQ_PAIR } = require('./fixtures/as-checked');
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const quietly = async (fn) => {
@@ -108,11 +111,8 @@ const GARMENT_TSV = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLe
 const GARMENT_HTML = '<meta charset="utf-8"><h4>Garment measurements (laid flat)</h4><table><thead><tr><th>Size</th><th>Chest width</th><th>Length (from high point of shoulder)</th></tr></thead>'
   + '<tbody><tr><td>S</td><td>54 cm</td><td>68 cm</td></tr><tr><td>M</td><td>57 cm</td><td>70 cm</td></tr><tr><td>L</td><td>60 cm</td><td>72 cm</td></tr></tbody></table>';
 const GARMENT_HTML_TEXT = 'Garment measurements (laid flat)\nSize\tChest width\tLength (from high point of shoulder)\nS\t54 cm\t68 cm\nM\t57 cm\t70 cm\nL\t60 cm\t72 cm';
-const BODY_TSV = 'Body measurements (cm)\nSize\tChest\tWaist\nS\t88-92\t72-76\nM\t96-100\t80-84';
-const UNSAID_TSV = 'Garment measurements (cm)\nSize\tChest\tLength\nS\t108\t68\nM\t114\t70';
 /* a chart whose sleeve is measured from the centre back: comparable once the shopper's garment is measured the same way */
 const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLength (from high point of shoulder)\tSleeve length (centre back)\nS\t54\t68\t82\nM\t57\t70\t84\nL\t60\t72\t86';
-const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength (from high point of shoulder)\nS\t54\t68\nM\t57\t70';
 
 (async () => {
   let chromium;
@@ -147,104 +147,127 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
     await page.waitForSelector('#ffq-input', { state: 'attached' });
     return page;
   }
-  /* step 1: this visit's garment, typed by hand the reference form's way (once), then Next: step 2, the item */
+  /* Step 1, as a shopper does it now: the garment owned found in Fynd's own records (UNIQLO's
+     sweatshirt), the size on its label pressed, then Use this garment — step 2 opens by itself.
+     Find Fit has no measurement form: nothing is typed. A garment kept earlier in the visit and
+     waiting behind Next is moved on by Next, pressed only while it is on screen. */
   async function garment(page) {
     if (!(await page.$('#ff-reference .ff-ref--visit'))) {
-      await page.waitForSelector('#ff-reference .ffr-form #ffr-manual-link');
-      await page.click('#ffr-manual-link');
-      await page.selectOption('#ffr-type', 'hoodies');
-      await page.selectOption('#ffr-size', 'M');
-      await page.check('input[name="ff-unit"][value="cm"]');
-      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await page.fill(`#ffr-m-${k}`, String(v));
-      await page.click('#ffr-use');
-      await page.waitForSelector('.ff-ref--visit');
+      await page.waitForSelector('#ffr-search');
+      await page.fill('#ffr-search', 'uniqlo sweatshirt');
+      await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      /* Use waits while Fynd's check of the product is on its way: pressed again until it is taken */
+      for (let i = 0; i < 50; i += 1) {
+        await page.click('#ffr-use');
+        const waiting = await page.evaluate(() => { const n = document.getElementById('ffr-use-note'); return Boolean(n && !n.hidden && /still checking/.test(n.textContent)); });
+        if (!waiting) break;
+        await page.waitForTimeout(100);
+      }
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     }
-    if (await page.isHidden('#ff-step-target')) {
-      await page.waitForSelector('#ff-next:not([disabled])');
-      await page.click('#ff-next');
-      await page.waitForSelector('#ff-step-target:not([hidden])');
-    }
+    const state = await (await page.waitForFunction(() => {
+      if (!document.getElementById('ff-step-target').hidden) return 'open';
+      const next = document.getElementById('ff-next');
+      const bar = document.getElementById('ff-next-step');
+      return next && !next.disabled && bar && !bar.hidden && next.offsetParent ? 'next' : false;
+    })).jsonValue();
+    if (state === 'next') await page.click('#ff-next', { timeout: 3000 }).catch(async (err) => { if (await page.isHidden('#ff-step-target')) throw err; });
+    await page.waitForSelector('#ff-step-target:not([hidden])');
   }
-  /* a paste into the chart box: the text the browser puts in, then the paste event with the clipboard's data */
-  async function pasteInto(page, text, html) {
-    /* the item step opens once the garment is kept */
-    await garment(page);
-    if (await page.isHidden('#ffi-chart-paste')) await page.evaluate(() => window.FindFitItem.openChartPaste(true));
-    await page.fill('#ffi-chart-text', text);
+  /* a paste anywhere on the page outside a field, with the clipboard's own data */
+  async function pasteAnywhere(page, text, html) {
+    await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
     await page.evaluate(([t, h]) => {
       const dt = new DataTransfer();
       dt.setData('text/plain', t);
       if (h) dt.setData('text/html', h);
-      document.getElementById('ffi-chart-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     }, [text, html || null]);
   }
+  /* everything Find Fit no longer has in either step: a paste box or its toggle, a unit choice, the
+     item's or the garment's hand entry, a measurement field, the request to measure more, and a
+     card's paste or hand-entry button */
+  const NO_FORM = '#ffi-chart-paste, #ffi-chart-text, #ffi-chart-unit, #ffi-chart-toggle, #ff-manual, #ffc-form, #ffr-manual, #ffr-manual-link, input[data-measure], input[name="ff-unit"], #ff-measure-more, #ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand';
+  /* a chart as the Fynd extension hands it over (#fynd-chart=…), read from an invented shop's page */
+  const SHOP = 'https://shop.example.test/products/harbour-fleece-hoodie';
+  const fromExtension = (rows, caption) => Payload.encode(Payload.build({
+    url: SHOP, canonical: SHOP, title: 'Harbour Fleece Hoodie | Illustrative Shop', retailer: 'Illustrative Shop',
+    product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', sizes: rows.slice(1).map((r) => r[0]) },
+    tables: [{ rows, caption, before: '', visible: true }]
+  }, 0));
   const provenance = (page) => page.$eval('#ffi-found .ffi-provenance', (n) => [n.dataset.provenance, n.textContent]);
+  const neutral = async (page) => {
+    await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
+    return [await page.textContent('#fit-compare .fit-compare-title'),
+      await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest, #fit-compare .ff-breakdown', (ns) => ns.length)];
+  };
+  const UNAVAILABLE_SAID = 'A reliable size recommendation isn’t available for these products yet.';
 
   try {
-    console.log('\nPaste Size Chart: compared at once as the shopper’s own numbers');
+    console.log('\nNo Paste Size Chart: Find Fit takes no chart the shopper types or pastes');
 
-    await test('the landing screen has no paste or extension row; the one paste box is still on the page, hidden, and opens focused with its unit choice', async () => {
+    await test('the landing screen has no paste or extension row, and no paste box at all — in either step; FindFitItem.openChartPaste opens nothing', async () => {
       const page = await openPage();
       assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-ext, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), [], 'no Compare any item card, no paste or extension row');
-      assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true);
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box, no measurement form in step 1');
       await garment(page);
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'none in step 2 either');
+      const focused = await page.evaluate(() => document.activeElement && document.activeElement.id);
       await page.evaluate(() => window.FindFitItem.openChartPaste(true));
-      assert.strictEqual(await page.isVisible('#ffi-chart-paste'), true);
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
-      assert.deepStrictEqual(await page.$$eval('#ffi-chart-unit option', (os) => os.map((o) => o.value)), ['', 'cm', 'in']);
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'nothing opened');
+      assert.strictEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), focused, 'nothing focused');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('a chart pasted after the garment (step 1, then Next): no "add your garment" line, compared once its kind is said; the garment let go, step 2 and the result close — nothing compared again', async () => {
+    await test('a chart pasted after the garment (step 1 by search, then Use): never taken in as the item — nothing read, nothing asked, nothing compared; the garment let go, step 2 closes — still nothing compared', async () => {
       const page = await openPage();
-      await pasteInto(page, GARMENT_CB);
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
-      assert.strictEqual(await page.$('#ffi-next'), null, 'the garment is already there');
-      assert.deepStrictEqual(page.posted, [], 'not before its kind is known');
-      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.selectOption('#ffi-type', 'hoodies');
-      await answer;
-      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
-      /* the garment let go: back to step 1, its result gone */
+      await garment(page);
+      const before = await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]);
+      assert.deepStrictEqual(before, ['none', false]);
+      await pasteAnywhere(page, GARMENT_CB);
+      await pasteAnywhere(page, GARMENT_TSV);
+      await page.waitForTimeout(300);
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]), before, 'no item from a pasted chart');
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no form opened for it');
+      assert.strictEqual(await page.isHidden('#fit-result'), true);
+      /* the garment let go: back to step 1 */
       await page.click('#ff-reference .ff-ref-remove');
       await page.waitForFunction(() => document.getElementById('ff-step-target').hidden && document.getElementById('fit-result').hidden);
       assert.strictEqual(await page.isDisabled('#ff-next'), true);
       await page.waitForTimeout(200);
-      assert.strictEqual(page.posted.length, 1);
-      assert.ok(page.posted[0].chart.sizes.every((x) => Object.values(x.provenance).every((v) => v.source === 'shopper')), 'still the shopper’s own numbers');
+      assert.deepStrictEqual(page.posted, [], 'nothing compared');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('the whole journey to a size: paste → garment → the engine says what is missing (no size, no breakdown) → measured the chart’s way → OK: one recommended size, its sentence, “Based on your pasted chart”, and the breakdown folded, opening by keyboard, its values the engine’s own', async () => {
-      const page = await openPage();
-      await pasteInto(page, GARMENT_CB);
+    await test('the whole journey to a size, from the extension (UNIQLO pair checked in memory): chart handed over → the garment owned found and used → the tick → OK: one recommended size, its sentence, the product page’s chart confirmed by the shopper (never verified), and the breakdown folded, opening by keyboard, its values the engine’s own', () => asChecked(UQ_PAIR, async () => {
+      /* an invented shop's chart measured UNIQLO's way (length and sleeve from the centre back), in inches */
+      const rows = [['Size', 'Chest width', 'Body length (from centre back)', 'Sleeve length (from centre back)'],
+        ['S', '22.25', '25.5', '33.75'], ['M', '23.5', '26.75', '34.75'], ['L', '25', '28', '35.75']];
+      const page = await openPage(`index.html#fynd-chart=${fromExtension(rows, 'Garment measurements (laid flat, inches)')}`);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
+      await garment(page);
+      /* the garment owned: a product Fynd holds checked measurements for (in this test’s memory only), so it can be the reference */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.usable().ok, window.FindFitReference.current().garment.anchor.size]), [true, 'M']);
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      /* the garment kept in step 1: compared once the kind is said */
-      let answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.selectOption('#ffi-type', 'hoodies');
-      let got = await (await answer).json();
-      /* the typed garment's sleeve is seam-measured, the chart's centre-back; the seam-measured shoulder has no partner: too few to recommend */
-      assert.strictEqual(got.decision.outcome, 'INSUFFICIENT_DATA', JSON.stringify(got.decision).slice(0, 300));
-      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
-      assert.deepStrictEqual(await page.$$('#fit-compare .fit-compare-recommended, #fit-compare .ff-basis, #fit-compare .ff-explain, #fit-compare .ff-breakdown, #fit-compare .ff-how'), [], 'no size, no breakdown of a comparison that didn’t happen');
-      /* the next useful action, the existing one: measure the sleeve the chart's way */
-      await page.waitForSelector('#ff-measure-more:not([hidden]) #ff-more-sleeveLength');
-      answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.fill('#ff-more-sleeveLength', '84');
-      await page.click('#ff-measure-more .ff-more-save');
-      got = await (await answer).json();
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(page.posted, [], 'nothing compared before the tick');
+      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
+      await page.check('#ffi-confirm');
+      const got = await (await answer).json();
       assert.deepStrictEqual([got.decision.outcome, got.decision.size], ['OK', 'M'], JSON.stringify(got.decision).slice(0, 300));
+      assert.strictEqual(got.comparison.productId, 'your-candidate');
       assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)), 'never verified');
       await page.waitForSelector('#fit-compare .fit-compare-recommended');
       assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${got.decision.size}`);
       assert.deepStrictEqual(await page.$$eval('#fit-compare .fit-compare-recommended', (ns) => ns.length), 1);
-      /* the garment typed here has no name, so it is called by its size; the sentence is the engine's chest difference */
-      assert.match(await page.textContent('#fit-compare .ff-explain'), /^Closest to your M\. Chest width (matches to within 0\.1 cm|differs by [+−][\d.]+ cm)\.$/);
-      assert.strictEqual(await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), 'shopper-paste');
-      assert.ok(!/Fynd-reviewed/.test(await page.textContent('#fit-compare')));
+      assert.match(await page.textContent('#fit-compare .ff-explain'), /^Closest to your .+\. Chest width (matches to within 0\.1 in|differs by [+−][\d.]+ in)\.$/);
+      assert.deepStrictEqual([await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), await page.textContent('#fit-compare .ff-basis')], ['page-confirmed', 'Based on the product page’s chart, confirmed by you — not verified by Fynd']);
+      assert.ok(!/Fynd-reviewed|verified garment measurements/.test(await page.textContent('#fit-compare')));
       /* folded, then opened by keyboard: only the dimensions the engine compared, each difference its own */
       assert.strictEqual(await page.$eval('#fit-compare details.ff-how', (d) => d.open), false);
       assert.strictEqual(await page.isVisible('#fit-compare .ff-breakdown'), false);
@@ -258,122 +281,107 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       assert.deepStrictEqual(shown, compared.map((d) => [d, String(row.dimensions[d].difference)]));
       await page.keyboard.press('Space');
       assert.strictEqual(await page.$eval('#fit-compare details.ff-how', (d) => d.open), false, 'closes again');
+      assert.strictEqual(page.posted.length, 1, 'compared once');
+      assert.deepStrictEqual([page.posted[0].reference.garment.anchor.size, page.posted[0].reference.garment.anchor.measurements], ['M', undefined], 'the garment by its product and label size: no chart value in it');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
-    });
+    }));
 
-    await test('a garment chart pasted into its box: labelled a shopper-imported chart, no tick, one question (its kind), then compared at once by the engine — every value the shopper’s own, never verified', async () => {
-      const page = await openPage();
-      await pasteInto(page, GARMENT_TSV);
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      /* a garment chart: the garment step is shown for it */
+    await test('a garment chart the extension read: labelled a shopper-imported chart, its values as read, the tick asked; then compared by the engine — every value the page’s table, never verified, and no size unless the decision is OK', () => asChecked(UQ_PAIR, async () => {
+      const rows = [['Size', 'Chest width (flat)', 'Length (from high point of shoulder)', 'Shoulder width (seam to seam)'], ['S', '54', '68', '48'], ['M', '57', '70', '50'], ['L', '60', '72', '52']];
+      const page = await openPage(`index.html#fynd-chart=${fromExtension(rows, 'Garment measurements (cm)')}`);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
       await garment(page);
-      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Your pasted size chart');
-      assert.match(await page.textContent('#ffi-found .ffi-status'), /^You pasted this chart, so Fynd compares it as your own numbers/);
-      assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to tick: the shopper supplied it');
-      assert.ok(!/verified by Fynd(?! )|checked by Fynd|Fynd record/.test((await page.textContent('#ffi-found')).replace('not verified by Fynd', '')));
-      /* its values, as pasted, open to see */
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.deepStrictEqual(await provenance(page), ['extension', 'Shopper-imported chart — not verified by Fynd']);
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.ok(!/checked by Fynd|Fynd record/.test((await page.textContent('#ffi-found')).replace('not verified by Fynd', '')));
       assert.deepStrictEqual(await page.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '48'], ['M', '57', '70', '50'], ['L', '60', '72', '52']]);
-      /* the kind of garment isn't in a pasted table: asked once, then the comparison runs by itself */
+      assert.strictEqual(await page.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       await page.waitForTimeout(200);
-      assert.deepStrictEqual(page.posted, [], 'not before its kind is known');
+      assert.deepStrictEqual(page.posted, [], 'nothing compared before the tick');
       const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.selectOption('#ffi-type', 'hoodies');
+      await page.check('#ffi-confirm');
       const got = await (await answer).json();
       assert.strictEqual(page.posted.length, 1);
       const sent = page.posted[0].chart;
-      assert.deepStrictEqual([sent.measures, sent.unit, sent.url], ['finished-garment', 'cm', null]);
+      assert.deepStrictEqual([sent.measures, sent.unit, sent.url], ['finished-garment', 'cm', SHOP]);
       assert.deepStrictEqual(sent.methods, { registry: sent.methods.registry, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', shoulderWidth: 'seam-to-seam' });
       assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements]), [['S', { chestWidth: 54, bodyLength: 68, shoulderWidth: 48 }], ['M', { chestWidth: 57, bodyLength: 70, shoulderWidth: 50 }], ['L', { chestWidth: 60, bodyLength: 72, shoulderWidth: 52 }]]);
-      assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'shopper')), 'the shopper’s own numbers, never a page’s or a record’s');
-      /* the server's answer: the shopper's candidate, decided by the existing rules alone */
+      assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'page-table')), 'the page’s table, never a record’s');
+      /* the server's answer: the shopper's candidate, decided by the existing rules alone — UNIQLO measures
+         the length from the centre back, so only the chest is shared: INSUFFICIENT_DATA, no size */
       assert.strictEqual(got.comparison.productId, 'your-candidate');
-      assert.ok(['OK', 'NO_MATCH', 'INSUFFICIENT_DATA'].includes(got.decision.outcome));
+      assert.strictEqual(got.decision.outcome, 'INSUFFICIENT_DATA', JSON.stringify(got.decision).slice(0, 300));
       const targets = got.decision.dimensions.filter((d) => d.target).map((d) => d.target.status);
       assert.ok(targets.length && targets.every((s) => s === 'shopper-entered'), JSON.stringify(targets));
       assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)));
-      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
-      assert.strictEqual(await page.evaluate(() => window.FindFitItem.basis()), 'paste');
-      /* this typed reference shares only chest and length with the paste: no size, so no provenance label or breakdown is drawn for one */
-      if (got.decision.outcome === 'INSUFFICIENT_DATA') assert.deepStrictEqual(await page.$$('#fit-compare .ff-basis, #fit-compare .ff-explain, #fit-compare .ff-breakdown'), []);
-      else assert.strictEqual(await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), 'shopper-paste');
-      assert.ok(!/Fynd-reviewed/.test(await page.textContent('#fit-compare')), 'a pasted chart is never called Fynd-reviewed');
+      assert.deepStrictEqual(await neutral(page), [UNAVAILABLE_SAID, 0]);
+      assert.ok(!/Fynd-reviewed/.test(await page.textContent('#fit-compare')), 'an imported chart is never called Fynd-reviewed');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
+
+    await test('a chart copied from a page and pasted anywhere outside a field: not read — no item, no form, nothing compared; a product link pasted the same way is still looked up', async () => {
+      const page = await openPage();
+      await garment(page);
+      await pasteAnywhere(page, GARMENT_HTML_TEXT, GARMENT_HTML);
+      await page.waitForTimeout(300);
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]), ['none', false], 'the clipboard’s table is not taken in');
+      assert.deepStrictEqual(await page.$$(NO_FORM), []);
+      assert.deepStrictEqual(page.posted, []);
+      /* a link, pasted the same way: looked up as the item */
+      await pasteAnywhere(page, SHOP);
+      await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
+      assert.strictEqual(await page.inputValue('#ffi-link'), SHOP);
+      assert.notStrictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(page.posted, [], 'a page Fynd can’t read: nothing compared');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('a chart copied from a page and pasted anywhere outside a field: the clipboard’s own table is read (units in its cells), and it is compared the same way', async () => {
-      const page = await openPage();
+    await test('a body chart the extension hands over stays a body chart; one that doesn’t say how it’s measured is said so, measurement by measurement — never ready, nothing compared, no chart value in the garment', async () => {
+      /* a body chart */
+      let page = await openPage(`index.html#fynd-chart=${fromExtension([['Size', 'Chest', 'Waist'], ['S', '88-92', '72-76'], ['M', '96-100', '80-84']], 'Body measurements (cm)')}`);
+      await page.waitForSelector('#ffi-found[data-state="body-only"]', { state: 'attached' });
       await garment(page);
-      await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
-      await page.evaluate(([t, h]) => {
-        const dt = new DataTransfer();
-        dt.setData('text/plain', t);
-        dt.setData('text/html', h);
-        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      }, [GARMENT_HTML_TEXT, GARMENT_HTML]);
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
-      /* a garment chart: the garment step is shown for it */
-      await garment(page);
-      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.selectOption('#ffi-type', 'hoodies');
-      await answer;
-      const sent = page.posted[0].chart;
-      assert.deepStrictEqual([sent.unit, sent.sizes.map((s) => s.measurements)], ['cm', [{ chestWidth: 54, bodyLength: 68 }, { chestWidth: 57, bodyLength: 70 }, { chestWidth: 60, bodyLength: 72 }]]);
-      /* a paste of anything else outside a field does nothing */
-      assert.deepStrictEqual(page.errors, []);
-      await page.context().close();
-    });
-
-    await test('a pasted body chart stays a body chart; one that doesn’t say how it’s measured is said so, measurement by measurement; prose is no table — nothing compared, never ready', async () => {
-      const page = await openPage();
-      /* a garment chart first, and the shopper's garment beside it: the builder shown */
-      await pasteInto(page, GARMENT_TSV);
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      await garment(page);
-      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.querySelector('.ff-action').hidden]), [false, false]);
-      await pasteInto(page, BODY_TSV);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      /* one subtitle names the card (no brand on a pasted chart); no comparison builder for a body chart */
-      assert.match(await page.textContent('#ffi-card-title'), /^Body-size guide · (ranges|values) describe body measurements, not finished-garment measurements\.$/);
       assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.querySelector('.ff-action').hidden]), [false, true], 'step 2 stays, the Compare area goes');
-      assert.strictEqual(await page.$('#ffi-next'), null, 'a body chart is never offered a garment comparison');
-      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
+      assert.deepStrictEqual(await page.$$('#ffi-next, #ffi-confirm'), [], 'a body chart is never offered a garment comparison');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
-      await pasteInto(page, UNSAID_TSV);
+      assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.anchor.measurements), undefined, 'no body value made a garment measurement');
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(page.posted, []);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* a garment chart that doesn't say how it measures */
+      page = await openPage(`index.html#fynd-chart=${fromExtension([['Size', 'Chest', 'Length'], ['S', '108', '68'], ['M', '114', '70']], 'Garment measurements (cm)')}`);
+      await page.waitForSelector('#ffi-found[data-state="incomplete"]', { state: 'attached' });
+      await garment(page);
       await page.waitForSelector('#ffi-found[data-state="incomplete"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Fynd read the chart you pasted, but can’t compare it reliably:');
-      assert.strictEqual(await page.$('#ffi-next'), null);
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)),
         ['The chart doesn’t say how “Chest” is measured.', 'The chart doesn’t say how “Length” is measured.']);
+      assert.deepStrictEqual(await page.$$('#ffi-next, #ffi-confirm'), []);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
-      await pasteInto(page, 'This hoodie runs large. Size down.');
-      await page.waitForSelector('#ffi-chart-error.show');
-      assert.match(await page.textContent('#ffi-chart-error'), /^Fynd couldn’t find a size table in what you pasted/);
-      assert.strictEqual(await page.getAttribute('#ffi-chart-text', 'aria-invalid'), 'true');
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no form to fill in what it doesn’t say');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, []);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('the unit: a chart that gives none waits for the shopper’s word (never guessed); a word at odds with the chart’s own is refused', async () => {
-      const page = await openPage();
-      await pasteInto(page, NO_UNIT_TSV);
+    await test('the unit: a chart that gives none is never guessed — said so, never ready, and there is no unit to choose on the page; nothing compared', async () => {
+      const page = await openPage(`index.html#fynd-chart=${fromExtension([['Size', 'Chest width', 'Length (from high point of shoulder)'], ['S', '54', '68'], ['M', '57', '70']], 'Garment measurements (laid flat)')}`);
+      await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])', { state: 'attached' });
+      await garment(page);
       await page.waitForSelector('#ffi-found[data-state="incomplete"]');
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), ['The chart doesn’t say whether it is in centimetres or inches.']);
-      await page.selectOption('#ffi-chart-unit', 'cm');
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.type()]), [false, null]);
-      /* a chart in cm, the shopper's word inches: refused, the item left as it was */
-      await page.click('#ffi-edit');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text', 'Edit goes back to the pasted chart');
-      await page.fill('#ffi-chart-text', GARMENT_TSV);
-      await page.selectOption('#ffi-chart-unit', 'in');
-      await page.waitForSelector('#ffi-chart-error.show');
-      assert.match(await page.textContent('#ffi-chart-error'), /^The chart itself gives a different unit/);
+      /* its kind read from the product's own name; its unit never guessed */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.type()]), [false, 'hoodies']);
+      assert.deepStrictEqual(await page.$$('#ffi-chart-unit, input[name="ff-unit"], #ffi-confirm'), [], 'no unit to choose, nothing to tick');
+      await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, []);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
@@ -390,26 +398,21 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
-    await test('with nothing approved (today), no record card and no callout: the paste box closed at load, opened by a held card’s paste; a stored chart opened by its link is still held — never ticked, the paste box never filled with its numbers, never compared', async () => {
+    await test('with nothing approved (today), no record card, no callout and no paste box: a stored chart opened by its link is still held — never ticked, no paste or hand entry in its place, never compared; a body guide is information only', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
       assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card at all');
       assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no empty-state callout of its own');
-      assert.strictEqual(await page.isHidden('#ffi-chart-paste'), true, 'closed at load');
-      assert.strictEqual(await page.$('#ffi-chart-toggle'), null, 'no landing-screen toggle');
-      /* a stored garment chart, by its link: held, its card's way on is the paste */
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box at all');
+      /* a stored garment chart, by its link: held */
       await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
       assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed');
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.strictEqual(await page.$('#ffi-next'), null, 'a held record is never offered a comparison');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-paste-chart'), 'Paste the retailer’s size chart');
-      await page.click('#ffi-stored-chart-toggle');
-      await page.click('#ffi-found .ffi-paste-chart');
-      assert.deepStrictEqual([await page.evaluate(() => document.activeElement.id), await page.inputValue('#ffi-chart-text')], ['ffi-chart-text', ''], 'never prefilled with the stored numbers');
-      /* a body-size guide, by its link: information only, no paste button of its own — the paste
-         box is still opened from Paste a size chart, under the search */
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste or hand entry offered in its place');
+      /* a body-size guide, by its link: information only */
       await page.click('#ffi-edit');
       await openLink(page, RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
@@ -420,31 +423,18 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       await page.context().close();
     });
 
-    await test('from a held record’s card, the retailer’s chart the shopper pastes follows the shopper-imported path: labelled pasted by you, every value the shopper’s own — never a fynd-record — and the server still refuses the stored copy', async () => {
+    await test('a held record’s card offers no paste of the retailer’s chart; the stored copy, sent to the server as a chart anyway, is refused — never compared as a Fynd record', async () => {
       const page = await openPage();
       const z = RECORDS.byId('zara-00761350-basic-relaxed-fit-hoodie-us');
       await openLink(page, z.product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
-      await page.click('#ffi-found .ffi-paste-chart');
-      assert.strictEqual(await page.inputValue('#ffi-chart-text'), '');
-      await pasteInto(page, GARMENT_TSV);
-      await page.waitForSelector('#ffi-found[data-state="assisted"]');
-      assert.deepStrictEqual(await provenance(page), ['paste', 'Shopper-imported chart — pasted by you, not verified by Fynd']);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Your pasted size chart');
-      /* a garment chart: the garment step is shown for it */
-      await garment(page);
-      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
-      await page.selectOption('#ffi-type', 'hoodies');
-      await answer;
-      assert.strictEqual(page.posted.length, 1);
-      const sent = page.posted[0].chart;
-      assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements]), [['S', { chestWidth: 54, bodyLength: 68, shoulderWidth: 48 }], ['M', { chestWidth: 57, bodyLength: 70, shoulderWidth: 50 }], ['L', { chestWidth: 60, bodyLength: 72, shoulderWidth: 52 }]], 'the pasted chart, not the stored one');
-      assert.ok(sent.sizes.every((s) => Object.values(s.provenance).every((x) => x.source === 'shopper')), JSON.stringify(sent.sizes[0].provenance));
-      assert.ok(!/fynd-record/.test(JSON.stringify(sent)));
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box, no hand entry');
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(page.posted, [], 'nothing compared');
       /* the stored copy, sent as a chart to compare: refused by the server, as before */
       const g = z.charts.garment;
       const copy = { measures: 'finished-garment', type: 'hoodies', brand: z.brand, name: z.product.name, url: z.product.url, unit: z.units,
-        methods: Object.assign({ registry: sent.methods.registry }, Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.dimensions[d].method]))),
+        methods: Object.assign({ registry: require('../api/_sizing/methods').REGISTRY_VERSION }, Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.dimensions[d].method]))),
         sizes: z.sizes.filter((s) => g.sizes[s]).map((s) => ({ size: s, measurements: Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.sizes[s][d].value])),
           provenance: Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, { source: 'fynd-record', header: d }])) })) };
       const refused = await page.evaluate((c) => window.Account.sizing.compareChart(c, { reference: { type: 'hoodies', garment: { favorite: 'perfect', anchor: { brand: null, size: null, measurements: { unit: 'cm', chestWidth: '57', bodyLength: '70' } } } } }), copy);
@@ -455,7 +445,7 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
 
     console.log('\nthe extension’s chart: a shopper-imported chart, ticked before it is compared');
 
-    await test('a chart the Fynd extension read from the open page: labelled a shopper-imported chart, never a Fynd record; compared only after the tick, as the page’s table', async () => {
+    await test('a chart the Fynd extension read from the open page: labelled a shopper-imported chart, never a Fynd record; compared only after the tick, as the page’s table (the garment owned found by search, UNIQLO pair checked in memory)', () => asChecked(UQ_PAIR, async () => {
       const raw = {
         url: 'https://shop.example.test/products/harbour-fleece-hoodie', canonical: 'https://shop.example.test/products/harbour-fleece-hoodie', title: 'Harbour Fleece Hoodie | Illustrative Shop', retailer: 'Illustrative Shop',
         product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', sizes: ['S', 'M', 'L'] },
@@ -467,7 +457,7 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       progress('browser page opening: start');
       const page = await openPage(`index.html#fynd-chart=${encoded}`);
       progress('browser page opening: done');
-      /* read at once, held in step 2 until the garment is kept and Next pressed */
+      /* read at once, held in step 2 until the garment is found and used */
       await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
       assert.strictEqual(await page.isHidden('#ff-step-target'), true, 'step 2 waits for the garment');
       progress('reference garment setup: start');
@@ -497,7 +487,7 @@ const NO_UNIT_TSV = 'Garment measurements (laid flat)\nSize\tChest width\tLength
       progress('context cleanup: start');
       await page.context().close();
       progress('context cleanup: done');
-    });
+    }));
   } finally {
     progress('browser cleanup: start');
     await browser.close();
