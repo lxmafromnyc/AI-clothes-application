@@ -208,10 +208,20 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
   }
-  /* step 1 done: Next opens step 2, the item */
+  /* step 2: it opens by itself after Use this garment; a garment kept earlier waits behind Next.
+     Wait for whichever of the two the page reaches, and press Next only while step 2 is still closed */
   async function toItem(page) {
-    await page.waitForSelector('#ff-next:not([disabled])');
-    await page.click('#ff-next');
+    const state = await (await page.waitForFunction(() => {
+      if (!document.getElementById('ff-step-target').hidden) return 'open';
+      const next = document.getElementById('ff-next');
+      const bar = next && next.parentElement;
+      return next && !next.disabled && bar && bar.offsetParent !== null && next.offsetParent !== null ? 'next' : false;
+    })).jsonValue();
+    if (state === 'next' && await page.isHidden('#ff-step-target')) {
+      /* Playwright presses only a visible button: should step 2 open by itself in the meantime, Next is
+         hidden and the press is let go — the wait below still requires step 2 to be open */
+      await page.click('#ff-next', { timeout: 3000 }).catch(async (err) => { if (await page.isHidden('#ff-step-target')) throw err; });
+    }
     await page.waitForSelector('#ff-step-target:not([hidden])');
   }
   /* a page as a shopper reaches the item: their garment kept (step 1) and Next pressed —
