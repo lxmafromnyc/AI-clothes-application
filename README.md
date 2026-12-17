@@ -3590,6 +3590,14 @@ beside the garment's, then the caveats and sources. Every size's signed
 differences are folded beneath. A size appears only when the server's decision
 is OK, and the sources say where each side's numbers came from.
 
+**Saving the garment** (`assets/find-fit-save.js`): after a comparison, a garment
+from this visit may be saved to the fit profile, only on the shopper's explicit
+yes. Saving makes it the reference, so an item found by its link is compared
+again against the saved garment by itself. That re-compare clears the save box
+first, so the "Saved" confirmation (`#ff-save[data-state="saved"]`) is drawn
+again beside its result, once (`justSaved`). The shopper always sees that the
+save went through.
+
 **Counting the work** (`assets/fit-metrics.js`, `api/_metrics.js`,
 `scripts/fit-metrics-report.js`):
 

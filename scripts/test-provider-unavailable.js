@@ -274,36 +274,47 @@ async function browserTests() {
   try {
     console.log('\nin the browser, with no product source');
 
-    await test('Find Fit with no product source: the garment owned first (step 1), then the item entered by hand from its own chart — no product list, and nothing asks a product source until a search is asked for', async () => {
+    await test('Find Fit with no product source: no measurement form in either step — the garment owned found in Fynd\'s own records and used by its label size, step 2 opens; a product link Fynd can\'t verify gives no chart and no size, and nothing asks a product source', async () => {
       hits.length = 0;
       requested.length = 0;
       const page = await openPage('index.html');
-      /* step 1 in view; the item's step and its form wait for a garment Fynd can use */
+      const compares = [];
+      page.on('request', (r) => { if (/[?&](compare|estimate|candidate)=1/.test(r.url())) compares.push(r.url()); });
+      const NO_FORM = '#ffr-manual-link, #ffr-manual, #ffr-unit, input[data-measure], input[name="ff-unit"], #ff-manual, #ffc-form, #ffi-chart-paste, #ff-measure-more';
+      /* step 1 in view, the item's step waiting — and no measurement form anywhere */
       await page.waitForSelector('#ff-reference .ffr-form');
       assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled]), [true, true]);
-      assert.strictEqual(await page.isVisible('#ffc-form'), false, 'no item form before step 1');
-      /* the measurements of the garment owned, behind "Enter measurements manually" when still folded */
-      await page.evaluate(() => {
-        const l = document.getElementById('ffr-manual-link');
-        if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click();
-        const d = document.getElementById('ffr-manual');
-        if (d) d.open = true;
-      });
-      await page.selectOption('#ffr-type', 'hoodies');
-      await page.selectOption('#ffr-size', 'M');
-      await page.check('input[name="ff-unit"][value="cm"]');
-      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await page.fill(`#ffr-m-${k}`, String(v));
-      await page.click('#ffr-use');
-      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
-      await page.waitForSelector('#ff-next:not([disabled])');
-      await page.click('#ff-next');
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no measurement form in step 1');
+      /* the garment owned: Fynd's own records answer without a product source */
+      await page.fill('#ffr-search', 'uniqlo sweatshirt');
+      await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      for (let i = 0; i < 50; i += 1) {
+        await page.click('#ffr-use');
+        const waiting = await page.evaluate(() => { const n = document.getElementById('ffr-use-note'); return Boolean(n && !n.hidden && /still checking/.test(n.textContent)); });
+        if (!waiting) break;
+        await page.waitForTimeout(100);
+      }
+      /* Use opens step 2 by itself, naming the garment */
       await page.waitForSelector('#ff-step-target:not([hidden])');
-      await page.waitForSelector('#ffc-form');
+      assert.match(await page.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
+      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no measurement form in step 2');
       assert.strictEqual(await page.$('#fit-browser, #fit-url, #fit-live'), null, 'no list, link box or live search');
-      await page.fill('#ffc-size', 'M');
-      await page.fill('#ffc-m-chestWidth', '56');
-      await page.selectOption('#ffc-how-chestWidth', 'flat-width-armpit-to-armpit');
+      /* a product link Fynd can't verify: said so, never fetched, no chart made up, no size */
+      if (await page.isHidden('#ffi-paste')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', 'https://shop.example.com/products/plain-hoodie');
+      await page.press('#ffi-link', 'Enter');
+      await page.waitForSelector('#ffi-found[data-state="unavailable"]');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, 'no chart to compare');
+      assert.strictEqual(await page.$$eval('#ffi-details tbody tr, #ffi-found .ffi-size-pill', (ns) => ns.length), 0, 'no chart made up');
+      await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
+      assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), 'A reliable size recommendation isn’t available for these products yet.');
+      assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest', (ns) => ns.length), 0, 'no size');
+      assert.deepStrictEqual(compares, [], 'nothing compared: no chart for the item');
       await page.waitForTimeout(300);
+      /* no product source asked, and nothing fetched off this machine */
       assert.ok(!hits.includes('/api/search'), `pages asked: ${hits.join(' ')}`);
       assert.deepStrictEqual(requested, []);
       await page.context().close();

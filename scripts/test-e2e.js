@@ -484,10 +484,20 @@ const linkFromInbox = (pattern) => {
   /* Find Fit's item: the casual search is the default; the link box opens from its toggle */
   /* step 1 done (the garment kept, one Fynd can use): Next opens step 2, the item */
   const toItem = async (page) => {
-    if (!(await page.isHidden('#ff-step-target'))) return;
-    /* not available: what step 1 says is still needed, as the failure */
-    try { await page.waitForSelector('#ff-next:not([disabled])'); } catch (err) { throw new Error(`Next not available: ${await page.textContent('#ff-next-note')} ${await page.evaluate(() => JSON.stringify([window.FindFitReference.choice(), window.FindFitReference.usable(), document.getElementById('ff-reference').dataset.state]))}`); }
-    await page.click('#ff-next');
+    /* Step 2 opens by itself after Use this garment; a usable garment kept earlier waits behind Next.
+       Wait for one of the two (never race the automatic opening), and press Next only when it is on screen. */
+    let state;
+    try {
+      state = await (await page.waitForFunction(() => {
+        if (!document.getElementById('ff-step-target').hidden) return 'open';
+        const next = document.getElementById('ff-next');
+        const bar = document.getElementById('ff-next-step');
+        return next && !next.disabled && bar && !bar.hidden && next.offsetParent ? 'next' : false;
+      })).jsonValue();
+    } catch (err) { throw new Error(`Next not available: ${await page.textContent('#ff-next-note')} ${await page.evaluate(() => JSON.stringify([window.FindFitReference.choice(), window.FindFitReference.usable(), document.getElementById('ff-reference').dataset.state]))}`); }
+    if (state === 'open') return;
+    /* Next on screen: pressed — unless step 2 opened by itself in the meantime (Playwright never presses a hidden button) */
+    await page.click('#ff-next', { timeout: 3000 }).catch(async (err) => { if (await page.isHidden('#ff-step-target')) throw err; });
     await page.waitForSelector('#ff-step-target:not([hidden])');
   };
   const openLinkBox = async (page) => {
@@ -3205,13 +3215,15 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await savedProfile('vera@e2e.test'), null, 'signing in saved nothing');
     assert.match(await page.textContent('.ff-ref--visit'), /UNIQLO · size M/, 'the garment kept across signing in');
     /* saved on the yes; the saved garment is then the reference, and the item (found by its link) is compared
-       again by itself against it — on the record path, the saved garment never sent — which replaces the
-       save box with that result */
+       again by itself against it — on the record path, the saved garment never sent */
     const recompared = page.waitForRequest((r) => new RegExp(`product=${UQ_HOODIE_ID}&compare=1`).test(r.url()) && !r.postData());
     await page.click('#ff-save .ff-save-confirm');
     await recompared;
     await page.waitForSelector('#fit-compare[data-verdict="recommended"]:not([hidden])');
     assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.decision.size}`, 'the same answer, now against the saved garment');
+    /* and the confirmation stays beside that result: Saved, with the way to the fit profile */
+    await page.waitForSelector('#ff-save[data-state="saved"]:not([hidden])');
+    assert.match(await page.textContent('#ff-save'), /Saved your .+ to your fit profile\. View your fit profile/);
     const stored = (await savedProfile('vera@e2e.test')).garments.sweatshirts;
     assert.deepStrictEqual([stored.favorite, stored.anchor.brand, stored.anchor.size, stored.anchor.product.url], ['perfect', 'UNIQLO', 'M', 'https://www.uniqlo.com/us/en/products/E475377-000/00']);
     /* now the saved one is the reference, and the visit's is cleared */

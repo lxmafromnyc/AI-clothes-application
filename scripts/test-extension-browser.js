@@ -40,6 +40,12 @@ try { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright')); } c
 
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || 'extension-test-secret-of-sufficient-length';
 const charts = require('../api/_sizing/chart');
+/* Find Fit's own calls about Fynd's records — the records list its search reads, a product's
+   check, a comparison, the anonymous counters — answered by the real endpoint, in this process
+   (so a test's in-memory approvals, fixtures/as-checked.js, are the ones it sees) */
+const sizingHandler = require('../api/size-recommendation');
+const { asChecked, UQ_PAIR } = require('./fixtures/as-checked');
+const OWN_CALLS = ['records', 'check', 'compare', 'product', 'estimate', 'metrics', 'detail'];
 charts.setTransport(async () => { throw new Error('unreachable'); });
 
 let passed = 0;
@@ -74,11 +80,18 @@ function serve() {
       }
       /* Find Fit's brand menu and product list load on every visit:
          answered by the real brand modules, and not counted as lookups */
-      if (u.searchParams.has('brands') || (u.searchParams.has('brand') && !u.searchParams.has('item'))) {
+      if (u.searchParams.has('brands') || (u.searchParams.has('brand') && !u.searchParams.has('item') && !u.searchParams.has('detail'))) {
         const brands = require('../api/_sizing/brands');
         const brand = brands.get(u.searchParams.get('brand'));
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(u.searchParams.has('brands') ? { brands: brands.list(), planned: brands.PLANNED } : { brand: { id: brand.id, name: brand.name, coverage: brand.coverage }, products: brand.products() }));
+      }
+      if (OWN_CALLS.some((k) => u.searchParams.has(k))) {
+        req.query = Object.fromEntries(u.searchParams);
+        res.status = (code) => { res.statusCode = code; return res; };
+        res.json = (payload) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(payload)); return res; };
+        try { await sizingHandler(req, res); } catch (err) { if (!res.writableEnded) { res.statusCode = 500; res.end('{}'); } }
+        return undefined;
       }
       apiAsked.push(u.search);
       const chart = await charts.chartFor(u.searchParams.get('chart'), { noCache: true });
@@ -427,7 +440,7 @@ async function launch(extDir) {
     await popup.close();
   });
 
-  await test('a garment chart with every method stated: Compare in Find Fit, and a press opens Find Fit with exactly that chart in #fynd-chart= — nothing else from the page', async () => {
+  await test('a garment chart with every method stated: Compare in Find Fit, and a press opens Find Fit with exactly that chart in #fynd-chart= — nothing else from the page; the garment owned found by search (UNIQLO pair checked in memory), the chart compared only after the tick, by the server\'s decision', () => asChecked(UQ_PAIR, async () => {
     const { shop, popup } = await check('handoff-hoodie.html');
     let opened = null;
     try {
@@ -452,27 +465,31 @@ async function launch(extDir) {
       /* the real Find Fit opened it: the fragment gone from its address at once, the chart kept as the
          item being considered — never the garment owned. Step 2 waits for that garment, nothing compared */
       const compares = [];
-      opened.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) compares.push(r.url()); });
+      opened.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) compares.push({ url: r.url(), body: r.postDataJSON() }); });
       await opened.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
       assert.strictEqual(new URL(opened.url()).hash, '');
       assert.deepStrictEqual(await opened.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled, window.FindFitReference.current(), window.FindFitItem.state()]), [true, true, null, 'assisted'], 'the imported chart: the item, held in step 2 — no garment of the shopper’s');
-      /* the measurements of the garment owned, behind "Enter measurements manually" when still folded (the form drawn once the account is read) */
-      await opened.waitForSelector('#ff-reference .ffr-form #ffr-manual-link', { state: 'attached' });
-      await opened.evaluate(() => {
-        const l = document.getElementById('ffr-manual-link');
-        if (l && !l.hidden && l.getAttribute('aria-expanded') !== 'true') l.click();
-        const d = document.getElementById('ffr-manual');
-        if (d) d.open = true;
-      });
-      await opened.selectOption('#ffr-type', 'hoodies');
-      await opened.selectOption('#ffr-size', 'M');
-      await opened.check('input[name="ff-unit"][value="cm"]');
-      for (const [k, v] of Object.entries({ chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 })) await opened.fill(`#ffr-m-${k}`, String(v));
-      await opened.click('#ffr-use');
+      /* step 1 has no measurement form: the garment owned is found by search, its label size pressed, then Use */
+      assert.deepStrictEqual(await opened.$$('#ffr-manual-link, #ffr-manual, input[data-measure], input[name="ff-unit"], #ffi-chart-paste, #ff-manual'), [], 'no measurement form');
+      await opened.waitForSelector('#ffr-search');
+      await opened.fill('#ffr-search', 'uniqlo sweatshirt');
+      await opened.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await opened.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
+      await opened.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      await opened.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await opened.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      assert.strictEqual(await opened.getAttribute('#ffr-held', 'data-status'), 'checked', 'the server says Fynd holds checked measurements for it (in this test\'s memory only)');
+      assert.deepStrictEqual(compares, [], 'nothing compared before the garment is used');
+      for (let i = 0; i < 50; i += 1) {
+        await opened.click('#ffr-use');
+        const waiting = await opened.evaluate(() => { const n = document.getElementById('ffr-use-note'); return Boolean(n && !n.hidden && /still checking/.test(n.textContent)); });
+        if (!waiting) break;
+        await opened.waitForTimeout(100);
+      }
       await opened.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
-      await opened.waitForSelector('#ff-next:not([disabled])');
-      await opened.click('#ff-next');
+      /* Use opens step 2 by itself, naming the garment */
       await opened.waitForSelector('#ff-step-target:not([hidden])');
+      assert.match(await opened.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
       /* step 2 open: the imported chart, as it came — its name, provenance and numbers, the tick still asked */
       await opened.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
@@ -480,10 +497,26 @@ async function launch(extDir) {
       assert.deepStrictEqual(await opened.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']]);
       assert.strictEqual(await opened.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
       assert.strictEqual(await opened.evaluate(() => window.FindFitItem.ready()), false, 'not ready until the shopper ticks');
-      /* the garment owned is the one typed, never the chart */
-      assert.deepStrictEqual(await opened.evaluate(() => window.FindFitReference.current().garment.anchor.measurements), { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 });
+      /* the garment owned is the exact product picked, by its label size — never the chart */
+      const owned = await opened.evaluate(() => window.FindFitReference.current().garment.anchor);
+      assert.deepStrictEqual([owned.brand, owned.size, owned.product.url, owned.measurements], ['UNIQLO', 'M', 'https://www.uniqlo.com/us/en/products/E475377-000/00', undefined]);
       await opened.waitForTimeout(300);
       assert.deepStrictEqual(compares, [], 'nothing compared because a chart was imported');
+      /* the tick: compared once, on the server — the imported chart as the item, the garment by its product and size */
+      const answered = opened.waitForResponse((r) => /[?&]compare=1/.test(r.url())).then((r) => r.json());
+      await opened.check('#ffi-confirm');
+      const answer = await answered;
+      await opened.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
+      assert.strictEqual(compares.length, 1, 'compared once');
+      assert.match(compares[0].url, /[?&]candidate=1/);
+      assert.deepStrictEqual(compares[0].body.chart.sizes.map((x) => x.size), ['S', 'M', 'L'], 'the imported chart, every size');
+      assert.deepStrictEqual([compares[0].body.reference.garment.anchor.size, compares[0].body.reference.garment.anchor.measurements], ['M', undefined], 'no chart value in the garment owned');
+      /* the server's decision alone: the fixture chart measures the length and sleeve from the shoulder, UNIQLO's
+         record from the centre back — too few in common, INSUFFICIENT_DATA — so no size: the neutral line only */
+      assert.deepStrictEqual([answer.decision.outcome, answer.decision.size], ['INSUFFICIENT_DATA', null]);
+      assert.strictEqual(await opened.getAttribute('#fit-compare', 'data-verdict'), 'estimate-unavailable');
+      assert.strictEqual(await opened.textContent('#fit-compare .fit-compare-title'), 'A reliable size recommendation isn’t available for these products yet.');
+      assert.strictEqual(await opened.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest', (ns) => ns.length), 0, 'no size made up');
       const read = Payload.decode(m[1]);
       assert.ok(read.payload, read.error);
       const p = read.payload;
@@ -504,7 +537,7 @@ async function launch(extDir) {
       /* closed even when an assertion fails, so no later test finds this tab instead of its own */
       for (const tab of [opened, shop, popup]) if (tab) await tab.close().catch(() => {});
     }
-  });
+  }));
 
   await test('no Compare in Find Fit for a body chart, a chart missing a stated method, a label only text near the table gives, a shop’s home page or an http product page — and none for a page without that chart (Check again forgets it)', async () => {
     const { shop, popup } = await check('handoff-hoodie.html');
