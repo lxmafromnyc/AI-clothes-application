@@ -632,6 +632,9 @@
      chart the shopper pasted is said to be theirs only when the server
      also has its numbers as the shopper's own (enteredFrom 'shopper'). */
   function basisOf(c, basis) {
+    /* both sides approved records: the exact product owned (reference source 'product', which the
+       server sets beside an item only from a verified record) and the item's own */
+    if (c.dataStatus === 'verified' && c.reference && c.reference.source === 'product') return { id: 'verified-garments', words: 'Based on verified garment measurements' };
     if (c.dataStatus === 'verified') return { id: 'reviewed-record', words: 'Fynd-reviewed garment measurements' };
     if (c.dataStatus === 'shopper-entered' && c.enteredFrom === 'shopper') {
       return basis === 'paste'
@@ -885,5 +888,85 @@
     compare.hidden = false;
   }
 
-  global.FitCompare = { show, showCandidate, showAnswer, focus, whyNot, chartState, HEADING };
+  /* ---------- a body-size estimate (POST ?estimate=1) ----------
+     For a garment kept by the size on its label. Everything comes from the server's answer: its
+     eligibility (estimate), its decision and the recommendation held to it. A size is drawn only
+     when the server says the estimate was eligible, its decision is OK, its result type is a
+     body estimate and its recommendation leads with that same size; the card says it is an
+     estimate from the owned product's body-size chart, its confidence, the chest range used and
+     the engine's own reason and caveats — never a garment comparison, never "verified". Anything
+     else draws no size at all: one plain sentence, and the server's own reason when it gave one.
+     Returns what it drew: 'estimate', 'unavailable' or 'error'. */
+  const UNAVAILABLE = 'A reliable size estimate isn’t available for these products yet.';
+  const num = (v) => String(Math.round(v * 100) / 100);
+  function storeLink(href) {
+    if (typeof href !== 'string' || !/^https:\/\/[^\s"'<>]+$/i.test(href)) return null;
+    const p = el('p', 'ff-store');
+    const a = el('a', 'guide-link', 'View on store');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    p.append(a);
+    return p;
+  }
+  function showEstimate(got, compare, ctx) {
+    const o = ctx || {};
+    drawn.delete(compare);
+    const store = storeLink(o.storeUrl);
+    const done = (nodes, verdict) => {
+      compare.replaceChildren(...nodes.filter(Boolean));
+      compare.dataset.verdict = verdict;
+      compare.hidden = false;
+    };
+    /* the request itself failed: no answer about the item at all */
+    if (got && !got.ok && (!got.status || got.status === 429 || got.status >= 500)) {
+      const said = got.data && typeof got.data.error === 'string' ? got.data.error : 'Fynd couldn’t reach its sizing service just now. Press Compare sizes to try again.';
+      done([el('h3', 'fit-compare-title', 'The size check didn’t go through'), el('p', null, said)], 'error');
+      return 'error';
+    }
+    const data = got && got.ok && got.data && typeof got.data === 'object' ? got.data : null;
+    const raw = data && data.decision;
+    const decided = decisionOf(raw);
+    const est = data && data.estimate && typeof data.estimate === 'object' ? data.estimate : null;
+    const rec = data && data.recommendation && typeof data.recommendation === 'object' ? data.recommendation : null;
+    const ok = Boolean(est && est.eligible === true && decided && decided.outcome === 'OK' && data.resultType === 'body-estimate'
+      && rec && rec.leading === decided.size);
+    if (!ok) {
+      const why = est && est.eligible === false && Array.isArray(est.reasons) && est.reasons[0] && typeof est.reasons[0].message === 'string' ? est.reasons[0].message : null;
+      done([el('h3', 'fit-compare-title', UNAVAILABLE), why ? el('p', 'ff-estimate-why', why) : null, store], 'estimate-unavailable');
+      return 'unavailable';
+    }
+    const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});
+    const brand = typeof owned.brand === 'string' ? owned.brand : 'your garment’s brand';
+    const ownedSize = typeof owned.size === 'string' ? owned.size : '';
+    const title = el('h3', 'fit-compare-title ff-estimate-title');
+    title.append(doc.createTextNode('Estimated size: '), el('strong', null, decided.size));
+    const basis = el('p', 'ff-basis', `Estimated from ${brand} Size ${ownedSize} body-size chart`);
+    basis.dataset.basis = 'body-estimate';
+    const level = typeof raw.confidence === 'string' ? raw.confidence : 'low';
+    const conf = el('p', 'ff-confidence', `${level.replace(/^./, (ch) => ch.toUpperCase())} confidence`);
+    conf.dataset.level = level;
+    const body = rec.evidence && rec.evidence.body;
+    const units = rec.evidence && (rec.evidence.units === 'in' || rec.evidence.units === 'cm') ? rec.evidence.units : null;
+    const range = body && typeof body.lo === 'number' && typeof body.hi === 'number' && units
+      ? el('p', 'ff-estimate-range', `Chest range used: ${num(body.lo)}–${num(body.hi)} ${units}, the body chest ${brand}’s chart gives size ${ownedSize}.`) : null;
+    const reason = Array.isArray(rec.reasons) && typeof rec.reasons[0] === 'string' ? el('p', 'ff-explain', rec.reasons[0]) : null;
+    const altSize = typeof raw.alternative === 'string' ? raw.alternative : null;
+    const alt = altSize && rec.alternative && rec.alternative.size === altSize
+      ? el('p', 'ff-estimate-alt', `Also possible: ${altSize}${typeof rec.alternative.why === 'string' ? ` — ${rec.alternative.why}` : ''}.`) : null;
+    const kind = el('p', 'ff-estimate-kind', 'An estimate from body-size charts: not a comparison of garment measurements, and not a promise of fit.');
+    const caveats = Array.isArray(rec.caveats) ? rec.caveats.filter((t) => typeof t === 'string') : [];
+    let limitsBox = null;
+    if (caveats.length) {
+      limitsBox = el('details', 'ff-limits ff-estimate-limits');
+      limitsBox.append(el('summary', null, 'Limits of this estimate'));
+      const ul = el('ul');
+      caveats.forEach((t) => ul.append(el('li', null, t)));
+      limitsBox.append(ul);
+    }
+    done([title, basis, conf, range, reason, alt, kind, limitsBox, store], 'estimate');
+    return 'estimate';
+  }
+
+  global.FitCompare = { show, showCandidate, showAnswer, showEstimate, focus, whyNot, chartState, HEADING };
 })(typeof window !== 'undefined' ? window : globalThis);

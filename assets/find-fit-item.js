@@ -181,7 +181,10 @@
     const charts = Array.isArray(c.charts) ? c.charts : [];
     const garment = charts.find((x) => x.measures === 'finished-garment');
     const type = TYPES.includes(c.category) ? c.category : guessType(product.name);
-    const base = { product, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
+    /* Fynd's record of the item, as the server's answer names it (whatever it holds of the garment):
+       what a body-size estimate is asked for (find-fit-manual.js) — never a source to compare */
+    const recordId = c.from === 'fynd-record' && typeof c.productId === 'string' && /^[a-z0-9-]{1,120}$/.test(c.productId) ? c.productId : null;
+    const base = { product, recordId, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
     if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null, reason: typeof c.reason === 'string' ? c.reason : null });
     if (!garment && charts.some((x) => x.measures === 'not-stated')) return Object.assign(base, { state: 'incomplete', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'] });
     /* body-only: the lookup's own answer is kept as it came, to show (SizeChart.render) — never
@@ -1431,6 +1434,8 @@
        shopper pasted and Fynd read as their own (origin 'shopper'); never a record's */
     basis: () => (item && item.source && item.source.mode === 'chart' && item.importedFrom === 'paste' && item.origin === 'shopper' ? 'paste' : null),
     sizes: () => (item ? item.sizes : []),
+    /* Fynd's record of the item, whatever it holds — or null (fromAnswer) */
+    recordId: () => (item && item.recordId) || (item && item.source && item.source.mode === 'record' ? item.source.productId : null) || null,
     /* the item's stable identity: Fynd's product id where it holds a record,
        else the address the server read — never one made up */
     identity: () => {

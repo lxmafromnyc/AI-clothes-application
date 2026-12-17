@@ -1995,7 +1995,7 @@ const linkFromInbox = (pattern) => {
   const ZR_HEAVY = 'https://www.zara.com/us/en/basic-heavyweight-hoodie-p00761810.html';
   // UQ_OVERSIZED: declared with the link-flow tests above
   const ZARA_BOXY = 'https://www.zara.com/us/en/compact-boxy-fit-hoodie-p08054370.html';
-  const ITEM_KEYS = ['brand', 'brandId', 'code', 'id', 'line', 'name', 'problem', 'savedAt', 'size', 'status', 'type', 'url', 'validatedAt'];
+  const ITEM_KEYS = ['brand', 'brandId', 'code', 'id', 'line', 'name', 'problem', 'recordId', 'savedAt', 'size', 'status', 'type', 'url', 'validatedAt'];
   const closetOf = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CLOSET_KEY);
   const watchSizing = (page) => {
     const seen = { checks: [], compares: [] };
@@ -3560,16 +3560,20 @@ const linkFromInbox = (pattern) => {
     /* what Fynd holds for it: the server's check of that product, and nothing else */
     assert.strictEqual(await held(page), 'unchecked');
     assert.deepStrictEqual(checks, [{ target: { brand: 'uniqlo', code: 'E475378-000' } }], 'the product picked, by brand and code — no garment sent');
-    assert.match(await page.textContent('#ffr-held'), /^Fynd has this product’s chart, but it hasn’t been checked, so it won’t stand in for your garment\. Add any measurements you can take, below\.Size M is from your search — check it’s the size on its label\.$/);
+    assert.match(await page.textContent('#ffr-held'), /^Fynd has this product’s size chart, but it hasn’t been reviewed yet\.Size M is from your search — check it’s the size on its label\.$/);
+    assert.doesNotMatch(await page.textContent('#ffr-held'), /measure/i, 'what Fynd holds, never a measuring instruction');
     assert.deepStrictEqual(compares, [], 'nothing compared');
-    /* Use: this unchecked product's chart never stands in for the garment, so its own measurements are asked
-       for — nothing kept on its label alone, Next waits, nothing compared */
+    /* Use: this unchecked product's chart never stands in for the garment — it is kept by its label alone
+       (the size read from the search, M), never a reference garment and never measured; step 2 opens,
+       with no result promised and nothing compared */
     await pressUse(page);
-    await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-m-chestWidth');
-    if (await page.isHidden('#ffr-m-chestWidth-error.show')) await page.click('#ffr-use');
-    await page.waitForSelector('#ffr-m-chestWidth-error.show');
-    assert.strictEqual(await page.$('#ff-reference .ff-ref--visit'), null, 'never kept on its label alone');
-    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden, document.getElementById('ff-next-step').hidden]), [true, true, true]);
+    await page.waitForSelector('#ff-reference .ff-ref--visit');
+    await page.waitForFunction(() => !document.getElementById('ff-step-target').hidden);
+    const kept = await page.evaluate(() => window.FindFitReference.current().garment.anchor);
+    assert.deepStrictEqual([kept.size, kept.product.url, kept.measurements], ['M', 'https://www.uniqlo.com/us/en/products/E475378-000/00', undefined], 'its label, nothing measured');
+    assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false, 'never a reference garment');
+    assert.strictEqual(await page.evaluate(() => window.FindFitReference.labelReference().size), 'M');
+    assert.strictEqual(await page.isVisible('#ffr-m-chestWidth'), false, 'no measurement field opened');
     assert.deepStrictEqual(compares, [], 'never compared on a pick');
     await context.close();
   });
@@ -3653,7 +3657,7 @@ const linkFromInbox = (pattern) => {
     await refSettled(page);
     await page.click('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
     assert.strictEqual(await held(page), 'unknown');
-    assert.strictEqual(await page.textContent('#ffr-held'), 'What Fynd holds for this product couldn’t be checked just now, so it needs measurements taken from your own garment.');
+    assert.strictEqual(await page.textContent('#ffr-held'), 'What Fynd holds for this product couldn’t be checked just now.');
     assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
     await page.unroute('**/api/size-recommendation?check=1');
     /* two searches, the first answered last: only the newer is drawn */
@@ -3740,9 +3744,11 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-state]', { state: 'attached' });
     /* the badge is never drawn from what the page holds */
     assert.strictEqual(await page.isHidden('#ffr-held'), true);
-    /* the sweatshirt's chart is unchecked: Fynd's own check says so, whatever the page held — the garment is its label alone, so Next waits and nothing is compared */
-    await page.waitForFunction(() => document.getElementById('ff-next-note').dataset.state === 'label-only');
-    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden]), [true, true]);
+    /* the sweatshirt's chart is unchecked: Fynd's own check says so, whatever the page held — the garment is
+       its label alone (one of Fynd's records), never a reference garment: nothing is compared garment to garment */
+    await page.waitForFunction(() => document.getElementById('ff-next-note').dataset.state === 'label');
+    assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false, 'never usable, whatever the page held');
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden]), [true]);
     assert.deepStrictEqual(compares, [], 'no size, nothing compared');
     /* and whatever the page held, no flag of its own reached the server */
     assert.ok(sent.length >= 1 && sent.every((x) => /[?&]check=1/.test(x.url) && !x.body.includes('verified')), JSON.stringify(sent));

@@ -414,7 +414,14 @@ async function test(name, fn) {
     await show(C.checkedChart, answer(C.tradeoff));
     const f = await surface();
     assert.strictEqual(C.tradeoff.dataStatus, 'verified');
-    assert.deepStrictEqual(f.basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    /* both sides approved records — the exact product owned, and the item: "Based on verified garment measurements" */
+    assert.strictEqual(C.tradeoff.reference.source, 'product');
+    assert.deepStrictEqual(f.basis, ['verified-garments', 'Based on verified garment measurements']);
+    /* a garment the shopper measured at home, beside the same verified item: never called verified */
+    const homeMeasured = Object.assign(clone(C.tradeoff), { reference: Object.assign(clone(C.tradeoff.reference), { source: 'measured' }) });
+    await showAnswer(answer(homeMeasured, D.get(C.tradeoff)), null);
+    assert.deepStrictEqual((await surface()).basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    await show(C.checkedChart, answer(C.tradeoff));
     const row = C.tradeoff.sizes.find((x) => x.size === 'M');
     const chestName = row.dimensions.chestWidth.measurement && row.dimensions.chestWidth.measurement.method === 'garment-circumference' ? 'Chest circumference' : 'Chest width';
     const est = row.dimensions.chestWidth.estimated ? ' (estimated)' : '';
@@ -477,7 +484,8 @@ async function test(name, fn) {
     await show(C.checkedChart, answer(C.closest));
     let f = await surface();
     assert.strictEqual(f.explain, null, 'a closest size is never explained as a match');
-    assert.deepStrictEqual(f.basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    assert.strictEqual(C.closest.reference.source, 'product');
+    assert.deepStrictEqual(f.basis, ['verified-garments', 'Based on verified garment measurements']);
     /* why it isn't recommended, and what it misses, stay in view */
     assert.ok(f.visible.includes('fit-compare-closest') && f.visible.includes('fit-compare-tradeoffs'), JSON.stringify(f.visible));
     assert.ok(!/Recommended size/.test(await page.textContent('#fit-compare')));

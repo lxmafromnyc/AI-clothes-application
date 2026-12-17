@@ -181,6 +181,18 @@ const server = http.createServer((req, res) => {
       });
       return undefined;
     }
+    /* a body-size estimate from a garment kept by its label (POST ?estimate=1, step 2 of Find Fit): the real endpoint's own answer */
+    if (req.method === 'POST' && url.searchParams.get('estimate') === '1') {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        let body = {};
+        try { body = JSON.parse(raw || '{}'); } catch (err) { body = {}; }
+        const reply = { statusCode: 200, setHeader() {}, getHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { res.statusCode = this.statusCode; res.end(JSON.stringify(p)); return this; }, end() { return this; } };
+        sizingEndpoint({ method: 'POST', query: { product: url.searchParams.get('product'), estimate: '1' }, url: `/api/size-recommendation${url.search}`, headers: req.headers, body, socket: { remoteAddress: '192.0.2.44' }, on() { return this; } }, reply);
+      });
+      return undefined;
+    }
     /* Find Fit's brand menu, a brand's products, and a picked product's
        chart: the real brand modules, with no network */
     if (url.searchParams.has('brands') || url.searchParams.has('brand')) {
@@ -3211,21 +3223,52 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await audit('its size chosen: its column marked in the guide, in inches');
         await page.click('#ffr-guide .ffr-guide-unit-btn[data-unit="cm"]');
         await audit('the brand’s size guide in centimetres, its size still marked');
+        /* Use: kept by its label alone — no measurement field — and step 2 opens, naming the garment */
         await page.click('#ffr-use');
-        await page.waitForSelector('#ffr-manual-area:not([hidden]) #ffr-manual[open] #ffr-m-chestWidth');
-        await page.waitForSelector('#ffr-use-note:not([hidden])');
-        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'Use: Next still hidden');
-        await audit('Use: the garment’s own measurements asked for — the three measurement cards, said why');
-        await page.click('#ffr-use');
-        await page.waitForSelector('#ffr-m-chestWidth-error.show');
-        assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'nothing typed: Next still hidden');
-        await audit('Use again with nothing typed: the chest asked for');
-        /* the optional brand and product details, opened too */
+        await page.waitForSelector('#ff-step-target:not([hidden]) #ff-against:not([hidden])');
+        assert.strictEqual(await page.evaluate(() => Boolean(document.querySelector('#ffr-m-chestWidth') && document.querySelector('#ffr-m-chestWidth').getClientRects().length)), false, 'no measurement field');
+        await audit('Use: the garment kept by its label — step 2 open, the line naming the garment and Change');
+        /* the item: Fynd's Carhartt K121 — production approves no record, so no estimate: said plainly */
+        const pickItem = async () => {
+          await page.fill('#ffq-input', '');
+          await page.type('#ffq-input', 'carhartt hoodie', { delay: 10 });
+          await page.waitForSelector('#ffq-list .ff-suggest-option[data-code="K121"]');
+          await page.click('#ffq-list .ff-suggest-option[data-code="K121"]');
+          await page.waitForSelector('#fit-compare:not([hidden])[data-verdict]:not([data-verdict="loading"])');
+        };
+        await pickItem();
+        assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'estimate-unavailable');
+        assert.match(await page.textContent('#fit-compare .ff-estimate-why'), /hasn’t been checked against the brand’s own page and approved yet/, 'the server’s own reason: the request reached it');
+        await audit('step 2: no reliable estimate yet — no size, said plainly, View on store');
+        /* the optional brand and product details, opened from the hand-entry route */
+        await page.click('#ff-reference .ff-ref-remove');
+        await page.waitForSelector('#ffr-manual-link:not([hidden])');
+        await page.click('#ffr-manual-link');
         await page.click('#ffr-details > summary');
         await page.waitForSelector('#ffr-details[open] #ffr-brand');
         await audit('the optional brand, product and fit details opened');
       }
       await page.close();
+      /* the estimate card itself, with both records approved in this process's memory only */
+      await asChecked(['nike-fn3859-club-pullover-fleece-hoodie-us', 'carhartt-k121-loose-fit-midweight-hoodie-us'], async () => {
+        const est = await openPage('index.html', { viewport, folded: true });
+        await est.waitForSelector('#ff-reference[data-state="signed-out"] #ffr-search');
+        const audit = guideAudit(est, viewport);
+        await est.fill('#ffr-search', 'FN3859');
+        await est.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
+        await est.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+        await est.waitForSelector('#ffr-held:not([data-status="checking"])');
+        await est.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+        await est.click('#ffr-use');
+        await est.waitForSelector('#ff-step-target:not([hidden])');
+        await est.type('#ffq-input', 'carhartt hoodie', { delay: 10 });
+        await est.waitForSelector('#ffq-list .ff-suggest-option[data-code="K121"]');
+        await est.click('#ffq-list .ff-suggest-option[data-code="K121"]');
+        await est.waitForSelector('#fit-compare[data-verdict="estimate"]');
+        await est.click('#fit-compare .ff-estimate-limits > summary');
+        await audit('step 2: an estimated size, low confidence, its chest range and limits opened');
+        await est.close();
+      });
     }
   });
 

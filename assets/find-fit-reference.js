@@ -506,6 +506,8 @@
   const CLOSET_MAX = 3;
   /* the fit profile's own sizing lines, 'not-sure' among them (FitProfileSchema SIZING_LINES) */
   const LINES = ['men', 'women', 'unisex', 'not-sure'];
+  const RECORD_ID = /^[a-z0-9-]{1,120}$/;
+  const recordIdOf = (x) => (typeof x === 'string' && RECORD_ID.test(x) ? x : null);
   /* one garment: the same product, kind and size — the same product in another size is another garment */
   const sameGarment = (x, y) => Boolean(x && y) && x.type === y.type && x.size === y.size && sameUrl(x.url, y.url);
   const optText = (x, max) => x === null || x === undefined || (typeof x === 'string' && x.length <= max);
@@ -517,10 +519,12 @@
     if (typeof x.url !== 'string' || !/^https:\/\//.test(x.url) || x.url.length > 2000) return null;
     if (!KINDS.includes(x.type) || typeof x.size !== 'string' || !Schema.LETTER_SIZES.includes(x.size)) return null;
     if (!optText(x.name, 500) || !optText(x.brand, 200) || !optText(x.brandId, 100) || !optText(x.code, 100)) return null;
+    /* Fynd's record of the exact product, when it was picked from Fynd's list: sent only beside its own link */
+    if (!(x.recordId === null || x.recordId === undefined || (typeof x.recordId === 'string' && RECORD_ID.test(x.recordId)))) return null;
     if (!(x.line === null || x.line === undefined || LINES.includes(x.line))) return null;
     const flagged = x.status === 'needs-update';
     return {
-      id: x.id, url: x.url, brandId: x.brandId || null, code: x.code || null, name: x.name || null, brand: x.brand || null,
+      id: x.id, url: x.url, brandId: x.brandId || null, code: x.code || null, recordId: x.recordId || null, name: x.name || null, brand: x.brand || null,
       type: x.type, line: x.line || null, size: x.size, savedAt: when(x.savedAt), validatedAt: when(x.validatedAt),
       status: flagged ? 'needs-update' : x.status === 'ok' ? 'ok' : null,
       problem: flagged && typeof x.problem === 'string' ? x.problem.slice(0, 300) : null
@@ -671,7 +675,9 @@
      product's link — { url, status, text } — apart from its size list and from what the card shows.
      A new pick clears it; it is only ever read back for the same link */
   let pickHeld = null;
-  const heldFor = (url) => (pickHeld && url && sameUrl(pickHeld.url, url) ? { status: pickHeld.status, text: pickHeld.text } : null);
+  const heldFor = (url) => (pickHeld && url && sameUrl(pickHeld.url, url) ? { status: pickHeld.status, text: pickHeld.text, record: Boolean(pickHeld.record) } : null);
+  /* whether the server's check answered for one of Fynd's own records (target.status 'record') */
+  const isRecord = (check) => Boolean(check && check.target && check.target.status === 'record');
   /* a product picked: its sizes looked up, and drawn when they come — unless another pick came since */
   async function startPick(product, brandName, brandId) {
     const mine = pickAsk;
@@ -680,6 +686,7 @@
     /* its photo only as Fynd's list or records gave it (an https address), else its kind's outline */
     const imageUrl = typeof product.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(product.imageUrl) ? product.imageUrl : null;
     pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null,
+      recordId: recordIdOf(product.recordId), line: LINES.includes(product.line) ? product.line : null,
       category: KINDS.includes(product.category) ? product.category : null, imageUrl, sizes: null, guide, chosen: null, status: 'loading' };
     drawPick();
     let list = null;
@@ -788,7 +795,9 @@
     const kept = visit && visit.garment && visit.garment.anchor && visit.garment.anchor.product && sameUrl(visit.garment.anchor.product.url, p.url) ? visit.garment.anchor.size : null;
     if (editing && kept) return kept;
     const typed = doc.getElementById('ffr-size') ? doc.getElementById('ffr-size').value : '';
-    return typed && Array.isArray(p.sizes) && p.sizes.some((s) => keepable(s) === typed) ? typed : null;
+    /* no size list for it (none, or still loading): the size chosen in its own select */
+    if (!Array.isArray(p.sizes)) return typed ? keepable(typed) : null;
+    return typed && p.sizes.some((s) => keepable(s) === typed) ? typed : null;
   }
   function drawPick() {
     const wrap = doc.getElementById('ffr-pick');
@@ -847,7 +856,7 @@
         pills[(to + pills.length) % pills.length].focus();
       });
       step.append(list);
-      if (unkeepable) step.append(el('p', 'ffr-hint', 'Sizes struck through can’t be compared yet — enter that garment’s measurements instead.'));
+      if (unkeepable) step.append(el('p', 'ffr-hint', 'Sizes struck through can’t be compared yet.'));
       const err = el('p', 'form-error ffr-error');
       err.id = 'ffr-sizes-error';
       err.setAttribute('role', 'alert');
@@ -1035,41 +1044,76 @@
     syncUse();
   }
   /* Use this garment: the card's one action.
-     - Nothing picked (the hand-entry fields, a link or listing Fynd doesn't hold): kept by apply.
-     - A product picked: only once Fynd's check of that exact product has answered. Where the
-       check says it holds checked garment measurements (heldSay 'checked'), the product and the
-       size chosen are kept by apply. Anything else — not checked, a body-size chart only, not
-       covered, or an answer that never came — asks for the garment's own measurements: the first
-       press opens them, and the next keeps them, once the chest and two more are typed. The brand's
-       body-size guide never fills, or stands in for, any of them. */
+     - Nothing picked (the hand-entry fields, a link or listing Fynd doesn't hold): kept by apply,
+       with every check it has always run; Next then opens the item step.
+     - A product picked: only once Fynd's check of that exact product has answered, and with the
+       size on its label chosen. Where the check says it holds checked garment measurements
+       (heldSay 'checked'), the product and size are kept by apply, as before: a garment the
+       comparison can use. Anything else is kept by its label alone (keepLabel): the exact product,
+       its record and the size — never a measurement, and never through apply's measured-garment
+       checks. Either way the item step opens at once (commit). What a label can support is the
+       server's to say in step 2 (POST ?estimate=1): nothing here makes it a reference garment, and
+       the brand's body-size guide never fills, or stands in for, a garment measurement. */
+  let opening = false;
   function useGarment() {
     if (!pick) { apply(); return; }
     const held = heldFor(pick.url);
     if (!held) {
-      useSay('Fynd is still checking what it holds for this product. Try again in a moment.');
-      return;
-    }
-    if (held.status === 'checked') { useSay(''); apply(); return; }
-    needsMeasures = true;
-    const area = doc.getElementById('ffr-manual-area');
-    const box = doc.getElementById('ffr-manual');
-    const chest = doc.getElementById('ffr-m-chestWidth');
-    if (!area || area.hidden || !box || !box.open) {
-      pickOpened = true;
-      revealManual(true);
-      useSay('Fynd doesn’t have verified measurements for this exact garment, so it needs measurements taken from yours. Lay it flat and enter the chest and at least two more, then press Use this garment again.');
-      if (chest) { chest.focus({ preventScroll: true }); chest.scrollIntoView({ block: 'center', behavior: global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
-      return;
-    }
-    /* the chest and at least two more, typed by the shopper: the rest of the checks are apply's own */
-    const typed = Schema.GARMENT_MEASURE_KEYS.filter((k) => { const n = doc.getElementById(`ffr-m-${k}`); return n && n.value.trim(); });
-    if (!typed.includes('chestWidth') || typed.length < MIN_OWN) {
-      const first = !typed.includes('chestWidth') ? 'chestWidth' : ['bodyLength', 'sleeveLength', 'shoulderWidth'].find((k) => !typed.includes(k));
-      showErrors([{ id: `ffr-m-${first}`, message: 'Enter the chest and at least two more measurements from your garment.' }]);
+      useSay('Fynd is still checking this product. Try again in a moment.');
       return;
     }
     useSay('');
-    apply();
+    /* the shopper opened the hand-entry fields and typed the garment's own measurements: kept as a
+       measured garment, with the product, by the same rules as ever — the chest and at least two
+       more, then apply's own checks (unit, validator). Never mixed with the label */
+    const area = doc.getElementById('ffr-manual-area');
+    const typed = Schema.GARMENT_MEASURE_KEYS.filter((k) => { const n = doc.getElementById(`ffr-m-${k}`); return n && n.value.trim(); });
+    if (area && !area.hidden && typed.length) {
+      if (!typed.includes('chestWidth') || typed.length < MIN_OWN) {
+        const first = !typed.includes('chestWidth') ? 'chestWidth' : ['bodyLength', 'sleeveLength', 'shoulderWidth'].find((k) => !typed.includes(k));
+        showErrors([{ id: `ffr-m-${first}`, message: 'Enter the chest and at least two more measurements from your garment.' }]);
+        return;
+      }
+      if (held.status !== 'checked') needsMeasures = true;
+      apply();
+      return;
+    }
+    /* the check never answered: nothing is known of this product — nothing kept, and asked again */
+    if (held.status === 'unknown') {
+      useSay('Fynd couldn’t check this product just now. Try again in a moment.');
+      askPick(pick.url, recordIdOf(pick.recordId));
+      return;
+    }
+    /* not one of Fynd's records after all: only the garment's own measurements can stand for it */
+    if (held.status !== 'checked' && !held.record) {
+      useSay('Fynd holds no sizing record for this product. Enter its measurements by hand instead.');
+      pickOpened = true;
+      revealManual(true);
+      return;
+    }
+    opening = true;
+    try {
+      if (held.status === 'checked') apply();
+      else keepLabel(held);
+    } finally { opening = false; }
+  }
+  /* A product picked, kept by the size on its label only: { type, garment } in the fit profile's
+     own shape, its anchor the brand, the size and the product's link — no measurements, whatever
+     the hand-entry fields hold. Held to the profile's own validator (checked), then kept as any
+     garment found and its size picked is (keepSaid). */
+  function keepLabel(held) {
+    const size = pick ? chosenForm(pick) : null;
+    /* its sizes still on their way: nothing to choose from yet, and no hand-entry field opened for it */
+    if (!size && pick.status === 'loading') { useSay('Fynd is still finding this product’s sizes. Try again in a moment.'); return; }
+    if (!size) { showErrors([{ id: 'ffr-size', message: 'Choose the size on its label.' }]); return; }
+    const typeNow = (doc.getElementById('ffr-type') || {}).value || '';
+    const type = pick.category || (KINDS.includes(typeNow) ? typeNow : null);
+    if (!type) { showErrors([{ id: 'ffr-type', message: 'Choose whether it’s a hoodie or a sweatshirt.' }]); return; }
+    const lineNow = (doc.getElementById('ffr-line') || {}).value || '';
+    const line = pick.line || (['men', 'women', 'unisex'].includes(lineNow) ? lineNow : null);
+    const said = { type, garment: { favorite: 'perfect', line, anchor: { brand: pick.brand || null, size, product: { url: pick.url } } } };
+    if (!checked(said)) { showErrors([{ id: 'ffr-size', message: 'This garment can’t be kept as it is. Choose it again.' }]); return; }
+    keepSaid(said, false, held);
   }
   /* anything that opens one of its folds shows the hand-entry fields */
   doc.addEventListener('toggle', (e) => {
@@ -1206,11 +1250,12 @@
   function heldSay(check) {
     const v = (check && check.validation) || {};
     if (global.FyndSuggest.heldChecked(check)) return ['checked', 'Fynd holds checked garment measurements for this product. When it compares, it can use them for yours.'];
-    if (v.code === 'unverified-data' || v.code === 'crowdsourced-data') return ['unchecked', 'Fynd has this product’s chart, but it hasn’t been checked, so it won’t stand in for your garment. Add any measurements you can take, below.'];
-    if (v.code === 'body-chart-only') return ['body-only', 'Fynd holds only a body-size chart for this product, not the garment’s own measurements. Add any measurements you can take, below.'];
+    if (v.code === 'unverified-data' || v.code === 'crowdsourced-data') return ['unchecked', 'Fynd has this product’s size chart, but it hasn’t been reviewed yet.'];
+    if (v.code === 'body-chart-only') return ['body-only', 'Fynd holds this product’s body-size chart, not the garment’s own measurements.'];
     if (v.code === 'category-not-covered') return ['not-covered', 'Fynd doesn’t compare this kind of garment yet.'];
-    return ['none', 'Fynd holds no measurements for this product. Add any measurements you can take, below.'];
+    return ['none', 'Fynd holds no measurements for this product.'];
   }
+  const UNKNOWN_SAID = 'What Fynd holds for this product couldn’t be checked just now.';
   /* a link pasted: the server says which product it is (POST ?check=1 —
      nothing is fetched to answer), and that is used as a pick */
   async function useLink(url, search, held) {
@@ -1300,15 +1345,14 @@
     const got = already || (sizing && sizing.check ? await sizing.check(target, null) : null);
     if (mine !== pickAsk) return;
     const check = got && got.ok && got.data && got.data.check;
-    const [status, text] = check && typeof check === 'object' ? heldSay(check)
-      : ['unknown', 'What Fynd holds for this product couldn’t be checked just now, so it needs measurements taken from your own garment.'];
+    const [status, text] = check && typeof check === 'object' ? heldSay(check) : ['unknown', UNKNOWN_SAID];
     /* the answer, kept with this product at once: whatever its size list or its card does next */
-    pickHeld = { url: f.product.url, status, text };
+    pickHeld = { url: f.product.url, status, text, record: isRecord(check) };
     held.dataset.status = status;
     held.replaceChildren(el('p', null, text), ...lines);
     /* only checked garment measurements of this exact product can stand in for the shopper's own:
-       anything else — or no answer — needs the garment's own measurements, which Use this garment
-       opens (useGarment). They stay folded away until then */
+       anything else is kept by its label alone by Use this garment (useGarment) — never as a
+       measured garment — and the hand-entry fields stay folded away */
     needsMeasures = status !== 'checked';
   }
 
@@ -1449,6 +1493,11 @@
       showErrors(errors.map((e) => ({ id: FIELD_IDS[e.field.replace(/^garments\.[a-z]+\.(anchor\.)?/, '')] || 'ffr-brand', message: e.message })));
       return;
     }
+    keepSaid(said, quiet);
+  }
+  /* a garment that passed its checks, kept: with the product picked (and what Fynd's check said of
+     it) beside it, and into the closet on this device when it was found and its size picked */
+  function keepSaid(said, quiet, heldNow0) {
     visitHow = pickedHow || 'manual';
     needsMeasures = false;
     const kept = said.garment.anchor.product;
@@ -1458,10 +1507,10 @@
     const picked = same && same.status !== 'loading' ? same : null;
     /* what Fynd said it holds for it: the answer kept with this exact product (pickHeld), else as its card shows it */
     const heldBox = doc.getElementById('ffr-held');
-    const heldNow = heldFor(kept && kept.url) || (same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
+    const heldNow = heldNow0 || heldFor(kept && kept.url) || (same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
       ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null);
-    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow }
-      : heldNow ? { url: kept.url, name: kept.name || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow } : null;
+    const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow, recordId: same.recordId || null }
+      : heldNow ? { url: kept.url, name: kept.name || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow, recordId: null } : null;
     const value = checked(said);
     const target = closetTarget;
     closetTarget = null;
@@ -1469,7 +1518,7 @@
        no measurements of the shopper's (those are never stored here). A garment
        entered by hand is for this visit only, and leaves the closet as it is */
     if (picked && !said.garment.anchor.measurements && said.garment.anchor.size) {
-      const entry = { url: picked.url, brandId: picked.brandId || null, code: picked.code || null, name: picked.name || null, brand: picked.brand || said.garment.anchor.brand || null, type: said.type, line: said.garment.line || null, size: said.garment.anchor.size };
+      const entry = { url: picked.url, brandId: picked.brandId || null, code: picked.code || null, recordId: picked.recordId || null, name: picked.name || null, brand: picked.brand || said.garment.anchor.brand || null, type: said.type, line: said.garment.line || null, size: said.garment.anchor.size };
       if (remember(entry, target) === 'full') {
         /* three already: which one to replace, or compare this one once — nothing overwritten */
         pendingFull = { value, pickValue, entry };
@@ -1497,9 +1546,13 @@
     prefill = null;
     redraw();
     /* on to Next, when the garment can be the reference — never when restoring by itself. After
-       the change is said (keep: a task later), so Next is already enabled for it */
+       the change is said (keep: a task later), so Next is already enabled for it. A product picked
+       and kept by Use this garment opens the item step itself (fynd:reference-use, heard by
+       assets/find-fit-manual.js), which still decides whether that garment may open it */
     if (!quiet) {
+      const open = opening;
       global.setTimeout(() => {
+        if (open) { try { doc.dispatchEvent(new global.CustomEvent('fynd:reference-use')); } catch (err) { /* no events here */ } }
         const next = doc.getElementById('ff-next');
         if (next && !next.disabled && !next.closest('[hidden]')) next.focus();
       }, 0);
@@ -1557,7 +1610,7 @@
   }
   async function validateItem(item) {
     const sizing = global.Account && global.Account.sizing;
-    const target = item.brandId && item.code ? { brand: item.brandId, code: item.code } : { url: item.url };
+    const target = item.brandId && item.code ? { brand: item.brandId, code: item.code } : Object.assign({ url: item.url }, item.recordId ? { recordId: item.recordId } : {});
     let got = null;
     let listed = { sure: false };
     try {
@@ -1577,7 +1630,7 @@
     if (!sizes || !sizes.some((l) => keepable(l) === item.size)) return { ok: false, reason: 'size-missing', text: `Size ${item.size} isn’t listed for this garment any more. Update it with the size you own, or remove it.` };
     const value = checked({ type: item.type, garment: { favorite: 'perfect', line: item.line || null, anchor: { brand: item.brand || null, size: item.size, product: { url: item.url } } } });
     if (!value) return { ok: false, reason: 'invalid', text: 'This garment can’t be used as it was saved. Update it or remove it.' };
-    return { ok: true, value, sizes, held: { status: held[0], text: held[1] } };
+    return { ok: true, value, sizes, held: { status: held[0], text: held[1], record: isRecord(check) } };
   }
   /* one closet item, checked again and then used: how is 'restore' (a return visit) or 'switch' (chosen) */
   async function useItem(id, how) {
@@ -1626,9 +1679,9 @@
       return;
     }
     unreachable.delete(id);
-    remember({ url: item.url, brandId: item.brandId, code: item.code, name: item.name, brand: item.brand, type: item.type, line: item.line, size: item.size }, { mode: 'use', id });
+    remember({ url: item.url, brandId: item.brandId, code: item.code, recordId: item.recordId || null, name: item.name, brand: item.brand, type: item.type, line: item.line, size: item.size }, { mode: 'use', id });
     visitHow = 'search';
-    commit(r.value, { url: item.url, name: item.name, brand: item.brand, sizes: r.sizes, held: r.held }, true);
+    commit(r.value, { url: item.url, name: item.name, brand: item.brand, sizes: r.sizes, held: r.held, recordId: item.recordId || null }, true);
     root.dataset.restore = 'restored';
   }
   /* a return visit: the default garment, once */
@@ -1874,9 +1927,9 @@
       /* a closet garment changed: that item is replaced by what's picked — none added */
       closetTarget = remembered ? replaceTarget(item) : null;
       /* its sizes again, to change the size — or the search, to change the garment */
-      pick = named ? { url: named.url, name: named.name, brand: named.brand, sizes: named.sizes || null, status: named.sizes && named.sizes.length ? 'ready' : 'none' } : null;
+      pick = named ? { url: named.url, name: named.name, brand: named.brand, recordId: recordIdOf(named.recordId), line: value.garment.line || null, category: value.type, sizes: named.sizes || null, status: named.sizes && named.sizes.length ? 'ready' : 'none' } : null;
       redraw();
-      if (named) askPick(named.url);
+      if (named) askPick(named.url, recordIdOf(named.recordId));
       const search = doc.getElementById('ffr-search');
       if (search && named) search.value = [named.brand || a.brand, named.name].filter(Boolean).join(' · ');
       global.setTimeout(() => {
@@ -2101,9 +2154,9 @@
     pickAsk += 1;
     pickedHow = 'search';
     const sizes = Array.isArray(a.sizes) ? a.sizes.filter((x) => typeof x === 'string' && x) : [];
-    pick = { url: a.url, name: a.name, brand: a.brand, sizes: sizes.length ? sizes : null, status: sizes.length ? 'ready' : 'none' };
+    pick = { url: a.url, name: a.name, brand: a.brand, recordId: recordIdOf(a.id), line, category: KINDS.includes(a.category) ? a.category : null, sizes: sizes.length ? sizes : null, status: sizes.length ? 'ready' : 'none' };
     redraw();
-    askPick(a.url);
+    askPick(a.url, recordIdOf(a.id));
     const search = doc.getElementById('ffr-search');
     if (search) search.value = `${a.brand} · ${a.name}`;
     if (anchorList) anchorList.querySelectorAll('.ff-anchor').forEach((n) => n.setAttribute('aria-pressed', String(n.dataset.id === a.id)));
@@ -2115,16 +2168,16 @@
 
   /* a product picked without a search (a one-click pick, or a kept garment opened again): what Fynd
      holds for that exact product asked afresh (POST ?check=1), as any pick is — Use waits for it */
-  function askPick(url) {
+  function askPick(url, recordId) {
     pickHeld = null;
     needsMeasures = false;
     const mine = pickAsk;
     const sizing = global.Account && global.Account.sizing;
-    Promise.resolve(sizing && sizing.check ? sizing.check({ url }, null) : null).then((got) => got, () => null).then((got) => {
+    Promise.resolve(sizing && sizing.check ? sizing.check(Object.assign({ url }, recordId ? { recordId } : {}), null) : null).then((got) => got, () => null).then((got) => {
       if (mine !== pickAsk || !pick || !sameUrl(pick.url, url)) return;
       const check = got && got.ok && got.data && got.data.check;
-      const [status, text] = check && typeof check === 'object' ? heldSay(check) : ['unknown', 'What Fynd holds for this product couldn’t be checked just now, so it needs measurements taken from your own garment.'];
-      pickHeld = { url, status, text };
+      const [status, text] = check && typeof check === 'object' ? heldSay(check) : ['unknown', UNKNOWN_SAID];
+      pickHeld = { url, status, text, record: isRecord(check) };
       needsMeasures = status !== 'checked';
     });
   }
@@ -2185,6 +2238,8 @@
   /* a garment known by its product, with no answer of Fynd's check kept for it (a saved garment,
      or one kept before the check answered): what Fynd holds for it, asked once per link */
   const savedHeld = {};
+  /* and whether that answer was for one of Fynd's own records */
+  const savedRecord = {};
   function heldForSaved(anchor) {
     const url = anchor && anchor.product && anchor.product.url;
     if (!url) return null;
@@ -2194,6 +2249,7 @@
     const ask = sizing && sizing.check ? sizing.check({ url }, null) : Promise.resolve(null);
     Promise.resolve(ask).then((got) => {
       const check = got && got.ok && got.data && got.data.check;
+      savedRecord[url] = isRecord(check);
       savedHeld[url] = check && typeof check === 'object' ? heldSay(check)[0] : 'unknown';
     }, () => { savedHeld[url] = 'unknown'; }).then(() => changed('page'));
     return 'checking';
@@ -2215,6 +2271,42 @@
     }
     if (dims.length) return { ok: false, why: dims.includes('chestWidth') ? 'too-few' : 'no-chest', have: dims.length };
     return { ok: false, why: 'label-only' };
+  }
+  /* A garment kept by its label alone: one of Fynd's own records (the server's check said so),
+     the size on its label, and no measurement of the shopper's. Its own state, apart from
+     usable() above — never a reference garment, never ok there: it may open the item step, where
+     only the server can say what its label supports (POST ?estimate=1, through its exact record),
+     or the garment comparison when Fynd holds checked garment measurements of it (usable ok).
+     { type, source, url, recordId, brand, name, size, line } or null — null while Fynd's check of
+     it is still on its way, or for anything Fynd holds no record of. */
+  function labelReference() {
+    const c = global.FindFitReference && global.FindFitReference.choice();
+    if (!c || !c.garment || !c.garment.anchor) return null;
+    const a = c.garment.anchor;
+    if (measuredDims(a).length || !a.size) return null;
+    const url = a.product && a.product.url;
+    if (!url) return null;
+    const kept = c.source === 'visit' && visitPick && sameUrl(visitPick.url, url) ? visitPick : null;
+    let record = false;
+    if (kept && kept.held && kept.held.status !== 'checking') record = Boolean(kept.held.record);
+    else {
+      if (heldForSaved(a) === 'checking') return null;
+      record = Boolean(savedRecord[url]);
+    }
+    if (!record) return null;
+    return {
+      type: c.type, source: c.source, url, recordId: kept ? recordIdOf(kept.recordId) : null,
+      brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : null, size: a.size, line: c.garment.line || null
+    };
+  }
+  /* the garment kept, in a few words for the item step: { brand, name, size } or null */
+  function describeKept() {
+    const c = global.FindFitReference && global.FindFitReference.choice();
+    if (!c || !c.garment || !c.garment.anchor) return null;
+    const a = c.garment.anchor;
+    const url = a.product && a.product.url;
+    const kept = c.source === 'visit' && url && visitPick && sameUrl(visitPick.url, url) ? visitPick : null;
+    return { brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : null, size: a.size || null, type: c.type, measured: measuredDims(a).length > 0 };
   }
 
   /* the item's kind known or changed: the matching saved garment is chosen, unless the shopper chose */
@@ -2254,6 +2346,9 @@
     locked: () => false,
     /* whether the garment chosen can be the reference: { ok, how } or { ok: false, why } */
     usable: referenceUsable,
+    /* a garment kept by its label alone (labelReference): its own state, never usable() */
+    labelReference,
+    describe: describeKept,
     useAnchor,
     /* a garment found by search whose size is still to be picked: not yet a garment to compare */
     picking: () => Boolean(pick) && !((doc.getElementById('ffr-size') || {}).value),

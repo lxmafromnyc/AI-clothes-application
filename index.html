@@ -145,6 +145,12 @@
 
       <section class="ff-step" id="ff-step-target" aria-labelledby="ff-step-target-title" hidden>
         <h2 class="ff-step-title" id="ff-step-target-title">Step 2 · The item you&rsquo;re considering</h2>
+        <!-- the garment kept in step 1, that the item is set against, with Change back to it
+             (assets/find-fit-manual.js, drawAgainst) -->
+        <div class="ff-against" id="ff-against" hidden>
+          <p class="ff-against-text" id="ff-against-text"></p>
+          <button class="link-btn ff-against-change" type="button" id="ff-against-change" aria-label="Change the garment you own">Change</button>
+        </div>
         <!-- the item: typed casually and picked from Fynd's own list and
              records (assets/find-fit-search.js, FyndSuggest casual), or its
              link pasted. Either way its sizes and garment measurements are

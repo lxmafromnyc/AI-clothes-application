@@ -280,14 +280,20 @@
   }
   let busy = false;
   /* ---------- two steps: the garment the shopper owns, then the item ----------
-     Step 1 (#ff-step-reference) is there from the start. Next opens step 2 (#ff-step-target)
-     only once the garment can be the reference (FindFitReference.usable): measurements taken
-     from the actual garment, its chest and at least two more, or an exact product, in the size
-     on its label, that Fynd's own check says it holds checked garment measurements for. A size
-     label alone, a listing, a body-size guide or a product Fynd holds no checked measurements
-     for never opens it. The garment let go, or changed to one Fynd can't use, closes step 2
-     again: the item stays as it was, its result goes (stale). Whether the two garments share
-     enough to compare is still the size engine's, on the server. */
+     Step 1 (#ff-step-reference) is there from the start. Step 2 (#ff-step-target) opens — by
+     Next, or at once when a product picked is kept by Use this garment (fynd:reference-use) —
+     for one of two kinds of garment, kept apart:
+       a reference garment   FindFitReference.usable(): measurements taken from the actual
+                             garment, its chest and at least two more, or an exact product, in
+                             the size on its label, that Fynd's own check says it holds checked
+                             garment measurements for. Compared garment to garment (compare=1).
+       a label               FindFitReference.labelReference(): one of Fynd's own records and
+                             the size on its label, nothing measured. Never compared garment to
+                             garment: the server alone says whether its exact record supports a
+                             body-size estimate (estimate=1), and opening step 2 promises none.
+     A size label typed by hand, a listing or a link Fynd holds no record of never opens it. The
+     garment let go, or changed to one that can't open it, closes step 2 again: the item stays as
+     it was, its result goes (stale). */
   const itemStep = $('ff-step-target');
   const nextBox = $('ff-next-step');
   const nextBtn = $('ff-next');
@@ -313,15 +319,21 @@
     const R = global.FindFitReference;
     if (garmentState() === 'filled') return { ok: false, why: 'filled' };
     if (R && R.picking && R.picking()) return { ok: false, why: 'picking' };
-    return R && R.usable ? R.usable() : { ok: false, why: 'none' };
+    const u = R && R.usable ? R.usable() : { ok: false, why: 'none' };
+    if (u.ok || u.why === 'checking') return u;
+    /* a garment kept by its label: its own state, never ok — it opens the item step only */
+    const label = R && R.labelReference ? R.labelReference() : null;
+    return label ? { ok: false, why: 'label', label } : u;
   }
+  /* whether the garment kept may open the item step: a reference garment, or a label */
+  const opens = (ref) => Boolean(ref.ok || ref.label);
   function stepsFor() {
     const ref = referenceState();
     /* a saved garment of another kind than the item (mismatch) keeps step 2: the item is what changed */
     /* while Fynd's check of a newly chosen product is on its way, nothing is decided yet: the
        shopper's change is kept until it answers (a closet switch, a pick kept before its check) */
     if (ref.why !== 'checking') {
-      if (stepTwo && !ref.ok && shopperChanged && garmentState() !== 'mismatch') {
+      if (stepTwo && !opens(ref) && shopperChanged && garmentState() !== 'mismatch') {
         stepTwo = false;
         /* its result was for the garment that went: never left on the page */
         dropResult();
@@ -333,7 +345,7 @@
     /* the whole Next bar only once the garment can be the reference (FindFitReference.usable,
        through referenceState): never for a garment still loading, a size label alone or one Fynd
        can't use, and never beside step 2 */
-    if (nextBox) nextBox.hidden = stepTwo || !ref.ok;
+    if (nextBox) nextBox.hidden = stepTwo || !opens(ref);
     /* the bar hidden for a garment kept that can't be the reference yet: what it still needs,
        said in the step itself (never for nothing chosen yet, a size still to pick, or a check under way) */
     if (refNeed) {
@@ -341,18 +353,20 @@
       if (refNeed.textContent !== need) refNeed.textContent = need;
       refNeed.hidden = !need;
     }
-    if (nextBtn) nextBtn.disabled = !ref.ok;
+    if (nextBtn) nextBtn.disabled = !opens(ref);
     if (nextNote) {
-      const text = ref.ok ? 'Your garment can be compared with. Next, choose the item you’re considering.' : refSay(ref);
+      const text = ref.ok ? 'Your garment can be compared with. Next, choose the item you’re considering.'
+        : ref.label ? 'Your garment is kept by the size on its label. Next, choose the item you’re considering.' : refSay(ref);
       if (nextNote.textContent !== text) nextNote.textContent = text;
       nextNote.dataset.state = ref.ok ? 'ready' : ref.why;
     }
+    drawAgainst(ref);
     form.dataset.step = stepTwo ? '2' : '1';
     /* the unit choice follows: never left inside a hidden step */
     if (was !== form.dataset.step && Item() && Item().syncStrip) Item().syncStrip();
   }
-  if (nextBtn) nextBtn.addEventListener('click', () => {
-    if (!referenceState().ok) return;
+  function openStepTwo() {
+    if (!opens(referenceState())) return;
     stepTwo = true;
     progress();
     const paste = $('ffi-paste');
@@ -360,6 +374,39 @@
     if (field) field.focus();
     /* an item already found (from the extension, say) compares now, by the same rules */
     maybeCompare();
+  }
+  if (nextBtn) nextBtn.addEventListener('click', openStepTwo);
+  /* a product picked and kept by Use this garment: on to the item at once */
+  doc.addEventListener('fynd:reference-use', () => { if (!stepTwo) openStepTwo(); });
+  /* the garment step 2 is set against, atop it (#ff-against), with Change back to step 1 */
+  const against = $('ff-against');
+  const againstText = $('ff-against-text');
+  function drawAgainst(ref) {
+    if (!against || !againstText) return;
+    const R = global.FindFitReference;
+    const d = stepTwo && opens(ref) && R && R.describe ? R.describe() : null;
+    against.hidden = !d;
+    if (!d) return;
+    const kind = d.type && Candidate.TYPE_LABELS[d.type] ? Candidate.TYPE_LABELS[d.type].toLowerCase() : 'garment';
+    /* the brand once: a product named with it already ("Nike Club") isn't said twice */
+    const brand = d.brand && !(d.name && d.name.toLowerCase().startsWith(d.brand.toLowerCase())) ? d.brand : null;
+    const named = [brand, d.name].filter(Boolean).join(' ') || (d.brand ? `${d.brand} ${kind}` : `Your ${kind}`);
+    const text = `Comparing against: ${named}${d.size ? ` · Size ${d.size}` : ''}${d.measured && !d.name ? ' · your measurements' : ''}`;
+    if (againstText.textContent !== text) againstText.textContent = text;
+    against.dataset.kind = ref.ok ? 'reference' : 'label';
+  }
+  if ($('ff-against-change')) $('ff-against-change').addEventListener('click', () => {
+    /* back to step 1: the garment as kept, its Change opened; the item stays as it is */
+    stepTwo = false;
+    dropResult();
+    progress();
+    const step = $('ff-step-reference');
+    const still = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (step && step.scrollIntoView) step.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    const edit = doc.querySelector('#ff-reference .ff-ref-edit');
+    if (edit) { edit.click(); return; }
+    const first = doc.querySelector('#ff-reference button, #ff-reference input');
+    if (first) first.focus();
   });
   /* the Compare area (its progress, button and note), in step 2, appears only once there is
      an item that can be compared: a checked record (automatic), a garment chart Fynd read
@@ -397,8 +444,9 @@
     progressBox.dataset.garment = garment === 'empty' ? 'empty' : 'ready';
     setPill('ff-progress-garment', garment === 'saved' ? 'Your garment: from your fit profile' : garment === 'mismatch' ? 'Your garment: none of this kind saved' : garment === 'ready' ? 'Your garment: added' : garment === 'filled' ? 'Your garment: being entered' : 'Your garment: not added yet');
     setPill('ff-progress-item', { empty: 'Item: not entered yet', incomplete: 'Item: still being entered', 'no-chest': 'Item: chest width needed', few: 'Item: more measurements needed', ready: usingLink() ? 'Item: every size found' : 'Item: ready', looking: 'Item: looking it up', 'needs-check': 'Item: check the measurements', 'needs-type': 'Item: say what kind it is', cannot: 'Item: can’t be compared yet' }[item]);
-    /* ready only with a garment that can be the reference (step 1's own test) and an item that can be compared */
-    const ready = garment !== 'empty' && garment !== 'mismatch' && item === 'ready' && referenceState().ok;
+    /* ready only with a garment that can open the item step (step 1's own test) and an item that can be compared */
+    const refNow = referenceState();
+    const ready = garment !== 'empty' && garment !== 'mismatch' && opens(refNow) && (item === 'ready' || (!refNow.ok && labelItemReady()));
     submit.textContent = busy ? submit.textContent : BUTTON_TEXT;
     let next;
     if (busy) next = 'Comparing…';
@@ -478,9 +526,13 @@
   let autoDone = '';
   let failedKey = '';
   let inFlightKey = '';
+  /* the item a label can be estimated against: one of Fynd's records, by its id (or null) */
+  const itemRecord = () => (Item() && Item().recordId ? Item().recordId() : null);
+  /* a garment kept by its label: what step 2 needs of the item is only that it is a record Fynd can be asked about */
+  const labelItemReady = () => usingLink() && Boolean(itemRecord()) && linkState() !== 'loading';
   function compareKey() {
     const item = Item();
-    const id = item && item.identity ? item.identity() : null;
+    const id = item && item.identity ? item.identity() || (itemRecord() ? `record:${itemRecord()}` : null) : null;
     const ref = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
     if (!id || !ref || !ref.garment) return null;
     const a = ref.garment.anchor || {};
@@ -497,7 +549,8 @@
   }
   function maybeCompare() {
     /* never before step 2 is open, nor with a garment Fynd can't (yet) use: the garment first, then the item */
-    if (busy || !stepTwo || !usingLink() || itemState() !== 'ready' || !referenceState().ok) return;
+    const refNow = referenceState();
+    if (busy || !stepTwo || !usingLink() || !opens(refNow) || !(itemState() === 'ready' || (!refNow.ok && labelItemReady()))) return;
     const g = garmentState();
     if (g !== 'saved' && g !== 'ready' && g !== 'filled') return;
     const key = g === 'filled' ? typedKey() : compareKey();
@@ -572,8 +625,10 @@
   /* the item from its link: every size, one request */
   async function compareLink() {
     const garment = garmentState();
-    if (!stepTwo || !referenceState().ok) { inFlightKey = ''; progress(); return; }
-    if (garment === 'empty' || garment === 'mismatch' || itemState() !== 'ready') { inFlightKey = ''; progress(); if (garment === 'empty') showErrors([], true); return; }
+    const refState = referenceState();
+    if (!stepTwo || !opens(refState)) { inFlightKey = ''; progress(); return; }
+    const itemOk = itemState() === 'ready' || (!refState.ok && labelItemReady());
+    if (garment === 'empty' || garment === 'mismatch' || !itemOk) { inFlightKey = ''; progress(); if (garment === 'empty') showErrors([], true); return; }
     clearErrors();
     busy = true;
     submit.disabled = true;
@@ -598,18 +653,37 @@
       hideFeedback();
       result.hidden = false;
       result.dataset.state = 'loading';
-      $('fit-result-product').textContent = `${[product.brand, product.name].filter(Boolean).join(' · ') || 'The item'} — every size`;
+      $('fit-result-product').textContent = `${[product.brand, product.name].filter(Boolean).join(' · ') || 'The item'}${refState.ok ? ' — every size' : ''}`;
       compare.hidden = false;
       compare.dataset.verdict = 'loading';
-      compare.replaceChildren(el('h3', 'fit-compare-title', 'Comparing…'), el('p', 'size-chart-loading', 'Setting every size beside your garment…'));
+      compare.replaceChildren(el('h3', 'fit-compare-title', refState.ok ? 'Comparing…' : 'Checking…'),
+        el('p', 'size-chart-loading', refState.ok ? 'Setting every size beside your garment…' : 'Asking Fynd what it can say about this item’s sizes…'));
       progress();
       metrics.event('comparison_started');
       noteReference(ref);
       $('fit-result-title').focus({ preventScroll: true });
       result.scrollIntoView({ block: 'start', behavior: 'auto' });
       const sizing = global.Account.sizing;
-      const src = item.source();
+      const src = item.source() || {};
       const reference = { type: ref.type, garment: ref.garment };
+      /* a garment kept by its label: never compared garment to garment — the server's body-size
+         estimate for this exact item, when it is one of Fynd's records; nothing asked otherwise */
+      if (!refState.ok) {
+        let est = null;
+        const target = itemRecord();
+        if (target && sizing.estimate) {
+          const body = Object.assign(ref.source === 'saved' ? { referenceType: ref.type } : { reference }, refState.label.recordId ? { ownedRecordId: refState.label.recordId } : {});
+          try { est = await sizing.estimate(target, body); } catch (err) { est = { ok: false, status: 0, data: null }; }
+        }
+        if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label, storeUrl: product.store || product.url || null });
+        if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
+        autoDone = key || '';
+        failedKey = '';
+        result.dataset.state = 'done';
+        metrics.completed(shown === 'estimate' ? 'ok' : 'insufficient');
+        return;
+      }
       let got = null;
       try {
         if (src.mode === 'record') {
@@ -660,8 +734,20 @@
     event.preventDefault();
     if (busy) return;
     /* step 1 only (Enter in the garment's fields), or a garment Fynd can't use: nothing is compared */
-    if (!stepTwo || !referenceState().ok) { progress(); return; }
+    const refNow = referenceState();
+    if (!stepTwo || !opens(refNow)) { progress(); return; }
     if (usingLink()) { await compareLink(); return; }
+    /* a garment kept by its label and an item typed by hand: no record of the item to estimate
+       from, so no size — said plainly, nothing sent */
+    if (!refNow.ok) {
+      dropResult();
+      result.hidden = false;
+      $('fit-result-product').textContent = 'The item you entered';
+      global.FitCompare.showEstimate(null, compare, { owned: refNow.label, storeUrl: null });
+      result.dataset.state = 'done';
+      progress();
+      return;
+    }
     const read = Candidate.readCandidate(raw());
     const garment = garmentState();
     if (read.errors.length) { showErrors(read.errors, garment === 'empty'); progress(); return; }

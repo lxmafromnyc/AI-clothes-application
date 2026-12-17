@@ -270,6 +270,11 @@
     /* anonymous, aggregate product counters (assets/fit-metrics.js) */
     metrics: (events) => call('size-recommendation?metrics=1', { body: { events } }),
     compareWith: (productId, reference, unit) => call(`size-recommendation?product=${encodeURIComponent(productId)}&compare=1${unit === 'in' || unit === 'cm' ? `&unit=${unit}` : ''}`, { body: { reference } }),
+    /* a body-size estimate of one product from a garment kept by the size on its label: this
+       visit's garment ({ reference }) or a saved one ({ referenceType }), and the id of Fynd's
+       record of it (ownedRecordId, used only beside that record's own link) — in the body, never
+       the address. The server decides everything: eligibility, the method and the size */
+    estimate: (productId, body) => call(`size-recommendation?product=${encodeURIComponent(productId)}&estimate=1`, { body }),
     /* the search page's listings, sized from one type of clothing's
        profile: only what the listings themselves say travels */
     fit: (type, items) => call(`size-recommendation?fit=${encodeURIComponent(type)}&items=${encodeURIComponent(JSON.stringify(items))}`),
