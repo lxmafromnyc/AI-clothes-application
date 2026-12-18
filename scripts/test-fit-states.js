@@ -241,7 +241,7 @@ async function test(name, fn) {
   /* never a size called recommended, and no figure */
   const noSize = (s) => {
     assert.strictEqual(s.recommended, 0, 'no recommended size');
-    assert.ok(!/Recommended size/.test(s.text), s.text);
+    assert.ok(!/Recommended size/i.test(s.text), s.text);
     assert.strictEqual(s.differences.length, 0, 'no differences');
     assert.strictEqual(s.scale.length, 0, 'no fit scale');
   };
@@ -345,7 +345,7 @@ async function test(name, fn) {
     const s = await seen();
     assert.deepStrictEqual([s.verdict, s.heading], ['closest-mismatch', 'No size matches your reference']);
     assert.strictEqual(s.recommended, 0);
-    assert.ok(!/Recommended size/.test(s.text));
+    assert.ok(!/Recommended size/i.test(s.text));
     assert.match(s.closest, /^Closest size:\s*S\s*— not a recommendation$/);
     assert.deepStrictEqual(s.tradeoffs.map((t) => [t.dim, t.difference]), C.closest.tradeoffs.map((t) => [t.dim, t.difference]), 'the engine\'s own misses');
     s.tradeoffs.forEach((t) => assert.match(t.text, /— Fynd treats up to [\d¼½¾]+ in as similar$/));
@@ -368,7 +368,8 @@ async function test(name, fn) {
     await show(C.checkedChart, answer(C.tradeoff));
     const s = await seen();
     assert.deepStrictEqual([s.verdict, s.heading, s.recommended], ['recommended', 'Compared with your reference', 1]);
-    assert.match(s.text, /Recommended size:\s*M/);
+    /* approved records on both sides: named a verified match */
+    assert.match(s.text, /Verified Fit Match\s*Verified Recommended Size:\s*M/);
     assert.deepStrictEqual(s.tradeoffs.map((t) => t.dim), ['bodyLength']);
     /* each row is the engine's own figure as data: its direction is the sign
        of the difference (in the unit shown), "similar" its tolerance flag */
@@ -382,7 +383,7 @@ async function test(name, fn) {
     const s = await seen();
     assert.deepStrictEqual([s.verdict, s.heading, s.recommended, s.closest], ['recommended', 'Compared with your reference', 1, null]);
     assert.match(s.text, /Recommended size:\s*M/);
-    assert.ok(!/Recommended size:\s*L/.test(s.text), 'never the passed-over size');
+    assert.ok(!/Recommended size:\s*L/i.test(s.text), 'never the passed-over size');
     /* why, in the shopper's words: M meets the criteria; L ranks closer but is outside them */
     assert.ok(s.text.includes('M is the closest size to your reference across chest, length, shoulders and sleeves that meets Fynd’s comparison criteria. L ranks closer overall, but differs from your reference by more than Fynd’s comparison accepts on at least one measurement.'), s.text);
     /* M's own trade-offs and figures, never L's */
@@ -422,6 +423,8 @@ async function test(name, fn) {
     const homeMeasured = Object.assign(clone(C.tradeoff), { reference: Object.assign(clone(C.tradeoff.reference), { source: 'measured' }) });
     await showAnswer(answer(homeMeasured, D.get(C.tradeoff)), null);
     assert.deepStrictEqual((await surface()).basis, ['reviewed-record', 'Fynd-reviewed garment measurements']);
+    assert.ok(!/Verified Fit Match|Verified Recommended Size/.test(await page.textContent('#fit-compare')));
+    assert.match(await page.textContent('#fit-compare .fit-compare-recommended'), /^Recommended size: M$/);
     await show(C.checkedChart, answer(C.tradeoff));
     const row = C.tradeoff.sizes.find((x) => x.size === 'M');
     const chestName = row.dimensions.chestWidth.measurement && row.dimensions.chestWidth.measurement.method === 'garment-circumference' ? 'Chest circumference' : 'Chest width';
@@ -435,7 +438,7 @@ async function test(name, fn) {
     assert.ok(chestName && est === (row.dimensions.chestWidth.estimated ? ' (estimated)' : ''));
     assert.deepStrictEqual([f.summary, f.open, f.inHow], ['How Fynd calculated this', false, true]);
     /* the default view: heading, size, sentence, label, why it isn't perfect folded — then the disclosure and every size */
-    assert.deepStrictEqual(f.visible, ['fit-compare-title', 'fit-compare-recommended', 'ff-explain', 'ff-diffs', 'ff-basis', 'ff-how', 'p']);
+    assert.deepStrictEqual(f.visible, ['fit-compare-title', 'ff-verified-tag', 'fit-compare-recommended', 'ff-explain', 'ff-diffs', 'ff-basis', 'ff-how', 'p']);
     /* only what the engine compared for M; sleeves (not compared) never appear, as zero or otherwise */
     const compared = C.tradeoff.dimensionsCompared.filter((d) => row.dimensions[d] && row.dimensions[d].compared);
     assert.deepStrictEqual(f.breakdown.map((r) => r[0]), compared);
@@ -495,7 +498,7 @@ async function test(name, fn) {
     assert.deepStrictEqual(f.basis, ['verified-garments', 'Based on verified garment measurements']);
     /* why it isn't recommended, and what it misses, stay in view */
     assert.ok(f.visible.includes('fit-compare-closest') && f.visible.includes('fit-compare-tradeoffs'), JSON.stringify(f.visible));
-    assert.ok(!/Recommended size/.test(await page.textContent('#fit-compare')));
+    assert.ok(!/Recommended size/i.test(await page.textContent('#fit-compare')));
     await show(C.checkedChart, answer(C.methods));
     f = await surface();
     assert.deepStrictEqual([f.explain, f.basis, f.breakdown], [null, null, []]);
@@ -538,7 +541,7 @@ async function test(name, fn) {
     await show(C.checkedChart, answer(C.ok, noMatch));
     const s = await seen();
     assert.deepStrictEqual([s.verdict, s.heading, s.recommended, s.closest], ['closest-mismatch', 'No size matches your reference', 0, 'Closest size: S — not a recommendation']);
-    assert.ok(!/Recommended size/.test(s.text), s.text);
+    assert.ok(!/Recommended size/i.test(s.text), s.text);
     assert.match(s.text, /would be much roomier through the chest than the garment you compared it with/);
   });
 
@@ -558,7 +561,7 @@ async function test(name, fn) {
     await show(C.checkedChart, answer(C.ok, otherSize));
     const s = await seen();
     assert.strictEqual(s.verdict, 'recommended');
-    assert.match(s.text, /Recommended size:\s*M/);
+    assert.match(s.text, /Verified Recommended Size:\s*M/);
   });
 
   await test('NO_MATCH or INSUFFICIENT_DATA with no words of its own, beside an "ok, S" comparison: nothing from the engine names a size — not its summary, its alternative or its reliability', async () => {
@@ -569,7 +572,7 @@ async function test(name, fn) {
       const s = await seen();
       assert.strictEqual(s.verdict, verdict, outcome);
       assert.strictEqual(s.recommended, 0, outcome);
-      assert.ok(!/Recommended size/.test(s.text), `${outcome}: ${s.text}`);
+      assert.ok(!/Recommended size/i.test(s.text), `${outcome}: ${s.text}`);
       assert.ok(!s.text.includes(C.ok.summary), `${outcome}: the engine’s summary is never the reason`);
       assert.ok(!/Reliability/.test(s.text), `${outcome}: no reliability without a recommendation`);
       assert.ok(!/\(or [A-Z0-9]+\)|alternative/i.test(s.text), `${outcome}: no alternative size`);

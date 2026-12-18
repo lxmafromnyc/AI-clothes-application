@@ -2870,7 +2870,7 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
-  await test('Find Fit signed out, by search and pick: Nike FN3859 found, size M pressed and used — step 2 names it; Carhartt K121 picked — the server is asked for an estimate with the exact owned record and nothing measured; neither record approved, so no size: one neutral line with the store link', async () => {
+  await test('Find Fit signed out, by search and pick: Nike FN3859 found, size M pressed and used — step 2 names it; Carhartt K121 picked — the server is asked for an estimate with the exact owned record and nothing measured; neither record approved, so no verified size: only a preliminary estimate, under its label, with the store link', async () => {
     const context = await openContext();
     const page = await context.newPage();
     const sent = { estimate: [], compare: [] };
@@ -2885,8 +2885,15 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
     await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffq-input');
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 2');
+    const answered = page.waitForResponse((r) => /[?&]estimate=1/.test(r.url()));
     await pickItem(page, 'carhartt hoodie', 'K121');
-    assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
+    const got = await (await answered).json();
+    /* the server: no verified answer at all, and beside it one that says it isn't */
+    assert.deepStrictEqual([got.decision, got.recommendation, got.resultType, got.estimate.eligible], [null, null, null, false]);
+    assert.deepStrictEqual([got.preliminary.verificationStatus, got.preliminary.label], ['UNVERIFIED_PRELIMINARY', 'Based on unchecked store charts']);
+    await page.waitForSelector('#fit-compare[data-verdict="preliminary"]:not([hidden])');
+    assert.deepStrictEqual([await page.textContent('#fit-compare > .ff-prelim-label'), await page.textContent('#fit-compare .fit-compare-title')], ['Based on unchecked store charts', `Preliminary Size Estimate: ${got.preliminary.estimatedSize}`]);
+    assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .ff-verified-tag', (ns) => ns.length), 0, 'never a recommended, estimated or verified size');
     assert.strictEqual(sent.estimate.length, 1, 'the estimate route, once');
     assert.match(sent.estimate[0].url, new RegExp(`product=${CARHARTT_K121}&estimate=1`));
     assert.deepStrictEqual([sent.estimate[0].body.ownedRecordId, sent.estimate[0].body.reference.garment.anchor.size, sent.estimate[0].body.reference.garment.anchor.product.url, sent.estimate[0].body.reference.garment.anchor.measurements],
@@ -3187,7 +3194,7 @@ const linkFromInbox = (pattern) => {
       await page.route('**/api/size-recommendation?compare=1&candidate=1', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }));
       await findItem();
       assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title', (ns) => ns.length), 0, 'no size the decision didn’t give');
-      assert.doesNotMatch(await page.textContent('#fit-compare'), /Recommended size|Estimated size|Reliability/);
+      assert.doesNotMatch(await page.textContent('#fit-compare'), /Recommended size|Estimated size|Reliability/i);
     }
     await context.close();
   });
@@ -3221,7 +3228,8 @@ const linkFromInbox = (pattern) => {
     await pickOwned(page, 'Nike Club', 'FN3859', 'M');
     await pressUse(page);
     await step2Open(page);
-    await pickItem(page, 'carhartt hoodie', 'K121');
+    /* Nike publishes only the body, this hoodie only the garment: not even a preliminary estimate */
+    await pickItem(page, 'uniqlo oversized', 'E471808-000');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
     const geometry = await page.evaluate(() => ({
       scroll: document.documentElement.scrollWidth - window.innerWidth,
@@ -3311,7 +3319,8 @@ const linkFromInbox = (pattern) => {
     const engine77 = require('../api/_sizing/engine').compare(Object.assign(Schema.empty(), { garments: { [ref77.type]: Object.assign(Schema.emptyGarment(ref77.type), ref77.garment) } }), require('../api/_sizing/records').byId(UQ_HOODIE_ID));
     assert.deepStrictEqual([engine77.status, engine77.recommended], ['ok', expected.decision.size], 'the engine, called here, gives the same size');
     assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
-    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.decision.size}`, 'the engine\'s own answer');
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Verified Recommended Size: ${expected.decision.size}`, 'the engine\'s own answer');
+    assert.strictEqual(await page.textContent('#fit-compare .ff-verified-tag'), 'Verified Fit Match');
     assert.strictEqual(await page.textContent('#fit-compare .ff-basis'), 'Based on verified garment measurements');
     /* "Bought it?" for a guest: says to sign in, asks nothing of the feedback endpoint */
     const fbAsked = [];
@@ -3359,7 +3368,7 @@ const linkFromInbox = (pattern) => {
     await page.click('#ff-save .ff-save-confirm');
     await recompared;
     await page.waitForSelector('#fit-compare[data-verdict="recommended"]:not([hidden])');
-    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.decision.size}`, 'the same answer, now against the saved garment');
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Verified Recommended Size: ${expected.decision.size}`, 'the same answer, now against the saved garment');
     /* and the confirmation stays beside that result: Saved, with the way to the fit profile */
     await page.waitForSelector('#ff-save[data-state="saved"]:not([hidden])');
     assert.match(await page.textContent('#ff-save'), /Saved your .+ to your fit profile\. View your fit profile/);
@@ -3690,7 +3699,7 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual([expected.decision.outcome, expected.resultType], ['OK', 'garment-comparison']);
     const engine85 = require('../api/_sizing/engine').compare(Object.assign(Schema.empty(), { garments: { sweatshirts: Object.assign(Schema.emptyGarment('sweatshirts'), compares[0].reference.garment) } }), require('../api/_sizing/records').byId(UQ_HOODIE_ID));
     assert.deepStrictEqual([engine85.status, engine85.recommended], ['ok', expected.decision.size], 'the engine, called here, gives the same size');
-    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.decision.size}`, 'the engine’s own answer');
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Verified Recommended Size: ${expected.decision.size}`, 'the engine’s own answer');
     assert.strictEqual(await page.textContent('#fit-compare .ff-basis'), 'Based on verified garment measurements');
     await context.close();
   }));
@@ -3930,7 +3939,7 @@ const linkFromInbox = (pattern) => {
     /* a size given: the comparison's own figures are the result — the item's stay folded, nothing marked on them */
     assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), false);
     assert.deepStrictEqual(await page.$$('#ffi-found .is-estimated'), []);
-    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.recommended}`);
+    assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Verified Recommended Size: ${expected.recommended}`);
     assert.strictEqual(await page.textContent('#fit-compare .fit-compare-reference'), 'Compared with: UNIQLO Sweatshirt, size S (published measurements).');
     assert.match(await page.textContent('#fit-compare'), new RegExp(expected.summary.replace(/[.*+?^${}()|[\]\\]/g, (m) => `\\${m}`)));
     assert.match(await page.textContent('#fit-compare .fit-compare-differs'), new RegExp(`^Size ${expected.recommended} against your reference: chest width .+, garment length .+, shoulder width .+, sleeve length .+\\.$`));

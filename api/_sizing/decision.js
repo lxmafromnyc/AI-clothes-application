@@ -482,12 +482,61 @@ function unroundedDifferenceIn(c, x, d) {
   return toInches(x.difference, c.unit);
 }
 
+/* Every compared measurement of a size against the engine's reference
+   classes for it: beyond `slight` is "too …" — and a size whose every
+   compared measurement misses its tolerance (compare()'s own
+   "outside-tolerance") is never accepted. [] when the size is acceptable. */
+function bandReasons(c, record, s) {
+  const params = engine.CATEGORY_PARAMS[record.category];
+  const compared = c.dimensionsCompared || [];
+  const out = [];
+  const diffIn = (d) => unroundedDifferenceIn(c, s.dimensions[d], d);
+  const chest = s.dimensions.chestWidth;
+  if (chest && chest.compared) {
+    const flat = record.charts.garment.dimensions.chestWidth.method === 'flat-width-armpit-to-armpit';
+    const aroundIn = diffIn('chestWidth') * (flat ? 2 : 1);
+    const slight = params.fitBands.reference.chestWidth.slight;
+    if (Math.abs(aroundIn) > slight + EPS) out.push(reason('chest-outside-acceptable-range', { size: s.size, differenceAroundIn: Math.round(aroundIn * 100) / 100, acceptableWithinIn: slight }));
+  }
+  /* lengths and shoulders: compared only by the same method (engine comparable()), so the difference is direct */
+  DIMS.filter((d) => d !== 'chestWidth').forEach((d) => {
+    const x = s.dimensions[d];
+    const band = params.fitBands.reference[d];
+    if (!x || !x.compared || !band) return;
+    const off = diffIn(d);
+    if (Math.abs(off) > band.slight + EPS) out.push(reason('measurement-outside-acceptable-range', { size: s.size, dim: d, differenceIn: Math.round(off * 100) / 100, acceptableWithinIn: band.slight }));
+  });
+  if (compared.length && compared.every((d) => s.dimensions[d] && !s.dimensions[d].withinTolerance)) out.push(reason('all-compared-outside-tolerance', { size: s.size }));
+  return out;
+}
+
+/* The engine's ranking, unchanged (score, then the chart's own order:
+   rank), walked for the first acceptable size:
+     top, topReasons   the top-ranked size and why it isn't acceptable ([] when it is)
+     chosen            the first acceptable size, or null — never a size the
+                       ranking left out, never a reordering
+     passedOver        a qualifier for each size ranked above `chosen`
+     acceptable(size)  whether a ranked size is
+   One rule for the verified decision (fromCompare) and the preliminary
+   estimate (./preliminary.js). */
+function walkRanking(c, record) {
+  const ranked = c.sizes.filter((s) => s.score !== null && typeof s.rank === 'number').sort((a, b) => a.rank - b.rank);
+  const top = ranked.find((s) => s.size === c.closest);
+  const topReasons = top ? bandReasons(c, record, top) : [];
+  const chosen = ranked.find((s) => !bandReasons(c, record, s).length) || null;
+  const passedOver = chosen ? ranked.slice(0, ranked.indexOf(chosen)).map((s) => {
+    const why = bandReasons(c, record, s);
+    return reason('higher-ranked-size-outside-range', { size: s.size, because: [...new Set(why.map((r) => r.code))], dims: why.map((r) => r.dim || (r.code === 'chest-outside-acceptable-range' ? 'chestWidth' : null)).filter(Boolean) });
+  }) : [];
+  const acceptable = (size) => ranked.some((s) => s.size === size && !bandReasons(c, record, s).length);
+  return { ranked, top, topReasons, chosen, passedOver, acceptable };
+}
+
 /* A compare() answer held to the policy: { decision, comparison }, where
    comparison is the answer the decision rests on — compare()'s own, or the
    same ranking described for the size chosen (describe, from
    engine.rankedComparison) when the top-ranked one isn't acceptable. */
 function fromCompare(c, record, describe) {
-  const params = engine.CATEGORY_PARAMS[record.category];
   const base = { method: 'reference-garment', via: 'compare', category: record.category, productId: record.id };
   const qualifiers = [];
   const compared = c.dimensionsCompared || [];
@@ -499,51 +548,17 @@ function fromCompare(c, record, describe) {
 
   if (c.withheld === 'unverified') return { decision: result(OUTCOMES.INSUFFICIENT_DATA, Object.assign(base, { reasons: [reason('unverified-data', { side: 'target' })], qualifiers })), comparison: c };
 
-  /* every compared measurement of a size against the engine's reference
-     classes for it: beyond `slight` is "too …" — and a size whose every
-     compared measurement misses its tolerance (compare()'s own
-     "outside-tolerance") is never accepted. [] when the size is acceptable. */
-  const bandReasons = (s) => {
-    const out = [];
-    const diffIn = (d) => unroundedDifferenceIn(c, s.dimensions[d], d);
-    const chest = s.dimensions.chestWidth;
-    if (chest && chest.compared) {
-      const flat = record.charts.garment.dimensions.chestWidth.method === 'flat-width-armpit-to-armpit';
-      const aroundIn = diffIn('chestWidth') * (flat ? 2 : 1);
-      const slight = params.fitBands.reference.chestWidth.slight;
-      if (Math.abs(aroundIn) > slight + EPS) out.push(reason('chest-outside-acceptable-range', { size: s.size, differenceAroundIn: Math.round(aroundIn * 100) / 100, acceptableWithinIn: slight }));
-    }
-    /* lengths and shoulders: compared only by the same method (engine comparable()), so the difference is direct */
-    DIMS.filter((d) => d !== 'chestWidth').forEach((d) => {
-      const x = s.dimensions[d];
-      const band = params.fitBands.reference[d];
-      if (!x || !x.compared || !band) return;
-      const off = diffIn(d);
-      if (Math.abs(off) > band.slight + EPS) out.push(reason('measurement-outside-acceptable-range', { size: s.size, dim: d, differenceIn: Math.round(off * 100) / 100, acceptableWithinIn: band.slight }));
-    });
-    if (compared.length && compared.every((d) => s.dimensions[d] && !s.dimensions[d].withinTolerance)) out.push(reason('all-compared-outside-tolerance', { size: s.size }));
-    return out;
-  };
-  const acceptable = (size) => {
-    const s = c.sizes.find((x) => x.size === size);
-    return Boolean(s && s.score !== null && !bandReasons(s).length);
-  };
-  /* the engine's ranking, unchanged: score, then the chart's own order (rank) */
-  const ranked = c.sizes.filter((s) => s.score !== null && typeof s.rank === 'number').sort((a, b) => a.rank - b.rank);
-  const top = ranked.find((s) => s.size === c.closest);
-  const topReasons = top ? bandReasons(top) : [];
+  const { top, topReasons, chosen, passedOver, acceptable } = walkRanking(c, record);
   /* named beside an answer only when it is acceptable too */
   const alternativeOf = (answer) => (answer.alternative && acceptable(answer.alternative) ? answer.alternative : null);
   if (top && !topReasons.length) {
     return { decision: result(OUTCOMES.OK, Object.assign(base, { size: c.recommended, alternative: alternativeOf(c), confidence: c.reliability, qualifiers })), comparison: c };
   }
-  /* the top-ranked size isn't acceptable: the next in the ranking that is, if any — never a size
-     the ranking left out, never a reordering. Described by the engine itself (describe), from the
-     same ranking: its summary, trade-offs, caveats and confidence are that size's own */
-  const chosen = describe ? ranked.find((s) => s !== top && !bandReasons(s).length) : null;
-  if (!chosen) return { decision: result(OUTCOMES.NO_MATCH, Object.assign(base, { closest: c.closest, reasons: topReasons, qualifiers })), comparison: c };
+  /* the top-ranked size isn't acceptable: the next in the ranking that is, if any. Described by the
+     engine itself (describe), from the same ranking: its summary, trade-offs, caveats and confidence
+     are that size's own */
+  if (!chosen || !describe) return { decision: result(OUTCOMES.NO_MATCH, Object.assign(base, { closest: c.closest, reasons: topReasons, qualifiers })), comparison: c };
   const described = describe(chosen.size);
-  const passedOver = ranked.slice(0, ranked.indexOf(chosen)).map((s) => reason('higher-ranked-size-outside-range', { size: s.size, because: [...new Set(bandReasons(s).map((r) => r.code))], dims: bandReasons(s).map((r) => r.dim || (r.code === 'chest-outside-acceptable-range' ? 'chestWidth' : null)).filter(Boolean) }));
   return {
     decision: result(OUTCOMES.OK, Object.assign(base, { size: described.recommended, alternative: alternativeOf(described), confidence: described.reliability, qualifiers: qualifiers.concat(passedOver) })),
     comparison: described
@@ -776,4 +791,5 @@ function heldRecommendation(r, d) {
   });
 }
 
-module.exports = { decide, decideWithDetail, customerMessage, customerMessages, dimensionMessage, DIMENSION_STATUSES, requirementsFor, REQUIREMENTS, REASONS, OUTCOMES, CONTRACT, RESULT_TYPES, resultTypeOf, heldComparison, heldRecommendation };
+/* the policy's own steps, for ./preliminary.js and ./size-check.js: the same rules, never a second set */
+module.exports = { walkRanking, bandReasons, fromRecommend, decide, decideWithDetail, customerMessage, customerMessages, dimensionMessage, DIMENSION_STATUSES, requirementsFor, REQUIREMENTS, REASONS, OUTCOMES, CONTRACT, RESULT_TYPES, resultTypeOf, heldComparison, heldRecommendation };

@@ -485,14 +485,33 @@ function readableRecord(record) {
 /* checked against its source, or the shopper's own — the only records compared */
 const checkedOrEntered = (record) => sizingSchema.isVerified(record) || isShopperEntered(record);
 
+/* Whether a catalogue record may be read at all: approved (isVerified), or
+   — each only when asked for by name — the evaluation suite's
+   includeUnverified, or `preliminary`, which ./preliminary.js alone asks
+   for: a record eligible for a preliminary chart estimate
+   (sizingSchema.preliminaryRecord). Neither is the default, and no
+   request can ask for either. What is read that way is never called
+   verified: the answer's dataStatus is "unverified" and it recommends
+   nothing (`withheld`). */
+const mayRead = (record, options) => sizingSchema.isVerified(record) || Boolean(options.includeUnverified)
+  || (Boolean(options.preliminary) && sizingSchema.preliminaryRecord(record).eligible);
+
 /* Whether one garment dimension of a record may be compared at all: a
    verified measurement (sizingSchema.measurementStatus), or the
-   shopper's own; an unverified one only for the evaluation suite.
-   Crowdsourced measurements never. */
-function usableDim(record, d, includeUnverified) {
+   shopper's own; an unverified one only for the evaluation suite, or —
+   for a preliminary estimate — when the approval is all it lacks
+   (sizingSchema.preliminaryEligibility). Crowdsourced measurements never. */
+function usableDim(record, d, options) {
   if (isShopperMeasured(record) || isShopperEntered(record)) return true;
   const status = sizingSchema.measurementStatus(record, d);
-  return status === 'verified' || (Boolean(includeUnverified) && status === 'unverified');
+  return status === 'verified' || (Boolean(options.includeUnverified) && status === 'unverified')
+    || (Boolean(options.preliminary) && sizingSchema.preliminaryEligibility(record, d).eligible);
+}
+/* why one isn't, in words: for a preliminary estimate, the rule it fails —
+   not that nobody has checked it, which there is true of every one */
+function unusableWhy(record, d, whose, options) {
+  if (options.preliminary) return `${sizingSchema.preliminaryEligibility(record, d).reasons[0].why} (${record.brand}'s chart)`;
+  return `${whose} ${DIM_NAMES[d]} is ${STATUS_WHY[sizingSchema.measurementStatus(record, d)]}`;
 }
 const STATUS_WHY = {
   crowdsourced: 'gathered from shoppers, not checked against the brand',
@@ -592,7 +611,7 @@ function readShopper(profile, record, pool, options) {
     favorite = { answer: entry.favorite || null, likes: anchor.likes || null, brand: anchor.brand || null, size: anchor.size || null, source: null, match: null };
     /* only this exact product's own measurements: by its link, or its whole name */
     const match = matchProduct(anchor, pool, category, { exact: true });
-    const matchedUsable = Boolean(match) && (sizingSchema.isVerified(match.record) || options.includeUnverified);
+    const matchedUsable = Boolean(match) && mayRead(match.record, options);
     const matchedSize = match ? sizeIn(match.record, anchor.size) : null;
     if (match && !matchedUsable) {
       notes.push(`Fynd has ${match.record.brand}'s ${match.record.product.name} on file, but its sizing hasn't been checked against ${match.record.brand}'s chart yet, so it isn't used.`);
@@ -629,7 +648,7 @@ function readShopper(profile, record, pool, options) {
     if (b && b.fit === 'about-right' && b.size && CATEGORY_PARAMS[b.category]) claims.push({ brand: b.brand, size: b.size, category: b.category, from: 'usual size', bodyOnly: true });
   });
 
-  const usable = (r) => (sizingSchema.isVerified(r) || options.includeUnverified) && CATEGORY_PARAMS[r.category] && r.sizeScale === scale;
+  const usable = (r) => mayRead(r, options) && CATEGORY_PARAMS[r.category] && r.sizeScale === scale;
   const references = [];
   claims.forEach((claim) => {
     /* fleece tops are read against fleece tops, T-shirts against
@@ -686,7 +705,7 @@ function readShopper(profile, record, pool, options) {
   const unmoved = Boolean(favorite) && goalSource === 'assumed' && (Boolean(STRICT_ANCHOR[category]) || favorite.source !== 'brand-size');
   return {
     unmoved, entry, goal, goalSource, line, scale, measured, references, garmentRef, body, conflict, troubles, notes, params, favorite,
-    includeUnverified: Boolean(options.includeUnverified) };
+    includeUnverified: Boolean(options.includeUnverified), preliminary: Boolean(options.preliminary) };
 }
 
 /* ---------------------------------------------------------
@@ -733,8 +752,8 @@ function comparable(record, shopper) {
   Object.keys(shopper.params.garment).forEach((d) => {
     if (!dims[d]) { skipped.push({ dim: d, code: 'target-missing', why: `${record.brand} doesn't publish it` }); return; }
     if (!refDims[d] || !refRow[d]) { skipped.push({ dim: d, code: 'reference-missing', why: ref.measured ? 'you didn\'t measure it' : `${ref.record.brand} doesn't publish it for ${ref.size}` }); return; }
-    if (!usableDim(record, d, shopper.includeUnverified)) { skipped.push({ dim: d, code: 'target-unverified', why: `${record.brand}'s ${DIM_NAMES[d]} is ${STATUS_WHY[sizingSchema.measurementStatus(record, d)]}` }); return; }
-    if (!usableDim(ref.record, d, shopper.includeUnverified)) { skipped.push({ dim: d, code: 'reference-unverified', why: `your ${ref.record.brand} reference's ${DIM_NAMES[d]} is ${STATUS_WHY[sizingSchema.measurementStatus(ref.record, d)]}` }); return; }
+    if (!usableDim(record, d, shopper)) { skipped.push({ dim: d, code: 'target-unverified', why: unusableWhy(record, d, `${record.brand}'s`, shopper) }); return; }
+    if (!usableDim(ref.record, d, shopper)) { skipped.push({ dim: d, code: 'reference-unverified', why: unusableWhy(ref.record, d, `your ${ref.record.brand} reference's`, shopper) }); return; }
     /* a value published without its method is never compared — not even
        with another whose method is also unstated: two unknowns need not
        be the same method */
@@ -1178,7 +1197,7 @@ function recommend(profile, record, opts) {
   if (!record || sizingSchema.validate(record).length) {
     return insufficient(record, [{ code: 'no-record', message: 'Fynd has no sizing data for this product.' }], []);
   }
-  if (!sizingSchema.isVerified(record) && !options.includeUnverified) {
+  if (!mayRead(record, options)) {
     return insufficient(record, [{
       code: 'unverified-data',
       message: `This product's sizing was copied from ${record.brand}'s own size chart but hasn't been checked against it yet, so Fynd won't suggest a size from it.`
@@ -1197,8 +1216,10 @@ function recommend(profile, record, opts) {
 
   /* a chest published without its method is neither a width nor a
      circumference Fynd can set against a body */
-  const hasGarment = Boolean(record.charts.garment && record.charts.garment.dimensions.chestWidth
-    && record.charts.garment.dimensions.chestWidth.method !== 'not-stated' && usableDim(record, 'chestWidth', options.includeUnverified));
+  /* bodyChartOnly (./preliminary.js): read the product's body chart and
+     never its garment chart, so a body range is never set against a garment */
+  const hasGarment = Boolean(!options.bodyChartOnly && record.charts.garment && record.charts.garment.dimensions.chestWidth
+    && record.charts.garment.dimensions.chestWidth.method !== 'not-stated' && usableDim(record, 'chestWidth', options));
   const hasBody = Boolean(record.charts.body);
   /* a garment that fits, sharing no measurement with this product (all
      measured differently), is no comparison at all */
@@ -1252,7 +1273,7 @@ function recommend(profile, record, opts) {
         next.push('Choose Men’s, Women’s or Unisex beside the size that fits, on your fit profile.');
       }
       missing.push({ code: 'no-evidence', message: 'Fynd has nothing it can measure against: no chest measurement, and no size in a brand it has a size chart for.' });
-      const brands = [...new Set(pool.filter((r) => (sizingSchema.isVerified(r) || options.includeUnverified) && (!shopper.favorite || r.category === record.category)).map((r) => r.brand))];
+      const brands = [...new Set(pool.filter((r) => mayRead(r, options) && (!shopper.favorite || r.category === record.category)).map((r) => r.brand))];
       next.push('Add your chest measurement on your fit profile.');
       if (brands.length) next.push(`Or add a size that fits you in ${brands.join(', ')} to your fit profile.`);
     } else {
@@ -1561,7 +1582,7 @@ function prepare(profile, record, options) {
   const params = CATEGORY_PARAMS[record.category];
   if (!params) return no('category-not-covered', 'Comparisons cover hoodies, sweatshirts and T-shirts so far.');
   const productContext = contextOf(record);
-  if (!checkedOrEntered(record) && !options.includeUnverified) {
+  if (!isShopperEntered(record) && !mayRead(record, options)) {
     return no('unverified-data', `This product's measurements haven't been checked against ${record.brand}'s own page yet, so Fynd won't compare them.`,
       ['Check back once its sizing has been verified.'], { product: { brand: record.brand, name: record.product.name }, context: productContext, dataStatus: 'unverified' });
   }
@@ -1591,7 +1612,7 @@ function prepare(profile, record, options) {
   let ref = null;
   const match = matchProduct(anchor, pool, found.category, { exact: true });
   const matchSize = match ? sizeIn(match.record, anchor.size) : null;
-  if (match && matchSize && garmentRow(match.record, matchSize) && (sizingSchema.isVerified(match.record) || options.includeUnverified)) {
+  if (match && matchSize && garmentRow(match.record, matchSize) && mayRead(match.record, options)) {
     ref = { record: match.record, size: matchSize, product: true, claim: { favorite: true } };
   } else {
     if (match && !matchSize) notes.push(`Fynd found your ${match.record.brand} ${match.record.product.name}, but ${anchor.size ? `not in ${anchor.size}` : 'not the size on its label'}, so its published measurements aren't used.`);
@@ -1604,7 +1625,7 @@ function prepare(profile, record, options) {
   }
 
   const favorite = { answer: found.entry.favorite || null, likes: anchor.likes || null };
-  const shopper = { garmentRef: ref, params, favorite, includeUnverified: options.includeUnverified };
+  const shopper = { garmentRef: ref, params, favorite, includeUnverified: options.includeUnverified, preliminary: options.preliminary };
   const { used, skipped } = comparable(record, shopper);
   return { ok: { params, productContext, found, anchor, notes, ref, favorite, shopper, used, skipped, dims: COMPARE_DIMS.filter((d) => used[d]) } };
 }
@@ -1953,3 +1974,7 @@ module.exports = { candidateRecord, isShopperEntered, readableRecord, SHOPPER_EN
 /* read by ./select-measurements.js, which chooses a saved garment's measurements for a chart: the same reference and the same eligibility rule */
 module.exports.referenceEntry = referenceEntry;
 module.exports.enoughToRecommend = enoughToRecommend;
+/* read by ./size-check.js and ./preliminary.js: the engine's own words, never a second set */
+module.exports.COMPARE_DIMS = COMPARE_DIMS;
+module.exports.COMPARE_WORDS = COMPARE_WORDS;
+module.exports.CLASS_WORDS = CLASS_WORDS;

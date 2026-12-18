@@ -694,6 +694,37 @@ function garmentEligibility(record, dim) {
   return { eligible: reasons.length === 0, reasons };
 }
 
+/* ---------------------------------------------------------
+   Preliminary eligibility (./preliminary.js only)
+   ---------------------------------------------------------
+   Whether a record nobody has approved may be read for a PRELIMINARY
+   chart estimate. It approves nothing: isVerified, measurementStatus and
+   garmentEligibility are unchanged, and a record read this way stays
+   "unverified" everywhere it is shown.
+
+   A record: passes this schema (so its product, units, what each chart
+   measures, its official sources and every method are stated), and was
+   not captured from a shopper's browser. */
+function preliminaryRecord(record) {
+  const reasons = [];
+  const no = (code, why) => reasons.push({ code, why });
+  if (!isPlainObject(record) || validate(record).length) no('invalid-record', 'not a complete sizing record');
+  else if (record.capture && record.capture.how === 'browser-extension') no('shopper-submitted', 'captured from a shopper\'s browser');
+  return { eligible: reasons.length === 0, reasons };
+}
+
+/* One garment measurement of it: every rule an approved measurement is
+   held to (garmentEligibility: a finished-garment chart, never
+   crowdsourced or marked unverified by a reviewer, its method stated and
+   sourced, a seam measurement only with the construction stated) — the
+   human approval is the one thing it may lack. */
+function preliminaryEligibility(record, dim) {
+  const own = preliminaryRecord(record);
+  if (!own.eligible) return own;
+  const reasons = garmentEligibility(record, dim).reasons.filter((r) => r.code !== 'not-approved');
+  return { eligible: reasons.length === 0, reasons };
+}
+
 /* One garment dimension's status (see the header): "verified",
    "crowdsourced" or "unverified"; null when the record has no such
    garment dimension. A value published without its method can still be
@@ -762,6 +793,8 @@ module.exports = {
   SEAM_METHODS,
   isSeamMethod,
   garmentEligibility,
+  preliminaryRecord,
+  preliminaryEligibility,
   measurementStatus,
   measurementOf,
   METHOD_KINDS,

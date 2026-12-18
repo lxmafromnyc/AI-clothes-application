@@ -1788,6 +1788,27 @@ strong { font-weight: 600; }
 .ff .ff-verdict[data-verdict="error"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); }
 /* a body-size estimate: a size card of its own, marked as an estimate — never a garment comparison's look */
 .ff .ff-verdict[data-verdict="estimate"] { border-color: var(--color-warning-line); border-left: 4px solid var(--color-warning-ink); background: var(--color-surface); }
+/* a preliminary estimate, from store charts nobody has checked: the warning ink, and its label above
+   everything, on the card and on each size checked */
+.ff .ff-verdict[data-verdict="preliminary"],
+.ff .ff-verdict[data-verdict="preliminary-no-match"] { border-color: var(--color-warning-line); border-left: 4px solid var(--color-warning-ink); background: var(--color-surface); }
+.ff .ff-prelim-label { width: fit-content; margin: 0 0 6px; padding: 3px 10px; border: 1px solid var(--color-warning-line); border-radius: var(--r-pill); background: var(--color-warning-soft); font-size: 13px; font-weight: 600; color: var(--color-warning-ink); }
+.ff .ff-prelim-title strong { display: inline-block; margin-left: 4px; padding: 1px 11px; border: 1px solid var(--color-text); border-radius: var(--r-pill); }
+.ff .ff-prelim-pair { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 14px; }
+.ff .ff-prelim-pair dt { color: var(--color-text-2); }
+.ff .ff-prelim-pair dd { margin: 0; font-weight: 600; color: var(--color-text); }
+.ff .ff-prelim-disclaimer { margin-top: 10px; font-size: 14px; line-height: 1.45; color: var(--color-text-2); }
+.ff .ff-size-check { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--color-border); }
+.ff .ff-size-check-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--color-text); }
+.ff .ff-size-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ff .ff-size-pill { flex: none; min-width: 44px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); font: inherit; font-size: 14px; color: var(--color-text); cursor: pointer; }
+.ff .ff-size-pill:hover { border-color: var(--color-text-muted); }
+.ff .ff-size-pill[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); box-shadow: inset 0 0 0 1px var(--color-accent); font-weight: 600; }
+.ff .ff-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ff-size-out { margin-top: 12px; }
+.ff .ff-size-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--color-text); }
+.ff .ff-size-note { margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--color-text-2); }
+.ff .ff-verified-tag { width: fit-content; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--color-text); }
 .ff .ff-verdict .ff-estimate-title strong { display: inline-block; margin-left: 4px; padding: 1px 11px; border: 1px solid var(--color-text); border-radius: var(--r-pill); font-size: 20px; }
 .ff .ff-verdict .ff-estimate-range,
 .ff .ff-verdict .ff-estimate-alt,
@@ -2501,6 +2522,7 @@ strong { font-weight: 600; }
 /* why no size is given: one plain sentence under the neutral line (fit-compare.js showEstimate) */
 .ff-unavailable-why { margin: 6px 0 0; color: var(--color-text-2); }
 /* under it, how to read the item's own published chart by hand */
+.ff-unavailable-detail { margin: 8px 0 0; font-size: 14px; color: var(--color-text-2); }
 .ff-unavailable-tip { margin: 8px 0 0; font-size: 14px; color: var(--color-text-2); }
 /* a size the profile can't keep: struck through and dashed, in a muted ink that still reads (no fading) */
 .ff .ffr-size-pill[disabled] { border-style: dashed; color: var(--color-text-muted); cursor: not-allowed; text-decoration: line-through; }

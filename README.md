@@ -3563,9 +3563,11 @@ decision:
 - A reference garment set beside an item that can be compared
   (`automatic`, or `assisted` and ticked) is compared garment to garment
   (`compare=1`). **"Recommended size: [size]"** is drawn only when the
-  decision is `OK` and `resultType` is `garment-comparison`; where both sides
-  are approved records it says **"Based on verified garment measurements"**
-  (`basisOf`). `FitCompare.showAnswer` itself draws no other result type.
+  decision is `OK` and `resultType` is `garment-comparison`. Where both sides
+  are approved records it is headed **"Verified Fit Match"** and reads
+  **"Verified Recommended Size: [size]"**, with "Based on verified garment
+  measurements" (`basisOf`). `FitCompare.showAnswer` itself draws no other
+  result type.
 - A label, set beside an item that is one of Fynd's records, asks
   `POST ?product=<item>&estimate=1` with the garment kept and the owned record's
   id, drawn by its own renderer (`FitCompare.showEstimate`, never the
@@ -3574,15 +3576,22 @@ decision:
   `body-estimate` and its recommendation leads with that size, labelled
   **"Estimated from [brand] Size [X] body-size chart"**, with its (low)
   confidence and the body-chest range used. Only body chest is used.
+- While either record still lacks its approval, the same answer may carry a
+  **preliminary estimate** (see "A preliminary estimate from unchecked store
+  charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
+  **"Preliminary Size Estimate: [size]"** under the label **"Based on unchecked
+  store charts"**.
 - Anything else shows no size and no closest size: one headline, "No automatic
   size match yet" (the item's **View on store** stays in its header, so the
   result doesn't repeat it). This covers a decision of
-  `INSUFFICIENT_DATA` or `NO_MATCH`, an unapproved owned or target record, no
+  `INSUFFICIENT_DATA` or `NO_MATCH`, unapproved records whose charts can't give a
+  preliminary estimate either (said in a second sentence, `.ff-unavailable-detail`), no
   chart range for the size, a wrong line or family, a label set beside an item
   that isn't one of Fynd's records, and a reference garment set beside an item
   that can't be compared (`unavailable`, `body-only`, `incomplete`).
 
-With `approvals.json` empty, every label gets that line today.
+With `approvals.json` empty, no label gets a verified size today: each gets a
+preliminary estimate, or that line.
 
 Under that line, one plain sentence says why, once (`whyNoSize` in
 `assets/find-fit-manual.js`, drawn as `.ff-unavailable-why`). It is taken only
@@ -4582,8 +4591,58 @@ thrown as a fault, never returned. `?check=1` also returns `estimate` (`eligible
 `reasons`, the chart's `sizes`, the record's `line`) for the product checked, and
 never changes `comparable`. With `approvals.json` empty, no record is eligible today:
 every estimate is refused as `unverified-data` until the owned and target records
-are approved. Find Fit's pages don't call it yet. `scripts/test-body-estimate.js`
-covers it.
+are approved. `scripts/test-body-estimate.js` covers it.
+
+**A preliminary estimate from unchecked store charts.** No record is approved
+yet, so every verified answer above stops at `unverified-data`, even where the
+charts Fynd holds could say something useful. `api/_sizing/preliminary.js` says it
+as a second, separate answer: `preliminary`, beside the decision on
+`?estimate=1`, with `verificationStatus: "UNVERIFIED_PRELIMINARY"` and the label
+"Based on unchecked store charts". It approves nothing. `isVerified`,
+`measurementStatus`, `approvals.json` and what `OK` means are unchanged, and it
+has no `outcome` of its own.
+
+It is made only while the decision is missing or `INSUFFICIENT_DATA` and at least
+one of the two records is unapproved. With both approved the answer has no
+`preliminary` at all, and a verified `NO_MATCH` stands alone. The server decides
+this; no request field can ask for it or for unverified data.
+
+What may be read is narrower than the evaluation suite's `includeUnverified`,
+which production still never uses:
+- the garment owned by its own link, in exactly the size on its label; never by
+  brand or name, and never one with the shopper's own measurements;
+- a record that passes its schema and wasn't captured from a shopper's browser
+  (`schema.preliminaryRecord`);
+- a measurement that meets every rule an approved one does, except the approval
+  (`schema.preliminaryEligibility`). Crowdsourced numbers, unstated methods, ones
+  a reviewer marked unverified, and seam measurements without a stated sleeve
+  construction stay out.
+
+What is set beside what:
+- both publish the garment: garment against garment, by the engine's ranking, its
+  three-measurements-with-the-chest minimum, and the decision's own bands
+  (`decision.walkRanking`, which the verified decision uses too). If that can't be
+  done, that is the answer, never a body chart in its place;
+- otherwise both publish a body chart: body chart against body chart, by the
+  existing `body-chart` method. A garment chart the item also publishes is not
+  read (`bodyChartOnly`), so no room is assumed;
+- one of each: nothing. A flat garment width is never subtracted from a body
+  measurement.
+
+`targetSize` in the body asks for one size's own figures (`api/_sizing/size-check.js`):
+both values, the signed difference, unit, method and the engine's class, or for body
+charts the two published ranges and where one falls in the other. It must be one of
+the record's own labels exactly: an unknown one is 400 `unknown-target-size`, and one
+only the body-size guide lists (Nike's "L Tall") is `size-not-in-compared-chart`,
+never read as L. Step 2 offers the sizes as buttons, each breakdown under the same
+label, and works out nothing itself.
+
+As the records stand, garment against garment works among UNIQLO's two hoodies and
+its sweatshirt. Zara's hoodies share only chest and length with each other, because
+Zara doesn't say how the sleeves are set. Nike and Carhartt publish only body charts.
+`scripts/test-preliminary.js` covers it. Not built yet: a preliminary estimate
+against the shopper's own measurements, and one on the search page, the product page
+or the extension.
 
 ### The data
 
@@ -4739,8 +4798,8 @@ GET  /api/size-recommendation                       -> { products }        what 
 GET  /api/size-recommendation?product=<id>          -> { recommendation }  for the signed-in shopper
 GET  /api/size-recommendation?fit=<type>&items=<JSON> -> { fit }           up to 24 search listings, matched and sized from that type only
 GET  /api/size-recommendation?chart=<link>           -> { chart }         a product's sizing chart from its link; no account needed (see Find Fit)
-POST /api/size-recommendation?product=<id>&estimate=1 { reference } | { referenceType, ownedRecordId? }
-                                                     -> { estimate, decision, recommendation, resultType }  a body-size estimate from the exact product owned
+POST /api/size-recommendation?product=<id>&estimate=1 { reference } | { referenceType, ownedRecordId? }, targetSize?
+                                                     -> { estimate, decision, recommendation, resultType, preliminary? }  a body-size estimate from the exact product owned; preliminary: from unchecked charts, only while one of the records isn't approved
 GET  /api/fit-profile?part=feedback                    -> { feedback }
 POST /api/fit-profile { action: "feedback-consent", consent: { store, improve } }
 POST /api/fit-profile { action: "feedback-add", entry } -> { feedback, entry }

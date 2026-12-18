@@ -3190,18 +3190,28 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ff-step-target:not([hidden]) #ff-against:not([hidden])');
         assert.strictEqual(await page.evaluate(() => Boolean(document.querySelector('#ffr-m-chestWidth') && document.querySelector('#ffr-m-chestWidth').getClientRects().length)), false, 'no measurement field');
         await audit('Use: the garment kept by its label — step 2 open, the line naming the garment and Change');
-        /* the item: Fynd's Carhartt K121 — production approves no record, so no estimate: said plainly */
-        const pickItem = async () => {
+        /* the item: Fynd's Carhartt K121 — production approves no record, so no verified size: the two body
+           charts give a preliminary estimate, under its label */
+        const pickItem = async (query, code) => {
           await page.fill('#ffq-input', '');
-          await page.type('#ffq-input', 'carhartt hoodie', { delay: 10 });
-          await page.waitForSelector('#ffq-list .ff-suggest-option[data-code="K121"]');
-          await page.click('#ffq-list .ff-suggest-option[data-code="K121"]');
+          await page.type('#ffq-input', query, { delay: 10 });
+          await page.waitForSelector(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
+          await page.click(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
           await page.waitForSelector('#fit-compare:not([hidden])[data-verdict]:not([data-verdict="loading"])');
         };
-        await pickItem();
-        assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'estimate-unavailable');
+        await pickItem('carhartt hoodie', 'K121');
+        assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'preliminary');
+        assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['Based on unchecked store charts', 'Based on unchecked store charts'], 'on the card, and on the size broken down');
+        await page.click('#fit-compare .ff-prelim-limits > summary');
+        await audit('step 2: a preliminary estimate — its label, disclaimer, size buttons, one size’s breakdown and its limits');
+        /* UNIQLO's oversized hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */
+        await page.click('#ffi-edit');
+        await pickItem('uniqlo oversized', 'E471808-000');
+        await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
         assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), UNAVAILABLE_SAID, 'one neutral line');
         assert.strictEqual(await page.$('#fit-compare .ff-estimate-why'), null, 'no reason under it');
+        assert.match(await page.textContent('#fit-compare .ff-unavailable-detail'), /can’t be compared, even as a preliminary estimate\.$/);
+        assert.deepStrictEqual(await page.$$('#fit-compare .ff-prelim-title, #fit-compare .ff-size-pill'), [], 'nothing left of the estimate before it');
         await audit('step 2: no reliable estimate yet — no size, said plainly, View on store');
         /* the garment let go: the search back, with nothing to type a measurement into */
         await page.click('#ff-ref-manage'); await page.click('#ff-reference .ff-ref-remove');
@@ -3373,7 +3383,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
       let page = await showing(viewport, 'recommended');
       let audit = guideAudit(page, viewport);
       assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
-      assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), 'Recommended size: M');
+      assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), 'Verified Recommended Size: M');
+      assert.strictEqual(await page.textContent('#fit-compare .ff-verified-tag'), 'Verified Fit Match');
       assert.strictEqual(await page.textContent('#fit-compare .fit-compare-tradeoffs-title'), 'Where size M still differs');
       assert.deepStrictEqual(await page.$$eval('#fit-compare .fit-compare-tradeoffs li', (ls) => ls.map((l) => [l.dataset.dim, l.dataset.difference, l.textContent])), [['bodyLength', '1.25', 'Body length: 1¼ in longer — Fynd treats up to 1 in as similar']]);
       assert.strictEqual(await page.textContent('#fit-compare .fit-compare-tradeoffs-note'), '“Similar” uses Fynd’s working tolerances, not tested fit limits.');

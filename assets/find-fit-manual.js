@@ -735,14 +735,34 @@
         /* asked only for a label, of an item that is one of Fynd's records: a reference garment set
            beside an item that can't be compared garment to garment gets no estimate in its place */
         const target = refState.ok ? null : itemRecord();
+        let body = null;
         if (target && sizing.estimate) {
-          const body = Object.assign(ref.source === 'saved' ? { referenceType: ref.type } : { reference }, refState.label && refState.label.recordId ? { ownedRecordId: refState.label.recordId } : {});
+          body = Object.assign(ref.source === 'saved' ? { referenceType: ref.type } : { reference }, refState.label && refState.label.recordId ? { ownedRecordId: refState.label.recordId } : {});
           try { est = await sizing.estimate(target, body); } catch (err) { est = { ok: false, status: 0, data: null }; }
         }
         if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
         const estDecision = target && est && est.ok && est.data ? est.data.decision : null;
         const why = whyNoSize({ est: target ? est : null, decision: estDecision, kind: 'estimate', owned: refState.label || null, labelOnly: !refState.ok && !target });
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why, tip: item.chartUse ? TIPS[item.chartUse()] : null });
+        /* beside the verified answer, when there is none yet: what the unchecked store charts say
+           (api/_sizing/preliminary.js), under its own label. It never replaces a verified size, a
+           verified "no size", or an error: the server sends one only when none of those stands */
+        const early = target && est && est.ok && est.data && est.data.preliminary ? est.data.preliminary : null;
+        const checkSize = async (size) => {
+          const one = await sizing.estimate(target, Object.assign({}, body, { targetSize: size }));
+          const p = one && one.ok && one.data ? one.data.preliminary : null;
+          return p && p.sizeCheck ? { check: p.sizeCheck } : { error: one && one.data && typeof one.data.error === 'string' ? one.data.error : null };
+        };
+        if (early && global.FitCompare.showPreliminary(early, compare, { check: checkSize })) {
+          if (item.showChart) item.showChart({ open: true, size: null });
+          autoDone = key || '';
+          failedKey = '';
+          result.dataset.state = 'done';
+          /* no verified size was given: counted as before */
+          metrics.completed('insufficient');
+          return;
+        }
+        const detail = early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why, detail, tip: item.chartUse ? TIPS[item.chartUse()] : null });
         if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */
