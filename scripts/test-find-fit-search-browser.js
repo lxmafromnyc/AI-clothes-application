@@ -546,7 +546,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await again.click(`#ffq-list .ff-suggest-option >> nth=${j}`);
         await again.waitForSelector('#ffi-found[data-state="automatic"]');
         const id = await idOf(again);
-        assert.deepStrictEqual(id.provenance, ['approved-record', 'Fynd record — approved']);
+        assert.deepStrictEqual(id.provenance, ['approved-record', 'Measurements checked by Fynd']);
         /* its photo didn't load here: the garment's kind instead, never a broken image */
         await again.waitForSelector('#ffi-found .ffi-media.is-empty');
         assert.deepStrictEqual([(await idOf(again)).img, (await idOf(again)).fallback], [null, [true, 'Hoodie']]);
@@ -1269,7 +1269,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a body-only card, warmly said and never compared: the shopper’s garment named at the top, where its chart came from with its help, each size a pressable pill showing only the brand’s published body values in their own unit, the product page and the extension in one callout, no feedback button — at desktop and phone widths, by keyboard', async () => {
+    await test('a body-only card, warmly said and never compared: the shopper’s garment named once, above the card (Comparing against), where its chart came from with its help, each size a pressable pill showing only the brand’s published body values in their own unit, the product page and the extension in one callout, no feedback button — at desktop and phone widths, by keyboard', async () => {
       const records = require('../api/_sizing/records');
       const ih = records.byId('nike-ih1121-premium-essentials-tshirt-us');
       const url = `${SHOP}/ih1121-pills`;
@@ -1295,9 +1295,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
         const changesAfterLookup = await page.evaluate(() => window.itemChanges);
 
-        /* 8: the shopper's garment, named at the very top of the item's card */
-        assert.deepStrictEqual(await page.$eval('#ffi-found', (b) => [b.firstElementChild.className, b.firstElementChild.querySelector('.ffi-ref-label').textContent, b.firstElementChild.textContent]),
-          ['ffi-ref', 'Your hoodie', 'Your hoodiesize M']);
+        /* 8: the shopper's garment, named once — by step 2's own line, with its Change — and never
+           repeated on the item's card, which starts with the item itself */
+        assert.match(await page.textContent('#ff-against-text'), /^Comparing against: .+ · Size M/);
+        assert.strictEqual(await page.isVisible('#ff-against-change'), true);
+        assert.deepStrictEqual(await page.$eval('#ffi-found', (b) => [b.firstElementChild.className, b.querySelectorAll('.ffi-ref').length, /Your hoodie/.test(b.textContent)]),
+          ['ffi-head', 0, false]);
 
         /* 1: where its chart came from (Nike's size chart page), what that means behind an info button; the status itself unchanged */
         assert.deepStrictEqual(await idOf(page).then((i) => i.provenance), ['record', 'From Nike’s body-size guide']);
@@ -1307,11 +1310,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           const p = document.getElementById(btn.getAttribute('aria-controls'));
           return [btn.getAttribute('aria-label'), btn.getAttribute('aria-expanded'), p.hidden, p.textContent, b.querySelector('.ffi-provenance').getAttribute('aria-describedby') === p.id];
         });
-        const HELP = 'Stored by Fynd, but not independently checked against the brand’s source. This does not mean the chart is approved for comparison.';
-        assert.deepStrictEqual(await help(), ['About these stored measurements', 'false', true, HELP, true]);
+        const HELP = 'This is the size information the brand publishes for this product, as Fynd copied it. Fynd hasn’t yet checked it against the brand’s own page, so it shows it as published and gives no size from it.';
+        assert.deepStrictEqual(await help(), ['About this size information', 'false', true, HELP, true]);
         await page.focus('#ffi-found .ffi-id-line .ff-info');
         await page.keyboard.press('Enter');
-        assert.deepStrictEqual(await help(), ['About these stored measurements', 'true', false, HELP, true]);
+        assert.deepStrictEqual(await help(), ['About this size information', 'true', false, HELP, true]);
         await page.keyboard.press('Escape');
         assert.deepStrictEqual((await help()).slice(1, 3), ['false', true]);
 
@@ -1903,7 +1906,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     }));
     assert.strictEqual(require('../api/_sizing/approvals.json').approvals.length, approvals.length, 'approvals.json is never written');
 
-    await test('a pick with published, unapproved measurements is held: its stored chart shown on request, never a re-read of the page, never offered to confirm or compared — and the server refuses it as a chart to compare', async () => {
+    await test('a pick with published, unapproved measurements is held: its published chart open at once, exactly as published and said to be not yet checked by Fynd — never a re-read of the page, never offered to confirm, compared, differenced or given a size; why no size said once, in the result — and the server refuses it as a chart to compare', async () => {
       const page = await openPage();
       transportCalls.length = 0;
       const record = RECORDS.byId('uniqlo-e475378-sweat-pullover-hoodie-us');
@@ -1919,19 +1922,50 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(transportCalls, [], 'the product page was never fetched');
       await page.waitForSelector(HELD);
       const held = await card(page);
-      assert.deepStrictEqual([held.title, held.said, held.why], ['Garment measurements stored · not yet reviewed',
-        'Fynd stores UNIQLO’s garment measurements for this product, but they haven’t been reviewed against the brand’s source yet, so Fynd doesn’t compare them.', []]);
+      /* the card: named for what it is, in the shopper's words — the why left to the result, said once */
+      assert.deepStrictEqual([held.title, held.said, held.why], ['UNIQLO’s published size chart', null, []]);
       assert.deepStrictEqual([held.openSays, held.hint], [null, null], 'no call to go and read a chart Fynd already holds, and no repeat of the ways on under the search');
       assert.strictEqual(held.byHand, BY_HAND);
       assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to tick: never offered for the shopper to confirm');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null, window.FindFitItem.previewValues()]), [false, true, null]);
       assert.strictEqual(await page.isHidden('#ffp'), true);
-      /* View saved measurements: the record's own chart, as the lookup gave it, marked pending review */
-      assert.deepStrictEqual([await page.textContent('#ffi-stored-chart-toggle'), await page.isHidden('#ffi-stored-chart')], ['View saved measurements', true]);
-      await page.click('#ffi-stored-chart-toggle');
-      assert.deepStrictEqual([await page.textContent('#ffi-stored-chart-toggle'), await page.getAttribute('#ffi-stored-chart-toggle', 'aria-expanded')], ['Hide saved measurements', 'true']);
-      assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Pending review'));
-      assert.ok((await page.$$eval('#ffi-stored-chart table', (ts) => ts.length)) >= 1);
+      /* the record's own chart, open from the start (no size can come from it), as the lookup gave it */
+      assert.deepStrictEqual([await page.textContent('#ffi-stored-chart-toggle'), await page.getAttribute('#ffi-stored-chart-toggle', 'aria-expanded'), await page.isHidden('#ffi-stored-chart')], ['Hide the published measurements', 'true', false]);
+      /* each table exactly as published: its sizes, column labels and every value, in its own unit — a
+         finished-garment table and a body-size table each named for what it measures */
+      const tables = await page.$$eval('#ffi-stored-chart .size-chart-table', (ss) => ss.map((sec) => ({
+        name: sec.querySelector('.size-chart-name').firstChild.textContent,
+        mark: sec.querySelector('.size-chart-pending') ? sec.querySelector('.size-chart-pending').textContent : null,
+        kind: sec.querySelector('.size-chart-kind').textContent,
+        unit: sec.querySelector('.size-chart-unit') ? sec.querySelector('.size-chart-unit').textContent : null,
+        columns: [...sec.querySelectorAll('thead th')].slice(1).map((th) => th.textContent),
+        rows: [...sec.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))
+      })));
+      const UNITS = { in: 'Units: inches, as published', cm: 'Units: centimetres, as published' };
+      assert.strictEqual(tables.length, c.charts.length, 'one table for each chart the record publishes');
+      c.charts.forEach((ch, k) => {
+        assert.deepStrictEqual(tables[k].columns, ch.columns, 'its labels, as published');
+        assert.deepStrictEqual(tables[k].rows, ch.rows.map((r) => [r.size, ...r.values.map((v) => v || '—')]), 'its sizes and values, as published');
+        assert.strictEqual(tables[k].unit, UNITS[ch.unit], 'its own unit');
+      });
+      const garmentTable = tables[c.charts.findIndex((ch) => ch.measures === 'finished-garment')];
+      assert.deepStrictEqual([garmentTable.name, garmentTable.mark, garmentTable.kind], ['Published finished-garment measurements', 'Not yet checked by Fynd', 'Finished-garment measurements — the clothing itself']);
+      c.charts.filter((ch) => ch.measures === 'body').forEach((ch) => {
+        const t = tables[c.charts.indexOf(ch)];
+        assert.ok(/body/i.test(`${t.name} ${t.kind}`) && !/finished-garment|garment measurements —/i.test(t.kind), `a body chart stays a body chart: ${t.name} · ${t.kind}`);
+      });
+      /* the stated measuring methods, kept */
+      assert.match(await page.textContent('#ffi-stored-chart .size-chart-method'), /^How it’s measured — /);
+      /* the shopper's words only: none of the catalogue's own states, anywhere in step 2 or the result */
+      const said = `${await page.textContent('#ff-step-target')} ${await page.textContent('#fit-result')}`;
+      assert.ok(!/Pending review|Stored measurements|not yet reviewed|saved measurements|Unverified|approvalOf|contentHash|manifest|not-reviewed/.test(said), said.slice(0, 300));
+      /* nothing worked out from unchecked values: no size, difference or verdict on the card or in the result */
+      assert.deepStrictEqual(await page.$$('#ffi-found .ff-diff, #ffi-found .ff-scale, #fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest, #fit-compare .ff-scale, #fit-compare .ff-diff, #fit-compare .ff-breakdown'), []);
+      /* the result: the neutral line, and why — said once on the page */
+      await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
+      const why = await page.textContent('#fit-compare .ff-unavailable-why');
+      assert.strictEqual(why, 'UNIQLO’s published measurements for this item haven’t been checked by Fynd yet, so Fynd doesn’t recommend a size from them.');
+      assert.strictEqual(said.split('checked by Fynd yet').length - 1, 1, 'said once');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(posted, [], 'nothing compared');
       /* the server's own refusal: that stored copy, sent back as a chart to compare, is never compared */
@@ -1983,7 +2017,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(held.primary, [], 'no chart to paste and nothing to type: search and pick only');
       /* the stored chart stays, to read: the one action in its row */
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-stored-actions > .btn', (bs) => bs.map((b) => [b.className, b.textContent])), [
-        ['btn btn-secondary ffi-stored-chart-toggle', 'View saved measurements']]);
+        ['btn btn-secondary ffi-stored-chart-toggle', 'Hide the published measurements']]);
       assert.strictEqual(held.open, false, 'no primary button to go and read the page');
       assert.ok(!/tap the Fynd icon/.test(held.text), 'never told to read, with the extension, a chart Fynd already stores');
       assert.notStrictEqual(held.said, EXT_SAID);
@@ -1994,9 +2028,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(!/Chrome extension|use Fynd|tap the Fynd icon/i.test(await page.textContent('#ffi-found .ffi-card')));
       assert.strictEqual(held.byHand, BY_HAND, 'no hand entry');
       assert.strictEqual(await page.getAttribute('#ffi-stored-chart-toggle', 'aria-controls'), 'ffi-stored-chart');
-      assert.strictEqual(await page.getAttribute('#ffi-stored-chart', 'aria-label'), 'Saved garment measurements, not yet reviewed');
+      assert.strictEqual(await page.getAttribute('#ffi-stored-chart', 'aria-label'), 'Published measurements, not yet checked by Fynd');
+      /* open from the start; folded and opened again by its own button */
       await page.click('#ffi-stored-chart-toggle');
-      assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Pending review'), 'labelled not yet reviewed');
+      assert.deepStrictEqual([await page.isHidden('#ffi-stored-chart'), await page.textContent('#ffi-stored-chart-toggle')], [true, 'Show the published measurements']);
+      await page.click('#ffi-stored-chart-toggle');
+      assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Not yet checked by Fynd'), 'labelled not yet checked');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready(), window.FindFitItem.source() == null]), ['incomplete', false, true], 'never ready, nothing to compare');
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       /* the server still refuses that stored copy as a chart to compare (409 record-not-reviewed) */
@@ -2074,7 +2111,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a record’s label says where its chart came from only as the record establishes it: the product’s own page, the brand’s body-size guide, else “Stored measurements” — never from a brand name alone, never changing a status', async () => {
+    await test('a record’s label says where its chart came from only as the record establishes it: the product’s own page, the brand’s body-size guide, else who published it (“Published by UNIQLO”) — never from a brand name alone, never changing a status', async () => {
       /* the server's reading of each record (chart.chartSourceOf): its chart's source, on the brand's own site, listed among its sources, read by Fynd */
       const expected = {
         'uniqlo-e475378-sweat-pullover-hoodie-us': 'product-page', 'uniqlo-e475377-sweatshirt-us': 'product-page', 'uniqlo-e455365-supima-cotton-tshirt-us': 'product-page',
@@ -2110,7 +2147,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await label(by(K121), 'body-only'), ['record', 'From Carhartt’s product page']);
       assert.deepStrictEqual(await label(by('nike-fn3886-club-fleece-crew-us'), 'body-only'), ['record', 'From Nike’s body-size guide']);
       assert.deepStrictEqual(await label(by('zara-00761350-basic-relaxed-fit-hoodie-us'), 'incomplete'), ['record', 'From Zara’s product page']);
-      assert.deepStrictEqual(await label(by('uniqlo-e471808-sweat-oversized-pullover-hoodie-us'), 'incomplete'), ['record', 'Stored measurements']);
+      assert.deepStrictEqual(await label(by('uniqlo-e471808-sweat-oversized-pullover-hoodie-us'), 'incomplete'), ['record', 'Published by UNIQLO']);
       /* a forged answer can't borrow a record's words: chartSource only counts on a Fynd record's own answer */
       const SHOP_URL = 'https://shop.example.com/products/forged-source';
       await page.route('**/api/size-recommendation?chart=*', (route) => (new URL(route.request().url()).searchParams.get('chart') === SHOP_URL
@@ -2335,18 +2372,18 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         page.on('request', (q) => { if (/compare=1/.test(q.url())) posted.push(q.url()); });
         await pasteLink(page, z.product.url);
         await page.waitForSelector(HELD);
-        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed', how);
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Zara’s published size chart', how);
         assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null, window.FindFitItem.previewValues()]), [false, true, null]);
         assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to tick: never confirmed as the shopper’s own');
         assert.strictEqual(await page.isHidden('#ffp'), true);
         assert.deepStrictEqual((await idOf(page)).provenance, ['record', 'From Zara’s product page']);
-        /* the saved measurements: read-only, marked pending review */
-        await page.click('#ffi-stored-chart-toggle');
-        assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Pending review'));
+        /* the published measurements: open from the start, read-only, marked not yet checked by Fynd */
+        assert.strictEqual(await page.isHidden('#ffi-stored-chart'), false);
+        assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Not yet checked by Fynd'));
         assert.strictEqual(await page.$$eval('#ffi-stored-chart input, #ffi-stored-chart textarea, #ffi-stored-chart [contenteditable]', (ns) => ns.length), 0);
         /* the card's one way on is to read what Fynd stores: no paste, no hand entry — nothing that turns the stored numbers into the shopper's */
         const lines = await page.$$eval('#ffi-found .ffi-card > p, #ffi-found .ffi-card-actions', (ns) => ns.filter((n) => !n.hidden).map((n) => n.textContent.trim()));
-        assert.deepStrictEqual(lines.slice(-1), ['Hide saved measurements']);
+        assert.deepStrictEqual(lines.slice(-1), ['Hide the published measurements']);
         assert.ok(!/use (these|saved)|confirm|import (these|saved)|Chrome extension/i.test(await page.textContent('#ffi-found .ffi-card')));
         assert.deepStrictEqual(await blanks(page), [], 'no blank pill, tile or line');
         assert.deepStrictEqual(await page.$$('#ffi-found .ffi-paste-chart, #ffi-chart-paste, #ffi-chart-text, #ffi-chart-go'), [], 'no paste box to put Fynd’s stored numbers in');
@@ -3345,7 +3382,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await pickItem(page, 'carhartt hoodie', 'K121');
       const a = await answerShown(page);
       assert.deepStrictEqual([a.verdict, a.title], ['estimate-unavailable', 'A reliable size recommendation isn’t available for these products yet.']);
-      assert.strictEqual(a.why, null, 'one short neutral line, no reason under it (the request reached the server: one estimate asked, below)');
+      assert.strictEqual(a.why, null, 'no estimate reason drawn as an estimate');
+      /* why, in one plain sentence from the server's own reason (the owned record not yet checked) — and only there */
+      assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'Nike’s size chart for your garment hasn’t been checked by Fynd yet, so Fynd can’t estimate a size from it.');
+      assert.ok(!/checked by Fynd yet/.test(await page.textContent('#ffi-found')), 'not said again on the item’s card');
+      /* the item's own published body-size guide stays in view to read — no size picked out on it */
+      assert.strictEqual(await page.isVisible('#ffi-found #ffi-sct'), true);
+      assert.deepStrictEqual(await page.$$('#ffi-found .is-estimated'), [], 'no size marked without an OK estimate');
       assert.doesNotMatch(a.text, /Estimated size|Recommended size|Closest size|verified garment|Low confidence/, 'no size, no confidence, nothing called verified');
       assert.strictEqual(a.store, recordOf('K121').product.url);
       assert.strictEqual(seen.estimate.length, 1);
@@ -3364,6 +3407,83 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    await test('production (approvals.json empty): Nike Club M → UNIQLO Sweat Oversized Pullover Hoodie (E471808-000) — the garment named once, the item’s header (photo, brand, name, kind, style code, View on store, Change item) with no catalogue words, its published finished-garment and body-size tables open at once exactly as published and kept apart, no size, difference or verdict anywhere, why said once in the result; Change and another size ask again for that size', async () => {
+      assert.deepStrictEqual(approvals, [], 'nothing approved');
+      const page = await openPage(null, null, null, { step: 1 });
+      const seen = asks(page);
+      await page.waitForSelector('#ffr-search');
+      await ownByLabel(page, 'FN3859', 'M');
+      const looked = page.waitForResponse((q) => /size-recommendation\?chart=/.test(q.url()));
+      await pickItem(page, 'uniqlo oversized', 'E471808-000');
+      const c = (await (await looked).json()).chart;
+      const record = recordOf('E471808-000');
+      /* 1: the garment owned, named once — step 2's own line, with its Change — and nowhere on the item's card */
+      assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
+      assert.strictEqual(await page.isVisible('#ff-against-change'), true);
+      assert.strictEqual((await page.textContent('#ff-step-target')).split('Nike').length - 1, 1, 'the garment owned said once in step 2');
+      assert.deepStrictEqual(await page.$$('#ffi-found .ffi-ref'), []);
+      /* 2: the item's header — what it is, in the shopper's words */
+      const head = await page.$eval('#ffi-found .ffi-head', (h) => ({
+        brand: h.querySelector('.ffi-brand') ? h.querySelector('.ffi-brand').textContent : null,
+        name: h.querySelector('.ffi-name').textContent,
+        meta: h.querySelector('.ffi-meta').textContent,
+        media: Boolean(h.querySelector('.ffi-media img, .ffi-media .ffi-silhouette')),
+        store: h.querySelector('.ffi-store') ? h.querySelector('.ffi-store').getAttribute('href') : null,
+        change: h.querySelector('#ffi-edit') ? h.querySelector('#ffi-edit').textContent : null,
+        label: h.querySelector('.ffi-provenance').textContent
+      }));
+      assert.deepStrictEqual(head, { brand: 'UNIQLO', name: 'Sweat Oversized Pullover Hoodie', meta: 'Hoodie · Style E471808-000', media: true, store: record.product.url, change: 'Change item', label: 'Published by UNIQLO' });
+      /* 3: its published charts, open at once, every value as the server's own answer gives it */
+      assert.strictEqual(await page.isHidden('#ffi-stored-chart'), false);
+      const tables = await page.$$eval('#ffi-stored-chart .size-chart-table', (ss) => ss.map((sec) => ({
+        name: sec.querySelector('.size-chart-name').firstChild.textContent,
+        mark: sec.querySelector('.size-chart-pending') ? sec.querySelector('.size-chart-pending').textContent : null,
+        kind: sec.querySelector('.size-chart-kind').textContent,
+        columns: [...sec.querySelectorAll('thead th')].slice(1).map((th) => th.textContent),
+        rows: [...sec.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))
+      })));
+      assert.strictEqual(tables.length, c.charts.length);
+      c.charts.forEach((ch, k) => {
+        assert.deepStrictEqual(tables[k].columns, ch.columns);
+        assert.deepStrictEqual(tables[k].rows, ch.rows.map((r) => [r.size, ...r.values.map((v) => v || '—')]));
+      });
+      const kinds = tables.map((t) => [t.name, t.mark, t.kind]);
+      assert.deepStrictEqual(kinds[c.charts.findIndex((ch) => ch.measures === 'finished-garment')], ['Published finished-garment measurements', 'Not yet checked by Fynd', 'Finished-garment measurements — the clothing itself']);
+      const body = kinds[c.charts.findIndex((ch) => ch.measures === 'body')];
+      assert.ok(body && /body-size chart/.test(body[0]) && /Body measurements, not garment measurements/.test(body[2]), JSON.stringify(body));
+      /* never the owned garment's body range set beside the item's garment values: no Nike value on the item's card */
+      assert.ok(!/Nike/.test(await page.textContent('#ffi-found')), 'nothing of the garment owned on the item’s card');
+      /* 4: no size, no difference, no verdict — the neutral line and why, once */
+      const a = await answerShown(page);
+      assert.deepStrictEqual([a.verdict, a.title], ['estimate-unavailable', 'A reliable size recommendation isn’t available for these products yet.']);
+      assert.doesNotMatch(a.text, /Estimated size|Recommended size|Closest size|Low confidence|verified garment/);
+      assert.deepStrictEqual(await page.$$('#ffi-found .ff-diff, #ffi-found .ff-scale, #ffi-found .is-estimated, #fit-compare .ff-scale, #fit-compare .ff-diff, #fit-compare .ff-breakdown'), []);
+      const WHY = 'Fynd hasn’t yet checked the published size charts for either garment (Nike’s for yours, UNIQLO’s for this item), so it doesn’t recommend a size from them.';
+      assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), WHY);
+      const all = `${await page.textContent('#ff-step-target')} ${await page.textContent('#fit-result')}`;
+      assert.strictEqual(all.split('so it doesn’t recommend a size').length - 1, 1, 'said once');
+      assert.ok(!/Pending review|Stored measurements|not yet reviewed|saved measurements|Unverified|approvalOf|contentHash|manifest|not-reviewed/.test(all), 'only the shopper’s words');
+      assert.strictEqual(a.store, record.product.url);
+      /* asked: one estimate, the exact product owned by its label; never a garment comparison */
+      assert.strictEqual(seen.estimate.length, 1);
+      assert.deepStrictEqual([seen.estimate[0].body.ownedRecordId, seen.estimate[0].body.reference.garment.anchor.size, seen.estimate[0].body.reference.garment.anchor.measurements], [NIKE_ID, 'M', undefined]);
+      assert.deepStrictEqual(seen.compare, []);
+      /* 5: Change — back to step 1, another size, Use: step 2 names it, and the estimate is asked for that size */
+      await page.click('#ff-against-change');
+      await page.waitForFunction(() => document.getElementById('ff-step-target').hidden);
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="L"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size L');
+      await page.waitForFunction(() => document.getElementById('fit-compare').dataset.verdict === 'estimate-unavailable' && !document.getElementById('fit-result').hidden);
+      assert.strictEqual(seen.estimate.length, 2, 'asked again, for the new size');
+      assert.strictEqual(seen.estimate[1].body.reference.garment.anchor.size, 'L');
+      assert.deepStrictEqual(seen.compare, []);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await test('approved in memory (approvals.json untouched): Nike FN3859 M → Carhartt K121 — "Estimated size", labelled from Nike’s Size M body-size chart, low confidence, the chest range the chart gives M, the engine’s own reason and limits, View on store; never a garment comparison or "verified"; the size is the server’s decision', () => asChecked([NIKE_ID, CARHARTT_ID], async () => {
       const page = await openPage(null, null, null, { step: 1 });
       const seen = asks(page);
@@ -3377,6 +3497,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(expected.decision.outcome, 'OK');
       assert.deepStrictEqual([a.verdict, a.title, a.basis, a.basisId, a.confidence], ['estimate', `Estimated size: ${expected.decision.size}`, 'Estimated from Nike Size M body-size chart', 'body-estimate', 'Low confidence']);
       assert.strictEqual(a.range, 'Chest range used: 37.5–41 in, the body chest Nike’s chart gives size M.');
+      /* the item's published body-size guide in view, with the server's estimated size — and only it — picked out */
+      assert.strictEqual(await page.isVisible('#ffi-found #ffi-sct'), true);
+      const marked = await page.$$eval('#ffi-found .is-estimated', (ns) => ns.map((n) => n.textContent.trim()));
+      assert.ok(marked.length >= 1 && marked.every((t) => t === expected.decision.size), JSON.stringify(marked));
+      assert.strictEqual(await page.$('#fit-compare .ff-unavailable-why'), null, 'an estimate gives no "why not"');
       assert.ok(a.text.includes(expected.recommendation.reasons[0]), 'the engine’s own reason');
       assert.ok(await page.$('#fit-compare .ff-estimate-limits li'), 'its limits');
       assert.doesNotMatch(a.text, /Recommended size|verified garment|Fynd-reviewed/, 'never a garment comparison');
@@ -3396,6 +3521,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const a = await answerShown(page);
       assert.deepStrictEqual([a.verdict, a.title, a.confidence], ['estimate-unavailable', 'A reliable size recommendation isn’t available for these products yet.', null]);
       assert.doesNotMatch(a.text, /Estimated size|Recommended size/);
+      /* the server's decision says the item's data isn't checked (unverified-data, target): said in plain words */
+      assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'Carhartt’s published measurements for this item haven’t been checked by Fynd yet, so Fynd doesn’t recommend a size from them.');
+      assert.deepStrictEqual(await page.$$('#ffi-found .is-estimated'), []);
       assert.strictEqual(seen.estimate.length, 1);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();

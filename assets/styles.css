@@ -2105,8 +2105,6 @@ strong { font-weight: 600; }
 .ff .ffi-card-alt { margin: 0; font-size: 14px; color: var(--color-text-2); }
 .ff .ffi-card-alt .link-btn { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 /* the shopper's own garment, named above the item */
-.ff .ffi-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; color: var(--color-text-2); }
-.ff .ffi-ref-label { font-weight: 600; color: var(--color-text); }
 /* a body-only item's body-size guide, in view: a heading with an in | cm toggle, then each chart family's
    table — measurements down the first column (kept in view while the sizes scroll across), sizes across */
 .ff .ffi-sct { display: grid; gap: 10px; }
@@ -2488,6 +2486,13 @@ strong { font-weight: 600; }
 .ff .ffr-size-pill:hover:not([disabled]) { border-color: var(--color-text); }
 .ff .ffr-size-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ffr-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
+/* the size the server's own OK estimate gave, on the item's published sizes (find-fit-item.js markSize) */
+.ff .ffi-sizes li.is-estimated { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); font-weight: 600; }
+.ff tr.is-estimated > th, .ff tr.is-estimated > td, .ff th.is-estimated { background: var(--color-primary-soft); color: var(--color-text); font-weight: 600; }
+/* a record's published chart, open in the item's card: its tables scroll in their own box (.size-chart-scroll), never the page */
+.ff .ffi-card, .ff .ffi-stored-chart { min-width: 0; }
+/* why no size is given: one plain sentence under the neutral line (fit-compare.js showEstimate) */
+.ff-unavailable-why { margin: 6px 0 0; color: var(--color-text-2); }
 /* a size the profile can't keep: struck through and dashed, in a muted ink that still reads (no fading) */
 .ff .ffr-size-pill[disabled] { border-style: dashed; color: var(--color-text-muted); cursor: not-allowed; text-decoration: line-through; }
 /* ---------- step 1, a garment picked: its header, its size, its brand's guide, three measurements ---------- */

@@ -3039,6 +3039,9 @@ const openFallbacks = (target) => target.addInitScript(() => {
 
   /* Panels and folded sections the page audits above never open. */
   const guideAudit = (page, viewport) => async (where) => {
+    /* the inks at rest: the pointer moved off any text first, so a link a click left under it (the layout
+       moved since: an item's chart opened) isn't read in its hover ink */
+    await page.mouse.move(0, 0);
     const problems = await textStyleProblems(page, await resolveInks(page));
     assert.deepStrictEqual(problems, [], `${viewport.width}px, ${where}:\n        ${problems.join('\n        ')}`);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);

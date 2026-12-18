@@ -3562,6 +3562,34 @@ decision:
   that can't be compared (`unavailable`, `body-only`, `incomplete`).
 
 With `approvals.json` empty, every label gets that line today.
+
+Under that line, one plain sentence says why, once (`whyNoSize` in
+`assets/find-fit-manual.js`, drawn as `.ff-unavailable-why`). It is taken only
+from the server's own answer (its decision and reasons, or why it wouldn't
+estimate) and from what the item is: a record not yet checked by Fynd, a
+body-size chart only, or no chart. For example: "Fynd hasn't yet checked the
+published size charts for either garment (Nike's for yours, UNIQLO's for this
+item), so it doesn't recommend a size from them." The item's card doesn't repeat
+it.
+
+**Step 2's layout.** The garment owned is named once, by **Comparing against**
+with its **Change**. The item's card doesn't name it again. The card starts with
+the item: its photo or outline, brand, name, kind and style code, where its
+numbers come from in plain words ("Published by UNIQLO", "Measurements checked
+by Fynd"), **View on store** and **Change item**, then its sizes.
+
+A record Fynd holds that no one has checked yet is never compared, but its
+published charts are shown at once, folded only on request. They are drawn by
+`SizeChart.render` with `shopper: true`. Every size, value, unit, column label
+and stated method appears exactly as published. A finished-garment table and a
+body-size table stay apart, each named for what it measures. The unchecked
+table is marked "Not yet checked by Fynd". No difference, verdict or size is
+ever worked out from it, and no catalogue state ("pending review", "unverified")
+is shown. When the result gives no size, the item's own chart opens by itself
+(`FindFitItem.showChart`). When the server's OK estimate gives one, exactly
+that size is marked on the item's published sizes. An OK garment comparison
+leaves the item's figures folded, because the result carries the comparison's
+own figures.
 A garment let go, or changed to one Fynd can't use, closes step 2 again and drops
 its result; the item stays. Nothing in step 2 is taken in or compared while it is
 closed (a link pasted on the page, the extension's chart, an automatic compare,

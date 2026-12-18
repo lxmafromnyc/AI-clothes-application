@@ -935,10 +935,13 @@
     const rec = data && data.recommendation && typeof data.recommendation === 'object' ? data.recommendation : null;
     const ok = Boolean(est && est.eligible === true && decided && decided.outcome === 'OK' && data.resultType === 'body-estimate'
       && rec && rec.leading === decided.size);
-    /* one short neutral line, and the item's own store page: no size, no closest size, no reason
-       that reads as a measuring task */
+    /* one short neutral line, then — when the caller knows it — one plain sentence saying why
+       (ctx.why, find-fit-manual.js whyNoSize: from the server's own decision or reasons and what the
+       item is), and the item's own store page: no size, no closest size, no reason that reads as a
+       measuring task */
     if (!ok) {
-      done([el('h3', 'fit-compare-title', UNAVAILABLE), store], 'estimate-unavailable');
+      const why = typeof o.why === 'string' && o.why ? el('p', 'ff-unavailable-why', o.why) : null;
+      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});

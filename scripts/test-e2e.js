@@ -1948,11 +1948,14 @@ const linkFromInbox = (pattern) => {
     await page.waitForTimeout(900);
     assert.strictEqual(await page.inputValue('#ffi-link'), UQ_HOODIE_LINK);
     assert.strictEqual(charts.length, 1, 'one lookup');
-    /* the confirmation: checkmark, name, sizes, Edit — the figures behind View measurements */
+    /* the confirmation: checkmark, name, sizes, Edit — the figures behind View measurements, opened by
+       themselves because the server's answer for this pair gives no size (INSUFFICIENT_DATA: the garment
+       measured from the shoulder, UNIQLO's record from the centre back) */
     assert.match(await page.textContent('#ffi-found .ffi-head'), /^✓.*UNIQLOSweat Pullover Hoodie.*Change item$/);
     assert.ok((await page.$$eval('#ffi-found .ffi-sizes li', (ls) => ls.length)) > 0);
     assert.strictEqual((await page.textContent('#ffi-details > summary')).trim(), 'View measurements');
-    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), false);
+    await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
+    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), true);
     /* another product pasted: that one, at once */
     await pasteOnPage(page, 'https://www.uniqlo.com/us/en/products/E475377-000/00');
     await page.waitForFunction(() => /Sweatshirt/.test((document.querySelector('#ffi-found .ffi-name') || {}).textContent || ''));
@@ -2898,7 +2901,7 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
-  await test('Find Fit, too few in common: the server’s own decision is not OK, so no size, no closest size and no figure — one neutral line; nothing more is asked of the shopper', async () => {
+  await test('Find Fit, too few in common: the server’s own decision is not OK, so no size, no closest size and no figure — one neutral line and why, once; the item’s own measurements opened to read; nothing more is asked of the shopper', async () => {
     const context = await openContext();
     const page = await context.newPage();
     await open(page, 'index.html');
@@ -2910,6 +2913,14 @@ const linkFromInbox = (pattern) => {
     assert.notStrictEqual(got.decision && got.decision.outcome, 'OK', 'the server gives no size for this pair');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
     assert.doesNotMatch(await page.textContent('#fit-compare'), /Reliability|Recommended|Too few measurements|Enter more/);
+    assert.strictEqual(got.decision.outcome, 'INSUFFICIENT_DATA');
+    /* why, from the server's own decision, in one plain sentence — not repeated on the item's card */
+    assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'These two garments don’t share enough measurements taken the same way for Fynd to compare them.');
+    assert.ok(!/share enough measurements/.test(await page.textContent('#ffi-found')));
+    /* the item's measurements, as read from its page, opened by themselves — no size picked out on them */
+    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), true);
+    assert.ok(await page.$$eval('#ffi-details tbody tr', (rs) => rs.length) > 0);
+    assert.deepStrictEqual(await page.$$('#ffi-found .is-estimated'), []);
     assert.strictEqual(await formCount(page), 0);
     await context.close();
   });
@@ -2997,6 +3008,9 @@ const linkFromInbox = (pattern) => {
     await page.check('#ffi-confirm');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
     assert.doesNotMatch(await page.textContent('#fit-compare'), new RegExp(`closest|Size ${closest}|doesn’t match|Recommended|Reliability`, 'i'));
+    /* why, from the decision itself: no size meets the criteria — no size named */
+    assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'None of this item’s sizes meets Fynd’s criteria for a match with your garment.');
+    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), true, 'the item’s measurements opened to read');
     await context.close();
   });
 
@@ -3788,6 +3802,9 @@ const linkFromInbox = (pattern) => {
     const engine92 = require('../api/_sizing/engine').compare((await fitProfiles.read(user.id)).profile, require('../api/_sizing/records').byId(UQ_HOODIE_ID));
     assert.deepStrictEqual([engine92.status, engine92.recommended, engine92.summary], ['ok', got.decision.size, expected.summary], 'the engine’s own answer');
     await page.waitForSelector('#fit-compare:not([hidden]) .fit-compare-recommended');
+    /* a size given: the comparison's own figures are the result — the item's stay folded, nothing marked on them */
+    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), false);
+    assert.deepStrictEqual(await page.$$('#ffi-found .is-estimated'), []);
     assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${expected.recommended}`);
     assert.strictEqual(await page.textContent('#fit-compare .fit-compare-reference'), 'Compared with: UNIQLO Sweatshirt, size S (published measurements).');
     assert.match(await page.textContent('#fit-compare'), new RegExp(expected.summary.replace(/[.*+?^${}()|[\]\\]/g, (m) => `\\${m}`)));
