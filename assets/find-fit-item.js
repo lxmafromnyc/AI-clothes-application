@@ -311,6 +311,25 @@
     };
     return { sizes, rows, cell };
   }
+  /* Regular | Tall: read from the published labels alone. Only a label that says "Tall" is a Tall size;
+     a chart is split only when it publishes both, and never when a label names another cut (Short,
+     Petite, Long, Big) or both at once — that chart is shown whole rather than sorted by a guess */
+  const isTall = (size) => /\btall\b/i.test(size);
+  const OTHER_CUT = /\b(?:short|petite|long|big)\b|\breg(?:ular)?\b.*\btall\b|\btall\b.*\breg(?:ular)?\b/i;
+  const hasCuts = (sizes) => sizes.some(isTall) && !sizes.every(isTall) && !sizes.some((s) => OTHER_CUT.test(s));
+  const CUTS = ['regular', 'tall'];
+  const CUT_NAME = { regular: 'Regular', tall: 'Tall' };
+  /* a chart family as it is shown: the sizes of the cut chosen (every size, when the chart has only one
+     cut), in the guide's own order and words, and the rows that publish anything for them — a row empty
+     for every one of these sizes is left out. The chart itself is never changed */
+  function bodyView(t) {
+    const model = bodyModel(t);
+    const split = hasCuts(model.sizes);
+    const sizes = split ? model.sizes.filter((s) => isTall(s) === (item.bodyCut === 'tall')) : model.sizes;
+    const said = (r) => sizes.some((s) => Object.values(r.cols).concat(r.plain === null ? [] : [r.plain]).some((i) => model.cell(s, i) !== null));
+    const rows = model.rows.filter(said);
+    return Object.assign({}, model, { sizes, rows: rows.length ? rows : model.rows, split });
+  }
   /* a row's cell for one size, in the unit shown: { text, how } — how is 'published', 'converted',
      'as-published' (a cell that couldn't be converted, shown as the guide wrote it) or 'missing' */
   function bodyCell(model, row, size, shown) {
@@ -335,10 +354,34 @@
     bodyTables().forEach((t) => bodyModel(t).rows.forEach((r) => UNITS.forEach((u) => { if (r.cols[u] !== undefined && !out.includes(u)) out.push(u); })));
     return out;
   }
+  /* a segmented pair of real buttons, the shown one pressed; a press redraws the card and keeps focus */
+  function segmented(kind, label, options, shown, onPick) {
+    const seg = el('div', `ffi-sct-${kind}s`);
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', label);
+    options.forEach(([value, text, name]) => {
+      const b = el('button', `ffi-sct-${kind}`, text);
+      b.type = 'button';
+      b.dataset[kind] = value;
+      b.setAttribute('aria-pressed', String(value === shown));
+      if (name) b.setAttribute('aria-label', name);
+      b.addEventListener('click', () => {
+        if (value === shown) return;
+        onPick(value);
+        draw();
+        box.querySelectorAll('.ffi-sct-family').forEach(revealChosen);
+        const again = box.querySelector(`.ffi-sct-${kind}[data-${kind}="${value}"]`);
+        if (again) again.focus({ preventScroll: true });
+      });
+      seg.append(b);
+    });
+    return seg;
+  }
   function bodySizeChart() {
     const tables = bodyTables();
     const units = bodyUnits();
     if (!UNITS.includes(item.bodyUnit) || !units.length) item.bodyUnit = units[0] || null;
+    if (!CUTS.includes(item.bodyCut)) item.bodyCut = 'regular';
     const shown = item.bodyUnit;
     const wrap = el('section', 'ffi-sct');
     wrap.id = 'ffi-sct';
@@ -346,67 +389,56 @@
     const head = el('div', 'ffi-sct-head');
     const h = el('h4', 'ffi-sct-title', 'Size Chart');
     h.id = 'ffi-sct-title';
-    head.append(h);
-    if (units.length) {
-      /* in | cm: a segmented pair of real buttons, the shown one pressed */
-      const seg = el('div', 'ffi-sct-units');
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Units');
-      UNITS.forEach((u) => {
-        const b = el('button', 'ffi-sct-unit', u);
-        b.type = 'button';
-        b.dataset.unit = u;
-        b.setAttribute('aria-pressed', String(u === shown));
-        b.setAttribute('aria-label', UNIT_NAME[u]);
-        b.addEventListener('click', () => {
-          if (item.bodyUnit === u) return;
-          item.bodyUnit = u;
-          draw();
-          box.querySelectorAll('.ffi-sct-family').forEach(revealChosen);
-          const again = box.querySelector(`.ffi-sct-unit[data-unit="${u}"]`);
-          if (again) again.focus({ preventScroll: true });
-        });
-        seg.append(b);
-      });
-      head.append(seg);
+    const controls = el('div', 'ffi-sct-controls');
+    /* Regular | Tall, only where a chart publishes both */
+    if (tables.some((t) => hasCuts(bodyModel(t).sizes))) {
+      controls.append(segmented('cut', 'Fit type', CUTS.map((c) => [c, CUT_NAME[c]]), item.bodyCut, (c) => {
+        item.bodyCut = c;
+        /* a size not in the view now shown is no longer the one inspected */
+        tables.forEach((t, n) => { if (selectedIn(n) && !bodyView(t).sizes.includes(selectedIn(n))) delete item.bodySel[n]; });
+      }));
     }
+    if (units.length) controls.append(segmented('unit', 'Units', UNITS.map((u) => [u, u, UNIT_NAME[u]]), shown, (u) => { item.bodyUnit = u; }));
+    head.append(h);
+    if (controls.childNodes.length) head.append(controls);
     wrap.append(head);
     /* the product's store page is in the item's header (identityOf): one per item */
     tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown)));
     return wrap;
   }
 
-  /* ---------- one chart family: its size selector, table, summary and notes ----------
-     A size is picked by the shopper only — never for them — from a pill above the table or
-     the size's own column heading; its whole column is marked, its published values said in
-     one line (the cells exactly as the table shows them, in the unit shown), and, where the
-     shopper's fit profile already holds a body measurement the guide publishes a readable
-     range for, whether it falls inside that range. Presentation only: the selection lives on
-     the item for redraws, fires no item change, sets no source, asks the server nothing. */
+  /* ---------- one chart family: its size selector, summary, table and notes ----------
+     A size is picked by the shopper only — never for them, whatever size the garment they own is —
+     from a pill above the table, the one place to pick: the table's headings are plain labels. Its
+     whole column is marked, its published values said in a short summary (the values the table
+     shows, in the unit shown), and, where the shopper's fit profile already holds a body
+     measurement the guide publishes a readable range for, whether it falls inside that range.
+     Inspection only: the selection lives on the item for redraws, fires no item change, sets no
+     source, asks the server nothing. */
   const selectedIn = (n) => (item && item.bodySel && typeof item.bodySel[n] === 'string' ? item.bodySel[n] : null);
   function bodyFamily(t, n, shown) {
-    const model = bodyModel(t);
+    const model = bodyView(t);
     const chosen = model.sizes.includes(selectedIn(n)) ? selectedIn(n) : null;
     const fam = el('div', 'ffi-sct-family');
     fam.dataset.chart = String(n);
     /* each family named as the guide names it, and nothing more: the card is information only */
     if (t.title) fam.append(el('p', 'ffi-sct-name', String(t.title)));
-    const pick = (size, from) => {
+    /* a size stays chosen until another is, or until its cut is no longer shown */
+    const pick = (size) => {
       if (!item.bodySel) item.bodySel = {};
-      /* a size stays chosen until another is: the pill and the column heading pick, never clear */
       item.bodySel[n] = size;
-      redrawFamily(n, { focus: from, size });
+      redrawFamily(n, size);
     };
     /* the sizes as pills, in the guide's own order and words */
     const pills = el('div', 'ffi-sct-pills');
     pills.setAttribute('role', 'group');
-    pills.setAttribute('aria-label', `Choose a size${t.title ? ` in ${t.title}` : ''}`);
+    pills.setAttribute('aria-label', `Choose a size to inspect${t.title ? ` in ${t.title}` : ''}`);
     model.sizes.forEach((sz) => {
       const b = el('button', 'ffi-sct-pill', sz);
       b.type = 'button';
       b.dataset.size = sz;
       b.setAttribute('aria-pressed', String(sz === chosen));
-      b.addEventListener('click', () => pick(sz, 'pill'));
+      b.addEventListener('click', () => pick(sz));
       pills.append(b);
     });
     fam.append(pills);
@@ -421,17 +453,10 @@
     corner.scope = 'col';
     hr.append(corner);
     model.sizes.forEach((sz) => {
-      const th = el('th');
+      const th = el('th', null, sz);
       th.scope = 'col';
       th.dataset.size = sz;
-      /* the column's own heading picks it too: a real button, inside the heading */
-      const b = el('button', 'ffi-sct-colbtn', sz);
-      b.type = 'button';
-      b.dataset.size = sz;
-      b.setAttribute('aria-pressed', String(sz === chosen));
-      b.addEventListener('click', () => pick(sz, 'column'));
-      th.append(b);
-      if (sz === chosen) th.classList.add('is-selected');
+      if (sz === chosen) { th.classList.add('is-selected'); th.setAttribute('aria-current', 'true'); }
       hr.append(th);
     });
     thead.append(hr);
@@ -464,23 +489,12 @@
     });
     table.append(thead, tbody);
     scroll.append(table);
-    /* the chosen size's published values, in one line, as the table shows them */
+    /* what is being inspected: an instruction until a size is chosen, then its published values */
+    if (!chosen) fam.append(el('p', 'ffi-sct-hint', 'Choose a size to inspect its measurements.'));
     if (chosen) {
       const sum = el('div', 'ffi-sct-sel');
       sum.setAttribute('aria-live', 'polite');
-      const parts = [];
-      model.rows.forEach((r) => {
-        const c = shownCell(r, chosen);
-        if (c.how === 'missing') return;
-        /* a unit only after a plain number or range in a measured row: never after a size name,
-           a value that says its own unit, or one shown as published */
-        const unitless = Object.keys(r.cols).length && shown && c.how !== 'as-published' && numbersOf(c.text) && !numbersOf(c.text).said;
-        parts.push(`${r.label} ${c.text}${unitless ? ` ${shown}` : ''}`);
-      });
-      const line = el('p', 'ffi-sct-sel-line');
-      line.append(el('strong', null, `Selected size ${chosen}`));
-      if (parts.length) line.append(doc.createTextNode(` · ${parts.join(' · ')}`));
-      sum.append(line);
+      sum.append(...inspected(t, model, n, chosen, shown, shownCell));
       const notes = profileNotes(t, model, chosen, shown);
       notes.forEach((x) => {
         const p = el('p', 'ffi-sct-fit', x.words);
@@ -511,8 +525,56 @@
     if (hows.has('as-published')) fam.append(el('p', 'ffi-sct-unit-note ffi-sct-asis', '* Shown as published: this value can’t be converted.'));
     return fam;
   }
+  /* the size inspected: its name, the equivalent sizes the guide gives it, then one line per
+     measurement — only what the guide publishes for that size, a blank cell left out. Information
+     only: never a recommendation, an estimate or a match */
+  const EQUIVALENT = /^(.+?)\s+equivalent(?:\s+size)?$/i;
+  const SIZE_ROW = /\b(?:size|equivalent|eu|uk|us|fr|it|jp|cn)\b/i;
+  const isEquivalent = (t, r) => r.plain !== null && !Object.keys(r.cols).length
+    && (Array.isArray(t.kinds) && t.kinds[r.plain] ? t.kinds[r.plain] === 'size-equivalent' : SIZE_ROW.test(r.label));
+  function inspected(t, model, n, size, shown, shownCell) {
+    const said = model.rows.map((r) => ({ r, c: shownCell(r, size) })).filter((x) => x.c.how !== 'missing' && x.c.text !== '—');
+    const title = el('p', 'ffi-sct-sel-title', `Inspecting Size ${size}`);
+    title.id = `ffi-sct-sel-${n}`;
+    const out = [title];
+    const same = said.filter((x) => isEquivalent(t, x.r));
+    if (same.length) {
+      out.push(el('p', 'ffi-sct-sel-equiv', same.map((x) => {
+        const m = EQUIVALENT.exec(x.r.label);
+        return `${m ? `${m[1]} equivalent` : x.r.label}: ${x.c.text}`;
+      }).join(' · ')));
+    }
+    const rows = said.filter((x) => !same.includes(x));
+    if (!rows.length) return out;
+    /* a plain range's dash drawn one way, its numbers as published; a unit only after a plain number or
+       range in a measured row, never after a value that says its own or one shown as published */
+    const words = (r, c) => {
+      const got = numbersOf(c.text);
+      const range = got && got.values.length === 2 ? c.text.replace(/\s*(?:-|–|—|to)\s*/i, '–') : c.text;
+      const unit = Object.keys(r.cols).length && shown && c.how !== 'as-published' && got && !got.said ? ` ${shown}` : '';
+      return `${range}${unit}${c.how === 'converted' ? ' (converted)' : ''}`;
+    };
+    const single = rows.some((x) => { const got = numbersOf(x.c.text); return got && got.values.length === 1; });
+    const table = el('table', 'ffi-sct-sel-table');
+    table.setAttribute('aria-labelledby', title.id);
+    const hr = el('tr');
+    ['Measurement', single ? 'Published value' : 'Published range'].forEach((w) => { const th = el('th', null, w); th.scope = 'col'; hr.append(th); });
+    const thead = el('thead');
+    thead.append(hr);
+    const tbody = el('tbody');
+    rows.forEach((x) => {
+      const tr = el('tr');
+      const th = el('th', null, x.r.label);
+      th.scope = 'row';
+      tr.append(th, el('td', null, words(x.r, x.c)));
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    out.push(table);
+    return out;
+  }
   /* the chosen column brought into view inside its own scroller (never the page), clear of the
-     sticky first column; the same for its pill in the pill row */
+     sticky first column. The pills wrap, so each is always in view */
   function revealChosen(fam) {
     const sc = fam.querySelector('.ffi-sct-scroll');
     const th = fam.querySelector('thead th.is-selected');
@@ -523,29 +585,21 @@
       if (sc.scrollLeft > left) sc.scrollLeft = left;
       else if (sc.scrollLeft < right) sc.scrollLeft = right;
     }
-    const row = fam.querySelector('.ffi-sct-pills');
-    const pill = fam.querySelector('.ffi-sct-pill[aria-pressed="true"]');
-    if (row && pill && row.scrollWidth > row.clientWidth) {
-      const pl = pill.offsetLeft - row.offsetLeft;
-      if (row.scrollLeft > pl) row.scrollLeft = pl;
-      else if (row.scrollLeft < pl + pill.offsetWidth - row.clientWidth) row.scrollLeft = pl + pill.offsetWidth - row.clientWidth;
-    }
   }
-  /* one family drawn again in place: its scroll positions kept, the chosen column shown, focus
-     back on the control used. The rest of the card is untouched */
-  function redrawFamily(n, opts) {
+  /* one family drawn again in place: its table's scroll position kept, the chosen column shown, focus
+     back on the pill used. The rest of the card is untouched */
+  function redrawFamily(n, focusSize) {
     const old = box.querySelector(`.ffi-sct-family[data-chart="${n}"]`);
     const t = bodyTables()[n];
     if (!old || !t) return;
-    const keep = [old.querySelector('.ffi-sct-scroll'), old.querySelector('.ffi-sct-pills')].map((x) => (x ? x.scrollLeft : 0));
+    const scrolled = old.querySelector('.ffi-sct-scroll').scrollLeft;
     const fresh = bodyFamily(t, n, item.bodyUnit);
     old.replaceWith(fresh);
-    [fresh.querySelector('.ffi-sct-scroll'), fresh.querySelector('.ffi-sct-pills')].forEach((x, i) => { if (x) x.scrollLeft = keep[i]; });
+    fresh.querySelector('.ffi-sct-scroll').scrollLeft = scrolled;
     revealChosen(fresh);
     if (item.markSize) markSize(item.markSize);
-    const o = opts || {};
-    if (o.focus) {
-      const again = fresh.querySelector(`${o.focus === 'pill' ? '.ffi-sct-pill' : '.ffi-sct-colbtn'}[data-size="${CSS.escape(o.size)}"]`);
+    if (focusSize) {
+      const again = fresh.querySelector(`.ffi-sct-pill[data-size="${CSS.escape(focusSize)}"]`);
       if (again) again.focus({ preventScroll: true });
     }
   }
@@ -651,7 +705,7 @@
     const matches = ranges.filter((x) => holds(x.range)).map((x) => x.size);
     const mine = ranges.find((x) => x.size === chosen);
     const sel = mine ? mine.range : null;
-    if (!matches.length) return { words: ['Your chest is outside the published ranges for this guide.'], sizes: [] };
+    if (!matches.length) return { words: [`Your chest is outside the published ranges for ${model.split ? `this guide’s ${CUT_NAME[item.bodyCut]} sizes` : 'this guide'}.`], sizes: [] };
     if (matches.includes(chosen)) {
       /* this size first; any other whose range also holds it (a Tall twin, a shared end) named too, unranked.
          Said in the unit chosen for the input (the check itself used the value as typed) */
@@ -683,7 +737,7 @@
         b.addEventListener('click', () => {
           if (!item.bodySel) item.bodySel = {};
           item.bodySel[n] = sz;
-          redrawFamily(n, { focus: 'pill', size: sz });
+          redrawFamily(n, sz);
         });
         out.append(b);
       });
@@ -696,7 +750,7 @@
       const t = bodyTables()[n];
       const wrap = fam.querySelector('.ffi-chest');
       if (!t || !wrap) return;
-      const model = bodyModel(t);
+      const model = bodyView(t);
       const input = wrap.querySelector('.ffi-chest-input');
       if (input && input !== except && input.value !== item.chestCheck.text) input.value = item.chestCheck.text;
       wrap.querySelectorAll('.ffi-chest-unit').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.unit === item.chestCheck.unit)));
@@ -1274,6 +1328,21 @@
     if (changedNow && state !== 'none' && state !== 'loading') draw();
   }
 
+  /* What the item's published chart can honestly be used for by hand, for the result's one tip when no
+     size is given (find-fit-manual.js): 'body' — a body-size chart with readable chest ranges;
+     'garment' — a finished-garment chart in a known unit whose every published measurement says how it
+     was taken; else null, and no tip is shown. Reads the chart only: nothing is compared */
+  function chartUse() {
+    if (!item) return null;
+    if (state === 'body-only') return Chest && Chest.lookupTable(chestTablesOf()) ? 'body' : null;
+    const stored = state === 'incomplete' && item.held && item.storedChart
+      ? (item.storedChart.charts || []).find((c) => c && c.measures === 'finished-garment') : null;
+    const sum = stored ? summarise(stored) : found() ? item.summary : null;
+    if (!sum || !UNITS.includes(sum.unit)) return null;
+    const published = sum.columns.filter((x) => Candidate.DIMS.includes(x.dim) && sum.rows.some((r) => r && Array.isArray(r.values) && filled(r.values[x.i])));
+    return published.length && published.every((x) => x.method && x.method !== 'not-stated') ? 'garment' : null;
+  }
+
   /* a reset retires any lookup still on its way: its answer is for another link */
   function reset(by) { ask += 1; askedUrl = null; item = null; set('none', by); }
 
@@ -1476,6 +1545,7 @@
     /* a record Fynd holds that no one has checked yet: shown as published, never compared */
     held: () => Boolean(item && item.held),
     showChart,
+    chartUse,
     /* Fynd's record of the item, whatever it holds — or null (fromAnswer) */
     recordId: () => (item && item.recordId) || (item && item.source && item.source.mode === 'record' ? item.source.productId : null) || null,
     /* the item's stable identity: Fynd's product id where it holds a record,

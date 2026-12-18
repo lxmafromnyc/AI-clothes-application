@@ -958,7 +958,10 @@
        measuring task */
     if (!ok) {
       const why = typeof o.why === 'string' && o.why ? el('p', 'ff-unavailable-why', o.why) : null;
-      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, store], 'estimate-unavailable');
+      /* ctx.tip: how the item's published chart can be read by hand (find-fit-manual.js TIPS) — help
+         beneath the reason, never part of it and never a fit */
+      const tip = typeof o.tip === 'string' && o.tip ? el('p', 'ff-unavailable-tip', o.tip) : null;
+      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, tip, store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});
