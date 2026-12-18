@@ -407,7 +407,10 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       /* a stored garment chart, by its link: held */
       await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Garment measurements stored · not yet reviewed');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'Zara’s published size chart');
+      /* its published values in view at once, marked not yet checked by Fynd — and nothing worked out from them */
+      assert.strictEqual(await page.isHidden('#ffi-stored-chart'), false);
+      assert.ok((await page.$$eval('#ffi-stored-chart .size-chart-pending', (ns) => ns.map((n) => n.textContent))).includes('Not yet checked by Fynd'));
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.strictEqual(await page.$('#ffi-next'), null, 'a held record is never offered a comparison');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);

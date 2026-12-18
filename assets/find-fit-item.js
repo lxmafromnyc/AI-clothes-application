@@ -194,10 +194,11 @@
     if (c.from === 'fynd-record' && c.comparable && c.productId) {
       return Object.assign(base, { state: 'automatic', source: { mode: 'record', productId: c.productId }, unit: garment.unit, summary: summarise(garment), retrievedAt: garment.retrievedAt || null });
     }
-    /* Fynd's own stored copy that no person has approved: shown on request, never compared —
-       not even as numbers the shopper confirms (the server refuses that too: compareCandidate,
-       reason record-not-reviewed). No `source`, so ready() is false */
-    if (c.from === 'fynd-record') return Object.assign(base, { state: 'incomplete', held: 'not-reviewed', why: [], storedChart: c, chartOpen: false });
+    /* Fynd's own stored copy that no person has approved: never compared — not even as numbers
+       the shopper confirms (the server refuses that too: compareCandidate, reason
+       record-not-reviewed). No `source`, so ready() is false. It can never give a size, so its
+       published values are shown at once (the shopper can fold them), as published */
+    if (c.from === 'fynd-record') return Object.assign(base, { state: 'incomplete', held: 'not-reviewed', why: [], storedChart: c, chartOpen: true });
     /* a chart to compare as the shopper's confirmed numbers: every column read, or none */
     const unit = garment.unit === 'cm' || garment.unit === 'in' ? garment.unit : null;
     const columns = (garment.columns || []).map((header, i) => {
@@ -549,6 +550,7 @@
     old.replaceWith(fresh);
     [fresh.querySelector('.ffi-sct-scroll'), fresh.querySelector('.ffi-sct-pills')].forEach((x, i) => { if (x) x.scrollLeft = keep[i]; });
     revealChosen(fresh);
+    if (item.markSize) markSize(item.markSize);
     const o = opts || {};
     if (o.focus) {
       const again = fresh.querySelector(`${o.focus === 'pill' ? '.ffi-sct-pill' : '.ffi-sct-colbtn'}[data-size="${CSS.escape(o.size)}"]`);
@@ -771,30 +773,13 @@
     try { return Chest.chestTables(item.bodyChart.charts); } catch (err) { return []; }
   }
 
-  /* the shopper's own garment, named at the top of the item's card (FindFitReference.choice) */
-  function referenceLine() {
-    const R = global.FindFitReference;
-    let c = null;
-    try { c = R && typeof R.choice === 'function' ? R.choice() : null; } catch (err) { c = null; }
-    if (!c || !c.garment) return null;
-    const S = global.FitProfileSchema;
-    const g = S && typeof S.garmentOf === 'function' ? S.garmentOf(c.type) : null;
-    const a = c.garment.anchor || {};
-    const p = el('p', 'ffi-ref');
-    p.append(el('span', 'ffi-ref-label', `Your ${(g && g.one) || 'garment'}`));
-    const detail = [a.brand, a.size ? `size ${a.size}` : null].filter(Boolean).join(' · ');
-    if (detail) p.append(el('span', 'ffi-ref-detail', detail));
-    return p;
-  }
+  /* The shopper's own garment is named once, above the item, by step 2's own line ("Comparing
+     against: …", find-fit-manual.js drawAgainst, with its Change): the item's card doesn't
+     repeat it. */
   function syncReference() {
     if (box.hidden || state === 'loading') return;
     /* the fit profile read (or let go) after a body guide was drawn: a chosen size's notes follow */
     if (state === 'body-only' && item && item.bodySel) Object.keys(item.bodySel).forEach((n) => { if (item.bodySel[n]) redrawFamily(Number(n)); });
-    const now = box.querySelector('.ffi-ref');
-    const next = referenceLine();
-    if (now && next) now.replaceWith(next);
-    else if (now) now.remove();
-    else if (next) box.prepend(next);
     /* a garment just chosen (or let go): the next-step line goes, or comes back */
     const step = box.querySelector('.ffi-next');
     const want = found() ? nextStep() : null;
@@ -866,24 +851,26 @@
   /* The product itself: its photo (only one Fynd's list holds for it) or its
      kind of garment, its name, where it's sold, its code, where it came from
      and its store page. Nothing here is filled in when it isn't known. */
+  /* said in the shopper's words: where the numbers come from and whether Fynd has checked them —
+     never the catalogue's own words for a record's state */
   const PROVENANCE = {
-    'approved-record': 'Fynd record — approved',
+    'approved-record': 'Measurements checked by Fynd',
     /* a record no person has checked yet: where it came from when the record establishes it
-       (recordWords), else this — its meaning one click away (UNVERIFIED_HELP) */
-    record: 'Stored measurements',
+       (recordWords), else who published it — its meaning one click away (UNVERIFIED_HELP) */
+    record: 'Published size information',
     list: 'From Fynd’s list — not verified',
     link: 'From the link you gave — not verified',
     /* a chart the shopper brought: read by the extension from the page open in their browser, or pasted */
     extension: 'Shopper-imported chart — not verified by Fynd',
     paste: 'Shopper-imported chart — pasted by you, not verified by Fynd'
   };
-  const UNVERIFIED_HELP = 'Stored by Fynd, but not independently checked against the brand’s source. This does not mean the chart is approved for comparison.';
+  const UNVERIFIED_HELP = 'This is the size information the brand publishes for this product, as Fynd copied it. Fynd hasn’t yet checked it against the brand’s own page, so it shows it as published and gives no size from it.';
   /* a record's label: its source only as the server's answer establishes it (chartSourceOf), with
      the record's own brand — never from a brand name alone, never a product page called a size guide */
   function recordWords(p) {
     if (p.recordBrand && p.chartSource === 'product-page') return `From ${p.recordBrand}’s product page`;
     if (p.recordBrand && p.chartSource === 'size-guide') return `From ${p.recordBrand}’s body-size guide`;
-    return PROVENANCE.record;
+    return p.recordBrand ? `Published by ${p.recordBrand}` : PROVENANCE.record;
   }
   /* a short explanation behind a small info button: the page's own pattern
      (.ff-info, opened and closed by assets/find-fit-manual.js) */
@@ -961,7 +948,7 @@
     /* what "unverified" means, behind an info button: the status itself is unchanged */
     let help = null;
     if (p.provenance === 'record') {
-      const [b, text] = info('ffi-unverified-help', 'About these stored measurements', UNVERIFIED_HELP);
+      const [b, text] = info('ffi-unverified-help', 'About this size information', UNVERIFIED_HELP);
       line.append(doc.createTextNode(' '), b);
       prov.setAttribute('aria-describedby', 'ffi-unverified-help');
       help = text;
@@ -992,10 +979,6 @@
       const what = `${ranges ? 'ranges' : 'values'} describe body measurements, not finished-garment measurements.`;
       return named ? `${what.charAt(0).toUpperCase()}${what.slice(1)}` : `${brand ? `${brand} body-size guide` : 'Body-size guide'} · ${what}`;
     }
-    if (state === 'incomplete' && item.held) {
-      const brand = item.product && item.product.recordBrand;
-      return `Fynd stores ${brand ? `${brand}’s` : 'the'} garment measurements for this product, but they haven’t been reviewed against the brand’s source yet, so Fynd doesn’t compare them.`;
-    }
     if (state === 'incomplete' && item.importedFrom === 'paste') return 'Fynd read the chart you pasted, but can’t compare it reliably:';
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
@@ -1013,7 +996,7 @@
     const notFetched = state === 'unavailable' && NOT_FETCHED.includes(item.reason);
     const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
     const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} body-size chart` : 'Body-size chart')
-      : state === 'incomplete' && item.held ? 'Garment measurements stored · not yet reviewed'
+      : state === 'incomplete' && item.held ? `${item.product.recordBrand ? `${item.product.recordBrand}’s` : 'The brand’s'} published size chart`
         : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
         : notFetched ? 'We don’t have this product’s size chart yet'
           : 'Size chart not yet captured');
@@ -1023,7 +1006,8 @@
       : reasonOf());
     reason.dataset.state = state;
     /* a body-size guide: its one subtitle names the card, and the Size Chart is the rest of it */
-    if (state === 'body-only') { reason.id = 'ffi-card-title'; card.append(reason); } else card.append(title, reason);
+    /* a record not yet checked: its title says so; why no size follows is said once, in the result */
+    if (state === 'body-only') { reason.id = 'ffi-card-title'; card.append(reason); } else if (state === 'incomplete' && item.held) card.append(title); else card.append(title, reason);
     if (state === 'incomplete' && !item.held) {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
@@ -1067,21 +1051,18 @@
       p.hidden = Boolean(manual && manual.open);
       return p;
     };
-    /* stored, not reviewed: Fynd already holds the garment chart, so the card's one primary action is
-       to see it (as the lookup gave it, marked "Pending review" by the renderer), never to go and read
-       a chart Fynd already has. Then one way on, the shopper's own copy of the retailer's chart pasted
-       (the paste box opens empty: nothing of the stored chart is ever put in it), and hand entry. The
-       product page is the identity's "View on store", the extension the line under the search: not
-       repeated here. Nothing here compares: no `source`, so ready() stays false */
+    /* published, not yet checked by Fynd: the record's own chart, as published — its values, units,
+       sizes, labels and stated methods, a body chart apart from a garment one — open from the start
+       (the shopper can fold it), drawn in the shopper's words (SizeChart.render, shopper). Then the
+       existing ways on where the page has them (paste box, hand entry: Find Fit has neither). Nothing
+       here compares: no `source`, so ready() stays false, and nothing is set beside the shopper's
+       garment or turned into a difference */
     if (state === 'incomplete' && item.held) {
-      /* one primary action: the shopper's own copy of the retailer's live chart, pasted (the existing
-         paste box, opened empty — nothing of the stored chart is ever put in it); then, secondary, the
-         stored chart to read (read-only, marked "Pending review") and hand entry */
       const actions = el('div', 'ffi-card-actions ffi-stored-actions');
       const pasteFirst = pasteButton('Paste the retailer’s size chart');
       if (pasteFirst) actions.append(pasteFirst);
       if (item.storedChart) {
-        const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Saved garment measurements, not yet reviewed', ['View saved measurements', 'Hide saved measurements']);
+        const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Published measurements, not yet checked by Fynd', ['Show the published measurements', 'Hide the published measurements']);
         actions.append(toggle);
         card.append(region);
       }
@@ -1124,10 +1105,10 @@
     return card;
   }
 
-  /* A stored record's garment chart that isn't reviewed (id ffi-stored-chart), shown on request:
-     the lookup's own answer drawn by the size chart's renderer, its "Pending review" mark the
-     renderer's own (assets/size-chart.js). Open or closed stays with the item, so a redraw keeps
-     it. Nothing is fetched. */
+  /* A stored record's chart that no one has checked yet (id ffi-stored-chart), open from the start
+     and folded on request: the lookup's own answer drawn by the size chart's renderer in the
+     shopper's words (assets/size-chart.js, shopper: "Not yet checked by Fynd"). Open or closed
+     stays with the item, so a redraw keeps it. Nothing is fetched. */
   function chartViewer(chart, id, label, words, weight) {
     const open = Boolean(item.chartOpen);
     const toggle = el('button', `btn ${weight || 'btn-secondary'} ${id}-toggle`, open ? words[1] : words[0]);
@@ -1141,7 +1122,7 @@
     region.setAttribute('aria-label', label);
     region.hidden = !open;
     /* the card's one sentence already says why it can't be compared; the chart names itself as body measurements */
-    if (open) region.append(...global.SizeChart.render(chart, item.product.url, { linked: true }));
+    if (open) region.append(...global.SizeChart.render(chart, item.product.url, { linked: true, shopper: true }));
     toggle.addEventListener('click', () => {
       item.chartOpen = !item.chartOpen;
       draw();
@@ -1212,7 +1193,7 @@
       });
       head.append(edit);
     }
-    card.push(referenceLine(), head);
+    card.push(head);
     /* a body chart's sizes are its table's columns, in the card: not listed again */
     if (item.sizes.length && !(state === 'body-only' && bodyTables().length)) card.push(chips(item.sizes));
     if (found()) {
@@ -1232,7 +1213,8 @@
     if ((state === 'automatic' || state === 'assisted') && item.summary) {
       const d = el('details', 'ffi-details');
       d.id = 'ffi-details';
-      if (state === 'assisted' && item.detailsOpen) d.open = true;
+      /* opened by the shopper, or by the result when it gives no size (showChart) */
+      if (item.detailsOpen) d.open = true;
       d.addEventListener('toggle', () => { item.detailsOpen = d.open; });
       /* folded: the confirmation stays compact; the figures are one click away */
       const words = item.summary.columns.map((x) => (Candidate.LABELS[x.dim] || x.header).toLowerCase()).join(', ');
@@ -1262,6 +1244,33 @@
       card.push(label);
     }
     box.replaceChildren(...card.filter(Boolean));
+    if (item.markSize) markSize(item.markSize);
+  }
+  /* The size the server's own OK estimate gave, picked out where the item's published sizes are
+     shown — its size pill, its row (or a body guide's column) in each table. Only that exact size;
+     nothing else marked, nothing worked out here. */
+  function markSize(size) {
+    const same = (n) => n.textContent.trim() === size;
+    box.querySelectorAll('.ffi-sizes li').forEach((li) => { if (same(li)) { li.classList.add('is-estimated'); li.setAttribute('aria-label', `${size}, the estimated size`); } });
+    box.querySelectorAll('table').forEach((t) => {
+      t.querySelectorAll('tbody tr').forEach((tr) => { const th = tr.firstElementChild; if (th && same(th)) tr.classList.add('is-estimated'); });
+      t.querySelectorAll('thead th').forEach((th, i) => { if (i > 0 && same(th)) th.classList.add('is-estimated'); });
+    });
+  }
+  /* After an answer about the item (find-fit-manual.js): with no recommended size, the item's own
+     published chart is opened so it can be read as published — and an estimate's own size marked.
+     { open, size }: open the chart; mark exactly that size (or nothing). Redrawn only on a change. */
+  function showChart(o) {
+    if (!item) return;
+    const want = o || {};
+    const size = typeof want.size === 'string' && want.size ? want.size : null;
+    let changedNow = item.markSize !== size;
+    item.markSize = size;
+    if (want.open) {
+      if (item.held && item.storedChart && !item.chartOpen) { item.chartOpen = true; changedNow = true; }
+      if ((state === 'automatic' || state === 'assisted') && item.summary && !item.detailsOpen) { item.detailsOpen = true; changedNow = true; }
+    }
+    if (changedNow && state !== 'none' && state !== 'loading') draw();
   }
 
   /* a reset retires any lookup still on its way: its answer is for another link */
@@ -1443,6 +1452,9 @@
        shopper pasted and Fynd read as their own (origin 'shopper'); never a record's */
     basis: () => (item && item.source && item.source.mode === 'chart' && item.importedFrom === 'paste' && item.origin === 'shopper' ? 'paste' : null),
     sizes: () => (item ? item.sizes : []),
+    /* a record Fynd holds that no one has checked yet: shown as published, never compared */
+    held: () => Boolean(item && item.held),
+    showChart,
     /* Fynd's record of the item, whatever it holds — or null (fromAnswer) */
     recordId: () => (item && item.recordId) || (item && item.source && item.source.mode === 'record' ? item.source.productId : null) || null,
     /* the item's stable identity: Fynd's product id where it holds a record,

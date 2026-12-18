@@ -51,6 +51,15 @@
     'not-stated': 'Not stated — the page doesn’t say whether these measure the body or the garment'
   };
   const KIND_NAME = { body: 'Body measurements', 'finished-garment': 'Finished-garment measurements', 'not-stated': 'Measurements' };
+  /* opts.shopper (Find Fit's step 2): a record's chart named for what it is and whether Fynd has
+     checked it, in the shopper's words — never the catalogue's own states. Only the words change:
+     every value, unit, size, label and stated method is drawn exactly as without it */
+  const SHOPPER_NAME = { body: 'Published body-size chart', 'finished-garment': 'Published finished-garment measurements', 'not-stated': 'Published measurements' };
+  const SHOPPER_STATUS = {
+    verified: 'Checked by Fynd against the brand’s page',
+    unverified: 'Not yet checked by Fynd — shown as the brand published it'
+  };
+  const SHOPPER_EXTRACTED = { 'fynd-record': 'Copied from the brand’s own page' };
   const SCOPE = {
     'product-specific': 'This product’s own chart',
     'product-page': 'Published on this product’s page',
@@ -110,14 +119,14 @@
 
   /* The one line a shopper needs about where a chart is from — the rest
      is under "Source details". */
-  function caveatOf(chart) {
+  function caveatOf(chart, shopper) {
     const brand = (chart.product && chart.product.brand) || chart.retailer || 'the brand';
     if (chart.scope === 'brand-general') return `A general ${brand} sizing guide — not measurements confirmed for this exact product.`;
     if (chart.scope === 'browser-size-guide') return 'Read from the retailer’s size guide open in your browser — possibly a general chart. Not checked by Fynd.';
     if (chart.scope === 'browser-page') return 'Read from the product page open in your browser. Not checked by Fynd.';
     if (chart.scope === 'linked-size-guide') return 'From the retailer’s size guide — possibly a general chart, not this product’s own.';
     if (chart.verification === 'verified') return `This product’s own chart, checked against ${brand}’s page.`;
-    if (chart.verification === 'unverified') return `This product’s own chart, ${chart.recordFrom || `copied from ${brand}’s page`} — pending review, not yet checked.`;
+    if (chart.verification === 'unverified') return shopper ? `This product’s own chart, as ${brand} publishes it.` : `This product’s own chart, ${chart.recordFrom || `copied from ${brand}’s page`} — pending review, not yet checked.`;
     return 'Read from the product page just now — not checked by a person.';
   }
 
@@ -156,7 +165,10 @@
      `opts.garment`: the product page's Size Guide, naming the garment
      ("hoodie"): each table says once what it measures and in what unit,
      a general chart is called a general guide to the body, not to this
-     garment, and there is one note on what the chart can't say. */
+     garment, and there is one note on what the chart can't say.
+     `opts.shopper`: Find Fit's step 2 — a record's chart named for what it is
+     and whether Fynd has checked it, in the shopper's words (SHOPPER_NAME,
+     SHOPPER_STATUS); the values themselves are drawn the same. */
   function render(chart, asked, opts) {
     const o = opts || {};
     const out = [];
@@ -199,20 +211,23 @@
         /* a record's chart nobody has checked yet says so where it is named: a body-size
            guide is the brand's reference for the wearer, never a garment chart awaiting
            approval, so it says "Reference only"; a garment chart says "Pending review" */
-        if (c.origin === 'fynd-record' && c.verification === 'unverified') h.append(el('span', 'size-chart-pending', c.measures === 'body' ? 'Reference only' : 'Pending review'));
+        if (c.origin === 'fynd-record' && c.verification === 'unverified') h.append(el('span', 'size-chart-pending', o.shopper ? 'Not yet checked by Fynd' : c.measures === 'body' ? 'Reference only' : 'Pending review'));
         return h;
       };
       if (o.garment) {
         section.append(name(generalOne ? `General ${[brand, chart.market].filter(Boolean).join(' ')} sizing guide` : KIND_NAME[c.measures] || KIND_NAME['not-stated']));
         section.append(el('p', 'size-chart-kind', `${kindFor(c.measures, o.garment, generalOne)} · ${UNIT_SHORT[c.unit] || UNIT_SHORT.null}`));
       } else {
-        section.append(name(generalOne ? `${[brand, chart.market].filter(Boolean).join(' ')} ${c.measures === 'body' ? 'body-size' : 'size'} chart` : KIND_NAME[c.measures] || KIND_NAME['not-stated']));
+        section.append(name(generalOne ? `${[brand, chart.market].filter(Boolean).join(' ')} ${c.measures === 'body' ? 'body-size' : 'size'} chart`
+          : (o.shopper && c.origin === 'fynd-record' ? SHOPPER_NAME : KIND_NAME)[c.measures] || KIND_NAME['not-stated']));
         section.append(el('p', 'size-chart-kind', generalOne
           ? `General sizing guide · ${c.measures === 'body' ? 'Body measurements, not garment measurements' : KIND[c.measures]}`
           : KIND[c.measures] || KIND['not-stated']));
         section.append(el('p', 'size-chart-unit', `Units: ${UNIT[c.unit] || UNIT.null}`));
       }
-      if (mixed && ORIGIN[c.origin]) section.append(el('p', 'size-chart-origin', ORIGIN[c.origin](c, brand)));
+      if (mixed && ORIGIN[c.origin]) section.append(el('p', 'size-chart-origin', o.shopper && c.origin === 'fynd-record'
+        ? `${brand || 'The brand'}’s published chart for this product${c.verification === 'verified' ? ', checked by Fynd' : ''}.`
+        : ORIGIN[c.origin](c, brand)));
       /* how each column was measured, when the source says: Fynd's
          records in the engine's words, a page read just now only in its
          own — a flat width is never mistaken for a circumference */
@@ -245,7 +260,7 @@
     if (!unavailable && (chart.charts || []).length && !mixed) {
       out.push(el('p', 'size-chart-caveat', o.garment && general && chart.charts.every((c) => c.measures === 'body')
         ? `These describe the body each size fits, not this ${o.garment} itself.`
-        : caveatOf(chart)));
+        : caveatOf(chart, o.shopper)));
     }
     if (chart.status === 'labels-only' && chart.sizes.length) {
       out.push(el('p', 'size-chart-labels', `Sizes listed: ${chart.sizes.join(', ')} — the page gives no measurements.`));
@@ -258,7 +273,7 @@
     if (details.material) said.append(el('dt', null, 'Fabric, as the page says'), el('dd', null, details.material));
     if (said.childNodes.length) out.push(said);
 
-    out.push(detailsOf(chart, pageUrl));
+    out.push(detailsOf(chart, pageUrl, o.shopper));
     return out;
   }
 
@@ -319,7 +334,7 @@
 
   /* "Source details": closed until asked for. Every note the server
      wrote, where each chart came from, its status, and what was tried. */
-  function detailsOf(chart, pageUrl) {
+  function detailsOf(chart, pageUrl, shopper) {
     const box = el('details', 'size-chart-details');
     box.append(el('summary', null, 'Source details'));
     const notes = el('ul', 'size-chart-notes');
@@ -335,9 +350,9 @@
       /* three different things, said apart: how the chart reached Fynd,
          whether its source says how each value was measured, and
          whether the garment's measurements have been verified */
-      fact('Extracted', EXTRACTED[chart.from] || null);
+      fact('Extracted', (shopper && SHOPPER_EXTRACTED[chart.from]) || EXTRACTED[chart.from] || null);
       fact('Measuring methods', methodsFact(chart));
-      fact('Status', STATUS[chart.verification]);
+      fact('Status', (shopper && SHOPPER_STATUS[chart.verification]) || STATUS[chart.verification]);
     }
     if (chart.productSize) {
       const said = { 'not-retrieved': 'Not retrieved — the page couldn’t be read', 'not-found': 'Not found on the page', 'not-in-browser': 'Not in the table read from your browser' };

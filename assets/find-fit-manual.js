@@ -631,6 +631,50 @@
     Feedback.mount(feedbackBox, Object.assign({ sizes, recommendedSize: d && d.outcome === 'OK' ? d.size : null }, ctx), feedbackApi, { signInHref: 'account.html' });
   }
 
+  /* Why no size is given, in one plain sentence (FitCompare.showEstimate's ctx.why) — said once, in
+     the result, not again on the item's card. Only what is certain: the server's own answer (its
+     decision, or why it wouldn't estimate: api/_sizing/estimate.js REASONS, by code) and what the
+     item is (a record not yet checked, a body-size chart, no chart). Nothing about sizes is worked
+     out here. Null when there is nothing certain to add to the neutral line. */
+  const ESTIMATE_SAYS = {
+    'no-record': 'Fynd doesn’t have size information for the exact garment you own, so it can’t estimate a size from its label.'
+  };
+  function whyNoSize(o) {
+    const item = Item();
+    const state = linkState();
+    const product = (item && item.product && item.product()) || {};
+    const targetBrand = product.recordBrand || product.brand || null;
+    const theirs = targetBrand ? `${targetBrand}’s` : 'The brand’s';
+    /* the item's published numbers not yet checked: a record Fynd holds but no one has checked, or the
+       server's own decision saying so of the item (reason unverified-data, side target) */
+    const decisionReasons = o.decision && Array.isArray(o.decision.reasons) ? o.decision.reasons.filter((r) => r && typeof r.code === 'string') : [];
+    const held = Boolean(item && item.held && item.held()) || decisionReasons.some((r) => r.code === 'unverified-data' && r.side === 'target');
+    const est = o.est && o.est.ok && o.est.data && typeof o.est.data.estimate === 'object' ? o.est.data.estimate : null;
+    const reasons = est && est.eligible === false && Array.isArray(est.reasons) ? est.reasons.filter((r) => r && typeof r.code === 'string') : [];
+    const ownedBrand = (est && est.owned && typeof est.owned.brand === 'string' && est.owned.brand) || (o.owned && typeof o.owned.brand === 'string' && o.owned.brand) || null;
+    const ownedUnchecked = reasons.some((r) => r.code === 'unverified-data');
+    if (held && ownedUnchecked) {
+      return `Fynd hasn’t yet checked the published size charts for either garment${ownedBrand && targetBrand ? ` (${ownedBrand}’s for yours, ${targetBrand}’s for this item)` : ''}, so it doesn’t recommend a size from them.`;
+    }
+    if (held) return `${theirs} published measurements for this item haven’t been checked by Fynd yet, so Fynd doesn’t recommend a size from them.`;
+    if (ownedUnchecked) return `${ownedBrand ? `${ownedBrand}’s` : 'The'} size chart for your garment hasn’t been checked by Fynd yet, so Fynd can’t estimate a size from it.`;
+    if (reasons.length) {
+      const r = reasons[0];
+      return ESTIMATE_SAYS[r.code] || (typeof r.message === 'string' ? r.message : null);
+    }
+    const outcome = o.decision && typeof o.decision.outcome === 'string' ? o.decision.outcome : null;
+    if (outcome === 'NO_MATCH') return 'None of this item’s sizes meets Fynd’s criteria for a match with your garment.';
+    if (outcome === 'INSUFFICIENT_DATA') {
+      return o.kind === 'estimate' ? 'Fynd doesn’t have enough matching size information for these two garments to estimate a size.'
+        : 'These two garments don’t share enough measurements taken the same way for Fynd to compare them.';
+    }
+    if (state === 'body-only') return 'This item has only a body-size chart, which describes the wearer rather than the garment, so it can’t be set beside your garment’s measurements.';
+    if (state === 'unavailable') return 'Fynd doesn’t have this item’s size chart.';
+    if (state === 'incomplete') return 'This item’s size chart can’t be read reliably enough to compare.';
+    if (o.labelOnly) return 'Fynd can estimate a size from your garment’s label only for items it holds size information for.';
+    return null;
+  }
+
   /* the item from its link: every size, one request */
   async function compareLink() {
     const garment = garmentState();
@@ -688,8 +732,13 @@
           try { est = await sizing.estimate(target, body); } catch (err) { est = { ok: false, status: 0, data: null }; }
         }
         if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, storeUrl: product.store || product.url || null });
+        const estDecision = target && est && est.ok && est.data ? est.data.decision : null;
+        const why = whyNoSize({ est: target ? est : null, decision: estDecision, kind: 'estimate', owned: refState.label || null, labelOnly: !refState.ok && !target });
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, storeUrl: product.store || product.url || null, why });
         if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
+        /* no recommended size: the item's own published chart opened to read — and an estimate's
+           own size (the server's OK decision, as FitCompare checked it) marked on it */
+        if (item.showChart) item.showChart({ open: true, size: shown === 'estimate' && estDecision ? estDecision.size : null });
         autoDone = key || '';
         failedKey = '';
         result.dataset.state = 'done';
@@ -725,7 +774,8 @@
          nothing to measure — the item and its store link stay where they are */
       const decided = got.data && got.data.decision;
       if (!(decided && decided.outcome === 'OK' && got.data.resultType === 'garment-comparison')) {
-        global.FitCompare.showEstimate(null, compare, { storeUrl: product.store || product.url || null });
+        global.FitCompare.showEstimate(null, compare, { storeUrl: product.store || product.url || null, why: whyNoSize({ decision: decided, kind: 'garment' }) });
+        if (item.showChart) item.showChart({ open: true, size: null });
         result.dataset.state = 'done';
         metrics.completed(outcomeOf(decided && decided.outcome === 'NO_MATCH' ? 'no-match' : 'insufficient'));
         /* the garment described here may still be saved, as after any comparison: that offer is about the garment, not a size */
@@ -733,6 +783,7 @@
         return;
       }
       global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null });
+      if (item.showChart) item.showChart({ open: false, size: null });
       offerFeedback(got, {
         productId: src.mode === 'record' ? src.productId : null,
         product: src.mode === 'chart' && src.chart ? { url: src.chart.url, brand: product.brand, name: product.name } : null,
