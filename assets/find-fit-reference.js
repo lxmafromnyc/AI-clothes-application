@@ -139,6 +139,8 @@
   /* the shopper's state, as last read: whether a saved reference is in use */
   let savedInUse = false;
   let editing = false;
+  /* the garment's Manage panel (visitCard, saved): closed by default */
+  let manageOpen = false;
   /* a wardrobe anchor picked: the form's starting values, until used or cancelled */
   let prefill = null;
   /* how this visit's garment was found, for the anonymous counters: 'search' | 'link' | 'manual' */
@@ -1271,6 +1273,9 @@
   }
   /* a garment kept: used for this visit, and the section drawn with it */
   function commit(value, pickValue, quiet) {
+    /* a garment newly kept from the search starts with its Manage panel closed; a closet switch
+       (quiet) keeps it as the shopper left it */
+    if (!quiet) manageOpen = false;
     closetTarget = null;
     keepPick(pickValue);
     pick = null;
@@ -1514,18 +1519,21 @@
       if (checkingId === item.id) use.append(el('span', 'ff-closet-flag', 'Checking…'));
       else if (item.status === 'needs-update') use.append(el('span', 'ff-closet-flag ff-closet-flag--warn', 'Needs update'));
       else if (unreachable.has(item.id)) use.append(el('span', 'ff-closet-flag', 'Couldn’t check'));
+      use.dataset.fkey = `use:${item.id}`;
       use.addEventListener('click', () => useItem(item.id, 'switch'));
       const tools = el('span', 'ff-closet-tools');
       if (item.status === 'needs-update') {
         const upd = el('button', 'link-btn ff-closet-update', 'Update');
         upd.type = 'button';
         upd.setAttribute('aria-label', `Update ${garmentLabel(item)}, size ${item.size}`);
+        upd.dataset.fkey = `update:${item.id}`;
         upd.addEventListener('click', () => updateItem(item.id));
         tools.append(upd);
       }
       const rm = el('button', 'link-btn ff-closet-remove', 'Remove');
       rm.type = 'button';
       rm.setAttribute('aria-label', `Remove ${garmentLabel(item)}, size ${item.size}, from your closet`);
+      rm.dataset.fkey = `remove:${item.id}`;
       rm.addEventListener('click', () => removeItem(item.id));
       tools.append(rm);
       li.append(use, tools);
@@ -1542,6 +1550,7 @@
     if (visit && !editing && !adding && !pendingFull) {
       const add = el('button', 'link-btn ff-closet-add', c.items.length < CLOSET_MAX ? '+ Add another' : 'Use a different garment');
       add.type = 'button';
+      add.dataset.fkey = 'add';
       add.addEventListener('click', () => {
         adding = true;
         editing = false;
@@ -1560,9 +1569,30 @@
   function drawCloset() {
     const old = doc.getElementById('ff-closet');
     const next = closetBox();
+    const key = focusKey();
+    const panel = doc.getElementById('ff-ref-panel');
     if (old && next) old.replaceWith(next);
     else if (old) old.remove();
+    else if (next && panel && root.contains(panel)) panel.append(next);
     else if (next && root.dataset.state !== 'saved' && root.dataset.state !== 'error') root.prepend(next);
+    refocus(key);
+  }
+  /* a redraw keeps the shopper's place: the control focused before it (data-fkey) is focused again
+     when it is drawn again and can be reached; otherwise the panel's own toggle, while it is open */
+  function focusKey() {
+    const a = doc.activeElement;
+    return a && a !== doc.body && root.contains(a) && a.dataset && a.dataset.fkey ? a.dataset.fkey : null;
+  }
+  function refocus(key) {
+    if (!key) return;
+    const a = doc.activeElement;
+    if (a && a !== doc.body && root.contains(a)) return;
+    if (a && a !== doc.body && !root.contains(a) && doc.contains(a)) return;
+    const reachable = (n) => n && !n.closest('[hidden]');
+    const again = [...root.querySelectorAll('[data-fkey]')].find((n) => n.dataset.fkey === key);
+    const toggle = doc.getElementById('ff-ref-manage');
+    const target = reachable(again) ? again : manageOpen && reachable(toggle) ? toggle : null;
+    if (target) target.focus({ preventScroll: true });
   }
   /* a full closet and another garment picked: replace one, or compare it once */
   function fullPrompt() {
@@ -1630,29 +1660,104 @@
     return wrap;
   }
 
+  /* a garment's name for one line: the brand once, not over a name that already starts with it ("Nike Club") */
+  const shortName = (brand, name) => {
+    const b = brand && !(name && name.toLowerCase().startsWith(brand.toLowerCase())) ? brand : null;
+    return [b, name].filter(Boolean).join(' ');
+  };
+  /* The Manage panel under the one summary line: closed by default, its state kept across redraws
+     (a Set as default or a switch redraws the section) and closed again with Escape or its toggle,
+     focus going back to the toggle. A closed panel is hidden, so nothing in it can be tabbed to.
+     Its open state (manageOpen) is declared with the section's other state, above. */
+  function manageToggle(words, label) {
+    const b = el('button', 'link-btn ff-ref-manage', words);
+    b.type = 'button';
+    b.id = 'ff-ref-manage';
+    b.dataset.fkey = 'manage';
+    b.setAttribute('aria-expanded', String(manageOpen));
+    b.setAttribute('aria-controls', 'ff-ref-panel');
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => {
+      manageOpen = !manageOpen;
+      const panel = doc.getElementById('ff-ref-panel');
+      if (panel) panel.hidden = !manageOpen;
+      b.setAttribute('aria-expanded', String(manageOpen));
+    });
+    return b;
+  }
+  function managePanel(label) {
+    const panel = el('div', 'ff-ref-panel');
+    panel.id = 'ff-ref-panel';
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', label);
+    panel.hidden = !manageOpen;
+    panel.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      manageOpen = false;
+      panel.hidden = true;
+      const t = doc.getElementById('ff-ref-manage');
+      if (t) { t.setAttribute('aria-expanded', 'false'); t.focus(); }
+    });
+    return panel;
+  }
+  /* how many closet garments, other than the one in use, need an update: said beside Change, never hidden */
+  function needsUpdateNote() {
+    const now = inUseItem();
+    const n = closet ? closet.items.filter((i) => i.status === 'needs-update' && !(now && now.id === i.id)).length : 0;
+    if (!n) return null;
+    const p = el('span', 'ff-ref-attention', n === 1 ? '1 saved garment needs an update' : `${n} saved garments need an update`);
+    return p;
+  }
+
+  /* The garment kept, as one compact line — "Your garment: Nike Club · Size M" — with Change, which
+     opens everything else about it: what Fynd holds for it, changing it or its size, Set as default,
+     Remove, whether it is remembered on this device or kept for this visit, and the closet (each
+     garment one click to use, Needs update with its Update, Remove, Add another). No checkmark:
+     choosing a garment checks nothing. Whether it can be the reference is said once, under the
+     section (#ff-ref-need, assets/find-fit-manual.js), only when it can't. */
   function visitCard(value) {
     const g = Schema.garmentOf(value.type);
     const a = value.garment.anchor;
     const said = Schema.describeFavorite(value.garment) || {};
-    const card = el('div', 'ff-ref ff-ref--visit');
+    const card = el('div', 'ff-ref ff-ref--visit ff-ref-summary');
     card.dataset.kind = value.type;
-    card.append(glyph(value.type));
-    const top = el('div', 'ff-ref-top');
-    const actions = el('span', 'ff-ref-actions');
     /* found by search: the product's own name and the size picked */
     const named = visitPick && a.product && a.product.url && sameUrl(visitPick.url, a.product.url) && visitPick.name ? visitPick : null;
     const item = inUseItem();
     const remembered = Boolean(named && item);
-    top.append(el('span', 'ff-ref-kind', remembered ? cap(g.one) : `${cap(g.one)} · this visit`));
-    if (remembered && closet && closet.activeId !== item.id) {
-      const def = el('button', 'link-btn ff-ref-default', 'Set as default');
-      def.type = 'button';
-      def.setAttribute('aria-label', 'Use this garment first on your next visit');
-      def.addEventListener('click', () => setDefault(item.id));
-      actions.append(def);
+    card.dataset.remembered = String(remembered);
+    const top = el('div', 'ff-ref-top');
+    const line = el('p', 'ff-ref-name');
+    line.append(el('span', 'ff-ref-lead', 'Your garment: '));
+    const garmentName = named ? shortName(named.brand || a.brand, named.name) : (a.brand ? `${a.brand} ${g.one}` : `Your ${g.one}`);
+    line.append(el('strong', 'ff-ref-garment', garmentName));
+    const sizeWords = [a.size ? `Size ${a.size}` : null, value.garment.line ? LINE_WORDS[value.garment.line] : null].filter(Boolean).join(' · ');
+    if (sizeWords) line.append(el('span', 'ff-ref-size', ` · ${sizeWords}`));
+    const tools = el('span', 'ff-ref-tools');
+    const attention = needsUpdateNote();
+    if (attention) tools.append(attention);
+    tools.append(manageToggle('Change', 'Change or manage your garment'));
+    top.append(line, tools);
+    card.append(top);
+
+    const panel = managePanel('Manage your garment');
+    /* what Fynd holds for it, in the server's words from its check — warnings kept */
+    if (named) {
+      if (named.held && named.held.text) {
+        const heldLine = el('p', 'ff-ref-detail ff-ref-held', named.held.text);
+        heldLine.dataset.status = named.held.status;
+        panel.append(heldLine);
+      } else panel.append(el('p', 'ff-ref-detail', missingDimensions(true)));
+    } else {
+      if (said.product) panel.append(el('p', 'ff-ref-detail', said.product));
+      panel.append(el('p', 'ff-ref-detail', said.measurements ? `Measured: ${said.measurements}` : missingDimensions(Boolean(said.product))));
     }
-    const edit = el('button', 'link-btn ff-ref-edit', 'Change');
+    panel.append(el('p', 'ff-ref-status', remembered ? 'Remembered on this device. Not saved to an account.'
+      : named && closet && closet.items.length >= CLOSET_MAX ? 'Compared once: not saved to your closet.' : 'Kept for this visit. Not saved to an account.'));
+    const actions = el('div', 'ff-ref-actions');
+    const edit = el('button', 'link-btn ff-ref-edit', 'Change garment or size');
     edit.type = 'button';
+    edit.dataset.fkey = 'edit';
     edit.setAttribute('aria-label', 'Change your garment or its size');
     edit.addEventListener('click', () => {
       editing = true;
@@ -1671,40 +1776,30 @@
         if (f) f.focus();
       }, 0);
     });
+    actions.append(edit);
+    if (remembered && closet && closet.activeId !== item.id) {
+      const def = el('button', 'link-btn ff-ref-default', 'Set as default');
+      def.type = 'button';
+      def.dataset.fkey = 'default';
+      def.setAttribute('aria-label', 'Use this garment first on your next visit');
+      def.addEventListener('click', () => setDefault(item.id));
+      actions.append(def);
+    } else if (remembered) actions.append(el('span', 'ff-ref-default-mark', 'Your default garment'));
     const remove = el('button', 'link-btn ff-ref-remove', 'Remove');
     remove.type = 'button';
-    remove.setAttribute('aria-label', 'Remove your garment');
+    remove.dataset.fkey = 'remove-visit';
     remove.setAttribute('aria-label', remembered ? 'Remove your garment from your closet' : 'Remove your garment');
     remove.addEventListener('click', () => {
       /* a closet garment: out of the closet, and the default (or the first that holds) used next */
       if (remembered) { removeItem(item.id); return; }
       keep(null, 'shopper'); keepPick(null); pick = null; redraw(); const f = doc.getElementById('ffr-search') || doc.getElementById('ffr-brand'); if (f) f.focus();
     });
-    actions.append(edit, remove);
-    top.append(actions);
-    card.append(top);
-    if (named) {
-      /* one line: ✓ the product's name — Size L */
-      const tick = el('span', 'ff-ref-tick', '✓');
-      tick.setAttribute('aria-hidden', 'true');
-      const name = el('p', 'ff-ref-name', [named.brand || a.brand, named.name].filter(Boolean).join(' · '));
-      name.prepend(tick);
-      name.append(el('span', 'ff-ref-size', ` — ${[a.size ? `Size ${a.size}` : null, value.garment.line ? LINE_WORDS[value.garment.line] : null].filter(Boolean).join(' · ')}`));
-      card.append(name);
-      /* what Fynd holds for it, in the server's words from its check — warnings kept */
-      if (named.held && named.held.text) {
-        const heldLine = el('p', 'ff-ref-detail ff-ref-held', named.held.text);
-        heldLine.dataset.status = named.held.status;
-        card.append(heldLine);
-      } else card.append(el('p', 'ff-ref-detail', missingDimensions(true)));
-    } else {
-      card.append(el('p', 'ff-ref-name', [a.brand, a.size ? `size ${a.size}` : null, value.garment.line ? LINE_WORDS[value.garment.line] : null].filter(Boolean).join(' · ')));
-      if (said.product) card.append(el('p', 'ff-ref-detail', said.product));
-      card.append(el('p', 'ff-ref-detail', said.measurements ? `Measured: ${said.measurements}` : missingDimensions(Boolean(said.product))));
-    }
-    card.dataset.remembered = String(remembered);
-    card.append(el('p', 'ff-ref-status', remembered ? 'Remembered on this device. Not saved to an account.'
-      : named && closet && closet.items.length >= CLOSET_MAX ? 'Compared once: not saved to your closet.' : 'Kept for this visit. Not saved to an account.'));
+    actions.append(remove);
+    panel.append(actions);
+    /* the closet itself, with Add another: inside the panel, never a second card beside the summary */
+    const shelf = closetBox();
+    if (shelf) panel.append(shelf);
+    card.append(panel);
     return card;
   }
 
@@ -1734,16 +1829,21 @@
     homeAnchors();
     const nodes = [];
     if (!closet) closet = readCloset();
-    const shelf = closetBox();
+    const key = focusKey();
+    /* a garment in use: one summary line, the closet inside its Manage panel. Otherwise the shopper
+       is choosing: the closet stays in view above the search, its garments one click to use */
+    const summary = Boolean(visit && !editing && !adding && !pendingFull);
+    const shelf = summary ? null : closetBox();
     if (shelf) nodes.push(shelf);
     if (pendingFull) nodes.push(fullPrompt());
     else if (adding) nodes.push(form(null));
-    else if (visit && !editing) nodes.push(visitCard(visit));
+    else if (summary) nodes.push(visitCard(visit));
     else if (editing) nodes.push(form(prefill || visit));
     else nodes.push(form(prefill));
     root.dataset.locked = 'false';
     drawAccount(signedIn ? 'none' : 'signed-out');
     root.replaceChildren(...nodes);
+    refocus(key);
     root.dataset.state = signedIn ? 'none' : 'signed-out';
     root.dataset.visit = visit ? 'set' : 'empty';
     /* the garment found and its sizes, drawn with the form (and the anchors with them) */
@@ -1782,6 +1882,7 @@
       radio.value = kind;
       radio.checked = chosen() === kind;
       radio.disabled = other;
+      radio.dataset.fkey = `saved:${kind}`;
       radio.addEventListener('change', () => { chosenKind = kind; if (global.FyndMetrics) global.FyndMetrics.manualInput('ffr-saved'); redraw(); changed('shopper'); });
       label.append(radio, el('span', 'ff-ref-kind', cap(g.one)));
       top.append(label);
@@ -1828,7 +1929,40 @@
       });
     }
     homeAnchors();
-    root.replaceChildren(list, ...(listed.length > 1 ? [note] : []), ...(missing.length ? [more] : []));
+    /* one summary line for the saved garment Fynd uses, with Change opening the rest: each saved
+       garment (a choice when there are several), its Change on the fit profile, and Add another */
+    const key = focusKey();
+    const kind = chosen();
+    const summary = el('div', 'ff-ref-summary ff-ref-summary--saved');
+    const top = el('div', 'ff-ref-top');
+    const line = el('p', 'ff-ref-name');
+    let status = null;
+    if (kind) {
+      const entry = profile.garments[kind];
+      const a = entry.anchor || {};
+      const product = a.product && typeof a.product.name === 'string' ? a.product.name : null;
+      const name = shortName(a.brand || null, product) || (a.brand ? `${a.brand} ${Schema.garmentOf(kind).one}` : `Your ${Schema.garmentOf(kind).one}`);
+      line.append(el('span', 'ff-ref-lead', 'Your garment: '), el('strong', 'ff-ref-garment', name));
+      const sizeWords = [a.size ? `Size ${a.size}` : null, entry.line ? LINE_WORDS[entry.line] : null].filter(Boolean).join(' · ');
+      if (sizeWords) line.append(el('span', 'ff-ref-size', ` · ${sizeWords}`));
+      summary.dataset.kind = kind;
+      /* one concise status, only when this garment can't be compared yet */
+      const readiness = Schema.readiness(profile, kind);
+      if (readiness.level !== 'compare') status = el('p', 'ff-ref-need-saved', readiness.improve[0] || readiness.label);
+    } else {
+      const want = itemKind();
+      line.append(el('span', 'ff-ref-lead', want ? `None of your saved garments is a ${Schema.garmentOf(want).one} or its kind.` : 'Your saved garments'));
+    }
+    const tools = el('span', 'ff-ref-tools');
+    tools.append(manageToggle('Change', 'Change or manage your saved garments'));
+    top.append(line, tools);
+    summary.append(top);
+    if (status) summary.append(status);
+    const panel = managePanel('Your saved garments');
+    panel.append(list, ...(listed.length > 1 ? [note] : []), ...(missing.length ? [more] : []));
+    summary.append(panel);
+    root.replaceChildren(summary);
+    refocus(key);
     drawAccount('saved');
     root.dataset.state = 'saved';
     root.dataset.locked = 'false';

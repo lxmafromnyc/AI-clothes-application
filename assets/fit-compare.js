@@ -748,7 +748,24 @@
        figures, and where the numbers came from; everything else is folded
        beneath "How Fynd calculated this" (focus(): the ff-fold nodes) */
     if (verdict) {
-      if (recommended && compared.length) nodes.push(el('p', 'ff-explain', explanation(c, row, compared)));
+      /* the size's signed differences, in view: chest, length, shoulders and sleeves as the engine
+         compared them (its own figures, this size minus your garment) — the sentence above them
+         then only says which garment it was set beside */
+      const shortList = recommended ? ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'].filter((d) => compared.includes(d)) : [];
+      if (recommended && compared.length) nodes.push(el('p', 'ff-explain', shortList.length ? `Closest to ${referenceShort(c.reference)}.` : explanation(c, row, compared)));
+      if (shortList.length) {
+        const ul = el('ul', 'ff-diffs');
+        ul.setAttribute('aria-label', `Size ${size} minus your garment, in ${c.unit === 'in' ? 'inches' : 'centimetres'}`);
+        shortList.forEach((d) => {
+          const x = row.dimensions[d];
+          const li = el('li');
+          li.dataset.dim = d;
+          li.dataset.difference = String(x.difference);
+          li.append(el('span', 'ff-diffs-name', d === 'bodyLength' ? 'Length' : DIM_LABEL[d]), el('span', 'ff-diffs-value', `${signed(x.difference, c.unit)}${x.estimated ? ' (estimated)' : ''}`));
+          ul.append(li);
+        });
+        nodes.push(ul);
+      }
       const b = basisOf(c, basis);
       const label = el('p', 'ff-basis', b.words);
       label.dataset.basis = b.id;
@@ -901,7 +918,7 @@
      the engine's own reason and caveats — never a garment comparison, never "verified". Anything
      else draws no size at all: one plain sentence, and the server's own reason when it gave one.
      Returns what it drew: 'estimate', 'unavailable' or 'error'. */
-  const UNAVAILABLE = 'A reliable size recommendation isn’t available for these products yet.';
+  const UNAVAILABLE = 'No automatic size match yet';
   const num = (v) => String(Math.round(v * 100) / 100);
   function storeLink(href) {
     if (typeof href !== 'string' || !/^https:\/\/[^\s"'<>]+$/i.test(href)) return null;
@@ -949,6 +966,8 @@
     const ownedSize = typeof owned.size === 'string' ? owned.size : '';
     const title = el('h3', 'fit-compare-title ff-estimate-title');
     title.append(doc.createTextNode('Estimated size: '), el('strong', null, decided.size));
+    /* said to be an estimate before anything else: never a garment comparison */
+    const tag = el('p', 'ff-estimate-tag', 'Estimate');
     const basis = el('p', 'ff-basis', `Estimated from ${brand} Size ${ownedSize} body-size chart`);
     basis.dataset.basis = 'body-estimate';
     const level = typeof raw.confidence === 'string' ? raw.confidence : 'low';
@@ -972,7 +991,7 @@
       caveats.forEach((t) => ul.append(el('li', null, t)));
       limitsBox.append(ul);
     }
-    done([title, basis, conf, range, reason, alt, kind, limitsBox, store], 'estimate');
+    done([tag, title, basis, conf, range, reason, alt, kind, limitsBox, store], 'estimate');
     return 'estimate';
   }
 

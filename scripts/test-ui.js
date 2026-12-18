@@ -2929,7 +2929,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
   };
   /* the record path's comparison, answered by the test (the server's own shape, its result type included) */
   const RECORD_COMPARE = /\/api\/size-recommendation\?product=[^&]+&compare=1/;
-  const UNAVAILABLE_SAID = 'A reliable size recommendation isn’t available for these products yet.';
+  const UNAVAILABLE_SAID = 'No automatic size match yet';
 
   const settled = async (file) => {
     const page = await openPage(file);
@@ -3204,7 +3204,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
         assert.strictEqual(await page.$('#fit-compare .ff-estimate-why'), null, 'no reason under it');
         await audit('step 2: no reliable estimate yet — no size, said plainly, View on store');
         /* the garment let go: the search back, with nothing to type a measurement into */
-        await page.click('#ff-reference .ff-ref-remove');
+        await page.click('#ff-ref-manage'); await page.click('#ff-reference .ff-ref-remove');
         await page.waitForSelector('#ffr-search');
         assert.deepStrictEqual(await page.$$('#ffr-manual-link, #ffr-details, input[data-measure]'), []);
         await audit('the garment let go: the search again');
@@ -3242,7 +3242,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       fitProfileState = withReference({ sweatshirts: Object.assign(Schema.emptyGarment('sweatshirts'), { favorite: 'perfect', anchor: { brand: 'UNIQLO', size: 'S', product: { name: null, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' } } }) });
       let page = await openPage('index.html', { viewport });
       let audit = guideAudit(page, viewport);
-      await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref[data-kind="sweatshirts"]');
+      await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref[data-kind="sweatshirts"]', { state: 'attached' });
       await audit('step 1: the saved reference, with a way to change it');
       await submitItem(page);
       await page.waitForSelector('#fit-compare:not([hidden]) .fit-compare-recommended');

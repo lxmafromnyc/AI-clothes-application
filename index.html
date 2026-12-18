@@ -156,7 +156,20 @@
             <h3 class="ffk-title" id="ffk-title">Fynd Verified Picks</h3>
             <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title"></ul>
           </div>
+          <!-- Change item opened over an item already chosen: back to it, unchanged -->
+          <button class="link-btn ffi-change-cancel" type="button" id="ffi-change-cancel" hidden>Cancel</button>
         </div>
+        <!-- In reading order: the item's one header (image, brand, name, category and style,
+             View on store, Change item), then the size result, then the item's published chart
+             and its details (assets/find-fit-item.js draws the header and the chart; the result
+             is drawn by assets/fit-compare.js through assets/find-fit-manual.js) -->
+        <div class="ffi-head-box" id="ffi-head" hidden></div>
+        <section class="fit-result ff-result" id="fit-result" aria-labelledby="fit-result-title" hidden>
+          <div class="fit-result-card ff-result-card" id="fit-result-card">
+            <h3 class="fit-result-title sr-only" id="fit-result-title" tabindex="-1">Your size result</h3>
+            <div class="fit-compare ff-verdict" id="fit-compare" aria-live="polite" hidden></div>
+          </div>
+        </section>
         <div class="ffi-found" id="ffi-found" aria-live="polite" hidden></div>
       </section>
 
@@ -173,22 +186,13 @@
     </form>
   </section>
 
-  <!-- The result: the verdict first (assets/fit-compare.js — a size only
-       when the server's decision is OK), each measurement side by side. -->
-  <section class="container fit-result ff-result" id="fit-result" aria-labelledby="fit-result-title" hidden>
-    <div class="fit-result-card ff-result-card" id="fit-result-card">
-      <p class="ff-result-kicker">Fit comparison</p>
-      <h2 class="fit-result-title" id="fit-result-title" tabindex="-1">Your garment and the item</h2>
-      <p class="fit-result-product" id="fit-result-product"></p>
-      <div class="fit-compare ff-verdict" id="fit-compare" aria-live="polite" hidden></div>
-      <!-- after a comparison with a garment described here, and only
-           then: an offer to save it (assets/find-fit-save.js) — beside
-           the result, never in its place -->
-      <div class="ff-save" id="ff-save" aria-live="polite" hidden></div>
-      <!-- after a purchase: how it fit, kept on the fit profile's feedback (assets/fit-feedback-form.js) -->
-      <div class="ff-feedback" id="ff-feedback" hidden></div>
-    </div>
-  </section>
+  <!-- After the result, outside the Find Fit form (they hold fields and a form of their own):
+       an offer to save a garment described here (assets/find-fit-save.js) — beside the result,
+       never in its place — and, after a purchase, how it fit (assets/fit-feedback-form.js) -->
+  <div class="container ff-after" id="ff-after">
+    <div class="ff-save" id="ff-save" aria-live="polite" hidden></div>
+    <div class="ff-feedback" id="ff-feedback" hidden></div>
+  </div>
 
   <p class="container ff-footnote">Your fit information is used to calculate your comparison. Nothing is saved to an account unless you choose to save it. <a class="guide-link" href="about.html">About Fynd</a></p>
 

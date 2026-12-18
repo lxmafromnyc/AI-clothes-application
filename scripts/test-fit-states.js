@@ -398,6 +398,7 @@ async function test(name, fn) {
     const q = (sel) => box.querySelector(sel);
     return {
       explain: q('.ff-explain') ? q('.ff-explain').textContent : null,
+      diffs: [...box.querySelectorAll('.ff-diffs li')].map((li) => [li.dataset.dim, li.querySelector('.ff-diffs-name').textContent, li.querySelector('.ff-diffs-value').textContent]),
       basis: q('.ff-basis') ? [q('.ff-basis').dataset.basis, q('.ff-basis').textContent] : null,
       summary: q('.ff-how > summary') ? q('.ff-how > summary').textContent : null,
       open: q('.ff-how') ? q('.ff-how').open : null,
@@ -426,10 +427,15 @@ async function test(name, fn) {
     const chestName = row.dimensions.chestWidth.measurement && row.dimensions.chestWidth.measurement.method === 'garment-circumference' ? 'Chest circumference' : 'Chest width';
     const est = row.dimensions.chestWidth.estimated ? ' (estimated)' : '';
     assert.strictEqual(C.tradeoff.reference.source, 'product');
-    assert.strictEqual(f.explain, `Closest to your UNIQLO ${C.tradeoff.reference.product.name}. ${chestName} ${sign(row.dimensions.chestWidth.difference, 'in') === '0.0 in' ? 'matches to within 0.1 in' : `differs by ${sign(row.dimensions.chestWidth.difference, 'in')}`}${est}.`);
+    /* one short sentence naming the garment it was set beside; the signed differences in view under it, the engine's own */
+    assert.strictEqual(f.explain, `Closest to your UNIQLO ${C.tradeoff.reference.product.name}.`);
+    const NAMES = { chestWidth: 'Chest', bodyLength: 'Length', shoulderWidth: 'Shoulders', sleeveLength: 'Sleeves' };
+    const shown = Object.keys(NAMES).filter((d) => row.dimensions[d] && row.dimensions[d].compared && typeof row.dimensions[d].difference === 'number' && C.tradeoff.dimensionsCompared.includes(d));
+    assert.deepStrictEqual(f.diffs, shown.map((d) => [d, NAMES[d], `${sign(row.dimensions[d].difference, 'in')}${row.dimensions[d].estimated ? ' (estimated)' : ''}`]));
+    assert.ok(chestName && est === (row.dimensions.chestWidth.estimated ? ' (estimated)' : ''));
     assert.deepStrictEqual([f.summary, f.open, f.inHow], ['How Fynd calculated this', false, true]);
     /* the default view: heading, size, sentence, label, why it isn't perfect folded — then the disclosure and every size */
-    assert.deepStrictEqual(f.visible, ['fit-compare-title', 'fit-compare-recommended', 'ff-explain', 'ff-basis', 'ff-how', 'p']);
+    assert.deepStrictEqual(f.visible, ['fit-compare-title', 'fit-compare-recommended', 'ff-explain', 'ff-diffs', 'ff-basis', 'ff-how', 'p']);
     /* only what the engine compared for M; sleeves (not compared) never appear, as zero or otherwise */
     const compared = C.tradeoff.dimensionsCompared.filter((d) => row.dimensions[d] && row.dimensions[d].compared);
     assert.deepStrictEqual(f.breakdown.map((r) => r[0]), compared);
@@ -448,7 +454,8 @@ async function test(name, fn) {
     est.reference = { source: 'measured', brand: 'Acme', size: 'M', measurements: {} };
     await showAnswer(answer(est, D.get(C.picked)), null);
     const f = await surface();
-    assert.match(f.explain, /^Closest to your Acme M\. Chest width (differs by [+\u2212]\d+\.\d cm|matches to within 0\.1 cm) \(estimated\)\.$/);
+    assert.strictEqual(f.explain, 'Closest to your Acme M.');
+    assert.match(f.diffs.find((x) => x[0] === 'chestWidth')[2], /^([+\u2212]\d+\.\d cm|0\.0 cm) \(estimated\)$/);
     assert.match(f.count, /: 1 estimated by the engine from a different measuring method, the rest measured the same way on both garments\.$/);
     assert.ok(f.breakdown.find((r) => r[0] === 'chestWidth')[3].endsWith('(estimated)'));
   });

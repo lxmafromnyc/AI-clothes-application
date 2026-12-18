@@ -492,8 +492,8 @@ async function launch(extDir) {
       assert.match(await opened.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
       /* step 2 open: the imported chart, as it came — its name, provenance and numbers, the tick still asked */
       await opened.waitForSelector('#ffi-found[data-state="assisted"]');
-      assert.strictEqual(await opened.textContent('#ffi-found .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
-      assert.strictEqual(await opened.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.strictEqual(await opened.textContent('#ffi-head .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
+      assert.strictEqual(await opened.textContent('#ffi-head .ffi-name'), 'Harbour Fleece Hoodie');
       assert.deepStrictEqual(await opened.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']]);
       assert.strictEqual(await opened.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
       assert.strictEqual(await opened.evaluate(() => window.FindFitItem.ready()), false, 'not ready until the shopper ticks');
@@ -515,7 +515,7 @@ async function launch(extDir) {
          record from the centre back — too few in common, INSUFFICIENT_DATA — so no size: the neutral line only */
       assert.deepStrictEqual([answer.decision.outcome, answer.decision.size], ['INSUFFICIENT_DATA', null]);
       assert.strictEqual(await opened.getAttribute('#fit-compare', 'data-verdict'), 'estimate-unavailable');
-      assert.strictEqual(await opened.textContent('#fit-compare .fit-compare-title'), 'A reliable size recommendation isn’t available for these products yet.');
+      assert.strictEqual(await opened.textContent('#fit-compare .fit-compare-title'), 'No automatic size match yet');
       assert.strictEqual(await opened.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest', (ns) => ns.length), 0, 'no size made up');
       const read = Payload.decode(m[1]);
       assert.ok(read.payload, read.error);

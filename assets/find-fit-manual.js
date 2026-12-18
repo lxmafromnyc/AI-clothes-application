@@ -458,7 +458,7 @@
     else if (item === 'needs-type') next = 'Say whether the item is a hoodie or a sweatshirt.';
     else if (item === 'cannot') next = 'The item can’t be compared yet: its card above says why.';
     else if (ready && !result.hidden && result.dataset.state === 'error') next = 'The comparison didn’t go through. Press Compare sizes to try again.';
-    else if (ready) next = !result.hidden && result.dataset.state === 'done' ? 'Your comparison is below.' : 'Ready to compare.';
+    else if (ready) next = !result.hidden && result.dataset.state === 'done' ? 'Your comparison is shown above.' : 'Ready to compare.';
     else if (garment === 'empty' && item === 'few') next = 'Now find your garment and pick its size.';
     else if (garment === 'empty' && item !== 'ready') next = 'Find the item, then your garment.';
     else if (garment === 'empty') next = 'Now find your garment and pick its size.';
@@ -500,7 +500,7 @@
      keystroke, or leaving the box, changes nothing until the item does */
   /* the preview (#ffp) is display only: its boxes, size and unit never change the item, so they never
      retire a comparison (stale) — one under way would be dropped and asked for again */
-  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
+  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && !t.closest('#fit-result') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
   form.addEventListener('input', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   form.addEventListener('change', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   /* the shopper changed their garment: a result for the old one goes. A
@@ -654,19 +654,19 @@
     const ownedBrand = (est && est.owned && typeof est.owned.brand === 'string' && est.owned.brand) || (o.owned && typeof o.owned.brand === 'string' && o.owned.brand) || null;
     const ownedUnchecked = reasons.some((r) => r.code === 'unverified-data');
     if (held && ownedUnchecked) {
-      return `Fynd hasn’t yet checked the published size charts for either garment${ownedBrand && targetBrand ? ` (${ownedBrand}’s for yours, ${targetBrand}’s for this item)` : ''}, so it doesn’t recommend a size from them.`;
+      return 'We haven’t checked the published size charts for both garments yet, so we won’t guess your size. You can inspect the published measurements below.';
     }
-    if (held) return `${theirs} published measurements for this item haven’t been checked by Fynd yet, so Fynd doesn’t recommend a size from them.`;
-    if (ownedUnchecked) return `${ownedBrand ? `${ownedBrand}’s` : 'The'} size chart for your garment hasn’t been checked by Fynd yet, so Fynd can’t estimate a size from it.`;
+    if (held) return `We haven’t checked ${targetBrand ? theirs : 'the brand’s'} published size chart for this item yet, so we won’t guess your size. You can inspect the published measurements below.`;
+    if (ownedUnchecked) return `We haven’t checked ${ownedBrand ? `${ownedBrand}’s` : 'the'} published size chart for your garment yet, so we won’t guess your size.`;
     if (reasons.length) {
       const r = reasons[0];
       return ESTIMATE_SAYS[r.code] || (typeof r.message === 'string' ? r.message : null);
     }
     const outcome = o.decision && typeof o.decision.outcome === 'string' ? o.decision.outcome : null;
-    if (outcome === 'NO_MATCH') return 'None of this item’s sizes meets Fynd’s criteria for a match with your garment.';
+    if (outcome === 'NO_MATCH') return 'None of this item’s sizes meets the current fit criteria.';
     if (outcome === 'INSUFFICIENT_DATA') {
       return o.kind === 'estimate' ? 'Fynd doesn’t have enough matching size information for these two garments to estimate a size.'
-        : 'These two garments don’t share enough measurements taken the same way for Fynd to compare them.';
+        : 'These garments don’t share enough measurements taken the same way for a reliable size recommendation.';
     }
     if (state === 'body-only') return 'This item has only a body-size chart, which describes the wearer rather than the garment, so it can’t be set beside your garment’s measurements.';
     if (state === 'unavailable') return 'Fynd doesn’t have this item’s size chart.';
@@ -707,7 +707,7 @@
       result.hidden = false;
       result.dataset.state = 'loading';
       const direct = refState.ok && itemState() === 'ready';
-      $('fit-result-product').textContent = `${[product.brand, product.name].filter(Boolean).join(' · ') || 'The item'}${direct ? ' — every size' : ''}`;
+      /* the item is named once, in its header right above: the result card doesn't repeat it */
       compare.hidden = false;
       compare.dataset.verdict = 'loading';
       compare.replaceChildren(el('h3', 'fit-compare-title', direct ? 'Comparing…' : 'Checking…'),
@@ -734,7 +734,7 @@
         if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
         const estDecision = target && est && est.ok && est.data ? est.data.decision : null;
         const why = whyNoSize({ est: target ? est : null, decision: estDecision, kind: 'estimate', owned: refState.label || null, labelOnly: !refState.ok && !target });
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, storeUrl: product.store || product.url || null, why });
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why });
         if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */
@@ -774,7 +774,7 @@
          nothing to measure — the item and its store link stay where they are */
       const decided = got.data && got.data.decision;
       if (!(decided && decided.outcome === 'OK' && got.data.resultType === 'garment-comparison')) {
-        global.FitCompare.showEstimate(null, compare, { storeUrl: product.store || product.url || null, why: whyNoSize({ decision: decided, kind: 'garment' }) });
+        global.FitCompare.showEstimate(null, compare, { why: whyNoSize({ decision: decided, kind: 'garment' }) });
         if (item.showChart) item.showChart({ open: true, size: null });
         result.dataset.state = 'done';
         metrics.completed(outcomeOf(decided && decided.outcome === 'NO_MATCH' ? 'no-match' : 'insufficient'));
@@ -818,7 +818,7 @@
     if (!refNow.ok) {
       dropResult();
       result.hidden = false;
-      $('fit-result-product').textContent = 'The item you entered';
+      if ($('fit-result-product')) $('fit-result-product').textContent = 'The item you entered';
       global.FitCompare.showEstimate(null, compare, { owned: refNow.label, storeUrl: null });
       result.dataset.state = 'done';
       progress();
@@ -859,7 +859,7 @@
       hideFeedback();
       result.hidden = false;
       result.dataset.state = 'loading';
-      $('fit-result-product').textContent = itemWords(candidate);
+      if ($('fit-result-product')) $('fit-result-product').textContent = itemWords(candidate);
       compare.hidden = false;
       compare.dataset.verdict = 'loading';
       compare.replaceChildren(el('h3', 'fit-compare-title', 'Comparing…'), el('p', 'size-chart-loading', 'Setting this item beside your garment…'));

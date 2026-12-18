@@ -3430,7 +3430,28 @@ click. By hand, **Compare fit** is still the shopper's.
 already own") is in view from the start, with every existing way to give the
 garment: a saved fit-profile garment, the closet remembered on this device, the
 garment search and wardrobe anchors, a product link, or measurements typed by
-hand. Step 2 (`#ff-step-target`, "The item you're considering") and the Compare
+hand.
+
+**Step 1's garment, once it is chosen** (`visitCard` and `saved` in
+`assets/find-fit-reference.js`). It is one line, "Your garment: Nike Club ·
+Size M", with **Change**. There is no checkmark, because choosing a garment
+checks nothing. Change (`#ff-ref-manage`, `aria-expanded`) opens a panel
+(`#ff-ref-panel`) holding everything else about it: what Fynd holds for it,
+**Change garment or size**, **Set as default** (or "Your default garment"),
+**Remove**, whether it is remembered on this device, kept for this visit or
+compared once, and the closet itself (`#ff-closet`: its count, each garment one
+click to use, Default, Needs update with its **Update**, Remove, **+ Add
+another** or **Use a different garment** when full). The panel is closed by
+default and stays as the shopper left it across redraws. It is closed again by
+Change or Escape, with focus back on Change. A redraw puts focus back on the
+control that had it (`data-fkey`). A garment newly kept from the search starts
+with the panel closed. A saved closet garment that needs an update is never
+hidden: the line says "1 saved garment needs an update" beside Change. When no
+garment is in use (nothing chosen yet, or the default failed its check), the
+closet stays in view above the search, with its note and Update. A
+signed-in shopper's saved garments get the same line and panel (the choice
+between them, each one's Change on the fit profile, Add another), with one
+status under the line only when the chosen one can't be compared yet. Step 2 (`#ff-step-target`, "The item you're considering") and the Compare
 area are hidden in `index.html` itself. **Next** (`#ff-next`, "Next: Pick the
 item you're considering →", the card's one solid primary action, at the foot of
 the step 1 card) opens step 2. Its
@@ -3553,9 +3574,9 @@ decision:
   `body-estimate` and its recommendation leads with that size, labelled
   **"Estimated from [brand] Size [X] body-size chart"**, with its (low)
   confidence and the body-chest range used. Only body chest is used.
-- Anything else shows no size and no closest size: one line, "A reliable size
-  recommendation isn't available for these products yet.", and **View on
-  store** where the item's product page is known. This covers a decision of
+- Anything else shows no size and no closest size: one headline, "No automatic
+  size match yet" (the item's **View on store** stays in its header, so the
+  result doesn't repeat it). This covers a decision of
   `INSUFFICIENT_DATA` or `NO_MATCH`, an unapproved owned or target record, no
   chart range for the size, a wrong line or family, a label set beside an item
   that isn't one of Fynd's records, and a reference garment set beside an item
@@ -3567,23 +3588,61 @@ Under that line, one plain sentence says why, once (`whyNoSize` in
 `assets/find-fit-manual.js`, drawn as `.ff-unavailable-why`). It is taken only
 from the server's own answer (its decision and reasons, or why it wouldn't
 estimate) and from what the item is: a record not yet checked by Fynd, a
-body-size chart only, or no chart. For example: "Fynd hasn't yet checked the
-published size charts for either garment (Nike's for yours, UNIQLO's for this
-item), so it doesn't recommend a size from them." The item's card doesn't repeat
-it.
+body-size chart only, or no chart. Each genuine reason has its own sentence:
+both charts unchecked, "We haven't checked the published size charts for both
+garments yet, so we won't guess your size. You can inspect the published
+measurements below."; a `NO_MATCH` decision, "None of this item's sizes meets the
+current fit criteria."; a garment comparison's `INSUFFICIENT_DATA`, "These
+garments don't share enough measurements taken the same way for a reliable size
+recommendation." A failed request or an unavailable sizing service is never
+drawn as one of these: it keeps its own error ("The comparison didn't go
+through", "The size check didn't go through"). The item's card, its chart and
+the page's footer don't repeat the reason.
+
+An OK garment comparison shows **Recommended size: [size]**, one short sentence
+naming the garment it was set beside, and, in view, the signed difference of
+each of chest, length, shoulders and sleeves that the engine compared for that
+size (`.ff-diffs`, its own figures: that size minus your garment). The rest of
+the calculation stays under "How Fynd calculated this". An OK body estimate is
+labelled **Estimate** above **Estimated size: [size]**, with the source brand and
+size, the exact body chest range used and its low confidence.
 
 **Step 2's layout.** The garment owned is named once, by **Comparing against**
-with its **Change**. The item's card doesn't name it again. The card starts with
-the item: its photo or outline, brand, name, kind and style code, where its
-numbers come from in plain words ("Published by UNIQLO", "Measurements checked
-by Fynd"), **View on store** and **Change item**, then its sizes.
+with its **Change**. The page then reads, in its own DOM order (not CSS `order`),
+so the screen, the keyboard and a screen reader agree:
+
+1. the item's one header (`#ffi-head`): its photo or outline, brand, name, kind
+   and style code, where its numbers come from in plain words ("Published by
+   UNIQLO", "Measurements checked by Fynd"), **View on store** (once per item,
+   body-size guides included) and **Change item**. No checkmark: picking an
+   item checks nothing;
+2. the one result card (`#fit-result`, inside step 2), when there is a result;
+3. the item's published chart and its details (`#ffi-found`).
+
+The save offer and the purchase feedback (`#ff-after`) sit after the form,
+because they hold fields and a form of their own.
+
+Once the lookup has identified the product (any state but loading or a failed
+lookup), the item search, the product-link box and the Verified Picks fold away
+(`#ffi-link-box` hidden, so nothing in it can be tabbed to). **Change item**
+opens them again with the item still shown; picking another product replaces it,
+and **Cancel** (or Escape) closes the search and returns focus to Change item.
+The inert size labels that used to sit above the tables are gone: the chart
+lists the sizes, and the body-size guide's own size buttons still choose a
+column.
 
 A record Fynd holds that no one has checked yet is never compared, but its
 published charts are shown at once, folded only on request. They are drawn by
 `SizeChart.render` with `shopper: true`. Every size, value, unit, column label
-and stated method appears exactly as published. A finished-garment table and a
-body-size table stay apart, each named for what it measures. The unchecked
-table is marked "Not yet checked by Fynd". No difference, verdict or size is
+and stated method appears exactly as published. Each table has one heading
+("Finished-garment measurements", "Body-size chart") and one compact line beside
+it: "Published by UNIQLO · Not yet checked by Fynd · Inches", from the chart's
+own brand, status and unit. What it measures is not repeated under the heading;
+the table's caption keeps it for assistive technology. The stated methods sit
+behind **How these measurements are taken**, word for word. A finished-garment
+table and a body-size table are never one table: with both, the garment's is in
+view and the body's waits behind **Show body-size chart**; a body chart alone is
+shown as it is. Provenance stays under **Source details**. No difference, verdict or size is
 ever worked out from it, and no catalogue state ("pending review", "unverified")
 is shown. When the result gives no size, the item's own chart opens by itself
 (`FindFitItem.showChart`). When the server's OK estimate gives one, exactly

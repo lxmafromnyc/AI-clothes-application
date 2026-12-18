@@ -310,7 +310,7 @@ async function browserTests() {
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, 'no chart to compare');
       assert.strictEqual(await page.$$eval('#ffi-details tbody tr, #ffi-found .ffi-size-pill', (ns) => ns.length), 0, 'no chart made up');
       await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
-      assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), 'A reliable size recommendation isn’t available for these products yet.');
+      assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), 'No automatic size match yet');
       assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest', (ns) => ns.length), 0, 'no size');
       assert.deepStrictEqual(compares, [], 'nothing compared: no chart for the item');
       await page.waitForTimeout(300);
