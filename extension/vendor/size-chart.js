@@ -214,7 +214,21 @@
         if (c.origin === 'fynd-record' && c.verification === 'unverified') h.append(el('span', 'size-chart-pending', o.shopper ? 'Not yet checked by Fynd' : c.measures === 'body' ? 'Reference only' : 'Pending review'));
         return h;
       };
-      if (o.garment) {
+      if (o.shopper) {
+        /* Find Fit: one heading, then one compact line — who published it, whether Fynd has
+           checked it, its unit. What it measures stays in the table's caption for assistive
+           technology; it isn't said again under the heading */
+        section.dataset.measures = c.measures || 'not-stated';
+        section.append(el('h3', 'size-chart-name', generalOne ? `${[brand, chart.market].filter(Boolean).join(' ')} ${c.measures === 'body' ? 'body-size' : 'size'} chart`
+          : c.measures === 'body' ? 'Body-size chart' : KIND_NAME[c.measures] || KIND_NAME['not-stated']));
+        const meta = el('p', 'size-chart-meta');
+        const published = c.origin === 'fynd-record' || chart.from === 'fynd-record' || chart.from === 'official-fallback';
+        meta.append(doc.createTextNode(`${published && brand ? `Published by ${brand}` : 'Read from the product page'} · `));
+        meta.append(el('span', c.verification === 'unverified' ? 'size-chart-pending' : 'size-chart-checked',
+          c.verification === 'verified' ? 'Checked by Fynd' : c.verification === 'unverified' ? 'Not yet checked by Fynd' : 'Not checked by Fynd'));
+        meta.append(doc.createTextNode(` · ${UNIT_SHORT[c.unit] || UNIT_SHORT.null}`));
+        section.append(meta);
+      } else if (o.garment) {
         section.append(name(generalOne ? `General ${[brand, chart.market].filter(Boolean).join(' ')} sizing guide` : KIND_NAME[c.measures] || KIND_NAME['not-stated']));
         section.append(el('p', 'size-chart-kind', `${kindFor(c.measures, o.garment, generalOne)} · ${UNIT_SHORT[c.unit] || UNIT_SHORT.null}`));
       } else {
@@ -225,16 +239,20 @@
           : KIND[c.measures] || KIND['not-stated']));
         section.append(el('p', 'size-chart-unit', `Units: ${UNIT[c.unit] || UNIT.null}`));
       }
-      if (mixed && ORIGIN[c.origin]) section.append(el('p', 'size-chart-origin', o.shopper && c.origin === 'fynd-record'
+      /* Find Fit's meta line already names a record's publisher and status: not said twice */
+      if (mixed && ORIGIN[c.origin] && !(o.shopper && c.origin === 'fynd-record')) section.append(el('p', 'size-chart-origin', o.shopper && c.origin === 'fynd-record'
         ? `${brand || 'The brand'}’s published chart for this product${c.verification === 'verified' ? ', checked by Fynd' : ''}.`
         : ORIGIN[c.origin](c, brand)));
       /* how each column was measured, when the source says: Fynd's
          records in the engine's words, a page read just now only in its
          own — a flat width is never mistaken for a circumference */
       const how = (c.methods || []).map((m, j) => (m ? `${c.columns[j]}: ${m}` : null)).filter(Boolean);
-      if (how.length) section.append(el('p', 'size-chart-method', `${c.origin === 'fynd-record' ? 'How it’s measured' : 'How it’s measured, in the page’s words'} — ${how.join(' · ')}`));
       const missing = c.columns.filter((_, j) => c.rows.some((r) => !r.values[j]));
-      if (missing.length) section.append(el('p', 'size-chart-gaps', `Not published for every size: ${missing.join(', ')} (shown as —).`));
+      /* Find Fit: the numbers first; every stated method, word for word, one click away */
+      const howBox = how.length && o.shopper ? el('details', 'size-chart-how') : null;
+      if (howBox) howBox.append(el('summary', null, 'How these measurements are taken'), el('p', 'size-chart-method', `${c.origin === 'fynd-record' ? 'How it’s measured' : 'How it’s measured, in the page’s words'} — ${how.join(' · ')}`));
+      else if (how.length) section.append(el('p', 'size-chart-method', `${c.origin === 'fynd-record' ? 'How it’s measured' : 'How it’s measured, in the page’s words'} — ${how.join(' · ')}`));
+      if (missing.length && !o.shopper) section.append(el('p', 'size-chart-gaps', `Not published for every size: ${missing.join(', ')} (shown as —).`));
       const wrap = el('div', 'size-chart-scroll');
       const table = el('table', 'compare-table');
       table.id = `size-chart-t${i}`;
@@ -254,10 +272,29 @@
       table.append(caption, head, tbody);
       wrap.append(table);
       section.append(wrap);
+      if (missing.length && o.shopper) section.append(el('p', 'size-chart-gaps', `Not published for every size: ${missing.join(', ')} (shown as —).`));
+      if (howBox) section.append(howBox);
       out.push(section);
     });
+    /* Find Fit: a garment chart and a body chart are never one table, and the body chart never
+       reads as the garment's: with both, the garment's is shown and the body's waits behind its
+       own disclosure. A body chart alone is shown as it is, named as one */
+    if (o.shopper) {
+      const sections = out.filter((n) => n.classList && n.classList.contains('size-chart-table'));
+      const body = sections.filter((n) => n.dataset.measures === 'body');
+      if (body.length && body.length < sections.length) {
+        const more = el('details', 'size-chart-body-more');
+        more.append(el('summary', null, 'Show body-size chart'));
+        body.forEach((n) => { out.splice(out.indexOf(n), 1); more.append(n); });
+        /* right after the last garment chart */
+        out.splice(out.indexOf(sections.filter((n) => n.dataset.measures !== 'body').pop()) + 1, 0, more);
+      }
+    }
     /* one caveat for the answer — unless its charts each said their own */
-    if (!unavailable && (chart.charts || []).length && !mixed) {
+    /* Find Fit names a chart's publisher and status beside its heading: the caveat is added only
+       where the chart may not be this product's own (a general guide, one read in the browser) */
+    const ownChart = !['brand-general', 'browser-size-guide', 'browser-page', 'linked-size-guide'].includes(chart.scope);
+    if (!unavailable && (chart.charts || []).length && !mixed && !(o.shopper && ownChart)) {
       out.push(el('p', 'size-chart-caveat', o.garment && general && chart.charts.every((c) => c.measures === 'body')
         ? `These describe the body each size fits, not this ${o.garment} itself.`
         : caveatOf(chart, o.shopper)));

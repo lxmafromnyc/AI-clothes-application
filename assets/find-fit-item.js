@@ -92,6 +92,10 @@
   /* the link box reopened over a found item (Edit) */
   let linkOpen = false;
   const linkBox = $('ffi-link-box');
+  /* the item's one header (identityOf, View on store, Change item), above the result: the rest of
+     the card — its chart, its status, its checks — is drawn in #ffi-found, under the result */
+  const headBox = $('ffi-head') || null;
+  const cancelChange = $('ffi-change-cancel');
   /* What a pick from Fynd's own list already says about a product (its photo,
      code and category, as the catalogue holds them): shown on the item's card
      only when the lookup is for that same link. Never what can be compared —
@@ -238,12 +242,6 @@
   }
 
   /* ---------- drawing ---------- */
-  function chips(sizes) {
-    const ul = el('ul', 'ffi-sizes');
-    ul.setAttribute('aria-label', 'Sizes');
-    sizes.slice(0, 30).forEach((s) => ul.append(el('li', null, s)));
-    return ul;
-  }
   /* ---------- a body-only item: its body-size guide, as a size chart ----------
      Informational only: no source, never ready — nothing here is compared,
      ranked or recommended. Every chart family the lookup returned keeps its
@@ -373,13 +371,7 @@
       head.append(seg);
     }
     wrap.append(head);
-    /* the product's store page, the card's one action: where its sizes are bought */
-    const a = storeLink(item.product, 'btn btn-primary ffi-store');
-    if (a) {
-      const act = el('p', 'ffi-sct-store');
-      act.append(a);
-      wrap.append(act);
-    }
+    /* the product's store page is in the item's header (identityOf): one per item */
     tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown)));
     return wrap;
   }
@@ -953,8 +945,8 @@
       prov.setAttribute('aria-describedby', 'ffi-unverified-help');
       help = text;
     }
-    /* a body-size guide's store link sits with its sizes instead (bodySizeChart): one per card */
-    const a = state === 'body-only' && bodyTables().length ? null : storeLink(p, 'guide-link ffi-store');
+    /* the product's store page, once, in the header */
+    const a = storeLink(p, 'guide-link ffi-store');
     if (a) line.append(doc.createTextNode(' · '), a);
     text.append(line);
     if (help) text.append(help);
@@ -1146,34 +1138,42 @@
     const f = $('ffc-size');
     if (focus && f) f.focus();
   }
+  /* the product is known (its lookup answered, whatever it found): the search folds away behind
+     Change item. A lookup that failed, or one under way, leaves the search where it is */
+  const identified = () => Boolean(item) && !['none', 'loading', 'error'].includes(state);
   function syncChrome() {
-    if (linkBox) linkBox.hidden = found() && !linkOpen;
+    if (linkBox) linkBox.hidden = identified() && !linkOpen;
+    /* Change item open over a product already chosen: Cancel goes back to it, unchanged */
+    if (cancelChange) cancelChange.hidden = !(identified() && linkOpen);
     /* the hand entry is opened from the status card's one button; its own toggle shows only once open */
     if (manual) manual.hidden = !manual.open;
     const byHand = box.querySelector('.ffi-by-hand');
     if (byHand) (byHand.closest('.ffi-card-alt') || byHand).hidden = Boolean(manual && manual.open);
   }
 
+  function putHead(node) {
+    if (!headBox) return;
+    if (node) headBox.replaceChildren(node); else headBox.replaceChildren();
+    headBox.hidden = !node;
+    /* the item's state, as on its card (#ffi-found), for styling and tests */
+    if (node) headBox.dataset.state = state; else headBox.removeAttribute('data-state');
+  }
   function draw() {
     syncChrome();
-    if (state === 'none') { box.hidden = true; box.replaceChildren(); return; }
+    if (state === 'none') { box.hidden = true; box.replaceChildren(); putHead(null); return; }
     box.hidden = false;
     box.dataset.state = state;
     if (state === 'loading') {
       const p = el('p', 'ffi-status ffi-loading', 'Looking up the product…');
       p.setAttribute('role', 'status');
       box.replaceChildren(p);
+      putHead(null);
       return;
     }
     const card = [];
     const head = el('div', 'ffi-head');
-    /* found: a compact confirmation — checkmark, the name Fynd read, Edit */
-    if (found()) {
-      const tick = el('span', 'ffi-tick', '✓');
-      tick.setAttribute('aria-hidden', 'true');
-      head.append(tick);
-      head.dataset.found = 'true';
-    }
+    /* one header: the product as Fynd read it, and Change item. No checkmark: choosing an item checks nothing */
+    if (found()) head.dataset.found = 'true';
     head.append(identityOf());
     if (!linkOpen) {
       const edit = el('button', 'link-btn ffi-edit', 'Change item');
@@ -1193,9 +1193,7 @@
       });
       head.append(edit);
     }
-    card.push(head);
-    /* a body chart's sizes are its table's columns, in the card: not listed again */
-    if (item.sizes.length && !(state === 'body-only' && bodyTables().length)) card.push(chips(item.sizes));
+    /* the sizes are the chart's own rows and columns: no separate list of labels that looks clickable */
     if (found()) {
       const status = el('p', 'ffi-status');
       if (state === 'automatic') {
@@ -1243,7 +1241,11 @@
       label.append(cb, doc.createTextNode(' These match the size chart on the product page'));
       card.push(label);
     }
-    box.replaceChildren(...card.filter(Boolean));
+    if (headBox) {
+      putHead(head);
+      box.replaceChildren(...card.filter(Boolean));
+      box.hidden = !box.childNodes.length;
+    } else box.replaceChildren(head, ...card.filter(Boolean));
     if (item.markSize) markSize(item.markSize);
   }
   /* The size the server's own OK estimate gave, picked out where the item's published sizes are
@@ -1251,7 +1253,6 @@
      nothing else marked, nothing worked out here. */
   function markSize(size) {
     const same = (n) => n.textContent.trim() === size;
-    box.querySelectorAll('.ffi-sizes li').forEach((li) => { if (same(li)) { li.classList.add('is-estimated'); li.setAttribute('aria-label', `${size}, the estimated size`); } });
     box.querySelectorAll('table').forEach((t) => {
       t.querySelectorAll('tbody tr').forEach((tr) => { const th = tr.firstElementChild; if (th && same(th)) tr.classList.add('is-estimated'); });
       t.querySelectorAll('thead th').forEach((th, i) => { if (i > 0 && same(th)) th.classList.add('is-estimated'); });
@@ -1298,7 +1299,7 @@
        unless its lookup failed and the shopper asks once more */
     if (url === askedUrl && (state === 'loading' || !(explicit === true && FAILED.includes(state)))) {
       /* the same found item, its link left as it was: folded back to it */
-      if (linkOpen && found()) { linkOpen = false; draw(); }
+      if (linkOpen && identified()) { linkOpen = false; draw(); }
       return;
     }
     err.textContent = '';
@@ -1325,7 +1326,9 @@
       set('error', 'shopper'); metrics.event('extraction_unavailable'); return; }
     item = fromAnswer(c, url);
     metrics.event({ automatic: 'extraction_automatic', assisted: 'extraction_assisted', 'body-only': 'extraction_body_only' }[item.state] || 'extraction_unavailable');
-    if (item.state === 'automatic' || item.state === 'assisted') { metrics.event('candidate_ready_link'); linkOpen = false; }
+    if (item.state === 'automatic' || item.state === 'assisted') metrics.event('candidate_ready_link');
+    /* a product identified (whatever its chart): the search folds back behind Change item */
+    linkOpen = false;
     set(item.state, 'shopper');
   }
   let typingTimer = null;
@@ -1348,8 +1351,26 @@
   linkInput.addEventListener('paste', () => global.setTimeout(() => lookUp(false), 0));
   /* Escape while editing a found item: back to it, unchanged */
   linkInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && linkOpen && found() && linkInput.value.trim() === askedUrl) { linkOpen = false; draw(); const b = $('ffi-edit'); if (b) b.focus(); }
+    if (e.key === 'Escape' && linkOpen && identified() && linkInput.value.trim() === askedUrl) closeChange();
   });
+  /* Change item cancelled (Cancel, or Escape in its search): the item chosen stays, unchanged */
+  function closeChange() {
+    linkOpen = false;
+    draw();
+    const b = $('ffi-edit');
+    if (b) b.focus();
+  }
+  if (cancelChange) cancelChange.addEventListener('click', closeChange);
+  /* the search's own list closes first (find-fit-search.js); a second Escape leaves Change item —
+     whether the list was open is read before the search's own handler closes it */
+  let listWasOpen = false;
+  if (linkBox) {
+    linkBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const list = $('ffq-box'); listWasOpen = Boolean(list && !list.hidden); } }, true);
+    linkBox.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !linkOpen || !identified() || listWasOpen) return;
+      closeChange();
+    });
+  }
 
   /* ---------- a product link pasted anywhere on the page ----------
      A paste outside every editable field that is one http(s) address is

@@ -2661,3 +2661,52 @@ strong { font-weight: 600; }
   .ff .ffp-body { grid-template-columns: minmax(0, 1fr); }
   .ff .ffp-diagram { max-width: 150px; justify-self: center; }
 }
+
+/* ---------- Find Fit: one reference line, one item header, one result ----------
+   Step 1: the garment kept is one line ("Your garment: … · Size M") with Change, which opens a
+   panel holding everything else about it and the closet. Step 2: the item's header, then the
+   result, then the item's published chart — in that order in the page itself. */
+.ff .ff-ref-summary { display: block; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); }
+.ff .ff-ref-summary > .ff-ref-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.ff .ff-ref-summary .ff-ref-name { margin: 0; min-width: 0; font-size: 15px; font-weight: 500; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ff-ref-summary .ff-ref-garment { font-weight: 650; color: var(--color-text); }
+.ff .ff-ref-summary .ff-ref-name .ff-ref-size { font-size: inherit; font-weight: 600; color: var(--color-text); }
+.ff .ff-ref-tools { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.ff .ff-ref-manage { font-size: 14px; font-weight: 600; }
+.ff .ff-ref-attention { font-size: 13px; color: var(--color-warning-ink); }
+.ff .ff-ref-need-saved { margin: 6px 0 0; font-size: 13.5px; color: var(--color-warning-ink); }
+.ff .ff-ref-panel { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.ff .ff-ref-panel[hidden] { display: none; }
+.ff .ff-ref-panel .ff-ref-detail, .ff .ff-ref-panel .ff-ref-status { margin: 0; }
+.ff .ff-ref-panel .ff-ref-status { display: block; font-size: 13px; color: var(--color-text-2); }
+.ff .ff-ref-panel .ff-ref-status::before { content: none; }
+.ff .ff-ref-panel .ff-ref-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.ff .ff-ref-default-mark { font-size: 13px; color: var(--color-text-2); }
+.ff .ff-ref-panel .ff-closet { margin: 0; }
+.ff .ff-ref-panel .ff-refs { margin: 0; }
+.ffi-change-cancel { justify-self: start; font-size: 14px; }
+.ffi-change-cancel[hidden] { display: none; }
+.ff .ffi-head-box[hidden] { display: none; }
+.ff .ffi-head-box { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); }
+/* the result sits inside step 2: its own card is the verdict box, not a card around a card */
+.ff .ff-step .ff-result { max-width: none; margin: 0; }
+.ff .ff-step .ff-result-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.ff .ff-step .ff-verdict { margin-top: 0; }
+.ff .ff-after { max-width: calc(600px + 2 * var(--pad)); }
+.ff .ff-after:not(:has(> :not([hidden]))) { display: none; }
+.ff .ff-diffs { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding: 0; list-style: none; }
+.ff .ff-diffs li { display: inline-flex; gap: 6px; font-size: 14px; }
+.ff .ff-diffs-name { color: var(--color-text-2); }
+.ff .ff-diffs-value { font-weight: 650; color: var(--color-text); font-variant-numeric: tabular-nums; }
+.ff .ff-estimate-tag { width: fit-content; margin: 0 0 4px; padding: 1px 8px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); font-size: 12px; font-weight: 600; color: var(--color-text-2); }
+.size-chart-meta { margin: 2px 0 8px; font-size: 13.5px; color: var(--color-text-2); }
+.size-chart-meta .size-chart-pending { margin-left: 0; padding: 0; border: 0; background: none; font-size: inherit; font-weight: 600; color: var(--color-text); vertical-align: baseline; }
+.size-chart-meta .size-chart-checked { font-weight: 600; color: var(--color-success-ink); }
+.size-chart-how, .size-chart-body-more { margin-top: 8px; font-size: 13.5px; }
+.size-chart-how > summary, .size-chart-body-more > summary { cursor: pointer; font-weight: 600; color: var(--color-text); }
+.size-chart-how .size-chart-method { margin-top: 6px; }
+.size-chart-body-more > .size-chart-table { margin-top: 10px; }
+.ff .ff-verdict[data-verdict="no-recommendation"], .ff .ff-verdict[data-verdict="closest-mismatch"], .ff .ff-verdict[data-verdict="no-match"],
+.ff .ff-verdict[data-verdict="too-few"], .ff .ff-verdict[data-verdict="estimate-unavailable"] { border-color: var(--color-border-strong); background: var(--color-surface); }
+/* no size is information, not a warning: the item's status card keeps a plain border (errors keep theirs) */
+.ff .ffi-found .ffi-card:not([data-reason="lookup-failed"]) { border-left: 1px solid var(--color-border); }

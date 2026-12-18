@@ -198,13 +198,13 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
     product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', sizes: rows.slice(1).map((r) => r[0]) },
     tables: [{ rows, caption, before: '', visible: true }]
   }, 0));
-  const provenance = (page) => page.$eval('#ffi-found .ffi-provenance', (n) => [n.dataset.provenance, n.textContent]);
+  const provenance = (page) => page.$eval('#ffi-head .ffi-provenance', (n) => [n.dataset.provenance, n.textContent]);
   const neutral = async (page) => {
     await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
     return [await page.textContent('#fit-compare .fit-compare-title'),
       await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .fit-compare-closest, #fit-compare .ff-breakdown', (ns) => ns.length)];
   };
-  const UNAVAILABLE_SAID = 'A reliable size recommendation isn’t available for these products yet.';
+  const UNAVAILABLE_SAID = 'No automatic size match yet';
 
   try {
     console.log('\nNo Paste Size Chart: Find Fit takes no chart the shopper types or pastes');
@@ -235,7 +235,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no form opened for it');
       assert.strictEqual(await page.isHidden('#fit-result'), true);
       /* the garment let go: back to step 1 */
-      await page.click('#ff-reference .ff-ref-remove');
+      await page.click('#ff-ref-manage'); await page.click('#ff-reference .ff-ref-remove');
       await page.waitForFunction(() => document.getElementById('ff-step-target').hidden && document.getElementById('fit-result').hidden);
       assert.strictEqual(await page.isDisabled('#ff-next'), true);
       await page.waitForTimeout(200);
@@ -265,7 +265,9 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.waitForSelector('#fit-compare .fit-compare-recommended');
       assert.strictEqual((await page.textContent('#fit-compare .fit-compare-recommended')).trim(), `Recommended size: ${got.decision.size}`);
       assert.deepStrictEqual(await page.$$eval('#fit-compare .fit-compare-recommended', (ns) => ns.length), 1);
-      assert.match(await page.textContent('#fit-compare .ff-explain'), /^Closest to your .+\. Chest width (matches to within 0\.1 in|differs by [+−][\d.]+ in)\.$/);
+      assert.match(await page.textContent('#fit-compare .ff-explain'), /^Closest to your .+\.$/);
+      /* the size's signed differences in view, the engine's own: the chest always among them */
+      assert.match(await page.textContent('#fit-compare .ff-diffs li[data-dim="chestWidth"]'), /^Chest(0\.0|[+−][\d.]+) in$/);
       assert.deepStrictEqual([await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), await page.textContent('#fit-compare .ff-basis')], ['page-confirmed', 'Based on the product page’s chart, confirmed by you — not verified by Fynd']);
       assert.ok(!/Fynd-reviewed|verified garment measurements/.test(await page.textContent('#fit-compare')));
       /* folded, then opened by keyboard: only the dimensions the engine compared, each difference its own */
@@ -294,7 +296,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await garment(page);
       await page.waitForSelector('#ffi-found[data-state="assisted"]');
       assert.deepStrictEqual(await provenance(page), ['extension', 'Shopper-imported chart — not verified by Fynd']);
-      assert.strictEqual(await page.textContent('#ffi-found .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.strictEqual(await page.textContent('#ffi-head .ffi-name'), 'Harbour Fleece Hoodie');
       assert.ok(!/checked by Fynd|Fynd record/.test((await page.textContent('#ffi-found')).replace('not verified by Fynd', '')));
       assert.deepStrictEqual(await page.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '48'], ['M', '57', '70', '50'], ['L', '60', '72', '52']]);
       assert.strictEqual(await page.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
