@@ -2109,12 +2109,13 @@ strong { font-weight: 600; }
    table — measurements down the first column (kept in view while the sizes scroll across), sizes across */
 .ff .ffi-sct { display: grid; gap: 10px; }
 .ff .ffi-sct p { margin: 0; }
-.ff .ffi-sct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ff .ffi-sct-head, .ff .ffi-sct-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ff .ffi-sct-head { justify-content: space-between; }
 .ff .ffi-sct-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
-.ff .ffi-sct-units, .ff .ffi-chest-units { display: inline-flex; padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); }
-.ff .ffi-sct-unit, .ff .ffi-chest-unit { min-width: 44px; min-height: 32px; padding: 4px 12px; border: 0; border-radius: var(--r-pill); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text-2); cursor: pointer; }
-.ff .ffi-sct-unit[aria-pressed="true"], .ff .ffi-chest-unit[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
-.ff .ffi-sct-unit:focus-visible, .ff .ffi-chest-unit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-sct-units, .ff .ffi-sct-cuts, .ff .ffi-chest-units { display: inline-flex; padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); }
+.ff .ffi-sct-unit, .ff .ffi-sct-cut, .ff .ffi-chest-unit { min-width: 44px; min-height: 32px; padding: 4px 12px; border: 0; border-radius: var(--r-pill); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--color-text-2); cursor: pointer; }
+.ff .ffi-sct-unit[aria-pressed="true"], .ff .ffi-sct-cut[aria-pressed="true"], .ff .ffi-chest-unit[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ffi-sct-unit:focus-visible, .ff .ffi-sct-cut:focus-visible, .ff .ffi-chest-unit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ffi-sct-family { display: grid; gap: 6px; min-width: 0; }
 .ff .ffi-sct-name { font-size: 13px; color: var(--color-text-2); overflow-wrap: anywhere; }
 .ff .ffi-sct-scroll { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--r-sm); }
@@ -2125,20 +2126,26 @@ strong { font-weight: 600; }
 .ff .ffi-sct-table thead th { font-size: 13px; font-weight: 600; color: var(--color-text-2); }
 .ff .ffi-sct-table th[scope="row"], .ff .ffi-sct-table .ffi-sct-corner { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; border-right: 1px solid var(--color-border); }
 .ff .ffi-sct-mark { margin-left: 2px; color: var(--color-text-2); }
-/* a size chosen by the shopper: a row of pills over the table (scrolling sideways on its own when it
-   doesn't fit), each column heading a button too; the chosen column tinted, top to bottom */
-.ff .ffi-sct-pills { display: flex; gap: 6px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+/* a size chosen by the shopper: pills over the table, wrapping onto as many lines as they need; the
+   chosen column tinted, bold and ruled down both sides, so it never rests on colour alone */
+.ff .ffi-sct-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .ff .ffi-sct-pill { flex: none; min-width: 44px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface); font: inherit; font-size: 13.5px; font-weight: 500; color: var(--color-text); white-space: nowrap; cursor: pointer; }
 .ff .ffi-sct-pill:hover { border-color: var(--color-text-muted); }
-.ff .ffi-sct-pill[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); font-weight: 600; }
-.ff .ffi-sct-pill:focus-visible, .ff .ffi-sct-colbtn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.ff .ffi-sct-table thead th[data-size] { padding: 0; }
-.ff .ffi-sct-colbtn { display: block; width: 100%; min-height: 40px; padding: 10px 12px; border: 0; background: none; font: inherit; font-weight: 600; color: inherit; white-space: nowrap; cursor: pointer; }
-.ff .ffi-sct-table th.is-selected, .ff .ffi-sct-table td.is-selected { background: var(--color-accent-soft); color: var(--color-text); }
-.ff .ffi-sct-table thead th.is-selected { box-shadow: inset 0 -2px 0 var(--color-accent); }
-/* the chosen size's values in one line, and any note on the shopper's own saved measurements */
+.ff .ffi-sct-pill[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); box-shadow: inset 0 0 0 1px var(--color-accent); font-weight: 700; }
+.ff .ffi-sct-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-sct-table th.is-selected, .ff .ffi-sct-table td.is-selected { background: var(--color-accent-soft); color: var(--color-text); font-weight: 700; box-shadow: inset 2px 0 0 var(--color-accent), inset -2px 0 0 var(--color-accent); }
+.ff .ffi-sct-table thead th.is-selected { box-shadow: inset 2px 0 0 var(--color-accent), inset -2px 0 0 var(--color-accent), inset 0 2px 0 var(--color-accent); }
+.ff .ffi-sct-table tbody tr:last-child > td.is-selected { box-shadow: inset 2px 0 0 var(--color-accent), inset -2px 0 0 var(--color-accent), inset 0 -2px 0 var(--color-accent); }
+/* the size inspected: its name, its equivalent sizes, its published values — and any note on the shopper's own saved measurements */
+.ff .ffi-sct-hint { font-size: 14px; color: var(--color-text-2); }
 .ff .ffi-sct-sel { display: grid; gap: 4px; }
-.ff .ffi-sct-sel-line { font-size: 14px; line-height: 1.4; color: var(--color-text); overflow-wrap: anywhere; }
+.ff .ffi-sct-sel-title { font-size: 15px; font-weight: 700; color: var(--color-text); }
+.ff .ffi-sct-sel-equiv { font-size: 13px; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ffi-sct-sel-table { width: 100%; max-width: 360px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ff .ffi-sct-sel-table th, .ff .ffi-sct-sel-table td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--color-border); text-align: left; color: var(--color-text); overflow-wrap: anywhere; }
+.ff .ffi-sct-sel-table th { font-weight: 500; }
+.ff .ffi-sct-sel-table td { font-weight: 600; }
+.ff .ffi-sct-sel-table thead th { font-size: 13px; color: var(--color-text-2); }
 .ff .ffi-sct-fit { font-size: 13px; line-height: 1.4; color: var(--color-text-2); }
 .ff .ffi-sct-store { margin: 0; }
 .ff .ffi-sct-store .ffi-store { min-height: 44px; }
@@ -2493,6 +2500,8 @@ strong { font-weight: 600; }
 .ff .ffi-card, .ff .ffi-stored-chart { min-width: 0; }
 /* why no size is given: one plain sentence under the neutral line (fit-compare.js showEstimate) */
 .ff-unavailable-why { margin: 6px 0 0; color: var(--color-text-2); }
+/* under it, how to read the item's own published chart by hand */
+.ff-unavailable-tip { margin: 8px 0 0; font-size: 14px; color: var(--color-text-2); }
 /* a size the profile can't keep: struck through and dashed, in a muted ink that still reads (no fading) */
 .ff .ffr-size-pill[disabled] { border-style: dashed; color: var(--color-text-muted); cursor: not-allowed; text-decoration: line-through; }
 /* ---------- step 1, a garment picked: its header, its size, its brand's guide, three measurements ---------- */

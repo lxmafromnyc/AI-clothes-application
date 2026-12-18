@@ -675,6 +675,14 @@
     return null;
   }
 
+  /* Beneath that reason, how to read the item's own published chart by hand — only for what the chart is
+     and publishes (FindFitItem.chartUse), and never after the server compared the two garments' own
+     measurements: its answer stands alone. It changes nothing the server said */
+  const TIPS = {
+    body: 'Tip: Measure your chest around the fullest part and find the published range that contains your measurement. This chart describes body measurements, not clothing measurements.',
+    garment: 'Tip: Compare these measurements with a garment you own that fits well. Make sure both garments are measured using the same method.'
+  };
+
   /* the item from its link: every size, one request */
   async function compareLink() {
     const garment = garmentState();
@@ -734,7 +742,7 @@
         if (ask !== latest) { result.hidden = true; delete result.dataset.state; return; }
         const estDecision = target && est && est.ok && est.data ? est.data.decision : null;
         const why = whyNoSize({ est: target ? est : null, decision: estDecision, kind: 'estimate', owned: refState.label || null, labelOnly: !refState.ok && !target });
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why });
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why, tip: item.chartUse ? TIPS[item.chartUse()] : null });
         if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */
