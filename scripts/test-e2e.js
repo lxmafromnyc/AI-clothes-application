@@ -2708,9 +2708,11 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    /* Carhartt publishes one body-chest value per size: a short label, its guide in view as a table, never a chest match */
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Body-size chart');
+    /* Carhartt publishes one body-chest value per size: one heading, its sizes in view, no chest finder */
+    assert.strictEqual(await page.$('#ffi-found .ffi-card-reason'), null);
+    assert.strictEqual(await page.textContent('#ffi-sct-title'), "Carhartt Size Guide · Men's Body Measurement Chart");
     assert.strictEqual(await page.isVisible('#ffi-sct'), true);
+    assert.strictEqual(await page.$('#ffi-sct input'), null);
     assert.deepStrictEqual(await page.$$('#ffi-body-chest, #ffi-body-result, #ffi-body-lookup, #ffi-found .ffi-size-pill'), []);
     /* a body chart is never set beside a garment: the neutral line again, nothing compared */
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);

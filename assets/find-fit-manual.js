@@ -499,8 +499,9 @@
   /* the link box speaks through the item's own events (fynd:item-change): a
      keystroke, or leaving the box, changes nothing until the item does */
   /* the preview (#ffp) is display only: its boxes, size and unit never change the item, so they never
-     retire a comparison (stale) — one under way would be dropped and asked for again */
-  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && !t.closest('#fit-result') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
+     retire a comparison (stale) — one under way would be dropped and asked for again. Nor does the chest
+     finder on a body-size guide (#ffi-sct): it reads the chart, and the result stays as it is */
+  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && !t.closest('#ffi-sct') && !t.closest('#fit-result') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
   form.addEventListener('input', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   form.addEventListener('change', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   /* the shopper changed their garment: a result for the old one goes. A
@@ -676,14 +677,21 @@
   }
 
   /* The server's own reason that a saved garment's chart (the finished garment) can't be set beside the
-     item's (the body each size is for): one sentence naming both, in place of the two it would
-     otherwise take. Only for that reason, with each chart the server's own answer names being of that
+     item's (the body each size is for): one explanation naming both, under a heading that says what the
+     item's guide is for instead, and — where the guide has the chest finder — a line pointing to it.
+     Never a size, a match or a fit. Only for that reason, with each chart the server's own answer names being of that
      kind; null for anything else, whose reasons are said as they are */
   function chartsDiffer(p) {
     const code = p && Array.isArray(p.reasons) && p.reasons[0] ? p.reasons[0].code : null;
     const of = (s, measures) => Boolean(s && typeof s.brand === 'string' && s.brand && s.chart && s.chart.measures === measures);
     if (code !== 'body-vs-garment' || !of(p.reference, 'finished-garment') || !of(p.target, 'body')) return null;
-    return `${p.target.brand}’s chart describes body measurements, while your saved ${p.reference.brand} chart describes the finished garment. These measurements cannot be compared directly.`;
+    const { brand } = p.target;
+    const item = Item();
+    return {
+      title: `Find Your ${brand} Size`,
+      why: `${brand} publishes body measurements, while your saved ${p.reference.brand} chart describes the finished garment. They cannot be compared directly.`,
+      tip: item && item.hasChestFinder && item.hasChestFinder() ? `Enter your chest measurement below to see which of ${brand}’s published body-size ranges includes it.` : null
+    };
   }
 
   /* Beneath that reason, how to read the item's own published chart by hand — only for what the chart is
@@ -782,7 +790,7 @@
         }
         const differ = chartsDiffer(early);
         const detail = !differ && early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why: differ || why, detail, tip: tipFor(item) });
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, Object.assign({ owned: refState.label || null, why, detail, tip: tipFor(item) }, differ));
         if (shown === 'error') { if (item.showChart) item.showChart({ open: true, size: null }); failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */

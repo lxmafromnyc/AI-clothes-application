@@ -966,7 +966,8 @@
       const tip = typeof o.tip === 'string' && o.tip ? el('p', 'ff-unavailable-tip', o.tip) : null;
       /* ctx.detail: why these two charts give no preliminary estimate either (the server's own words) */
       const detail = typeof o.detail === 'string' && o.detail && o.detail !== o.why ? el('p', 'ff-unavailable-detail', o.detail) : null;
-      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, detail, tip, store], 'estimate-unavailable');
+      /* ctx.title: what the item's own guide can still be used for, where the caller knows (chartsDiffer) */
+      done([el('h3', 'fit-compare-title', typeof o.title === 'string' && o.title ? o.title : UNAVAILABLE), why, detail, tip, store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});
