@@ -3911,6 +3911,39 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const t = document.getElementById(`${i}-toggle`);
       return [t && t.textContent, t && t.getAttribute('aria-expanded'), document.getElementById(i).checkVisibility()];
     }, id);
+    /* the card's one disclosure: its state, what it holds, and that none of it is said outside it */
+    const detailsNow = (page) => page.evaluate(() => {
+      const card = document.getElementById('fit-compare');
+      const all = [...card.querySelectorAll('details')];
+      const d = all[0];
+      const said = (s) => [...d.querySelectorAll(s)].map((n) => n.textContent);
+      const rest = card.cloneNode(true);
+      rest.querySelectorAll('details').forEach((n) => n.remove());
+      const held = [...said('li'), ...said('.ff-prelim-source')];
+      return { summaries: all.map((n) => n.querySelector('summary').textContent), open: d.open,
+        heads: [...d.querySelectorAll('.ff-limits-title')].filter((n) => !n.parentElement.hidden).map((n) => n.textContent),
+        methods: said('.ff-size-how li'), limits: said('.ff-prelim-limits li'), source: said('.ff-prelim-source')[0] || null,
+        links: [...d.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.target, a.rel]),
+        shown: [...d.querySelectorAll('li, .ff-prelim-source, a')].map((n) => n.checkVisibility()),
+        outside: held.filter((t) => rest.textContent.includes(t)).concat(/Calculated from|How these measurements are taken|Limits of this comparison/.test(rest.textContent) ? ['outside'] : [], [...rest.querySelectorAll('a')].map((a) => a.href)),
+        twice: held.filter((t, i) => held.indexOf(t) !== i) };
+    });
+    const DETAILS = 'Details & limitations';
+    const PARTS = ['How these measurements are taken', 'Limits of this comparison'];
+    const linksOf = (p) => [p.reference, p.target].map((s) => [s.chart.source, '_blank', 'noopener noreferrer']);
+    /* closed on a fresh result, with nothing in it shown or said elsewhere; opened with the keyboard, everything is in view */
+    const openDetails = async (page, p) => {
+      const closed = await detailsNow(page);
+      assert.deepStrictEqual([closed.summaries, closed.open, closed.heads, closed.outside, closed.twice], [[DETAILS], false, PARTS, [], []]);
+      assert.ok(closed.shown.length && closed.shown.every((v) => !v), 'all of it folded');
+      await page.focus('#fit-compare details > summary');
+      await page.keyboard.press('Enter');
+      const open = await detailsNow(page);
+      assert.ok(open.open && open.shown.every((v) => v), 'all of it in view');
+      assert.deepStrictEqual(open.links, linksOf(p));
+      [p.reference, p.target].forEach((s) => assert.ok(open.limits.includes(`${s.words}: size chart ${s.chart.provenance}.`), JSON.stringify(open.limits)));
+      return open;
+    };
     const sizePressed = (page) => page.$$eval('#fit-compare .ff-size-pill[aria-pressed="true"]', (bs) => bs.map((b) => b.dataset.size));
     const sizeShown = (page, size) => page.waitForFunction((s) => { const t = document.querySelector('#fit-compare .ff-size-title'); return t && t.textContent === `How Size ${s} Compares`; }, size);
 
@@ -3932,14 +3965,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(!a.text.includes(want.disclaimer));
       assert.doesNotMatch(a.text, /isn’t a verified match|Nobody has checked|unchecked|checked yet/);
       assert.doesNotMatch(a.text, /Recommended|Best Fit|Go with|Verified|Estimated size|confidence|Reliability/i);
-      /* the foot: both charts, each linked to the address its record gives */
-      assert.strictEqual(await page.textContent('#fit-compare > .ff-prelim-source'), 'Calculated from UNIQLO’s published size charts: Sweat Oversized Pullover Hoodie and Sweat Pullover Hoodie.');
-      assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-source a', (as) => as.map((x) => [x.getAttribute('href'), x.target, x.rel])), [want.reference, want.target].map((s) => [s.chart.source, '_blank', 'noopener noreferrer']));
-      /* the limits, folded: how each chart reached Fynd, then the server's own limits */
-      const limits = await page.$eval('#fit-compare .ff-prelim-limits', (d) => ({ open: d.open, said: [...d.querySelectorAll('li')].map((li) => li.textContent) }));
-      assert.strictEqual(limits.open, false);
-      [want.reference, want.target].forEach((s) => assert.ok(limits.said.includes(`${s.words}: size chart ${s.chart.provenance}.`), JSON.stringify(limits.said)));
-      assert.ok(limits.said.some((t) => /^Compared on chest, length, sleeves only/.test(t)) && limits.said.some((t) => /don't guarantee the same fit/.test(t)));
+      assert.strictEqual(want.comparisonType, 'garment-to-garment');
       /* the item's whole chart waits behind one control: opened, it is the same chart, every size; folded again */
       assert.deepStrictEqual(await fullChart(page, 'ffi-stored-chart'), ['View full UNIQLO size chart', 'false', false]);
       await page.focus('#ffi-stored-chart-toggle');
@@ -3956,21 +3982,25 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([await sizePressed(page), await breakdownNow(page), seen.estimate.length], [['L'], { title: 'How Size L Compares', rows: wantRows(want.sizeCheck) }, 1]);
       assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-size-table thead th', (ts) => ts.map((t) => [t.scope, t.textContent])), ['Measurement', 'Your garment', 'This size', 'Difference', 'Fit'].map((t) => ['col', t]));
       assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-fit-badge', (bs) => bs.map((b) => b.dataset.fit)), want.sizeCheck.rows.map((r) => r.fitClass), 'the server’s own class for each');
-      /* the methods: once, folded, never in the rows; a measurement not compared named apart, its reason with them */
-      const how = () => page.$$eval('#fit-compare .ff-size-how', (ds) => ds.map((d) => [d.open, d.querySelector('summary').textContent, [...d.querySelectorAll('li')].map((li) => li.textContent)]));
-      const taken = want.sizeCheck.rows.map((r) => `${r.label}: ${r.methodWords}.`).concat(want.sizeCheck.notCompared.map((x) => `${x.label}, not compared: ${x.why}.`));
-      assert.deepStrictEqual(await how(), [[false, 'How these measurements are taken', taken]]);
+      /* one disclosure: the methods, the limits (how each chart reached Fynd, then the server's own), both
+         charts linked. The measurement not compared is named in view; why, once, among the limits */
+      const details = await openDetails(page, want);
+      assert.deepStrictEqual(details.methods, want.sizeCheck.rows.map((r) => `${r.label}: ${r.methodWords}.`));
+      assert.strictEqual(details.source, 'Calculated from UNIQLO’s published size charts: Sweat Oversized Pullover Hoodie and Sweat Pullover Hoodie.');
+      assert.deepStrictEqual(want.sizeCheck.notCompared.map((x) => x.label), ['Shoulders']);
+      assert.strictEqual(details.limits.filter((t) => /^Compared on chest, length, sleeves only/.test(t) && t.includes(`shoulders: ${want.sizeCheck.notCompared[0].why}`)).length, 1);
+      assert.ok(details.limits.some((t) => /don't guarantee the same fit/.test(t)) && details.limits.some((t) => /isn’t a recommendation/.test(t)));
+      want.limitations.filter((t) => !/Nobody has checked|haven't been checked yet/.test(t)).forEach((t) => assert.ok(details.limits.includes(t), t));
       assert.deepStrictEqual(await page.$$('#fit-compare .ff-breakdown-method'), []);
+      assert.ok(await page.isVisible('#fit-compare .ff-size-skipped'));
       assert.strictEqual(await page.textContent('#fit-compare .ff-size-skipped'), 'Not compared: shoulders.');
-      await page.click('#fit-compare .ff-size-how > summary');
       /* another size: asked of the server by that exact label, its figures drawn as sent */
       await page.click('#fit-compare .ff-size-pill[data-size="XL"]');
       await sizeShown(page, 'XL');
       assert.deepStrictEqual([seen.estimate.length, seen.estimate[1].body.targetSize, seen.estimate[1].body.ownedRecordId], [2, 'XL', UQ_OVERSIZED]);
       assert.deepStrictEqual([await sizePressed(page), await breakdownNow(page)], [['XL'], { title: 'How Size XL Compares', rows: wantRows(earlyAnswer(UQ_OVERSIZED, 'M', UQ_HOODIE, 'XL').sizeCheck) }]);
       assert.deepStrictEqual([await badges(page), await page.getAttribute('#fit-compare .ff-size-out', 'aria-live')], [[UQ_BADGE], 'polite'], 'the one badge stays; the new size is announced');
-      assert.strictEqual((await how())[0][0], true, 'the methods stay open from one size to the next');
-      assert.ok(limits.said.some((t) => /isn’t a recommendation/.test(t)));
+      assert.deepStrictEqual(await detailsNow(page), details, 'still the one disclosure, open, nothing lost or said twice');
       assert.strictEqual((await answerShown(page)).title, a.title, 'checking a size never changes the estimate');
       /* one already checked is not asked for again */
       await page.click('#fit-compare .ff-size-pill[data-size="L"]');
@@ -3981,9 +4011,17 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#fit-compare .ff-size-pill[data-size="S"]');
       await page.waitForFunction(() => /Size S couldn’t be checked just now/.test(document.querySelector('#fit-compare .ff-size-out').textContent));
       assert.deepStrictEqual([await breakdownNow(page), await badges(page)], [{ title: null, rows: [] }, [UQ_BADGE]]);
+      const failed = await detailsNow(page);
+      assert.deepStrictEqual([failed.open, failed.heads, failed.methods, failed.limits], [true, [PARTS[1]], [], details.limits], 'no method left from another size; the limits stay');
       await page.unroute(/estimate=1/);
       await page.click('#fit-compare .ff-size-pill[data-size="S"]');
       await sizeShown(page, 'S');
+      assert.deepStrictEqual((await detailsNow(page)).methods, details.methods);
+      /* closed by the shopper, it stays closed with another size */
+      await page.click('#fit-compare details > summary');
+      await page.click('#fit-compare .ff-size-pill[data-size="L"]');
+      await sizeShown(page, 'L');
+      assert.strictEqual((await detailsNow(page)).open, false);
       assert.deepStrictEqual(seen.compare, [], 'the verified comparison is never asked');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
@@ -4090,7 +4128,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           assert.deepStrictEqual(await badges(page), [`From ${brand}’s published size chart · Not yet reviewed by Fynd`], 'one record, one chart');
         };
         await own();
-        assert.strictEqual(await page.textContent('#fit-compare > .ff-prelim-source'), `Calculated from ${brand}’s published size chart.`);
+        const details = await detailsNow(page);
+        assert.deepStrictEqual([details.summaries, details.open, details.heads, details.source], [[DETAILS], false, [PARTS[1]], `Calculated from ${brand}’s published size chart.`], 'no size compared: no methods');
         assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-size-pill', (bs) => bs.map((b) => b.textContent)), want.sizes, 'every size still offered');
         await page.focus('#fit-compare .ff-size-pill[data-size="L"]');
         await page.keyboard.press('Enter');
@@ -4155,13 +4194,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(want.comparisonType, 'body-to-body-chart');
       assert.deepStrictEqual([a.verdict, a.title], ['preliminary', `Closest Chart Match: Size ${want.estimatedSize}`]);
       assert.deepStrictEqual(await badges(page), ['From Nike’s and Carhartt’s published size charts · Not yet reviewed by Fynd']);
-      assert.strictEqual(await page.textContent('#fit-compare > .ff-prelim-source'), 'Calculated from Nike’s published size chart and Carhartt’s published size chart.');
+      const details = await openDetails(page, want);
+      assert.strictEqual(details.source, 'Calculated from Nike’s published size chart and Carhartt’s published size chart.');
       /* a body chart beside a body chart: both published ranges, no difference and no tighter or roomier */
       assert.deepStrictEqual(await breakdownNow(page), { title: `How Size ${want.estimatedSize} Compares`, rows: [['chest', '37.5 - 41 in', `${want.sizeCheck.rows[0].target} in`, 'falls inside this size’s range']] });
       assert.ok(!/checked by Fynd yet/.test(await page.textContent('#ffi-found')), 'not said again on the item’s card');
       assert.deepStrictEqual(await page.$$('#fit-compare .ff-fit-badge'), []);
       /* Carhartt gives one chest per size: that its range is Fynd's estimate stays with the methods */
-      assert.ok((await page.textContent('#fit-compare .ff-size-how')).includes(want.sizeCheck.rows[0].estimated));
+      assert.ok(details.methods.includes(`Body chest: ${want.sizeCheck.rows[0].estimated}.`));
       /* the item's own published body-size guide, whole, behind its control — no size picked out on it */
       assert.deepStrictEqual(await fullChart(page, 'ffi-body-chart'), ['View full Carhartt size chart', 'false', false]);
       await page.click('#ffi-body-chart-toggle');
@@ -4295,8 +4335,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.doesNotMatch(a.text.replace(START, ''), /recommended size|verified|will fit|fits a|buy size|standard fit|oversized fit/i);
         /* its sizes, sources and limits kept */
         assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-size-pill', (bs) => bs.map((b) => b.textContent)), want.sizes);
-        assert.deepStrictEqual(await page.$$eval('#fit-compare > .ff-prelim-source a', (as) => as.map((x) => x.getAttribute('href'))), [want.reference.chart.source, want.target.chart.source]);
-        assert.ok(await page.$('#fit-compare .ff-prelim-limits li'));
+        const details = await openDetails(page, want);
+        assert.deepStrictEqual(details.methods, ['Body chest: around the body.']);
+        assert.deepStrictEqual([await why(), await page.isVisible('#fit-compare > .ff-estimate-kind'), (await badges(page)).length], [[[WHY, true]], true, 1], 'what is essential stays in view');
         /* the guide folds under the comparison; the item is still never a garment to compare */
         assert.deepStrictEqual(await fullChart(page, 'ffi-body-chart'), ['View full Nike size chart', 'false', false]);
         assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
@@ -4312,6 +4353,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual((await answerShown(page)).title, 'Closest Chart Match: Size M');
         assert.deepStrictEqual((await breakdownNow(page)).rows[0].slice(1, 3), ['37 ¾ - 41 in', '41 - 44 in']);
         assert.deepStrictEqual(await why(), [[WHY, true]], 'the match’s own ranges, whatever size is looked at');
+        assert.deepStrictEqual(await detailsNow(page), details, 'the one disclosure, still open, as it was');
         /* other brands' real answers, drawn by the same renderer: each chart's own values and units, one
            value never called a range; with a value missing, the server's summary and no half sentence */
         if (!viewport) {
@@ -4336,6 +4378,45 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           part.sizeCheck.rows[0].referenceUnit = null;
           assert.deepStrictEqual(await said(part), [want.summary]);
         }
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    await test('production: Nike Club crew (FN3886) M → UNIQLO Sweat Pullover Hoodie (E475378), which publishes both charts — body against body, said in view; its Product Size chart stays apart, headed as finished-garment measurements, none of its figures in the comparison; one “Details & limitations”, closed; a phone fits it', async () => {
+      for (const viewport of [null, { width: 375, height: 812 }]) {
+        const page = await openPage(viewport, null, null, { step: 1 });
+        await page.waitForSelector('#ffr-search');
+        await ownByLabel(page, 'FN3886', 'M');
+        await pickItem(page, 'uniqlo hoodie', 'E475378-000');
+        const want = earlyAnswer(NIKE_CREW, 'M', UQ_HOODIE);
+        assert.deepStrictEqual([want.status, want.comparisonType, want.estimatedSize, want.verificationStatus], ['estimate', 'body-to-body-chart', 'M', 'UNVERIFIED_PRELIMINARY']);
+        const a = await answerShown(page);
+        assert.deepStrictEqual([a.verdict, a.title], ['preliminary', 'Closest Chart Match: Size M']);
+        assert.deepStrictEqual(await badges(page), ['From Nike’s and UNIQLO’s published size charts · Not yet reviewed by Fynd']);
+        const inView = () => page.$$eval('#fit-compare > p', (ps) => ps.filter((p) => p.checkVisibility()).map((p) => p.textContent));
+        const said = ['From Nike’s and UNIQLO’s published size charts · Not yet reviewed by Fynd',
+          'Fynd compared the published body-size charts: your Nike Size M chart gives a chest range of 37.5–41 in, while UNIQLO Size M gives 37¾–41 in. These are body measurements, not measurements of either garment.',
+          'This is a starting point from body-size charts, not a verified prediction of how the garment will fit.'];
+        assert.deepStrictEqual(await inView(), said);
+        /* the body chest alone: no garment figure, difference or fit word */
+        assert.deepStrictEqual(await breakdownNow(page), { title: 'How Size M Compares', rows: [['chest', '37.5 - 41 in', '37 ¾ - 41 in', 'falls inside this size’s range']] });
+        assert.deepStrictEqual(await page.$$('#fit-compare .ff-fit-badge'), []);
+        if (process.env.FYND_SHOTS) await (await page.$('#fit-compare')).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-details-closed-${viewport ? 'phone' : 'desktop'}.png`) });
+        const details = await openDetails(page, want);
+        assert.deepStrictEqual([details.methods, details.source], [['Body chest: around the body.'], 'Calculated from Nike’s published size chart and UNIQLO’s published size chart.']);
+        if (process.env.FYND_SHOTS) await (await page.$('#fit-compare')).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-details-open-${viewport ? 'phone' : 'desktop'}.png`) });
+        if (viewport) {
+          const geo = await page.evaluate(() => [document.documentElement.scrollWidth - window.innerWidth, [...document.querySelectorAll('#fit-compare details, #fit-compare details *')].every((n) => n.getBoundingClientRect().right <= window.innerWidth + 0.5), document.querySelector('#fit-compare details > summary').getBoundingClientRect().height >= 24]);
+          assert.deepStrictEqual(geo, [0, true, true]);
+        }
+        await page.click('#fit-compare .ff-size-pill[data-size="L"]');
+        await sizeShown(page, 'L');
+        assert.deepStrictEqual([(await answerShown(page)).title, await inView(), await detailsNow(page)], ['Closest Chart Match: Size M', said, details]);
+        /* the item's own garment chart, whole, behind its control and under its own heading */
+        await page.click('#ffi-stored-chart-toggle');
+        assert.match(await page.textContent('#ffi-stored-chart .size-chart-table[data-measures="finished-garment"] caption'), /finished[- ]garment/i);
+        assert.strictEqual(await page.$('#fit-compare [data-measures="finished-garment"]'), null);
         assert.deepStrictEqual(page.errors, []);
         await page.context().close();
       }

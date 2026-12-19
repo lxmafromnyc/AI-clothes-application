@@ -1800,6 +1800,10 @@ strong { font-weight: 600; }
   .ff .ff-prelim-pair { display: block; }
   .ff .ff-prelim-pair dd + dt { margin-top: 8px; }
 }
+/* its one disclosure: how it was measured, its limits, its sources */
+.ff .ff-prelim-details > summary { padding: 4px 0; cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
+.ff .ff-prelim-details > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ff-prelim-details .ff-limits-title { margin: 10px 0 0; }
 .ff .ff-prelim-source { margin-top: 12px; font-size: 12.5px; line-height: 1.45; color: var(--color-text-2); }
 .ff .ff-size-check { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--color-border); }
 .ff .ff-size-check-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--color-text); }
@@ -1811,7 +1815,6 @@ strong { font-weight: 600; }
 .ff .ff-size-out { margin-top: 12px; }
 .ff .ff-size-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--color-text); }
 .ff .ff-size-note { margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--color-text-2); }
-.ff .ff-size-how > summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
 .ff .ff-size-table th, .ff .ff-size-table td { vertical-align: middle; }
 @media (max-width: 520px) {
   /* on a phone the server's word for the fit sits beside the measurement's name, over its three values;

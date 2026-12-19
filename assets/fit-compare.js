@@ -1008,10 +1008,10 @@
      What store charts nobody has checked say, when there is no verified answer. Drawn only from an
      answer that calls itself UNVERIFIED_PRELIMINARY; never called recommended, a match with the
      shopper or verified. One badge says whose charts it rests on and that Fynd hasn't reviewed them,
-     once, whatever size is looked at; one line at the foot links those charts; the limits and the
-     measuring methods are each folded away. Every size, figure, class and sentence about fit is the
-     server's: nothing is worked out here. ctx.check(size) asks the server for one size's figures and
-     resolves to { check } or { error }.
+     once, whatever size is looked at; how the measurements were taken, the limits and the charts
+     themselves, linked, wait in one closed "Details & limitations" at the foot. Every size, figure,
+     class and sentence about fit is the server's: nothing is worked out here. ctx.check(size) asks
+     the server for one size's figures and resolves to { check } or { error }.
      The garment owned and the item being the very same record (their ids, never a name) is no match
      to announce: the card says it is the same product, and compares only its other sizes.
      Returns 'preliminary', or null when the answer gives no size and no nearest one (or doesn't
@@ -1051,17 +1051,8 @@
       if (!s || !text(s.words)) return;
       pair.append(el('dt', null, k), el('dd', null, `${s.words}${text(s.size) ? ` · Size ${s.size}` : ''}`));
     });
-    nodes.push(pair, sizePicker(p, sizes, o.check, own, title));
-    const limitsOf = prelimLimits(p);
-    if (limitsOf.length) {
-      const box = el('details', 'ff-limits ff-estimate-limits ff-prelim-limits');
-      const ul = el('ul');
-      limitsOf.forEach((t) => ul.append(el('li', null, t)));
-      box.append(el('summary', null, 'Limits of this comparison'), ul);
-      nodes.push(box);
-    }
-    const foot = sourceFootnote(p);
-    if (foot) nodes.push(foot);
+    const details = prelimDetails(p);
+    nodes.push(pair, sizePicker(p, sizes, o.check, own, title, details.sized), details.box);
     compare.replaceChildren(...nodes);
     compare.dataset.verdict = own ? 'preliminary-same-product' : estimate ? 'preliminary' : 'preliminary-no-match';
     compare.hidden = false;
@@ -1113,7 +1104,7 @@
     badge.dataset.verificationStatus = p.verificationStatus;
     return badge;
   }
-  /* where the numbers came from, each chart linked: one line at the foot of the card */
+  /* where the numbers came from, each chart linked: one line at the foot of the details */
   function sourceFootnote(p) {
     const sides = chartsOf(p);
     if (!sides) return null;
@@ -1135,7 +1126,39 @@
     foot.append(doc.createTextNode('.'));
     return foot;
   }
-  /* what limits the comparison, folded away: how each chart reached Fynd (copied, transcribed — as
+  /* the card's one disclosure, closed until the shopper opens it: how the measurements of the size
+     looked at were taken, what limits the comparison, and the charts it was calculated from. It
+     stays as they left it from one size to the next: sized(check) redraws only the methods, for that
+     size's figures, or clears them with none */
+  function prelimDetails(p) {
+    const box = el('details', 'ff-limits ff-prelim-details');
+    const part = (cls, title) => { const d = el('div', cls); d.append(el('h4', 'ff-limits-title', title), el('ul')); return d; };
+    const fill = (d, lines) => { d.querySelector('ul').replaceChildren(...lines.map((t) => el('li', null, t))); d.hidden = !lines.length; };
+    const how = part('ff-size-how', 'How these measurements are taken');
+    const limits = part('ff-prelim-limits', 'Limits of this comparison');
+    const said = prelimLimits(p);
+    fill(limits, said);
+    const foot = sourceFootnote(p);
+    box.append(el('summary', null, 'Details & limitations'), how, limits, ...(foot ? [foot] : []));
+    const sized = (c) => {
+      const taken = methodLines(c, said);
+      fill(how, taken);
+      box.hidden = !taken.length && !said.length && !foot;
+    };
+    sized(null);
+    return { box, sized };
+  }
+  /* how one size's measurements were taken, converted or left out, in the server's words. Why one was
+     left out isn't said again where the limits below already give that very reason for it */
+  function methodLines(c, limits) {
+    if (!c || c.status !== 'compared') return [];
+    const rows = (Array.isArray(c.rows) ? c.rows : []).filter((r) => r && text(r.label));
+    return rows.filter((r) => text(r.methodWords)).map((r) => `${r.label}: ${r.methodWords}.`)
+      .concat(rows.filter((r) => text(r.estimated)).map((r) => `${r.label}: ${r.estimated}.`),
+        notCompared(c).filter((x) => !limits.some((t) => t.includes(`${x.label.toLowerCase()}: ${x.why}`))).map((x) => `${x.label}, not compared: ${x.why}.`));
+  }
+  const notCompared = (c) => (Array.isArray(c.notCompared) ? c.notCompared : []).filter((x) => x && text(x.label) && text(x.why));
+  /* what limits the comparison: how each chart reached Fynd (copied, transcribed — as
      its record says), then the server's own limits. That nobody has checked them is the badge's to
      say, so the server's lines that only repeat it are left out */
   function prelimLimits(p) {
@@ -1148,8 +1171,9 @@
   /* the product's own sizes, each checked on request: its breakdown is the server's answer for exactly
      that label. The sizes are the compared chart's: a body-size guide's Regular | Tall view, below,
      is its own and changes nothing here. own: the size owned, when this is the same product — that
-     one has nothing to compare, and the title says so */
-  function sizePicker(p, sizes, check, own, title) {
+     one has nothing to compare, and the title says so. sized(check): told the figures now shown, or
+     null with none */
+  function sizePicker(p, sizes, check, own, title, sized) {
     const box = el('section', 'ff-size-check');
     const head = el('h4', 'ff-size-check-title', 'Check any size');
     head.id = 'ff-size-check-title';
@@ -1163,13 +1187,12 @@
     const first = p.sizeCheck && sizes.includes(p.sizeCheck.size) ? p.sizeCheck : null;
     if (first) known.set(first.size, first);
     let asked = 0;
-    /* the methods, opened by the shopper, stay open from one size to the next */
-    const how = { open: false };
     const press = (size) => {
       pills.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
       if (own) title.textContent = size === own ? `You already own this exact product in Size ${own}.` : `Same product as your saved garment (Size ${own}). You’re checking Size ${size}.`;
     };
-    const say = (words) => out.replaceChildren(el('p', 'ff-size-note', words));
+    const say = (words) => { out.replaceChildren(el('p', 'ff-size-note', words)); sized(null); };
+    const draw = (c) => { out.replaceChildren(...sizeBreakdown(c)); sized(c); };
     const sayOwn = () => say('Choose another size to see how it compares with yours.');
     async function pick(size) {
       const mine = ++asked;
@@ -1185,7 +1208,7 @@
         if (mine !== asked) return;
         if (!known.has(size)) { say(text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`); return; }
       }
-      out.replaceChildren(...sizeBreakdown(known.get(size), how));
+      draw(known.get(size));
     }
     sizes.forEach((s) => {
       const b = el('button', 'ff-size-pill', s);
@@ -1195,7 +1218,7 @@
       b.addEventListener('click', () => { pick(s); });
       pills.append(b);
     });
-    if (own && (!first || first.size === own)) { press(own); sayOwn(); } else if (first) { press(first.size); out.append(...sizeBreakdown(first, how)); }
+    if (own && (!first || first.size === own)) { press(own); sayOwn(); } else if (first) { press(first.size); draw(first); }
     box.append(head, pills, out);
     return box;
   }
@@ -1209,7 +1232,7 @@
     return `${sign}${num(Math.abs(r.difference))} ${r.unit}${r.estimated ? ' (estimated)' : ''}`;
   }
   /* one size's figures, exactly as the server sent them */
-  function sizeBreakdown(c, how) {
+  function sizeBreakdown(c) {
     const nodes = [el('h5', 'ff-size-title', `How Size ${c.size} Compares`)];
     const rows = Array.isArray(c.rows) ? c.rows.filter((r) => r && text(r.label)) : [];
     const reasons = (Array.isArray(c.reasons) ? c.reasons : []).map((r) => r && text(r.message)).filter(Boolean);
@@ -1248,23 +1271,12 @@
     const wrap = el('div', 'size-chart-scroll');
     wrap.append(table);
     nodes.push(wrap);
-    /* a measurement not compared is named apart from the table; why is with the methods below */
-    const skipped = (Array.isArray(c.notCompared) ? c.notCompared : []).filter((x) => x && text(x.label) && text(x.why));
+    /* a measurement not compared is named apart from the table; why is in the details below */
+    const skipped = notCompared(c);
     if (skipped.length) nodes.push(el('p', 'ff-size-note ff-size-skipped', `Not compared: ${listed(skipped.map((x) => x.label.toLowerCase()))}.`));
     if (c.meetsCriteria === false) nodes.push(el('p', 'ff-size-note', `Size ${c.size} differs from your garment by more than Fynd’s comparison accepts.`));
     /* a size the server set beside the garment but couldn't rank says why */
     if (c.meetsCriteria === null) reasons.forEach((t) => nodes.push(el('p', 'ff-size-note', t)));
-    const taken = rows.filter((r) => text(r.methodWords)).map((r) => [r.label, r.methodWords])
-      .concat(rows.filter((r) => text(r.estimated)).map((r) => [r.label, r.estimated]), skipped.map((x) => [`${x.label}, not compared`, x.why]));
-    if (taken.length) {
-      const box = el('details', 'ff-limits ff-size-how');
-      box.open = how.open;
-      box.addEventListener('toggle', () => { how.open = box.open; });
-      const ul = el('ul');
-      taken.forEach(([k, t]) => ul.append(el('li', null, `${k}: ${t}.`)));
-      box.append(el('summary', null, 'How these measurements are taken'), ul);
-      nodes.push(box);
-    }
     return nodes;
   }
 
