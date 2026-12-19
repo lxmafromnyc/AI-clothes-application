@@ -1039,15 +1039,12 @@
     else {
       if (estimate) title.append(doc.createTextNode('Closest Chart Match: '), el('strong', null, `Size ${p.estimatedSize}`));
       else title.append(doc.createTextNode('Preliminary check: no size fits like yours'));
-      (estimate ? [p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
+      const charts = estimate && p.comparisonType === 'body-to-body-chart';
+      (estimate ? [(charts && bodyExplanation(p)) || p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
       const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
       if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
       /* two body-size charts say nothing of either garment: said in view, not only among the limits */
-      if (estimate && p.comparisonType === 'body-to-body-chart') {
-        const ranges = bodyRanges(p);
-        if (ranges) nodes.push(el('p', 'ff-estimate-range', ranges));
-        nodes.push(el('p', 'ff-estimate-kind', BODY_START));
-      }
+      if (charts) nodes.push(el('p', 'ff-estimate-kind', BODY_START));
     }
     const pair = el('dl', 'ff-prelim-pair');
     [['Your garment', p.reference], ['This item', p.target]].forEach(([k, s]) => {
@@ -1070,14 +1067,19 @@
     compare.hidden = false;
     return 'preliminary';
   }
-  /* the two published body chests behind the size matched, as the server sent them for exactly that
-     size, or null: they stay beside the match while another size is checked below */
-  function bodyRanges(p) {
+  /* a chart's own published text, set for a sentence: "37 ¾ - 41" reads "37¾–41". Only the spacing
+     and the dash change, never a number; the table below keeps the text as published */
+  const inSentence = (v) => v.replace(/(\d)\s+(?=[\u00bc-\u00be\u2150-\u215e])/g, '$1').replace(/([\d\u00bc-\u00be\u2150-\u215e])\s*[-\u2013]\s*(?=\d)/g, '$1\u2013');
+  /* two body-size charts compared, in one sentence: the body chest each publishes for its size, as the
+     server sent them for exactly the size matched, so it stays true while another size is checked
+     below. Null when a side lacks its brand, size, value or unit: the server's summary stands instead */
+  function bodyExplanation(p) {
     const c = p.sizeCheck;
     const row = c && c.status === 'compared' && c.size === p.estimatedSize && Array.isArray(c.rows) ? c.rows.find((r) => r && r.dim === 'chest') : null;
-    const one = (s, size, v, unit) => (s && text(s.brand) && text(size) && text(v) && text(unit) ? `${s.brand} Size ${size}, ${v} ${unit}` : null);
-    const sides = row ? [one(p.reference, p.reference && p.reference.size, row.reference, row.referenceUnit), one(p.target, c.size, row.target, row.targetUnit)] : [null];
-    return sides.every(Boolean) ? `Published body chest: ${sides.join('; ')}.` : null;
+    if (!row || ![p.reference, p.target].every((s) => s && text(s.brand)) || ![p.reference.size, row.reference, row.referenceUnit, row.target, row.targetUnit].every(text)) return null;
+    const mine = inSentence(row.reference);
+    const its = inSentence(row.target);
+    return `Fynd compared the published body-size charts: your ${p.reference.brand} Size ${p.reference.size} chart gives a chest ${mine.includes('\u2013') ? 'range ' : ''}of ${mine} ${row.referenceUnit}, while ${p.target.brand} Size ${c.size} gives ${its} ${row.targetUnit}. These are body measurements, not measurements of either garment.`;
   }
   /* the size owned, when the item is the same record as the garment owned and publishes that very
      label; else null */
