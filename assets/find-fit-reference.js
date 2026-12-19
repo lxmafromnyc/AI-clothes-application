@@ -487,18 +487,41 @@
     const form = LABEL_FORM[up] || up;
     return Schema.LETTER_SIZES.includes(form) ? form : null;
   };
+  /* Every record Fynd holds (GET ?records=1), checked or not, asked for once it is needed and again
+     only if it wasn't answered. Never the wardrobe anchors (?anchors=1): those are the approved
+     records alone, so a product missing from them may well be one Fynd holds and lists sizes for */
+  let recordList = null;
+  /* The record of exactly this link: { sure: true, record } (null when Fynd holds none), or
+     { sure: false } when the list wasn't answered. An id kept with the link must be that record's own */
+  async function recordAt(url, recordId) {
+    if (!recordList) {
+      const sizing = global.Account && global.Account.sizing;
+      let got = null;
+      try { got = sizing && sizing.records ? await sizing.records() : null; } catch (err) { got = null; }
+      if (!answered(got) || !Array.isArray(got.data.records)) return { sure: false, record: null };
+      recordList = got.data.records.filter((r) => r && typeof r.id === 'string' && typeof r.url === 'string');
+    }
+    const record = recordList.find((r) => sameUrl(r.url, url)) || null;
+    return { sure: true, record: record && recordId && record.id !== recordId ? null : record };
+  }
+  const recordSizes = (r) => {
+    const list = r && Array.isArray(r.sizes) ? r.sizes.filter((x) => typeof x === 'string' && x) : [];
+    return list.length ? list : null;
+  };
   /* the sizes Fynd's data lists for one product, or null */
   async function sizesFor(product, brandId) {
     await anchorsReady;
     const record = anchors.find((x) => sameUrl(x.url, product.url));
-    if (record && Array.isArray(record.sizes) && record.sizes.length) return record.sizes.filter((x) => typeof x === 'string' && x);
+    if (recordSizes(record)) return recordSizes(record);
     const sizing = global.Account && global.Account.sizing;
     if (brandId && product.code && sizing && sizing.detail) {
       const got = await sizing.detail(brandId, product.code);
       const list = got && got.ok && got.data && got.data.product && got.data.product.sizes && got.data.product.sizes.list;
       if (Array.isArray(list) && list.length) return list.filter((x) => typeof x === 'string' && x);
     }
-    return null;
+    /* one of Fynd's records, named by its id: its own sizes, checked or not */
+    const id = recordIdOf(product.recordId);
+    return id ? recordSizes((await recordAt(product.url, id)).record) : null;
   }
   /* what Fynd's check (POST ?check=1) said of the product picked, kept as state with that exact
      product's link — { url, status, text } — apart from its size list and from what the card shows.
@@ -1325,15 +1348,10 @@
   const UNREACHABLE = 'Fynd couldn’t reach its server to check it just now, so it isn’t used yet. It’s still saved — choose it again to try once more.';
   const answered = (got) => Boolean(got && got.ok && got.data && typeof got.data === 'object');
   /* The sizes Fynd lists for a closet item, from the same two places as
-     sizesFor (its checked record, else its brand's product page), and
-     whether that is the server's own answer: { sure: true, sizes } or
+     sizesFor (its brand's product page, else the record of its exact link),
+     and whether that is the server's own answer: { sure: true, sizes } or
      { sure: false } when neither could be asked. */
   async function listedSizes(item) {
-    await anchorsReady;
-    /* the records' list failed when the page opened: asked once more */
-    if (!anchorsLoaded) { try { await loadAnchorList(); } catch (err) { /* still unanswered */ } }
-    const record = anchors.find((x) => sameUrl(x.url, item.url));
-    if (record && Array.isArray(record.sizes) && record.sizes.length) return { sure: true, sizes: record.sizes.filter((x) => typeof x === 'string' && x) };
     const sizing = global.Account && global.Account.sizing;
     if (item.brandId && item.code && sizing && sizing.detail) {
       let got = null;
@@ -1346,8 +1364,9 @@
       if (got && got.status === 404 && got.data && ['unknown-product', 'unknown-brand'].includes(got.data.reason)) return { sure: true, sizes: null };
       return { sure: false };
     }
-    /* a record's garment: the records' own list, answered without it, is the answer */
-    return anchorsLoaded ? { sure: true, sizes: null } : { sure: false };
+    /* any other: the record of its exact link. The records' list, answered without it, is the answer */
+    const held = await recordAt(item.url, item.recordId);
+    return held.sure ? { sure: true, sizes: recordSizes(held.record) } : { sure: false };
   }
   async function validateItem(item) {
     const sizing = global.Account && global.Account.sizing;
@@ -1368,7 +1387,9 @@
     if (held[0] === 'not-covered') return { ok: false, reason: 'not-covered', text: 'Fynd doesn’t compare this kind of garment any more. Replace it or remove it.' };
     if (!listed || !listed.sure) return { ok: false, reason: 'unreachable', text: UNREACHABLE };
     const sizes = listed.sizes;
-    if (!sizes || !sizes.some((l) => keepable(l) === item.size)) return { ok: false, reason: 'size-missing', text: `Size ${item.size} isn’t listed for this garment any more. Update it with the size you own, or remove it.` };
+    /* no size list at all is not the same as a list without this size: each is said as it is */
+    if (!sizes) return { ok: false, reason: 'not-listed', text: 'Fynd holds no size list for this exact garment, so the size you saved can’t be checked. Update it or remove it.' };
+    if (!sizes.some((l) => keepable(l) === item.size)) return { ok: false, reason: 'size-missing', text: `Size ${item.size} isn’t listed for this garment any more. Update it with the size you own, or remove it.` };
     const value = checked({ type: item.type, garment: { favorite: 'perfect', line: item.line || null, anchor: { brand: item.brand || null, size: item.size, product: { url: item.url } } } });
     if (!value) return { ok: false, reason: 'invalid', text: 'This garment can’t be used as it was saved. Update it or remove it.' };
     return { ok: true, value, sizes, held: { status: held[0], text: held[1], record: isRecord(check) } };
@@ -1424,6 +1445,33 @@
     visitHow = 'search';
     commit(r.value, { url: item.url, name: item.name, brand: item.brand, sizes: r.sizes, held: r.held, recordId: item.recordId || null }, true);
     root.dataset.restore = 'restored';
+  }
+  /* Garments marked for a size "not listed … any more" by the check that once read the approved records
+     alone: asked about again, once a page. The mark goes only when the server confirms the exact
+     product and that very size; anything else — and a request that fails — leaves the item as it was.
+     Nothing but the mark changes: the product, size, default and the garment in use stay the shopper's */
+  const SIZE_MARK = /^Size \S+ isn’t listed for this garment any more\./;
+  let rechecked = false;
+  async function recheckMarked() {
+    if (rechecked) return;
+    rechecked = true;
+    const marked = currentCloset().items.filter((i) => i.status === 'needs-update' && SIZE_MARK.test(i.problem || '') && i.id !== checkingId);
+    for (const item of marked) {
+      const r = await validateItem(item);
+      if (!r.ok) continue;
+      const c = currentCloset();
+      const it = c.items.find((i) => i.id === item.id);
+      /* removed, changed or already seen to since it was asked about: left alone */
+      if (!it || it.status !== 'needs-update' || !sameGarment(it, item)) continue;
+      Object.assign(it, { status: 'ok', problem: null, validatedAt: new Date().toISOString() });
+      writeCloset(c);
+      if (closetNote && closetNote.id === it.id) closetNote = null;
+      if (root.dataset.state === 'saved' || root.dataset.state === 'error') continue;
+      drawCloset();
+      const said = root.querySelector('.ff-ref-attention');
+      const now = needsUpdateNote();
+      if (said && now) said.replaceWith(now); else if (said) said.remove();
+    }
   }
   /* a return visit: the default garment, once */
   let restoreTried = false;
@@ -1486,7 +1534,7 @@
     const held = doc.getElementById('ffr-held');
     if (search && held) {
       pickedHow = 'search';
-      usePicked({ brand: { id: item.brandId || null, name: item.brand || '' }, product: { name: item.name, url: item.url, category: item.type, line: item.line, code: item.code } }, null, search, held);
+      usePicked({ brand: { id: item.brandId || null, name: item.brand || '' }, product: { name: item.name, url: item.url, category: item.type, line: item.line, code: item.code, recordId: item.recordId } }, null, search, held);
     }
   }
 
@@ -1975,8 +2023,6 @@
   const anchorsBox = doc.getElementById('ff-anchors');
   const anchorList = anchorsBox && anchorsBox.querySelector('.ff-anchor-list');
   let anchors = [];
-  /* whether the records' list was answered (an empty list is an answer; a failed request isn't) */
-  let anchorsLoaded = false;
   /* only what the server listed, each with what a garment needs: a kind
      the form takes, a brand, a name and its brand's https page */
   const usable = (a) => a && typeof a.id === 'string' && KINDS.includes(a.category) && typeof a.brand === 'string' && a.brand
@@ -2006,7 +2052,6 @@
     const sizing = global.Account && global.Account.sizing;
     const got = sizing && sizing.anchors ? await sizing.anchors() : null;
     anchors = got && got.ok && got.data && Array.isArray(got.data.anchors) ? got.data.anchors.filter(usable) : [];
-    anchorsLoaded = Boolean(got && got.ok && got.data && Array.isArray(got.data.anchors));
     if (anchorsBox) anchorsBox.dataset.state = 'ready';
     drawAnchors();
   }
@@ -2076,7 +2121,7 @@
     doc.querySelectorAll('.nav-links a[href="account.html"], .footer-links a[href="account.html"]').forEach((n) => { n.textContent = signedIn ? 'Account' : 'Sign in'; });
     /* the closet read (and a v1 garment moved in) before anything is drawn */
     if (!migrated) { migrated = true; migrate(); }
-    if (!signedIn) { unsavedState(); changed(); if (!visit) restoreSaved(); return; }
+    if (!signedIn) { unsavedState(); changed(); if (!visit) restoreSaved(); recheckMarked(); return; }
     const got = await account.fitProfile.read();
     if (ask !== asked) return;
     if (!got.ok) { unavailable(); return; }
@@ -2087,6 +2132,7 @@
     changed();
     /* the fit profile's own garments come first: the device's memory only when there are none */
     if (!savedInUse && !visit) restoreSaved();
+    if (!savedInUse) recheckMarked();
   }
 
   /* ---------- whether the garment can be the reference (step 1's Next) ----------

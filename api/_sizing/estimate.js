@@ -15,8 +15,11 @@
      the owned product   found only by its own link (chart.recordFor), or
                          by an id from Fynd's own list when the link is
                          exactly that record's stored link
-                         (chart.recordById) — never by brand or name, and
-                         never another record of the same brand
+                         (chart.recordById), or, with no id (a garment
+                         saved on the fit profile keeps its link alone),
+                         when exactly one record stores that very link —
+                         never by brand or name, and never another record
+                         of the same brand
      its record          verified (schema.isVerified: a human approval the
                          schema reads), of a covered kind, with a body
                          chest for the size on the label
@@ -49,6 +52,7 @@
 const sizingSchema = require('./schema');
 const engine = require('./engine');
 const chart = require('./chart');
+const records = require('./records');
 const decision = require('./decision');
 const ProfileSchema = require('../../assets/fit-profile-schema.js');
 
@@ -75,13 +79,18 @@ const REASONS = {
 const reason = (code) => ({ code, message: REASONS[code] });
 
 /* The record of the exact product at this link, or null: its own link, or
-   an id from Fynd's list used only when the link is exactly that record's */
+   an id from Fynd's list used only when the link is exactly that record's.
+   With no id, the one record that stores exactly this link; an id that is
+   given and isn't that record's is never passed over */
 function ownedRecord(url, recordId) {
   if (typeof url !== 'string' || !url) return null;
   const checked = chart.checkUrl(url);
   if (checked.error || !checked.brand) return null;
-  const id = typeof recordId === 'string' && RECORD_ID.test(recordId) ? recordId : undefined;
-  return chart.recordFor(checked) || chart.recordById(id, checked) || null;
+  const found = chart.recordFor(checked);
+  if (found) return found;
+  if (recordId !== undefined && recordId !== null) return typeof recordId === 'string' && RECORD_ID.test(recordId) ? chart.recordById(recordId, checked) : null;
+  const stored = records.all().filter((r) => chart.recordById(r.id, checked));
+  return stored.length === 1 ? stored[0] : null;
 }
 
 /* the sizes whose body chest the record's chart gives (engine.bodyRange) */

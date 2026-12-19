@@ -1043,7 +1043,11 @@
       const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
       if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
       /* two body-size charts say nothing of either garment: said in view, not only among the limits */
-      if (estimate && p.comparisonType === 'body-to-body-chart') nodes.push(el('p', 'ff-estimate-kind', BODY_START));
+      if (estimate && p.comparisonType === 'body-to-body-chart') {
+        const ranges = bodyRanges(p);
+        if (ranges) nodes.push(el('p', 'ff-estimate-range', ranges));
+        nodes.push(el('p', 'ff-estimate-kind', BODY_START));
+      }
     }
     const pair = el('dl', 'ff-prelim-pair');
     [['Your garment', p.reference], ['This item', p.target]].forEach(([k, s]) => {
@@ -1065,6 +1069,15 @@
     compare.dataset.verdict = own ? 'preliminary-same-product' : estimate ? 'preliminary' : 'preliminary-no-match';
     compare.hidden = false;
     return 'preliminary';
+  }
+  /* the two published body chests behind the size matched, as the server sent them for exactly that
+     size, or null: they stay beside the match while another size is checked below */
+  function bodyRanges(p) {
+    const c = p.sizeCheck;
+    const row = c && c.status === 'compared' && c.size === p.estimatedSize && Array.isArray(c.rows) ? c.rows.find((r) => r && r.dim === 'chest') : null;
+    const one = (s, size, v, unit) => (s && text(s.brand) && text(size) && text(v) && text(unit) ? `${s.brand} Size ${size}, ${v} ${unit}` : null);
+    const sides = row ? [one(p.reference, p.reference && p.reference.size, row.reference, row.referenceUnit), one(p.target, c.size, row.target, row.targetUnit)] : [null];
+    return sides.every(Boolean) ? `Published body chest: ${sides.join('; ')}.` : null;
   }
   /* the size owned, when the item is the same record as the garment owned and publishes that very
      label; else null */
