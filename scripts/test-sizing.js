@@ -2457,13 +2457,13 @@ const E471808_SUPPLIED = [
 ];
 const E471808_ID = 'uniqlo-e471808-sweat-oversized-pullover-hoodie-us';
 
-await test('E471808: its own Product Size chart — eight sizes, four columns, inches, as supplied — leads UNIQLO’s general body chart, pending review, with nothing read', async () => {
+await test('E471808: its own Product Size chart — eight sizes, four columns, inches, as supplied — leads its own Body Size chart, pending review, with nothing read', async () => {
   const log = [];
   const r = await read(`${UQ_OVERSIZED}?colorDisplayCode=09&sizeDisplayCode=005`, {}, log);
   assert.deepStrictEqual(log, [], 'the record answers; uniqlo.com is not asked');
   assert.deepStrictEqual([r.status, r.from, r.productId, r.verification, r.comparable, r.capture], ['ok', 'fynd-record', E471808_ID, 'unverified', false, 'supplied-transcription']);
   assert.deepStrictEqual(r.product, { brand: 'UNIQLO', name: 'Sweat Oversized Pullover Hoodie', code: 'E471808-000' });
-  assert.deepStrictEqual(r.charts.map((c) => [c.measures, c.origin, c.verification]), [['finished-garment', 'fynd-record', 'unverified'], ['body', 'official-general', 'official-general']]);
+  assert.deepStrictEqual(r.charts.map((c) => [c.measures, c.origin, c.verification]), [['finished-garment', 'fynd-record', 'unverified'], ['body', 'fynd-record', 'unverified']]);
   const g = r.charts[0];
   assert.deepStrictEqual(g.columns, ['Length (back)', 'Shoulder width', 'Chest', 'Sleeve length (center back)'], 'the dimensions’ own names');
   assert.strictEqual(g.unit, 'in');
@@ -2473,11 +2473,14 @@ await test('E471808: its own Product Size chart — eight sizes, four columns, i
   assert.match(g.recordFrom, /^transcribed from UNIQLO’s official size guide and supplied to Fynd on 2026-10-20 — Fynd hasn’t read the page itself$/);
   assert.strictEqual(r.source.url, UQ_OVERSIZED);
   assert.ok(r.otherSources.some((o) => o.url === 'https://faq-us.uniqlo.com/articles/en_US/FAQ/How-to-Measure'), 'how each column is measured, sourced');
-  /* the general body chart beside it is labelled general, and comes second */
-  assert.strictEqual(r.charts[1].label, 'Official UNIQLO body-size chart — not garment measurements.');
+  /* its own Body Size chart comes second, kept apart; the general chart isn't lent to it any more */
+  const b = r.charts[1];
+  assert.deepStrictEqual([b.columns, b.unit, b.source.url], [['Chest'], 'in', UQ_OVERSIZED]);
+  assert.deepStrictEqual(b.rows.map((x) => [x.size, ...x.values]), [['XXS', '30 ¾ - 33'], ['XS', '31 ½ - 34 ¾'], ['S', '34 ¾ - 37 ¾'], ['M', '37 ¾ - 41'], ['L', '41 - 44'], ['XL', '44 - 47 ¼'], ['XXL', '47 ¼ - 50 ½'], ['3XL', '50 ½ - 53 ½']], 'as its Body Size tab gives them');
   assert.ok(!r.productSize, 'the product’s own measurements are held');
-  assert.ok(r.note.some((n) => /^The garment chart is from Fynd’s record of this product, transcribed from UNIQLO’s official size guide and supplied to Fynd on 2026-10-20 — Fynd hasn’t read the page itself; not yet checked\.$/.test(n)));
-  assert.ok(r.note.some((n) => /^The body chart is UNIQLO’s general chart for this kind of product, not this product’s own\.$/.test(n)));
+  assert.ok(r.note.some((n) => /body measurements — the body each size is cut for, not the garment/.test(n)));
+  assert.ok(r.note.some((n) => /Not yet checked against it, so it isn’t compared with a garment you own\.$/.test(n)));
+  assert.ok(!r.note.some((n) => /general chart/.test(n)));
   /* the record says how it was captured and that its check is pending; the schema won't let it be both */
   const rec = sizing.byId(E471808_ID);
   assert.deepStrictEqual([rec.capture.how, rec.review.status, rec.verification.status, rec.product.retailerProductId], ['supplied-transcription', 'pending', 'unverified', '489933']);
@@ -2491,6 +2494,12 @@ await test('E471808: its own Product Size chart — eight sizes, four columns, i
 await test('a general body chart joins a garment-only record only where it applies to that exact product; a record with its own body chart keeps its own', async () => {
   const hoodie = await read('https://www.uniqlo.com/us/en/products/E475378-000/00', {});
   assert.deepStrictEqual(hoodie.charts.map((c) => c.origin), ['fynd-record', 'fynd-record'], 'its own body chart, not the general one');
+  /* E471808 as it stood before its Body Size tab was recorded (a copy): the general chart is listed for it, and said to be general */
+  const garmentOnly = sizing.all().map((x) => { if (x.id !== E471808_ID) return x; const copy = JSON.parse(JSON.stringify(x)); delete copy.charts.body; return copy; });
+  const joined = await sizing.withCollection(garmentOnly, () => read(UQ_OVERSIZED, {}));
+  assert.deepStrictEqual(joined.charts.map((c) => [c.measures, c.origin]), [['finished-garment', 'fynd-record'], ['body', 'official-general']]);
+  assert.strictEqual(joined.charts[1].label, 'Official UNIQLO body-size chart — not garment measurements.');
+  assert.ok(joined.note.some((n) => /^The body chart is UNIQLO’s general chart for this kind of product, not this product’s own\.$/.test(n)));
   const zara = await read('https://www.zara.com/us/en/basic-heavyweight-hoodie-p00761810.html', {});
   assert.deepStrictEqual(zara.charts.map((c) => [c.measures, c.origin]), [['finished-garment', 'fynd-record']], 'no general chart is listed for it');
   /* E471808's record answers only E471808 in the US */
@@ -2653,10 +2662,10 @@ await test('/api/size-recommendation lists brands and products, and looks a chos
     const hoodie = await get({ brand: 'uniqlo', item: 'E475378-000' });
     assert.deepStrictEqual([hoodie.status, hoodie.body.chart.from, hoodie.body.chart.verification, hoodie.body.item.code], [200, 'fynd-record', 'unverified', 'E475378-000'], 'its record’s own status: pending review');
     assert.deepStrictEqual(asked, []);
-    /* E471808: its own Product Size record first (pending review, never compared), UNIQLO's general body chart after it; nothing read */
+    /* E471808: its own Product Size chart first (pending review, never compared), its own Body Size chart after it; nothing read */
     const oversized = await get({ brand: 'uniqlo', item: 'E471808-000' });
     assert.deepStrictEqual([oversized.body.chart.status, oversized.body.chart.from, oversized.body.chart.verification, oversized.body.chart.comparable], ['ok', 'fynd-record', 'unverified', false]);
-    assert.deepStrictEqual(oversized.body.chart.charts.map((c) => [c.measures, c.origin]), [['finished-garment', 'fynd-record'], ['body', 'official-general']]);
+    assert.deepStrictEqual(oversized.body.chart.charts.map((c) => [c.measures, c.origin]), [['finished-garment', 'fynd-record'], ['body', 'fynd-record']]);
     assert.deepStrictEqual(asked, [], 'a record of the product’s own measurements needs no read');
     assert.strictEqual(UQ_OVERSIZED_URL, oversized.body.item.url, 'the address came from the brand module');
     /* E429066: no record, no general chart, and UNIQLO's pages aren't read without confirmed permission — so honestly unavailable, never E471808's fallback, and nothing fetched */

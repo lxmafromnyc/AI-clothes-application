@@ -3230,8 +3230,8 @@ const linkFromInbox = (pattern) => {
     await pickOwned(page, 'Nike Club', 'FN3859', 'M');
     await pressUse(page);
     await step2Open(page);
-    /* Nike publishes only the body, this hoodie only the garment: not even a preliminary estimate */
-    await pickItem(page, 'uniqlo oversized', 'E471808-000');
+    /* Nike publishes only the body, Zara's hoodie only the garment: not even a preliminary estimate */
+    await pickItem(page, 'zara heavyweight hoodie', '00761810');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
     const geometry = await page.evaluate(() => ({
       scroll: document.documentElement.scrollWidth - window.innerWidth,

@@ -1017,6 +1017,7 @@
      Returns 'preliminary', or null when the answer gives no size and no nearest one (or doesn't
      hold together), so the caller shows its own "no size" state instead. */
   const PRELIMINARY = 'UNVERIFIED_PRELIMINARY';
+  const BODY_START = 'This is a starting point from body-size charts, not a verified prediction of how the garment will fit.';
   const text = (v) => (typeof v === 'string' && v ? v : null);
   const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
   const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -1041,6 +1042,8 @@
       (estimate ? [p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
       const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
       if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
+      /* two body-size charts say nothing of either garment: said in view, not only among the limits */
+      if (estimate && p.comparisonType === 'body-to-body-chart') nodes.push(el('p', 'ff-estimate-kind', BODY_START));
     }
     const pair = el('dl', 'ff-prelim-pair');
     [['Your garment', p.reference], ['This item', p.target]].forEach(([k, s]) => {
@@ -1200,7 +1203,7 @@
       return nodes;
     }
     const body = c.comparisonType === 'body-to-body-chart';
-    const heads = body ? ['Measurement', 'Your garment’s chart', 'This size’s chart', 'Where yours falls'] : ['Measurement', 'Your garment', 'This size', 'Difference', 'Fit'];
+    const heads = body ? ['Measurement', 'Your size’s body chart', 'This size’s body chart', 'Where yours falls'] : ['Measurement', 'Your garment', 'This size', 'Difference', 'Fit'];
     const table = el('table', `fit-compare-table ff-breakdown-table ff-size-table${body ? ' ff-size-table--body' : ''}`);
     const hr = el('tr');
     heads.forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });

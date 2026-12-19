@@ -237,6 +237,10 @@
             "what": "The product's official page, which the Size Guide belongs to (UNIQLO product ID 489933, as supplied)"
           },
           {
+            "url": "https://www.uniqlo.com/us/en/products/E471808-000/00",
+            "what": "Size Guide, Body Size tab (inches): the chest range for each size, read from this product's own page in a browser"
+          },
+          {
             "url": "https://faq-us.uniqlo.com/articles/en_US/FAQ/How-to-Measure",
             "what": "How to Measure Clothing, Tops: how each column is measured (UNIQLO's general instructions, read 2026-10-10 for Fynd's other UNIQLO records)"
           }
@@ -392,7 +396,40 @@
             }
           }
         },
-        "body": null
+        "body": {
+          "XXS": {
+            "chestLow": 30.75,
+            "chestHigh": 33
+          },
+          "XS": {
+            "chestLow": 31.5,
+            "chestHigh": 34.75
+          },
+          "S": {
+            "chestLow": 34.75,
+            "chestHigh": 37.75
+          },
+          "M": {
+            "chestLow": 37.75,
+            "chestHigh": 41
+          },
+          "L": {
+            "chestLow": 41,
+            "chestHigh": 44
+          },
+          "XL": {
+            "chestLow": 44,
+            "chestHigh": 47.25
+          },
+          "XXL": {
+            "chestLow": 47.25,
+            "chestHigh": 50.5
+          },
+          "3XL": {
+            "chestLow": 50.5,
+            "chestHigh": 53.5
+          }
+        }
       },
       {
         "id": "uniqlo-e475377-sweatshirt-us",
@@ -1556,6 +1593,7 @@
         "verification": "unverified",
         "records": [
           "uniqlo-e455365-supima-cotton-tshirt-us",
+          "uniqlo-e471808-sweat-oversized-pullover-hoodie-us",
           "uniqlo-e475377-sweatshirt-us",
           "uniqlo-e475378-sweat-pullover-hoodie-us"
         ],

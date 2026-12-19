@@ -68,6 +68,7 @@ const UQ_SWEAT = 'uniqlo-e475377-sweatshirt-us';
 const UQ_OVERSIZED = 'uniqlo-e471808-sweat-oversized-pullover-hoodie-us';
 const UQ_TEE = 'uniqlo-e455365-supima-cotton-tshirt-us';
 const NIKE = 'nike-fn3859-club-pullover-fleece-hoodie-us';
+const NIKE_CREW = 'nike-fn3886-club-fleece-crew-us';
 const CARHARTT = 'carhartt-k121-loose-fit-midweight-hoodie-us';
 const ZARA = 'zara-00761350-basic-relaxed-fit-hoodie-us';
 const ZARA_HEAVY = 'zara-00761810-basic-heavyweight-hoodie-us';
@@ -335,12 +336,59 @@ function neverVerified(p) {
   /* ---------- body charts ---------- */
 
   await test('10  a body chart and a garment chart are never subtracted, either way round: no size, no difference, no class', () => {
-    [[NIKE, 'M', UQ_OVERSIZED], [UQ_OVERSIZED, 'M', NIKE], [CARHARTT, 'M', ZARA], [ZARA, 'M', NIKE]].forEach(([a, size, b]) => {
+    const refused = (a, size, b) => {
       const p = early(a, size, b, { targetSize: 'M' });
       neverVerified(p);
       assert.deepStrictEqual([p.status, p.comparisonType, p.estimatedSize, codes(p.reasons), p.dimensionsCompared], ['unavailable', null, null, ['body-vs-garment'], []], `${a} → ${b}`);
       assert.deepStrictEqual([p.sizeCheck.status, p.sizeCheck.rows], ['unavailable', []]);
+    };
+    [[NIKE, 'M', ZARA], [CARHARTT, 'M', ZARA], [ZARA, 'M', NIKE], [ZARA, 'M', NIKE_CREW]].forEach(([a, size, b]) => refused(a, size, b));
+    /* a saved garment with no published body chart is still refused: E471808 as it stood before its Body Size
+       tab was recorded. Its garment chart — 24.75 in across at M — never stands in for a body range */
+    edited({ [UQ_OVERSIZED]: (r) => { delete r.charts.body; } }, () => {
+      refused(UQ_OVERSIZED, 'M', NIKE_CREW);
+      refused(UQ_OVERSIZED, 'M', NIKE);
+      refused(NIKE, 'M', UQ_OVERSIZED);
     });
+  });
+
+  await test('11  UNIQLO’s oversized hoodie (E471808) M → Nike’s Club crew (FN3886): each brand’s own published body chart, the closest size M, always preliminary; no garment figure is read, and E471808’s garment chart is as it was', async () => {
+    const UQ_PAGE = 'https://www.uniqlo.com/us/en/products/E471808-000/00';
+    const uq = sizing.byId(UQ_OVERSIZED);
+    const nike = sizing.byId(NIKE_CREW);
+    const p = early(UQ_OVERSIZED, 'M', NIKE_CREW);
+    neverVerified(p);
+    assert.deepStrictEqual([p.status, p.comparisonType, p.estimatedSize, p.reasons, p.dimensionsCompared], ['estimate', 'body-to-body-chart', 'M', [], ['chest']]);
+    assert.deepStrictEqual([p.reference.id, p.reference.size, p.reference.verified, p.target.id, p.target.verified], [UQ_OVERSIZED, 'M', false, NIKE_CREW, false]);
+    assert.deepStrictEqual([p.reference.chart.measures, p.target.chart.measures], ['body', 'body']);
+    assert.deepStrictEqual([p.reference.chart.source, p.target.chart.source], [UQ_PAGE, 'https://www.nike.com/size-fit/gender-neutral-clothing-mens-based-alpha']);
+    /* each side's own published range */
+    assert.deepStrictEqual(uq.charts.body.sizes.M.chest, { min: 37.75, max: 41, text: '37 ¾ - 41' });
+    assert.deepStrictEqual(nike.charts.body.sizes.M.chest, { min: 37.5, max: 41, text: '37.5 - 41' });
+    /* no difference, class or verdict for any size: only where one range falls in the other */
+    nike.sizes.forEach((s) => {
+      const q = early(UQ_OVERSIZED, 'M', NIKE_CREW, { targetSize: s });
+      neverVerified(q);
+      const c = q.sizeCheck;
+      assert.deepStrictEqual([q.estimatedSize, c.size, c.status, c.comparisonType, c.meetsCriteria, c.isEstimate], ['M', s, 'compared', 'body-to-body-chart', null, s === 'M']);
+      assert.deepStrictEqual(c.rows.map((x) => [x.dim, x.reference, x.target, x.difference, x.fitClass, x.fitWords]), [['chest', '37 ¾ - 41', nike.charts.body.sizes[s].chest.text, null, null, null]]);
+    });
+    /* the garment chart has no say: without it, or with another chest in it, the answer is the same one */
+    edited({ [UQ_OVERSIZED]: (r) => { delete r.charts.garment; } }, () => assert.deepStrictEqual(early(UQ_OVERSIZED, 'M', NIKE_CREW), p));
+    edited({ [UQ_OVERSIZED]: (r) => { r.charts.garment.sizes.M.chestWidth = { value: 30, text: '30' }; } }, () => assert.deepStrictEqual(early(UQ_OVERSIZED, 'M', NIKE_CREW), p));
+    /* through the endpoint: beside the verified answer, which is never OK */
+    const got = await post('estimate', NIKE_CREW, { reference: reference(UQ_OVERSIZED, 'M'), ownedRecordId: UQ_OVERSIZED });
+    assert.deepStrictEqual([got.status, got.body.preliminary], [200, clone(p)]);
+    assert.ok(!got.body.decision || got.body.decision.outcome === 'INSUFFICIENT_DATA', JSON.stringify(got.body.decision));
+    const compared = await post('compare', NIKE_CREW, { reference: reference(UQ_OVERSIZED, 'M') });
+    assert.deepStrictEqual([compared.body.decision.outcome, compared.body.decision.size], ['INSUFFICIENT_DATA', null], 'never a garment comparison');
+    /* E471808's body chart, every size as its Body Size tab gives it; its garment chart exactly as supplied */
+    assert.deepStrictEqual([uq.charts.body.measures, uq.charts.body.source, uq.charts.body.dimensions.chest.kind, uq.charts.body.dimensions.chest.method, Object.keys(uq.charts.body.dimensions)], ['body', UQ_PAGE, 'range', 'body-circumference', ['chest']]);
+    assert.deepStrictEqual(uq.sizes.map((s) => [s, uq.charts.body.sizes[s].chest.min, uq.charts.body.sizes[s].chest.max]),
+      [['XXS', 30.75, 33], ['XS', 31.5, 34.75], ['S', 34.75, 37.75], ['M', 37.75, 41], ['L', 41, 44], ['XL', 44, 47.25], ['XXL', 47.25, 50.5], ['3XL', 50.5, 53.5]]);
+    assert.deepStrictEqual(uq.sizes.map((s) => ['bodyLength', 'shoulderWidth', 'chestWidth', 'sleeveLength'].map((d) => uq.charts.garment.sizes[s][d].value)),
+      [[25.25, 21.5, 21.25, 32.25], [26, 22, 22.5, 32.75], [27.25, 22.75, 23.5, 33.75], [28.25, 23.25, 24.75, 34.75], [29.5, 24, 26.5, 35.75], [30.25, 24.75, 28, 36.25], [30.5, 25.5, 29.25, 36.5], [31.25, 26.5, 30.75, 37]]);
+    assert.deepStrictEqual([uq.charts.garment.measures, uq.charts.garment.dimensions.chestWidth.method, uq.verification.status], ['finished-garment', 'flat-width-armpit-to-armpit', 'unverified']);
   });
 
   await test('10, 11  a body range is read only against a body chart: where the item also publishes its garment, that is left out — no assumed room, no "tighter" or "looser"', () => {

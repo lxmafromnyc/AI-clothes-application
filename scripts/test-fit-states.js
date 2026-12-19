@@ -972,7 +972,7 @@ async function test(name, fn) {
     for (const check of [null, Object.assign({}, p.sizeCheck, { rows: [] }), Object.assign({}, p.sizeCheck, { status: 'unavailable' })]) {
       assert.strictEqual((await drawEarly(Object.assign({}, p, { sizeCheck: check }))).compared, false);
     }
-    const none = early('nike-fn3859-club-pullover-fleece-hoodie-us', 'M', OVERSIZED);
+    const none = early('nike-fn3859-club-pullover-fleece-hoodie-us', 'M', 'zara-00761810-basic-heavyweight-hoodie-us');
     const s = await drawEarly(none);
     assert.deepStrictEqual([none.status, s.drew, s.compared], ['unavailable', null, false], 'a body chart against a garment chart');
     assert.deepStrictEqual(errors, []);
