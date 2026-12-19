@@ -3222,7 +3222,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ffr-search');
         assert.deepStrictEqual(await page.$$('#ffr-manual-link, #ffr-details, input[data-measure]'), []);
         await audit('the garment let go: the search again');
-        /* a finished-garment chart owned beside a body-size chart: one explanation, one tip, the chart open under its short label */
+        /* a finished-garment chart owned beside a body-size chart: one explanation, one tip, the chest finder, the table behind its button */
         await page.fill('#ffr-search', 'E471808');
         await page.click('#ffr-suggest .ff-suggest-option[data-code="E471808-000"]');
         await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
@@ -3234,8 +3234,15 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await pickItem('nike club hoodie', 'FN3859');
         await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
         assert.deepStrictEqual(await page.$$eval('#fit-compare > *', (ns) => ns.map((n) => n.className)), ['fit-compare-title', 'ff-unavailable-why', 'ff-unavailable-tip']);
-        assert.deepStrictEqual([await page.textContent('#ffi-card-title'), await page.isVisible('#ffi-sct .ffi-sct-table')], ['Body-size chart', true]);
-        await audit('step 2: a body-size chart beside a finished garment — one explanation, one tip, the chart open');
+        assert.deepStrictEqual([await page.textContent('#fit-compare .fit-compare-title'), await page.textContent('#ffi-sct-title'), await page.isVisible('#ffi-sct .ffi-sct-table')],
+          ['Find Your Nike Size', "Nike Size Guide · Gender Neutral (Men's Based)", false]);
+        await audit('step 2: a body-size chart beside a finished garment — one explanation, the chest finder, the table closed');
+        /* a shared end: two sizes offered; then the table open under them */
+        await page.fill('#ffi-chest-in-0', '41');
+        await page.waitForSelector('#ffi-sct .ffi-chest-match');
+        await page.click('#ffi-sct .ffi-sct-toggle');
+        assert.strictEqual(await page.isVisible('#ffi-sct .ffi-sct-table'), true);
+        await audit('step 2: the chest finder offering two sizes, the full table open');
       }
       await page.close();
       /* the estimate card itself, with both records approved in this process's memory only */
