@@ -38,6 +38,33 @@
     "source": "not recorded: Fynd has not read this product's Materials section"
   },
   "charts": {
+    "body": {
+      "measures": "body",
+      "label": "Size Guide, Body Size tab (inches)",
+      "source": "https://www.uniqlo.com/us/en/products/E471808-000/00",
+      "retrievedAt": "2026-12-19",
+      "dimensions": {
+        "chest": {
+          "label": "Chest",
+          "kind": "range",
+          "method": "body-circumference",
+          "methodSource": {
+            "url": "https://www.uniqlo.com/us/en/products/E471808-000/00",
+            "says": "Size Guide, Body Size tab: \"The dimensions shown below are body size measurements that correspond with a product's size.\""
+          }
+        }
+      },
+      "sizes": {
+        "XXS": { "chest": { "min": 30.75, "max": 33, "text": "30 ¾ - 33" }},
+        "XS": { "chest": { "min": 31.5, "max": 34.75, "text": "31 ½ - 34 ¾" }},
+        "S": { "chest": { "min": 34.75, "max": 37.75, "text": "34 ¾ - 37 ¾" }},
+        "M": { "chest": { "min": 37.75, "max": 41, "text": "37 ¾ - 41" }},
+        "L": { "chest": { "min": 41, "max": 44, "text": "41 - 44" }},
+        "XL": { "chest": { "min": 44, "max": 47.25, "text": "44 - 47 ¼" }},
+        "XXL": { "chest": { "min": 47.25, "max": 50.5, "text": "47 ¼ - 50 ½" }},
+        "3XL": { "chest": { "min": 50.5, "max": 53.5, "text": "50 ½ - 53 ½" }}
+      }
+    },
     "garment": {
       "measures": "finished-garment",
       "label": "Size Guide, Product Size tab (inches)",
@@ -242,6 +269,11 @@
       "retrievedAt": "2026-10-20"
     },
     {
+      "url": "https://www.uniqlo.com/us/en/products/E471808-000/00",
+      "what": "Size Guide, Body Size tab (inches): the chest range for each size, read from this product's own page in a browser",
+      "retrievedAt": "2026-12-19"
+    },
+    {
       "url": "https://faq-us.uniqlo.com/articles/en_US/FAQ/How-to-Measure",
       "what": "How to Measure Clothing, Tops: how each column is measured (UNIQLO's general instructions, read 2026-10-10 for Fynd's other UNIQLO records)",
       "retrievedAt": "2026-10-10"
@@ -252,7 +284,7 @@
     "how": "supplied-transcription",
     "by": "the product owner, in a Fynd working session",
     "at": "2026-10-20",
-    "note": "The eight rows and four columns were supplied as a transcription of UNIQLO's official Product Size table for this product. Fynd's own requests to uniqlo.com are refused or go unanswered, so Fynd has not read this page; nothing here was retrieved live."
+    "note": "This describes the Product Size chart (charts.garment). Its eight rows and four columns were supplied as a transcription of UNIQLO's official Product Size table for this product; Fynd's own requests to uniqlo.com are refused or go unanswered, and Fynd has not checked those values against the page. The Body Size chart (charts.body) was added later, on 2026-12-19, read from the product's page in a browser."
   },
   "verification": {
     "status": "unverified",
@@ -264,7 +296,9 @@
     "needs": "An independent check of every value, the unit and each column's header against UNIQLO's official Size Guide for E471808 (the source above), under the same audit as Fynd's other records. Until then it is shown as pending review and never compared."
   },
   "notes": [
-    "Product Size only. UNIQLO's Body Size tab for this product has not been recorded here; Fynd shows UNIQLO's general US men's tops body chart beside it, labelled as general (api/_sizing/official-charts/uniqlo-us-men-tops-body.json).",
+    "2026-12-19: charts.body added — this product's own Body Size tab (chest, inches), read from its page in a browser with IN selected. It is the body each size is for: never a garment measurement, and never worked out from the Product Size chart, which is unchanged. Not checked by a person.",
+    "The Body Size table has a second, unlabelled column (probably waist); it is not recorded.",
+    "As published, XXS (30 ¾ - 33) and XS (31 ½ - 34 ¾) body chest ranges overlap.",
     "Values are kept exactly as supplied (\"25 1/4\"), in inches; the size guide link names measurementUnit=inch.",
     "\"Chest\" is recorded as a flat width armpit to armpit on UNIQLO's general measuring instructions, as for Fynd's other UNIQLO records; the table itself doesn't say so.",
     "\"Shoulder width\" is recorded by UNIQLO's own instruction (the broadest part of the shoulders), not as seam to seam: the supplied header doesn't say seam to seam, so it is never compared with a shoulder measured seam to seam.",

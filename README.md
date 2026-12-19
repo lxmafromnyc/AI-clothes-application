@@ -2478,8 +2478,20 @@ How each column was measured:
   seam. Even once the record is checked, shoulders are never set beside a
   shoulder measured seam to seam.
 
-It has no body chart of its own. UNIQLO's general body chart is shown after it,
-labelled general.
+**Its Body Size chart** (`charts.body`) is its own too: the chest range for each
+size, XXS–3XL in inches, read on 2026-12-19 from the Body Size tab of this
+product's own page, in a browser. It is never taken from another product or worked
+out from the Product Size chart. The tab's second, unlabelled column (probably
+waist) isn't recorded. It is shown after the garment chart and is unverified, like
+the rest of the record. With it, a size owned in E471808 can be set beside a
+product that publishes only a body chart (below, "A preliminary estimate from
+unchecked store charts"): E471808 M beside Nike's Club crew (FN3886) gives "Closest
+Chart Match: Size M", body chart against body chart. Before, the pair ended at
+`body-vs-garment`.
+
+Not built yet: `capture` describes a whole record, so the words for how a chart
+reached Fynd (`recordFrom`) are the Product Size chart's ("transcribed … supplied
+to Fynd on 2026-10-20 — Fynd hasn't read the page itself") for both of its charts.
 
 **How a record's values reached Fynd** is part of the record (`capture.how`):
 `copied-from-page` (every record before this one, and the default),
@@ -2577,7 +2589,7 @@ product Fynd can source:
   | Sweat Pullover Hoodie | E475378-000 | its own body and garment charts, pending review (not yet checked) |
   | Sweatshirt | E475377-000 | its own body and garment charts, pending review (not yet checked) |
   | SUPIMA Cotton T-Shirt | E455365-000 | its own charts, not yet checked |
-  | Sweat Oversized Pullover Hoodie | E471808-000 | its own Product Size chart, supplied as a transcription and pending review, with UNIQLO's general US men's tops body chart beside it (below) |
+  | Sweat Oversized Pullover Hoodie | E471808-000 | its own Product Size chart, supplied as a transcription, and its own Body Size chart, both pending review |
   | Extra Fine Merino Crew Neck Sweater | E429066-000 | a listing only; its chart is looked up live |
 
 - **A catalogue snapshot** — retired. Fynd used to be able to read UNIQLO's US
@@ -3580,6 +3592,9 @@ decision:
   charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
   **"Closest Chart Match: Size [size]"** over one badge naming whose charts it
   rests on, **"From [brand]'s published size chart · Not yet reviewed by Fynd"**.
+  From two body charts, one line in view adds "This is a starting point from
+  body-size charts, not a verified prediction of how the garment will fit.", and the
+  figures are headed "Your size's body chart" and "This size's body chart".
 - Anything else shows no size and no closest size: one headline, "No automatic
   size match yet" (the item's **View on store** stays in its header, so the
   result doesn't repeat it). This covers a decision of
@@ -3607,14 +3622,15 @@ drawn as one of these: it keeps its own error ("The comparison didn't go
 through", "The size check didn't go through"). The item's card, its chart and
 the page's footer don't repeat the reason.
 
-A saved finished-garment chart set beside a body-size chart (UNIQLO E471808 and Nike
-FN3859) is headed "Find Your Nike Size" in place of "No automatic size match yet",
+A saved garment that publishes only its finished-garment chart, set beside a
+body-size chart (Zara 00761810 and Nike FN3859), is headed "Find Your Nike Size" in place of "No automatic size match yet",
 with one explanation in place of the unchecked line and the server's
 `body-vs-garment` message: "Nike publishes body measurements, while your saved
-UNIQLO chart describes the finished garment. They cannot be compared directly."
-(`chartsDiffer`). Where the guide has the chest finder, one more line points to it:
-"Enter your chest measurement below to see which of Nike's published body-size
-ranges includes it." It is never called a recommendation, a match or a fit. It is
+Zara chart describes the finished garment. They cannot be compared directly."
+(`chartsDiffer`). Where the guide has the chest finder, one more line points to it
+by the words of the disclosure it is folded under: "Open “Know your chest
+measurement?” below to check where your measurement falls in Nike's published
+body-size ranges." It is never called a recommendation, a match or a fit. It is
 drawn only for that reason code, with the server's own `reference` and `target`
 charts of those kinds. Every other reason, the same two kinds the other way round
 included, is headed and said as before.
@@ -3979,9 +3995,10 @@ reads no profile, and only the link travels. It is rate limited per client
    Pullover Hoodie (E475378), Sweatshirt (E475377) and SUPIMA Cotton T-Shirt
    (E455365) pages Fynd has records for. It is listed for **E471808, the Sweat
    Oversized Pullover Hoodie**, whose page doesn't answer Fynd's requests from
-   the deployment. E471808 now has its own Product Size record, which comes
-   first. The record has no body chart, so this general chart is shown beside
-   it, labelled general, never in its place.
+   the deployment. E471808 now has its own record with both its charts, so the
+   general chart is no longer shown for it. A listed product whose record has no
+   body chart gets it beside the record's own chart, labelled general, never in
+   its place.
 
    A product listed under a chart may record where else its own measurements
    were looked for (`productSize.tried`, shown under Source details). The

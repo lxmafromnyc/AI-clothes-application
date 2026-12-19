@@ -678,7 +678,8 @@
 
   /* The server's own reason that a saved garment's chart (the finished garment) can't be set beside the
      item's (the body each size is for): one explanation naming both, under a heading that says what the
-     item's guide is for instead, and — where the guide has the chest finder — a line pointing to it.
+     item's guide is for instead, and — where the guide has the chest finder — a line naming the
+     disclosure it is folded under (find-fit-item.js chestFinder).
      Never a size, a match or a fit. Only for that reason, with each chart the server's own answer names being of that
      kind; null for anything else, whose reasons are said as they are */
   function chartsDiffer(p) {
@@ -690,7 +691,7 @@
     return {
       title: `Find Your ${brand} Size`,
       why: `${brand} publishes body measurements, while your saved ${p.reference.brand} chart describes the finished garment. They cannot be compared directly.`,
-      tip: item && item.hasChestFinder && item.hasChestFinder() ? `Enter your chest measurement below to see which of ${brand}’s published body-size ranges includes it.` : null
+      tip: item && item.hasChestFinder && item.hasChestFinder() ? `Open “Know your chest measurement?” below to check where your measurement falls in ${brand}’s published body-size ranges.` : null
     };
   }
 

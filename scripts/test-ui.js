@@ -3208,9 +3208,9 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await audit('step 2: the closest chart match — its badge, size buttons, one size’s breakdown, its methods, limits and source; the whole chart folded');
         await page.click('#ffi-body-chart-toggle');
         await audit('step 2: the whole chart opened under the comparison');
-        /* UNIQLO's oversized hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */
+        /* Zara's hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */
         await page.click('#ffi-edit');
-        await pickItem('uniqlo oversized', 'E471808-000');
+        await pickItem('zara heavyweight hoodie', '00761810');
         await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
         assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), UNAVAILABLE_SAID, 'one neutral line');
         assert.strictEqual(await page.$('#fit-compare .ff-estimate-why'), null, 'no reason under it');
@@ -3223,8 +3223,8 @@ const openFallbacks = (target) => target.addInitScript(() => {
         assert.deepStrictEqual(await page.$$('#ffr-manual-link, #ffr-details, input[data-measure]'), []);
         await audit('the garment let go: the search again');
         /* a finished-garment chart owned beside a body-size chart: one explanation, one tip, the chest finder, the table behind its button */
-        await page.fill('#ffr-search', 'E471808');
-        await page.click('#ffr-suggest .ff-suggest-option[data-code="E471808-000"]');
+        await page.fill('#ffr-search', '00761810');
+        await page.click('#ffr-suggest .ff-suggest-option[data-code="00761810"]');
         await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
         await page.waitForSelector('#ffr-held:not([data-status="checking"])', { state: 'attached' });
         await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
