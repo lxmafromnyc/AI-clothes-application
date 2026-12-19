@@ -1054,6 +1054,16 @@
     /* a body-size guide: its one subtitle names the card, and the Size Chart is the rest of it */
     /* a record not yet checked: its title says so; why no size follows is said once, in the result */
     if (state === 'body-only') { reason.id = 'ffi-card-title'; card.append(reason); } else if (state === 'incomplete' && item.held) card.append(title); else card.append(title, reason);
+    /* sizes are already set beside the garment above (showChart, compared): the whole chart waits behind
+       one control, which names it — the same chart, drawn by the same renderer, once opened */
+    const full = item.compared ? fullChart() : null;
+    if (full) {
+      card.removeAttribute('aria-labelledby');
+      card.setAttribute('aria-label', full.name);
+      card.dataset.folded = 'true';
+      card.replaceChildren(...chartViewer(full.draw, full.id, full.label, [`View ${full.name}`, `Hide ${full.name}`]));
+      return card;
+    }
     if (state === 'incomplete' && !item.held) {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
@@ -1108,7 +1118,7 @@
       const pasteFirst = pasteButton('Paste the retailer’s size chart');
       if (pasteFirst) actions.append(pasteFirst);
       if (item.storedChart) {
-        const [toggle, region] = chartViewer(item.storedChart, 'ffi-stored-chart', 'Published measurements, not yet checked by Fynd', ['Show the published measurements', 'Hide the published measurements']);
+        const [toggle, region] = chartViewer(drawStored, 'ffi-stored-chart', STORED_LABEL, ['Show the published measurements', 'Hide the published measurements']);
         actions.append(toggle);
         card.append(region);
       }
@@ -1151,11 +1161,23 @@
     return card;
   }
 
-  /* A stored record's chart that no one has checked yet (id ffi-stored-chart), open from the start
-     and folded on request: the lookup's own answer drawn by the size chart's renderer in the
-     shopper's words (assets/size-chart.js, shopper: "Not yet checked by Fynd"). Open or closed
-     stays with the item, so a redraw keeps it. Nothing is fetched. */
-  function chartViewer(chart, id, label, words, weight) {
+  const STORED_LABEL = 'Published measurements, not yet checked by Fynd';
+  /* the card's one sentence already says why it can't be compared; the chart names itself as body measurements */
+  const drawStored = () => global.SizeChart.render(item.storedChart, item.product.url, { linked: true, shopper: true });
+  /* the item's whole published chart, whichever kind its card shows, for the one control that opens it */
+  function fullChart() {
+    const brand = item.product.recordBrand || item.product.brandSaid;
+    const name = `full ${brand ? `${brand} ` : ''}size chart`;
+    if (state === 'incomplete' && item.held && item.storedChart) return { id: 'ffi-stored-chart', label: STORED_LABEL, name, draw: drawStored };
+    if (state === 'body-only' && bodyTables().length) return { id: 'ffi-body-chart', label: 'Published body-size chart', name, draw: () => [bodySizeChart()] };
+    return null;
+  }
+  /* A chart behind its own button. A stored record's chart that no one has checked yet
+     (id ffi-stored-chart) is open from the start and folded on request: the lookup's own answer drawn
+     by the size chart's renderer in the shopper's words (assets/size-chart.js, shopper: "Not yet
+     checked by Fynd"). Under a comparison either kind starts folded (fullChart). Open or closed stays
+     with the item, so a redraw keeps it. Nothing is fetched. */
+  function chartViewer(fill, id, label, words, weight) {
     const open = Boolean(item.chartOpen);
     const toggle = el('button', `btn ${weight || 'btn-secondary'} ${id}-toggle`, open ? words[1] : words[0]);
     toggle.type = 'button';
@@ -1167,8 +1189,7 @@
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', label);
     region.hidden = !open;
-    /* the card's one sentence already says why it can't be compared; the chart names itself as body measurements */
-    if (open) region.append(...global.SizeChart.render(chart, item.product.url, { linked: true, shopper: true }));
+    if (open) region.append(...fill());
     toggle.addEventListener('click', () => {
       item.chartOpen = !item.chartOpen;
       draw();
@@ -1314,13 +1335,18 @@
   }
   /* After an answer about the item (find-fit-manual.js): with no recommended size, the item's own
      published chart is opened so it can be read as published — and an estimate's own size marked.
-     { open, size }: open the chart; mark exactly that size (or nothing). Redrawn only on a change. */
+     { open, size }: open the chart; mark exactly that size (or nothing). { compared: true }: the answer
+     set sizes beside the garment, so the chart is folded behind its one control instead — until an
+     answer that didn't. Redrawn only on a change. */
   function showChart(o) {
     if (!item) return;
     const want = o || {};
     const size = typeof want.size === 'string' && want.size ? want.size : null;
     let changedNow = item.markSize !== size;
     item.markSize = size;
+    const compared = want.compared === true;
+    if (Boolean(item.compared) !== compared) { item.compared = compared; changedNow = true; }
+    if (compared && item.chartOpen) { item.chartOpen = false; changedNow = true; }
     if (want.open) {
       if (item.held && item.storedChart && !item.chartOpen) { item.chartOpen = true; changedNow = true; }
       if ((state === 'automatic' || state === 'assisted') && item.summary && !item.detailsOpen) { item.detailsOpen = true; changedNow = true; }

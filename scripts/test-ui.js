@@ -3201,9 +3201,12 @@ const openFallbacks = (target) => target.addInitScript(() => {
         };
         await pickItem('carhartt hoodie', 'K121');
         assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'preliminary');
-        assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['Based on unchecked store charts', 'Based on unchecked store charts'], 'on the card, and on the size broken down');
+        assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['From Nike’s and Carhartt’s published size charts · Not yet reviewed by Fynd'], 'one trust badge, on the card');
+        await page.click('#fit-compare .ff-size-how > summary');
         await page.click('#fit-compare .ff-prelim-limits > summary');
-        await audit('step 2: a preliminary estimate — its label, disclaimer, size buttons, one size’s breakdown and its limits');
+        await audit('step 2: the closest chart match — its badge, size buttons, one size’s breakdown, its methods, limits and source; the whole chart folded');
+        await page.click('#ffi-body-chart-toggle');
+        await audit('step 2: the whole chart opened under the comparison');
         /* UNIQLO's oversized hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */
         await page.click('#ffi-edit');
         await pickItem('uniqlo oversized', 'E471808-000');
