@@ -4698,9 +4698,13 @@ How Step 2 draws it (`FitCompare.showPreliminary`):
   two equal published values and no estimate. Where the engine gives no class (a
   sweatshirt beside a hoodie, say) the Fit cell is a dash. Body charts show the two
   ranges and where one falls in the other, with no difference and no fit word.
-- The measuring methods, conversions and why a measurement wasn't compared are in one
-  closed "How these measurements are taken". How each chart reached Fynd and the
-  engine's caveats are in a closed "Limits of this comparison". A footnote links the charts.
+- Everything secondary is in one native disclosure, **Details & limitations**, closed on
+  every fresh result: how the measurements were taken (with conversions, and why one
+  wasn't compared unless the limits already give that reason), the limits of the
+  comparison (how each chart reached Fynd, then the engine's caveats), and the line
+  linking the charts. Choosing another size redraws only the methods, so it stays open
+  or closed as the shopper left it. The badge, what the charts compare, the body-chart
+  warning, the table, "Not compared: …" and the size buttons are never in it.
 - When `reference.id` equals `target.id`, the item is the product owned. In the size
   owned the card says "You already own this exact product in Size [X]." with no match
   and no table; another size is compared with it as usual. Names are never used for this.
