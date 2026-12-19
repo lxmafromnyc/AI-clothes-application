@@ -517,6 +517,58 @@ function neverVerified(p) {
     assert.deepStrictEqual([got.body.preliminary.estimatedSize, got.body.preliminary.reference.id, got.body.preliminary.reference.size], ['L', UQ_OVERSIZED, 'M']);
   });
 
+  await test('a garment saved on the fit profile, E471808 M → Nike FN3886, asked as Find Fit asks (its kind alone): men’s, unisex, not sure and unanswered all give Size M; women’s is refused; a line the profile doesn’t know is never saved', async () => {
+    const { status, jar } = await call(authEndpoint, { body: { action: 'signup', name: 'Shopper', email: 'saved-line@fynd.test', password: 'correct-horse-battery-staple', confirmPassword: 'correct-horse-battery-staple' } });
+    assert.strictEqual(status, 200);
+    const user = await users.byEmail('saved-line@fynd.test');
+    const { line: published, sizeScale } = sizing.byId(UQ_OVERSIZED);
+    assert.deepStrictEqual([published, sizeScale], ['men', 'men']);
+    for (const [line, read, from] of [['men', 'men', 'shopper'], [null, 'men', 'record'], ['not-sure', 'men', 'record'], ['unisex', 'unisex', 'shopper']]) {
+      await fitProfiles.saveGuide(user.id, { garments: { hoodies: owned(UQ_OVERSIZED, 'M', { line }) } });
+      assert.strictEqual((await fitProfiles.read(user.id)).profile.garments.hoodies.line, line, 'kept as the profile’s own id, never its label');
+      const got = await post('estimate', NIKE_CREW, { referenceType: 'hoodies' }, null, jar);
+      const p = got.body.preliminary;
+      neverVerified(p);
+      assert.deepStrictEqual([got.body.estimate.owned.line, got.body.estimate.owned.lineFrom, codes(got.body.estimate.reasons)], [read, from, ['unverified-data']], String(line));
+      assert.deepStrictEqual([p.status, p.comparisonType, p.estimatedSize, p.reasons], ['estimate', 'body-to-body-chart', 'M', []], String(line));
+    }
+    await fitProfiles.saveGuide(user.id, { garments: { hoodies: owned(UQ_OVERSIZED, 'M', { line: 'women' }) } });
+    const women = (await post('estimate', NIKE_CREW, { referenceType: 'hoodies' }, null, jar)).body;
+    assert.deepStrictEqual([women.preliminary.status, women.preliminary.estimatedSize, codes(women.preliminary.reasons), women.estimate.owned.line], ['unavailable', null, ['line-mismatch'], null]);
+    /* the words shown for a line, or any other, are no line: refused when saved and when sent, never read as men's or women's */
+    for (const line of ['men\'s', 'Men’s', 'mens', 'MEN', 'kids']) {
+      assert.deepStrictEqual(Schema.normaliseGuide({ garments: { hoodies: owned(UQ_OVERSIZED, 'M', { line }) } }).errors.map((e) => e.field), ['garments.hoodies.line'], line);
+      assert.strictEqual((await post('estimate', NIKE_CREW, { reference: reference(UQ_OVERSIZED, 'M', { line }) })).status, 400, line);
+    }
+    /* a product whose own line isn't known, owned by a shopper who didn't say: no line is made up */
+    const unsaid = clone(sizing.byId(UQ_OVERSIZED));
+    unsaid.line = null;
+    [null, 'not-sure'].forEach((line) => {
+      const e = estimates.eligibility(unsaid, owned(UQ_OVERSIZED, 'M', { line }), 'hoodies');
+      assert.deepStrictEqual([e.line, e.lineFrom, codes(e.reasons).includes('line-unknown')], [null, null, true]);
+    });
+  });
+
+  await test('the exact product by its link, whether or not its record id comes with it: none, or its own, gives the same answer; another product’s id never lends that product’s chart', () => {
+    const to = (id, target, recordId) => {
+      const t = sizing.byId(target);
+      const g = owned(id, 'M');
+      return preliminary.preliminaryFor(g, 'hoodies', t, estimates.estimateFor(g, 'hoodies', t, recordId), { recordId });
+    };
+    const bare = to(UQ_OVERSIZED, NIKE_CREW);
+    assert.deepStrictEqual([bare.reference.id, bare.estimatedSize], [UQ_OVERSIZED, 'M']);
+    assert.deepStrictEqual(to(UQ_OVERSIZED, NIKE_CREW, UQ_OVERSIZED), bare);
+    /* E471808's link names its code: the link stands, the wrong id counts for nothing */
+    assert.deepStrictEqual(to(UQ_OVERSIZED, NIKE_CREW, NIKE), bare);
+    /* FN3859's link names no code: found because one record alone stores that very link — and not with another's id */
+    assert.deepStrictEqual([to(NIKE, CARHARTT).reference.id, to(NIKE, CARHARTT).estimatedSize], [NIKE, to(NIKE, CARHARTT, NIKE).estimatedSize]);
+    [NIKE_CREW, 'no-such-record', '', 5].forEach((id) => assert.deepStrictEqual([to(NIKE, CARHARTT, id).reference, codes(to(NIKE, CARHARTT, id).reasons)], [null, ['no-record']], String(id)));
+    /* two records storing one link: neither is guessed */
+    edited({ [CARHARTT]: (r) => { r.brand = 'Nike'; r.product.url = sizing.RECORDS.find((x) => x.id === NIKE).product.url; } }, () => assert.strictEqual(estimates.ownedRecord(sizing.byId(NIKE).product.url), null));
+    /* another link of the brand is no record's */
+    assert.strictEqual(estimates.ownedRecord('https://www.nike.com/t/some-other-hoodie-abc123'), null);
+  });
+
   await test('no request can ask for unapproved data, or for a preliminary answer to be anything else', async () => {
     const flags = { includeUnverified: true, preliminary: true, bodyChartOnly: true, verified: true };
     const ref = { reference: reference(UQ_OVERSIZED, 'M') };

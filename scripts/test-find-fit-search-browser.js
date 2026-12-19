@@ -4284,6 +4284,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual(await page.textContent('#fit-compare > .ff-explain'), want.summary);
         const START = 'This is a starting point from body-size charts, not a verified prediction of how the garment will fit.';
         assert.deepStrictEqual([await page.textContent('#fit-compare > .ff-estimate-kind'), await page.isVisible('#fit-compare > .ff-estimate-kind')], [START, true]);
+        /* the two published ranges behind it, as the server sent them */
+        const RANGES = 'Published body chest: UNIQLO Size M, 37 ¾ - 41 in; Nike Size M, 37.5 - 41 in.';
+        assert.deepStrictEqual([await page.textContent('#fit-compare > .ff-estimate-range'), await page.isVisible('#fit-compare > .ff-estimate-range')], [RANGES, true]);
         /* both published ranges, headed as body charts; no difference, no class */
         assert.deepStrictEqual(await breakdownNow(page), { title: 'How Size M Compares', rows: [['chest', '37 ¾ - 41 in', '37.5 - 41 in', 'falls inside this size’s range']] });
         assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-size-table thead th', (ts) => ts.map((t) => t.textContent)), ['Measurement', 'Your size’s body chart', 'This size’s body chart', 'Where yours falls']);
@@ -4308,7 +4311,132 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await sizeShown(page, 'L');
         assert.strictEqual((await answerShown(page)).title, 'Closest Chart Match: Size M');
         assert.deepStrictEqual((await breakdownNow(page)).rows[0].slice(1, 3), ['37 ¾ - 41 in', '41 - 44 in']);
+        assert.strictEqual(await page.textContent('#fit-compare > .ff-estimate-range'), RANGES, 'the match’s own ranges, whatever size is looked at');
         assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    /* E471808 as each place keeps it, and what a closet item holds */
+    const UQ_LINK = recordOf('E471808-000').product.url;
+    const CLOSET_KEY = 'fynd_closet_v2';
+    const closetItems = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).items, CLOSET_KEY);
+    const checkedAgain = (page) => page.waitForSelector('#ff-reference[data-restore]:not([data-restore="checking"])', { state: 'attached' });
+    const attention = (page) => page.$eval('#ff-reference', (r) => (r.querySelector('.ff-ref-attention') || {}).textContent || null);
+    const closetEntry = (id, code, size, extra) => {
+      const r = recordOf(code);
+      return Object.assign({ id, url: r.product.url, brandId: null, code: null, recordId: null, name: r.product.name, brand: r.brand, type: r.category, line: r.line, size, savedAt: '2026-11-01T10:00:00.000Z', validatedAt: null, status: 'ok', problem: null }, extra || {});
+    };
+
+    await test('the fit profile’s own saved garment, production data: UNIQLO E471808 · Size M, men’s or with no line said → Nike FN3886 asks by its kind and shows “Closest Chart Match: Size M”; women’s gets no size', async () => {
+      for (const line of ['men', null, 'women']) {
+        const page = await openPage(null, null, null, { step: 1 });
+        const seen = asks(page);
+        shoppers += 1;
+        await page.evaluate(async ([url, l, n]) => {
+          const password = 'synthetic-shopper-passphrase-1';
+          const up = await window.Account.signup({ name: 'Synthetic Shopper', email: `synthetic.saved.${n}.${Date.now()}@example.com`, password, confirmPassword: password });
+          if (!up.ok) throw new Error(`signup: ${JSON.stringify(up.data || up)}`);
+          const saved = await window.Account.fitProfile.answerGuide({ garments: { hoodies: { favorite: 'perfect', line: l, anchor: { brand: 'UNIQLO', size: 'M', product: { url } } } } });
+          if (!saved.ok) throw new Error(`save: ${JSON.stringify(saved.data || saved)}`);
+        }, [UQ_LINK, line, shoppers]);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+        const c = await page.evaluate(() => window.FindFitReference.choice());
+        assert.deepStrictEqual([c.source, c.type, c.garment.line, c.garment.anchor.size, c.garment.anchor.product.url], ['saved', 'hoodies', line, 'M', UQ_LINK], 'the line’s id, not the words shown for it');
+        assert.strictEqual(await page.textContent('#ff-reference .ff-ref-summary .ff-ref-name'), `Your garment: UNIQLO · Size M${line ? ` · ${line}’s` : ''}`);
+        await toItem(page);
+        const answered = page.waitForResponse((r) => /[?&]estimate=1/.test(r.url()));
+        await pickItem(page, 'nike club', 'FN3886');
+        const got = await (await answered).json();
+        assert.deepStrictEqual([seen.estimate.length, seen.estimate[0].body, seen.compare.length], [1, { referenceType: 'hoodies' }, 0]);
+        assert.match(seen.estimate[0].url, new RegExp(`product=${NIKE_CREW}&`));
+        const a = await answerShown(page);
+        if (line === 'women') {
+          assert.deepStrictEqual([got.preliminary.estimatedSize, got.preliminary.reasons.map((r) => r.code), a.verdict], [null, ['line-mismatch'], 'estimate-unavailable']);
+        } else {
+          assert.deepStrictEqual([got.estimate.owned.id, got.preliminary.comparisonType, got.preliminary.estimatedSize, got.preliminary.verificationStatus], [UQ_OVERSIZED, 'body-to-body-chart', 'M', 'UNVERIFIED_PRELIMINARY']);
+          assert.deepStrictEqual([a.verdict, a.title], ['preliminary', 'Closest Chart Match: Size M']);
+        }
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    await test('the closet on the next visit, production data (no record approved, so no wardrobe anchor listed): Nike, Zara and UNIQLO garments kept by this page are each checked again and used, none marked as needing an update — then UNIQLO M → Nike FN3886 is Size M', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      for (const code of ['FN3859', '00761810', 'E471808-000']) {
+        if (await page.$('#ff-closet .ff-closet-add')) { await page.click('#ff-ref-manage'); await page.click('#ff-closet .ff-closet-add'); }
+        await page.waitForSelector('#ffr-search');
+        await ownByLabel(page, code, 'M');
+      }
+      const saved = await closetItems(page);
+      assert.deepStrictEqual(saved.map((i) => [i.recordId, i.size, i.status]), [[NIKE_ID, 'M', 'ok'], [ZARA_HEAVY, 'M', 'ok'], [UQ_OVERSIZED, 'M', 'ok']]);
+      const next = await page.context().newPage();
+      await next.goto(`${ORIGIN}/index.html`, { waitUntil: 'domcontentloaded' });
+      assert.deepStrictEqual(await next.evaluate(async () => (await (await fetch('/api/size-recommendation?anchors=1')).json()).anchors), [], 'nothing approved to list');
+      await checkedAgain(next);
+      for (const item of saved) {
+        await next.evaluate((id) => document.querySelector(`.ff-closet-item[data-id="${id}"] .ff-closet-use`).click(), item.id);
+        await next.waitForSelector(`.ff-closet-item[data-id="${item.id}"] .ff-closet-use[aria-pressed="true"]`, { state: 'attached' });
+      }
+      const kept = await closetItems(next);
+      assert.deepStrictEqual(kept.map((i) => [i.id, i.url, i.recordId, i.size, i.savedAt, i.status, i.problem]), saved.map((i) => [i.id, i.url, i.recordId, i.size, i.savedAt, 'ok', null]));
+      assert.strictEqual(await attention(next), null);
+      const seen = asks(next);
+      await toItem(next);
+      await pickItem(next, 'nike club', 'FN3886');
+      assert.deepStrictEqual([(await answerShown(next)).title, seen.estimate[0].body.ownedRecordId, seen.estimate[0].body.reference.garment.line], ['Closest Chart Match: Size M', UQ_OVERSIZED, 'men']);
+      await page.context().close();
+    });
+
+    await test('garments already marked “isn’t listed … any more”: the mark goes by itself only once the server confirms the exact product and that size; a size it doesn’t list, an id that isn’t the link’s, a mark made for another reason, or a list that can’t be asked keeps it — nothing removed, reordered or otherwise changed', async () => {
+      const said = (size) => ({ status: 'needs-update', problem: `Size ${size} isn’t listed for this garment any more. Update it with the size you own, or remove it.` });
+      const inUse = closetEntry('g_aaaa0001', 'E471808-000', 'M', { brandId: 'uniqlo', code: 'E471808-000' });
+      const open1 = async (items, setup) => {
+        /* kept on the device by an earlier visit, then this one */
+        const earlier = await openPage(null, null, setup, { step: 1 });
+        await earlier.evaluate(([k, v]) => localStorage.setItem(k, v), [CLOSET_KEY, JSON.stringify({ v: 2, activeId: items[0].id, migratedFrom: null, items })]);
+        const page = await earlier.context().newPage();
+        page.errors = [];
+        page.on('pageerror', (err) => page.errors.push(err && err.message));
+        await page.goto(`${ORIGIN}/index.html`, { waitUntil: 'domcontentloaded' });
+        await checkedAgain(page);
+        return page;
+      };
+      const same = (after, before) => assert.deepStrictEqual(after.map(({ status, problem, validatedAt, ...i }) => i), before.map(({ status, problem, validatedAt, ...i }) => i), 'only the mark may change');
+      /* Nike's link with no record id, and E471808's own link alone: both confirmed */
+      const two = [inUse, closetEntry('g_bbbb0002', 'FN3859', 'M', said('M')), closetEntry('g_cccc0003', 'E471808-000', 'L', said('L'))];
+      let page = await open1(two);
+      await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).items.every((i) => i.status === 'ok'), CLOSET_KEY);
+      same(await closetItems(page), two);
+      await page.waitForFunction(() => !document.querySelector('.ff-ref-attention'));
+      assert.deepStrictEqual(await page.$$('#ff-closet .ff-closet-flag--warn'), []);
+      assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.anchor.product.url), UQ_LINK, 'the garment in use stays');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* Zara's hoodie isn't sold in 3XL; a Nike link with the crew's id is no product of Fynd's: both stay marked */
+      const stay = [inUse, closetEntry('g_dddd0004', '00761810', '3XL', said('3XL')), closetEntry('g_eeee0005', 'FN3859', 'M', Object.assign({ recordId: NIKE_CREW }, said('M')))];
+      page = await open1(stay);
+      await page.waitForFunction(() => document.querySelector('.ff-ref-attention'));
+      await page.waitForTimeout(700);
+      assert.strictEqual(await attention(page), '2 saved garments need an update');
+      assert.deepStrictEqual((await closetItems(page)).slice(1), stay.slice(1), 'exactly as saved');
+      await page.context().close();
+      /* a product Fynd holds no record of: no size list to check, said as that — never as a size gone missing */
+      const unknown = Object.assign(closetEntry('g_hhhh0008', 'FN3859', 'M'), { url: 'https://shop.example.com/products/unrecorded-hoodie', brand: 'Example', name: 'Unrecorded Hoodie' });
+      page = await open1([unknown]);
+      const marked = (await closetItems(page))[0];
+      assert.deepStrictEqual([marked.id, marked.url, marked.size, marked.status, marked.problem], [unknown.id, unknown.url, 'M', 'needs-update', 'Fynd holds no size list for this exact garment, so the size you saved can’t be checked. Update it or remove it.']);
+      await page.context().close();
+      /* marked for another reason, or the records' list not answered: not touched */
+      const other = [inUse, closetEntry('g_ffff0006', 'FN3859', 'M', { status: 'needs-update', problem: 'Fynd doesn’t compare this kind of garment any more. Replace it or remove it.' })];
+      const down = [inUse, closetEntry('g_gggg0007', 'FN3859', 'M', said('M'))];
+      for (const [items, setup] of [[other, null], [down, (context) => context.route(/size-recommendation\?records=1/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }))]]) {
+        page = await open1(items, setup);
+        await page.waitForFunction(() => document.querySelector('.ff-ref-attention'));
+        await page.waitForTimeout(700);
+        assert.deepStrictEqual([await attention(page), (await closetItems(page))[1]], ['1 saved garment needs an update', items[1]]);
         await page.context().close();
       }
     });

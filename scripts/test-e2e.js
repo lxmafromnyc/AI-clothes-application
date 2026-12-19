@@ -2536,13 +2536,13 @@ const linkFromInbox = (pattern) => {
       assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
       assert.strictEqual(seen.compares.length, 0);
     };
-    /* the records' list fails (a server error), on opening and when asked again */
+    /* the records' list (?records=1) fails (a server error), on opening and when asked again */
     const ctxA = await openContext({ byHand: false });
-    let failAnchors = true;
-    const a = await seededPage(ctxA, closetWith(UQ_ITEM), (p) => p.route(/size-recommendation\?anchors=1/, (route) => (failAnchors ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue())));
+    let failRecords = true;
+    const a = await seededPage(ctxA, closetWith(UQ_ITEM), (p) => p.route(/size-recommendation\?records=1/, (route) => (failRecords ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue())));
     await unused(a.page, a.seen, UQ_ITEM);
     /* the server back: chosen again, it is checked, used, and compared once */
-    failAnchors = false;
+    failRecords = false;
     await clickIn(a.page, `.ff-closet-item[data-id="${UQ_ITEM.id}"] .ff-closet-use`);
     await a.page.waitForSelector('#ff-reference[data-restore="restored"]', { state: 'attached' });
     await toItem(a.page);

@@ -346,9 +346,12 @@ function isEstimate(a) {
     const none = await estimateCall(CARHARTT, {}, jar);
     assert.deepStrictEqual([none.status, none.body.reason], [404, 'reference-not-found']);
     await fitProfiles.saveGuide(user.id, { garments: { hoodies: owned(NIKE, 'M') } });
-    /* a saved garment keeps its link (no id): FN3859's link names no style code, so no record answers to it */
+    /* a saved garment keeps its link (no id): FN3859's link names no style code, but one record alone stores that very link */
     const saved = await estimateCall(CARHARTT, {}, jar);
-    assert.deepStrictEqual([saved.status, codes(saved.body.estimate.reasons)], [200, ['no-record']]);
+    isEstimate(saved.body);
+    assert.strictEqual(saved.body.estimate.owned.id, NIKE);
+    const wrong = await estimateCall(CARHARTT, { referenceType: 'hoodies', ownedRecordId: NIKE_CREW }, jar);
+    assert.deepStrictEqual([wrong.status, codes(wrong.body.estimate.reasons)], [200, ['no-record']], 'another product’s id is never passed over');
     const byId = await estimateCall(CARHARTT, { referenceType: 'hoodies', ownedRecordId: NIKE }, jar);
     isEstimate(byId.body);
     await fitProfiles.saveGuide(user.id, { garments: { sweatshirts: owned(NIKE_CREW, 'M') } });

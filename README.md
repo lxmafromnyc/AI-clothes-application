@@ -3458,7 +3458,17 @@ default and stays as the shopper left it across redraws. It is closed again by
 Change or Escape, with focus back on Change. A redraw puts focus back on the
 control that had it (`data-fkey`). A garment newly kept from the search starts
 with the panel closed. A saved closet garment that needs an update is never
-hidden: the line says "1 saved garment needs an update" beside Change. When no
+hidden: the line says "1 saved garment needs an update" beside Change. An item is
+marked only on the server's own answer (`validateItem`): its kind isn't compared, its
+exact product has no size list, or its size isn't on that list. The sizes come from
+the brand's product page for an item with a brand and code, else from Fynd's record
+of exactly that link (`GET ?records=1`; an id kept with the link must be that
+record's own). They once came from the wardrobe anchors (`?anchors=1`), which list
+approved records only: with none approved, every saved Nike, Zara or Carhartt
+garment was marked "Size M isn't listed for this garment any more", record id and
+all. Items carrying that mark are asked about again, once a page
+(`recheckMarked`). The mark goes only when the exact product and size are
+confirmed, and nothing else about the item changes. When no
 garment is in use (nothing chosen yet, or the default failed its check), the
 closet stays in view above the search, with its note and Update. A
 signed-in shopper's saved garments get the same line and panel (the choice
@@ -3592,7 +3602,9 @@ decision:
   charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
   **"Closest Chart Match: Size [size]"** over one badge naming whose charts it
   rests on, **"From [brand]'s published size chart · Not yet reviewed by Fynd"**.
-  From two body charts, one line in view adds "This is a starting point from
+  From two body charts, one line gives the two published ranges behind the match
+  ("Published body chest: UNIQLO Size M, 37 ¾ - 41 in; Nike Size M, 37.5 - 41 in.",
+  the server's own values), and another adds "This is a starting point from
   body-size charts, not a verified prediction of how the garment will fit.", and the
   figures are headed "Your size's body chart" and "This size's body chart".
 - Anything else shows no size and no closest size: one headline, "No automatic
@@ -4605,7 +4617,10 @@ product owned (a Nike crew owner would be read on the Nike hoodie's chart).
 Conditions, each refused with its own reason when unmet (`estimate.reasons`, and no
 decision):
 - the product is found by its own link, or by an id from Fynd's list only when the
-  link is exactly that record's (`chart.recordFor`, `chart.recordById`);
+  link is exactly that record's (`chart.recordFor`, `chart.recordById`). With no id,
+  as for a garment saved on the fit profile, a link that names no style code (Nike
+  FN3859) answers when exactly one record stores that very link; another record's id
+  is refused;
 - its record is verified (`schema.isVerified`: a human approval) and has a body
   chest for the size;
 - the sizing line is the shopper's when it agrees with the record's size scale, or
@@ -4944,9 +4959,9 @@ node scripts/test-size-eval.js   # the evaluation set and its metrics
   refuses every one until the owned and target records are approved.
 - Find Fit has no way to enter a garment's measurements: a garment Fynd holds
   no approved record of can be picked and used, but gets no size until its
-  record is approved. A garment
-  saved on the fit profile keeps its link only, not its record id, so a record
-  whose own link names no style code (Nike FN3859) can't be estimated from it.
+  record is approved.
+- A closet garment picked from a live shop listing Fynd holds no record of has no size
+  list to check, so a return visit marks it as needing an update.
 - Women's sizing, Tall lengths, and every category beyond hoodies, sweatshirts and T-shirts.
 - T-shirt suggestions for shoppers: the records are unverified, so until they are
   checked every T-shirt answer is "not enough data: unverified". One product per
