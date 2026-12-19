@@ -675,13 +675,30 @@
     return null;
   }
 
+  /* The server's own reason that a saved garment's chart (the finished garment) can't be set beside the
+     item's (the body each size is for): one sentence naming both, in place of the two it would
+     otherwise take. Only for that reason, with each chart the server's own answer names being of that
+     kind; null for anything else, whose reasons are said as they are */
+  function chartsDiffer(p) {
+    const code = p && Array.isArray(p.reasons) && p.reasons[0] ? p.reasons[0].code : null;
+    const of = (s, measures) => Boolean(s && typeof s.brand === 'string' && s.brand && s.chart && s.chart.measures === measures);
+    if (code !== 'body-vs-garment' || !of(p.reference, 'finished-garment') || !of(p.target, 'body')) return null;
+    return `${p.target.brand}’s chart describes body measurements, while your saved ${p.reference.brand} chart describes the finished garment. These measurements cannot be compared directly.`;
+  }
+
   /* Beneath that reason, how to read the item's own published chart by hand — only for what the chart is
      and publishes (FindFitItem.chartUse), and never after the server compared the two garments' own
-     measurements: its answer stands alone. It changes nothing the server said */
+     measurements: its answer stands alone. What to do, never the reason again; it changes nothing the
+     server said. The brand only as the product names it, never a shop's or host's name */
   const TIPS = {
-    body: 'Tip: Measure your chest around the fullest part and find the published range that contains your measurement. This chart describes body measurements, not clothing measurements.',
-    garment: 'Tip: Compare these measurements with a garment you own that fits well. Make sure both garments are measured using the same method.'
+    body: (brand) => `Measure around the fullest part of your chest, then find the ${brand ? `${brand} ` : ''}size range that includes your measurement.`,
+    garment: () => 'Tip: Compare these measurements with a garment you own that fits well. Make sure both garments are measured using the same method.'
   };
+  function tipFor(item) {
+    const tip = item.chartUse ? TIPS[item.chartUse()] : null;
+    const product = (item.product && item.product()) || {};
+    return tip ? tip(product.recordBrand || product.brandSaid || null) : null;
+  }
 
   /* the item from its link: every size, one request */
   async function compareLink() {
@@ -763,8 +780,9 @@
           metrics.completed('insufficient');
           return;
         }
-        const detail = early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why, detail, tip: item.chartUse ? TIPS[item.chartUse()] : null });
+        const differ = chartsDiffer(early);
+        const detail = !differ && early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why: differ || why, detail, tip: tipFor(item) });
         if (shown === 'error') { if (item.showChart) item.showChart({ open: true, size: null }); failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */

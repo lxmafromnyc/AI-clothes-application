@@ -154,9 +154,10 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/size-recommendation') {
     res.setHeader('Content-Type', 'application/json');
     /* a sizing chart: the real reader, with no network — a record is
-       answered from Fynd's own data, anything else as unreachable */
+       answered from Fynd's own data (by its id too, as the endpoint
+       reads it), anything else as unreachable */
     if (url.searchParams.has('chart')) {
-      return require('../api/_sizing/chart').chartFor(url.searchParams.get('chart'), { noCache: true, fetch: async () => { throw new Error('offline'); } })
+      return require('../api/_sizing/chart').chartFor(url.searchParams.get('chart'), { noCache: true, recordId: url.searchParams.get('record') || undefined, fetch: async () => { throw new Error('offline'); } })
         .then((chart) => res.end(JSON.stringify({ chart })));
     }
     /* Find Fit's wardrobe anchors: the real endpoint's own answer */
@@ -3221,6 +3222,20 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ffr-search');
         assert.deepStrictEqual(await page.$$('#ffr-manual-link, #ffr-details, input[data-measure]'), []);
         await audit('the garment let go: the search again');
+        /* a finished-garment chart owned beside a body-size chart: one explanation, one tip, the chart open under its short label */
+        await page.fill('#ffr-search', 'E471808');
+        await page.click('#ffr-suggest .ff-suggest-option[data-code="E471808-000"]');
+        await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+        await page.waitForSelector('#ffr-held:not([data-status="checking"])', { state: 'attached' });
+        await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+        await page.click('#ffr-use');
+        await page.waitForSelector('#ff-step-target:not([hidden])');
+        await page.click('#ffi-edit');
+        await pickItem('nike club hoodie', 'FN3859');
+        await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
+        assert.deepStrictEqual(await page.$$eval('#fit-compare > *', (ns) => ns.map((n) => n.className)), ['fit-compare-title', 'ff-unavailable-why', 'ff-unavailable-tip']);
+        assert.deepStrictEqual([await page.textContent('#ffi-card-title'), await page.isVisible('#ffi-sct .ffi-sct-table')], ['Body-size chart', true]);
+        await audit('step 2: a body-size chart beside a finished garment — one explanation, one tip, the chart open');
       }
       await page.close();
       /* the estimate card itself, with both records approved in this process's memory only */

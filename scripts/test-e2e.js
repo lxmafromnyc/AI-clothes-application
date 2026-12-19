@@ -2708,8 +2708,8 @@ const linkFromInbox = (pattern) => {
     await page.click('#ffi-link-go');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
-    /* Carhartt publishes one body-chest value per size: said as measurements, not ranges; its guide in view as a table, never a chest match */
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Carhartt body-size guide · values describe body measurements, not finished-garment measurements.');
+    /* Carhartt publishes one body-chest value per size: a short label, its guide in view as a table, never a chest match */
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Body-size chart');
     assert.strictEqual(await page.isVisible('#ffi-sct'), true);
     assert.deepStrictEqual(await page.$$('#ffi-body-chest, #ffi-body-result, #ffi-body-lookup, #ffi-found .ffi-size-pill'), []);
     /* a body chart is never set beside a garment: the neutral line again, nothing compared */

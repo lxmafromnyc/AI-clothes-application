@@ -1015,16 +1015,9 @@
   const NOT_FETCHED = ['unreviewed', 'not-permitted', 'robots-disallowed', 'robots-unavailable'];
   function reasonOf() {
     if (state === 'error') return 'Fynd couldn’t look up this link just now. Try again in a moment.';
-    if (state === 'body-only') {
-      /* said once on the card: what the chart describes. The brand's guide is named here only when the
-         identity's provenance doesn't already name it ("From Nike's body-size guide") */
-      const brand = item.product && item.product.brandSaid;
-      const ranges = Boolean(Chest && Chest.lookupTable(chestTablesOf()));
-      const p = item.product || {};
-      const named = p.provenance === 'record' && p.recordBrand && p.chartSource === 'size-guide';
-      const what = `${ranges ? 'ranges' : 'values'} describe body measurements, not finished-garment measurements.`;
-      return named ? `${what.charAt(0).toUpperCase()}${what.slice(1)}` : `${brand ? `${brand} body-size guide` : 'Body-size guide'} · ${what}`;
-    }
+    /* only a label: why it can't be set beside the garment is said once, in the result (find-fit-manual.js);
+       whose chart it is, in the item's header */
+    if (state === 'body-only') return 'Body-size chart';
     if (state === 'incomplete' && item.importedFrom === 'paste') return 'Fynd read the chart you pasted, but can’t compare it reliably:';
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
@@ -1051,7 +1044,7 @@
       ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Fynd doesn’t hold this product’s size chart yet.')
       : reasonOf());
     reason.dataset.state = state;
-    /* a body-size guide: its one subtitle names the card, and the Size Chart is the rest of it */
+    /* a body-size chart: its one short label names the card, and the Size Chart is the rest of it */
     /* a record not yet checked: its title says so; why no size follows is said once, in the result */
     if (state === 'body-only') { reason.id = 'ffi-card-title'; card.append(reason); } else if (state === 'incomplete' && item.held) card.append(title); else card.append(title, reason);
     /* sizes are already set beside the garment above (showChart, compared): the whole chart waits behind
