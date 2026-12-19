@@ -377,8 +377,8 @@
     });
     return seg;
   }
-  /* the chart as the shopper's own helper — a chest finder over the sizes, the full table behind its
-     button — unless the server's answer already set sizes beside the garment or gave one: that view
+  /* the chart as the shopper's own helper — asked the size they usually wear, over the sizes; a chest
+     finder folded under them; the full table behind its button — unless the server's answer already set sizes beside the garment or gave one: that view
      keeps the whole table in sight and asks for nothing */
   const asHelper = () => !item.compared && !item.markSize;
   const brandOf = () => (item.product && (item.product.recordBrand || item.product.brandSaid)) || null;
@@ -390,6 +390,13 @@
     let name = tables.length === 1 ? String(tables[0].title || '').replace(/\s*\bsize\s+(?:chart|guide)\s*$/i, '').trim() : '';
     if (brand && name.toLowerCase().startsWith(`${brand.toLowerCase()} `)) name = name.slice(brand.length).trim();
     return `${brand ? `${brand} ` : ''}Size Guide · ${name || 'Body measurements'}`;
+  }
+  /* the question over the sizes: the brand's garment as the item is known (its type, in the plural), the
+     brand alone when its type isn't known. The answer is the shopper's: no size is chosen for them */
+  const TYPE_PLURALS = { hoodies: 'hoodies', sweatshirts: 'sweatshirts', tshirts: 'T-shirts' };
+  function usualSizeAsk() {
+    const what = [brandOf(), TYPE_PLURALS[item.type]].filter(Boolean).join(' ');
+    return `What size do you usually wear${what ? ` in ${what}` : ''}?`;
   }
   /* a size's label without its cut: "M" and "M Tall" are the same size in the two views */
   const withoutCut = (size) => size.replace(/\b(?:tall|reg(?:ular)?)\b/ig, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -425,14 +432,19 @@
     if (controls.childNodes.length) head.append(controls);
     wrap.append(head);
     /* the product's store page is in the item's header (identityOf): one per item */
+    if (asHelper()) {
+      const ask = el('p', 'ffi-sct-ask', usualSizeAsk());
+      ask.id = 'ffi-sct-ask';
+      wrap.append(ask);
+    }
     tables.forEach((t, n) => wrap.append(bodyFamily(t, n, shown, tables.length > 1)));
     return wrap;
   }
 
   /* ---------- one chart family: its size selector, summary, table and notes ----------
-     A size is picked by the shopper, from a pill above the table, or by the chest they gave when one
-     published range alone holds it (followChest) — never because of the garment they own. The
-     table's headings are plain labels. The size's whole column is marked, its published values said in a short summary (the values the table
+     A size is picked by the shopper, from a pill, or by the chest they gave when one published range
+     alone holds it (followChest) — never because of the garment they own. Its published values come
+     right under the pills, the chest finder after them, folded. The table's headings are plain labels. The size's whole column is marked, its published values said in a short summary (the values the table
      shows, in the unit shown), and, where the shopper's fit profile already holds a body
      measurement the guide publishes a readable range for, whether it falls inside that range. The
      full table waits behind its button (asHelper). Inspection only: the selection lives on the item for redraws, fires no item change, sets no
@@ -455,11 +467,11 @@
     if (named && t.title) fam.append(el('p', 'ffi-sct-name', String(t.title)));
     /* a size stays chosen until another is, or until its cut is no longer shown */
     const pick = (size) => { selectSize(n, size, false); redrawFamily(n, size); };
-    if (finds) fam.append(chestFinder(t, model, n, shown));
     /* the sizes as pills, in the guide's own order and words */
     const pills = el('div', 'ffi-sct-pills');
     pills.setAttribute('role', 'group');
     pills.setAttribute('aria-label', `Choose a size to inspect${t.title ? ` in ${t.title}` : ''}`);
+    if (helper) pills.setAttribute('aria-describedby', 'ffi-sct-ask');
     model.sizes.forEach((sz) => {
       const b = el('button', 'ffi-sct-pill', sz);
       b.type = 'button';
@@ -522,8 +534,9 @@
       const sum = el('div', 'ffi-sct-sel');
       sum.setAttribute('aria-live', 'polite');
       sum.append(...inspected(t, model, n, chosen, shown, shownCell));
-      /* the saved chest is already in the finder, which says where it falls */
-      profileNotes(t, model, chosen, shown).filter((x) => !finds || x.dim !== 'chest').forEach((x) => {
+      /* the saved chest too, as the finder that says where it falls is folded — until another is typed there */
+      const typed = finds && Boolean(item.chestCheck && item.chestCheck.edited);
+      profileNotes(t, model, chosen, shown).filter((x) => !typed || x.dim !== 'chest').forEach((x) => {
         const p = el('p', 'ffi-sct-fit', x.words);
         p.dataset.dim = x.dim;
         p.dataset.within = String(x.within);
@@ -531,6 +544,7 @@
       });
       fam.append(sum);
     }
+    if (finds) fam.append(chestFinder(t, model, n, shown));
     /* the whole table, behind its own button: shown or hidden where it stands, nothing drawn again */
     const region = el('div', 'ffi-sct-full');
     region.id = `ffi-sct-full-${n}`;
@@ -569,7 +583,7 @@
     fam.append(note);
     return fam;
   }
-  /* the size inspected: its name, the equivalent sizes the guide gives it, then one line per
+  /* the size inspected: its name, whose guide says so, the equivalent sizes it gives, then one line per
      measurement — only what the guide publishes for that size, a blank cell left out. Information
      only: never a recommendation, an estimate or a match */
   const EQUIVALENT = /^(.+?)\s+equivalent(?:\s+size)?$/i;
@@ -582,6 +596,10 @@
     title.id = `ffi-sct-sel-${n}`;
     const out = [title];
     const same = said.filter((x) => isEquivalent(t, x.r));
+    if (same.length < said.length) {
+      const brand = brandOf();
+      out.push(el('p', 'ffi-sct-sel-from', `${brand ? `${brand}’s` : 'This'} guide lists these body measurements for Size ${size}.`));
+    }
     if (same.length) {
       out.push(el('p', 'ffi-sct-sel-equiv', same.map((x) => {
         const m = EQUIVALENT.exec(x.r.label);
@@ -631,8 +649,8 @@
     }
   }
   /* one family drawn again in place: its table's scroll position kept, the chosen column shown, focus
-     back on the pill used. The chest box itself is never replaced, only what is around it, so typing
-     keeps its focus and caret and its result stays one live region. The rest of the card is untouched */
+     back on the pill used. The chest finder itself is never replaced, only what is around it, so it stays
+     open or folded, typing keeps its focus and caret and its result stays one live region. The rest of the card is untouched */
   function redrawFamily(n, focusSize) {
     const old = box.querySelector(`.ffi-sct-family[data-chart="${n}"]`);
     const tables = bodyTables();
@@ -736,7 +754,8 @@
   }
 
   /* ---------- the shopper's chest: which published chest ranges it falls in ----------
-     Above the sizes of a guide family that publishes a readable chest range (a low and a high end) for
+     Folded under the sizes and the size inspected ("Know your chest measurement?"; open or folded stays
+     with the item), for a guide family that publishes a readable chest range (a low and a high end) for
      at least one size; never for single values (Carhartt). One number, in the card's own in | cm unit —
      the saved profile's chest to start with, when there is one — checked as it is typed against the
      ranges of the sizes in view with publishedRange: the same reading as the saved-profile notes,
@@ -865,7 +884,11 @@
   function chestFinder(t, model, n, shown) {
     const cc = chestState(shown);
     const id = `ffi-chest-in-${n}`;
-    const wrap = el('div', 'ffi-chest');
+    const wrap = el('details', 'ffi-chest');
+    wrap.open = Boolean(item.chestOpen && item.chestOpen[n]);
+    const mine = item;
+    wrap.addEventListener('toggle', () => { mine.chestOpen = Object.assign({}, mine.chestOpen, { [n]: wrap.open }); });
+    const body = el('div', 'ffi-chest-body');
     const label = el('label', 'ffi-chest-label', 'Enter your chest measurement');
     label.htmlFor = id;
     const help = el('p', 'ffi-chest-help', 'Measure around the fullest part of your chest.');
@@ -897,7 +920,8 @@
     const out = el('div', 'ffi-chest-result');
     out.id = `${id}-result`;
     out.setAttribute('aria-live', 'polite');
-    wrap.append(label, help, line, out);
+    body.append(label, help, line, out);
+    wrap.append(el('summary', 'ffi-chest-summary', 'Know your chest measurement?'), body);
     drawChestResult(out, t, model, n);
     return wrap;
   }

@@ -2166,6 +2166,8 @@ strong { font-weight: 600; }
 .ff .ffi-sct-table thead th { font-size: 13px; font-weight: 600; color: var(--color-text-2); }
 .ff .ffi-sct-table th[scope="row"], .ff .ffi-sct-table .ffi-sct-corner { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; border-right: 1px solid var(--color-border); }
 .ff .ffi-sct-mark { margin-left: 2px; color: var(--color-text-2); }
+/* the question over the sizes */
+.ff .ffi-sct-ask { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--color-text); overflow-wrap: anywhere; }
 /* a size chosen by the shopper: pills over the table, wrapping onto as many lines as they need; the
    chosen column tinted, bold and ruled down both sides, so it never rests on colour alone */
 .ff .ffi-sct-pills { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2180,6 +2182,7 @@ strong { font-weight: 600; }
 .ff .ffi-sct-hint { font-size: 14px; color: var(--color-text-2); }
 .ff .ffi-sct-sel { display: grid; gap: 4px; }
 .ff .ffi-sct-sel-title { font-size: 15px; font-weight: 700; color: var(--color-text); }
+.ff .ffi-sct-sel-from { font-size: 14px; color: var(--color-text-2); overflow-wrap: anywhere; }
 .ff .ffi-sct-sel-equiv { font-size: 13px; color: var(--color-text-2); overflow-wrap: anywhere; }
 .ff .ffi-sct-sel-table { width: 100%; max-width: 360px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .ff .ffi-sct-sel-table th, .ff .ffi-sct-sel-table td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--color-border); text-align: left; color: var(--color-text); overflow-wrap: anywhere; }
@@ -2193,8 +2196,11 @@ strong { font-weight: 600; }
 .ff .ffi-sct-toggle { justify-self: start; min-height: 44px; padding: 8px 4px 8px 0; font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
 .ff .ffi-sct-full { display: grid; gap: 6px; min-width: 0; }
 .ff .ffi-sct-full[hidden] { display: none; }
-/* the chest finder, over the sizes */
-.ff .ffi-chest { display: grid; gap: 4px; min-width: 0; margin-bottom: 6px; }
+/* the chest finder, folded under the size inspected */
+.ff .ffi-chest { min-width: 0; }
+.ff .ffi-chest-summary { padding-block: 12px; font-size: 14px; font-weight: 600; color: var(--color-text); cursor: pointer; }
+.ff .ffi-chest-summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffi-chest-body { display: grid; gap: 4px; min-width: 0; margin-bottom: 6px; }
 .ff .ffi-chest-label { font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ffi-chest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ff .ffi-chest-input { width: 7.5em; min-height: 44px; }
