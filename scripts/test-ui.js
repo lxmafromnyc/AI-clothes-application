@@ -3236,8 +3236,13 @@ const openFallbacks = (target) => target.addInitScript(() => {
         assert.deepStrictEqual(await page.$$eval('#fit-compare > *', (ns) => ns.map((n) => n.className)), ['fit-compare-title', 'ff-unavailable-why', 'ff-unavailable-tip']);
         assert.deepStrictEqual([await page.textContent('#fit-compare .fit-compare-title'), await page.textContent('#ffi-sct-title'), await page.isVisible('#ffi-sct .ffi-sct-table')],
           ['Find Your Nike Size', "Nike Size Guide · Gender Neutral (Men's Based)", false]);
-        await audit('step 2: a body-size chart beside a finished garment — one explanation, the chest finder, the table closed');
+        await audit('step 2: a body-size chart beside a finished garment — one explanation, the usual size asked, the chest finder and the table closed');
+        /* a size tapped: its published values right under the sizes */
+        await page.click('#ffi-sct .ffi-sct-pill[data-size="L"]');
+        await page.waitForSelector('#ffi-sct .ffi-sct-sel-table');
+        await audit('step 2: one tap on a size — its published body measurements, the chest finder and the table closed');
         /* a shared end: two sizes offered; then the table open under them */
+        await page.click('#ffi-sct .ffi-chest > summary');
         await page.fill('#ffi-chest-in-0', '41');
         await page.waitForSelector('#ffi-sct .ffi-chest-match');
         await page.click('#ffi-sct .ffi-sct-toggle');
