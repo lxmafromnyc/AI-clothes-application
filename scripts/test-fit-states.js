@@ -894,6 +894,90 @@ async function test(name, fn) {
     assert.deepStrictEqual(edge, ['Oct 31, 2026, EDT', 'Nov 1, 2026, EDT'], 'midnight in New York, to the second');
   });
 
+  console.log('\na preliminary answer: its one badge, its sources, the same product, and its figures as sent');
+
+  /* the server's own preliminary answer for a garment owned in one size and an item */
+  const early = (ownedId, size, targetId) => {
+    const o = sizing.byId(ownedId);
+    const garment = { favorite: 'perfect', line: null, fitGoal: null, anchor: { brand: o.brand, size, product: { url: o.product.url } } };
+    const t = sizing.byId(targetId);
+    return clone(require('../api/_sizing/preliminary').preliminaryFor(garment, o.category, t, require('../api/_sizing/estimate').estimateFor(garment, o.category, t, ownedId), { recordId: ownedId }));
+  };
+  const OVERSIZED = 'uniqlo-e471808-sweat-oversized-pullover-hoodie-us';
+  const HOODIE = 'uniqlo-e475378-sweat-pullover-hoodie-us';
+  const drawEarly = (p) => page.evaluate((given) => {
+    const box = document.getElementById('fit-compare');
+    box.replaceChildren();
+    const drew = window.FitCompare.showPreliminary(given, box, {});
+    const all = (s) => [...box.querySelectorAll(s)].map((n) => n.textContent);
+    const rows = [...box.querySelectorAll('.ff-size-table tbody tr')];
+    const badge = box.querySelector('.ff-prelim-label');
+    return { drew, compared: window.FitCompare.hasBreakdown(given), verdict: box.dataset.verdict, title: all('.fit-compare-title')[0], badges: all('.ff-prelim-label'),
+      status: badge ? badge.dataset.verificationStatus : null, source: all('.ff-prelim-source')[0] || null,
+      links: [...box.querySelectorAll('.ff-prelim-source a')].map((a) => a.getAttribute('href')), limits: all('.ff-prelim-limits li'),
+      differences: rows.map((tr) => tr.children[3].textContent), fits: rows.map((tr) => (tr.children[4] ? tr.children[4].textContent : null)), text: box.textContent };
+  }, p);
+
+  await test('the badge names whose published charts and which are unreviewed, from each side’s own record — and falls back to the server’s label, naming no source, when a side’s source isn’t whole', async () => {
+    const two = early(OVERSIZED, 'M', HOODIE);
+    const a = await drawEarly(two);
+    assert.deepStrictEqual([a.drew, a.badges, a.status], ['preliminary', ['From UNIQLO’s published size charts · Not yet reviewed by Fynd'], 'UNVERIFIED_PRELIMINARY']);
+    assert.deepStrictEqual(a.links, [two.reference.chart.source, two.target.chart.source]);
+    const checked = clone(two);
+    checked.reference.verified = true;
+    assert.deepStrictEqual((await drawEarly(checked)).badges, ['From UNIQLO’s published size charts · One not yet reviewed by Fynd']);
+    /* the words rest on the source, never on a name alone */
+    for (const spoil of [(p) => { p.target.chart.provenance = null; }, (p) => { p.target.chart.source = 'http://example.com/chart'; }, (p) => { p.reference.chart = null; }]) {
+      const p = clone(two);
+      spoil(p);
+      const s = await drawEarly(p);
+      assert.deepStrictEqual([s.badges, s.source, s.links], [[p.label], null, []]);
+      assert.doesNotMatch(s.badges[0], /published|official/i);
+    }
+  });
+
+  await test('"official" is said only where a chart’s own provenance says it, and no chart is called live data', async () => {
+    const transcribed = await drawEarly(early(OVERSIZED, 'M', HOODIE));
+    const official = transcribed.limits.filter((t) => /official/i.test(t));
+    assert.strictEqual(official.length, 1, 'the one transcribed from the official size guide');
+    assert.match(official[0], /^UNIQLO Sweat Oversized Pullover Hoodie: size chart transcribed from /);
+    assert.doesNotMatch([transcribed.title, ...transcribed.badges, transcribed.source].join(' '), /official|\blive\b/i);
+    const copied = await drawEarly(early(HOODIE, 'M', 'uniqlo-e475377-sweatshirt-us'));
+    assert.doesNotMatch(copied.text, /official|\blive\b/i);
+  });
+
+  await test('the same product is known by its record id alone: another product with the same brand, name and link is still another product', async () => {
+    const same = early(HOODIE, 'M', HOODIE);
+    const s = await drawEarly(same);
+    assert.deepStrictEqual([s.verdict, s.title, s.differences], ['preliminary-same-product', 'You already own this exact product in Size M.', []]);
+    const twin = clone(same);
+    twin.target = Object.assign(clone(same.reference), { id: `${same.reference.id}-2`, size: null });
+    const t = await drawEarly(twin);
+    assert.deepStrictEqual([t.verdict, t.title], ['preliminary', 'Closest Chart Match: Size M']);
+    assert.doesNotMatch(t.text, /already own|Same product/);
+  });
+
+  await test('the differences and fit words as the server sent them: signed, "Exact match" only for two equal published values, no fit word where it gave none', async () => {
+    const p = early(OVERSIZED, 'M', HOODIE);
+    const row = (reference, target, difference, more) => Object.assign(clone(p.sizeCheck.rows[0]), { reference, target, difference }, more);
+    p.sizeCheck.rows = [row(24, 25.75, 1.75, { fitWords: 'words of the server’s' }), row(29, 27.75, -1.25), row(20, 20, 0), row(20, 20.004, 0), row(20, 20, 0, { estimated: 'taken as twice the flat width' }), row(20, 21, 1, { fitClass: null, fitWords: null })];
+    const s = await drawEarly(p);
+    assert.deepStrictEqual(s.differences, ['+1.75 in', '−1.25 in', 'Exact match', '0 in', '0 in (estimated)', '+1 in']);
+    assert.deepStrictEqual([s.fits[0], s.fits[5]], ['words of the server’s', '—']);
+  });
+
+  await test('a comparison is counted only when the server set that size’s figures beside the garment', async () => {
+    const p = early(OVERSIZED, 'M', HOODIE);
+    assert.strictEqual((await drawEarly(p)).compared, true);
+    for (const check of [null, Object.assign({}, p.sizeCheck, { rows: [] }), Object.assign({}, p.sizeCheck, { status: 'unavailable' })]) {
+      assert.strictEqual((await drawEarly(Object.assign({}, p, { sizeCheck: check }))).compared, false);
+    }
+    const none = early('nike-fn3859-club-pullover-fleece-hoodie-us', 'M', OVERSIZED);
+    const s = await drawEarly(none);
+    assert.deepStrictEqual([none.status, s.drew, s.compared], ['unavailable', null, false], 'a body chart against a garment chart');
+    assert.deepStrictEqual(errors, []);
+  });
+
   await browser.close();
   server.close();
   console.log(`\n${passed} passed, ${failures.length} failed\n`);

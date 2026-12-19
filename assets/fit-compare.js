@@ -1005,15 +1005,23 @@
 
   /* ---------- a preliminary estimate (`preliminary`, api/_sizing/preliminary.js) ----------
      What store charts nobody has checked say, when there is no verified answer. Drawn only from an
-     answer that calls itself UNVERIFIED_PRELIMINARY, under the server's own label, which heads the
-     card and every size checked on it; never called recommended, a match or verified. Every size,
-     figure, class and sentence is the server's: nothing is worked out here. ctx.check(size) asks
-     the server for one size's figures and resolves to { check } or { error }.
+     answer that calls itself UNVERIFIED_PRELIMINARY; never called recommended, a match with the
+     shopper or verified. One badge says whose charts it rests on and that Fynd hasn't reviewed them,
+     once, whatever size is looked at; one line at the foot links those charts; the limits and the
+     measuring methods are each folded away. Every size, figure, class and sentence about fit is the
+     server's: nothing is worked out here. ctx.check(size) asks the server for one size's figures and
+     resolves to { check } or { error }.
+     The garment owned and the item being the very same record (their ids, never a name) is no match
+     to announce: the card says it is the same product, and compares only its other sizes.
      Returns 'preliminary', or null when the answer gives no size and no nearest one (or doesn't
      hold together), so the caller shows its own "no size" state instead. */
   const PRELIMINARY = 'UNVERIFIED_PRELIMINARY';
   const text = (v) => (typeof v === 'string' && v ? v : null);
   const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
+  const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  /* whether the server set one size's figures beside the garment: what folds the item's full chart
+     away (find-fit-manual.js). An answer alone, or a chart alone, is not one */
+  const hasBreakdown = (p) => Boolean(p && p.sizeCheck && p.sizeCheck.status === 'compared' && Array.isArray(p.sizeCheck.rows) && p.sizeCheck.rows.length);
   function showPreliminary(p, compare, ctx) {
     const o = ctx || {};
     if (!p || typeof p !== 'object' || p.verificationStatus !== PRELIMINARY || !text(p.label) || !text(p.disclaimer)) return null;
@@ -1022,41 +1030,109 @@
     const noMatch = p.status === 'no-match' && p.estimatedSize === null && sizes.includes(p.closest);
     if (!estimate && !noMatch) return null;
     drawn.delete(compare);
+    const own = ownSize(p, sizes);
     const title = el('h3', 'fit-compare-title ff-prelim-title');
-    if (estimate) title.append(doc.createTextNode('Preliminary Size Estimate: '), el('strong', null, p.estimatedSize));
-    else title.append(doc.createTextNode('Preliminary check: no size fits like yours'));
-    const nodes = [prelimLabel(p.label), title];
-    (estimate ? [p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
-    const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
-    if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
+    const nodes = [title, prelimBadge(p)];
+    if (own) title.setAttribute('aria-live', 'polite');
+    else {
+      if (estimate) title.append(doc.createTextNode('Closest Chart Match: '), el('strong', null, `Size ${p.estimatedSize}`));
+      else title.append(doc.createTextNode('Preliminary check: no size fits like yours'));
+      (estimate ? [p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
+      const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
+      if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
+    }
     const pair = el('dl', 'ff-prelim-pair');
     [['Your garment', p.reference], ['This item', p.target]].forEach(([k, s]) => {
       if (!s || !text(s.words)) return;
       pair.append(el('dt', null, k), el('dd', null, `${s.words}${text(s.size) ? ` · Size ${s.size}` : ''}`));
     });
-    nodes.push(pair, el('p', 'ff-prelim-disclaimer', p.disclaimer), sizePicker(p, sizes, o.check));
-    const limitsOf = strings(p.limitations);
+    nodes.push(pair, sizePicker(p, sizes, o.check, own, title));
+    const limitsOf = prelimLimits(p);
     if (limitsOf.length) {
       const box = el('details', 'ff-limits ff-estimate-limits ff-prelim-limits');
       const ul = el('ul');
       limitsOf.forEach((t) => ul.append(el('li', null, t)));
-      box.append(el('summary', null, 'Where these numbers come from, and their limits'), ul);
+      box.append(el('summary', null, 'Limits of this comparison'), ul);
       nodes.push(box);
     }
+    const foot = sourceFootnote(p);
+    if (foot) nodes.push(foot);
     compare.replaceChildren(...nodes);
-    compare.dataset.verdict = estimate ? 'preliminary' : 'preliminary-no-match';
+    compare.dataset.verdict = own ? 'preliminary-same-product' : estimate ? 'preliminary' : 'preliminary-no-match';
     compare.hidden = false;
     return 'preliminary';
   }
-  function prelimLabel(words) {
-    return el('p', 'ff-prelim-label', words);
+  /* the size owned, when the item is the same record as the garment owned and publishes that very
+     label; else null */
+  function ownSize(p, sizes) {
+    const r = p.reference;
+    return r && p.target && text(r.id) && r.id === p.target.id && sizes.includes(r.size) ? r.size : null;
+  }
+  /* The charts an answer rests on, one per record. A chart counts only with its brand, where its
+     numbers came from and its own address: the server reads a record for this only when that address
+     is on the brand's own site (schema.preliminaryRecord), so these are charts the brand publishes.
+     Null when a side lacks any of them: the source is then not named at all */
+  function chartsOf(p) {
+    const sides = [p.reference, p.target].filter(Boolean);
+    const whole = (s) => text(s.id) && text(s.brand) && s.chart && text(s.chart.provenance) && /^https:\/\/[^\s"'<>]+$/i.test(String(s.chart.source || ''));
+    if (sides.length !== 2 || !sides.every(whole)) return null;
+    return sides.filter((s, i) => sides.findIndex((x) => x.id === s.id) === i);
+  }
+  const brandsOf = (sides) => [...new Set(sides.map((s) => s.brand))];
+  const possessive = (brands) => listed(brands.map((b) => `${b}’s`));
+  /* the card's one trust badge: whose published charts, and which of them Fynd hasn't reviewed
+     (each side's own `verified`). Without whole sources, the server's own label */
+  function prelimBadge(p) {
+    const sides = chartsOf(p);
+    let words = p.label;
+    if (sides) {
+      const open = sides.filter((s) => s.verified !== true);
+      const which = open.length === sides.length ? 'Not' : brandsOf(sides).length > 1 ? `${possessive(brandsOf(open))} not` : 'One not';
+      words = `From ${possessive(brandsOf(sides))} published size chart${sides.length > 1 ? 's' : ''} · ${which} yet reviewed by Fynd`;
+    }
+    const badge = el('p', 'ff-prelim-label', words);
+    badge.dataset.verificationStatus = p.verificationStatus;
+    return badge;
+  }
+  /* where the numbers came from, each chart linked: one line at the foot of the card */
+  function sourceFootnote(p) {
+    const sides = chartsOf(p);
+    if (!sides) return null;
+    const link = (s, words) => {
+      const a = el('a', 'guide-link', words);
+      a.href = s.chart.source;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      return a;
+    };
+    const foot = el('p', 'ff-prelim-source');
+    if (brandsOf(sides).length === sides.length) {
+      foot.append(doc.createTextNode('Calculated from '));
+      sides.forEach((s, i) => foot.append(doc.createTextNode(i ? ' and ' : ''), link(s, `${s.brand}’s published size chart`)));
+    } else {
+      foot.append(doc.createTextNode(`Calculated from ${sides[0].brand}’s published size charts: `));
+      sides.forEach((s, i) => foot.append(doc.createTextNode(i ? ' and ' : ''), link(s, text(s.name) || s.brand)));
+    }
+    foot.append(doc.createTextNode('.'));
+    return foot;
+  }
+  /* what limits the comparison, folded away: how each chart reached Fynd (copied, transcribed — as
+     its record says), then the server's own limits. That nobody has checked them is the badge's to
+     say, so the server's lines that only repeat it are left out */
+  function prelimLimits(p) {
+    const sides = chartsOf(p) || [];
+    const repeats = (t) => sides.some((s) => t.includes(`chart was ${s.chart.provenance}`)) || /^The measurements used for your .*reference haven't been checked yet\.$/.test(t);
+    const note = p.sizeCheck && text(p.sizeCheck.note);
+    return [...new Set(sides.map((s) => `${s.words}: size chart ${s.chart.provenance}.`)
+      .concat(strings(p.limitations).filter((t) => !repeats(t)), note ? [note] : []))];
   }
   /* the product's own sizes, each checked on request: its breakdown is the server's answer for exactly
      that label. The sizes are the compared chart's: a body-size guide's Regular | Tall view, below,
-     is its own and changes nothing here */
-  function sizePicker(p, sizes, check) {
+     is its own and changes nothing here. own: the size owned, when this is the same product — that
+     one has nothing to compare, and the title says so */
+  function sizePicker(p, sizes, check, own, title) {
     const box = el('section', 'ff-size-check');
-    const head = el('h4', 'ff-size-check-title', 'Check any size against your garment');
+    const head = el('h4', 'ff-size-check-title', 'Check any size');
     head.id = 'ff-size-check-title';
     box.setAttribute('aria-labelledby', head.id);
     const pills = el('div', 'ff-size-pills');
@@ -1068,22 +1144,29 @@
     const first = p.sizeCheck && sizes.includes(p.sizeCheck.size) ? p.sizeCheck : null;
     if (first) known.set(first.size, first);
     let asked = 0;
-    const press = (size) => pills.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
-    const say = (size, words) => out.replaceChildren(prelimLabel(p.label), el('p', 'ff-size-note', words));
+    /* the methods, opened by the shopper, stay open from one size to the next */
+    const how = { open: false };
+    const press = (size) => {
+      pills.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
+      if (own) title.textContent = size === own ? `You already own this exact product in Size ${own}.` : `Same product as your saved garment (Size ${own}). You’re checking Size ${size}.`;
+    };
+    const say = (words) => out.replaceChildren(el('p', 'ff-size-note', words));
+    const sayOwn = () => say('Choose another size to see how it compares with yours.');
     async function pick(size) {
       const mine = ++asked;
       press(size);
+      if (size === own) { sayOwn(); return; }
       if (!known.has(size)) {
-        say(size, `Checking size ${size}…`);
+        say(`Checking size ${size}…`);
         let got = null;
         try { got = typeof check === 'function' ? await check(size) : null; } catch (err) { got = null; }
         const c = got && got.check;
         if (c && c.size === size && c.verificationStatus === PRELIMINARY) known.set(size, c);
         /* another size chosen while it ran: that one is what's shown */
         if (mine !== asked) return;
-        if (!known.has(size)) { say(size, text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`); return; }
+        if (!known.has(size)) { say(text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`); return; }
       }
-      out.replaceChildren(...sizeBreakdown(known.get(size), p));
+      out.replaceChildren(...sizeBreakdown(known.get(size), how));
     }
     sizes.forEach((s) => {
       const b = el('button', 'ff-size-pill', s);
@@ -1093,21 +1176,31 @@
       b.addEventListener('click', () => { pick(s); });
       pills.append(b);
     });
-    if (first) { press(first.size); out.append(...sizeBreakdown(first, p)); }
+    if (own && (!first || first.size === own)) { press(own); sayOwn(); } else if (first) { press(first.size); out.append(...sizeBreakdown(first, how)); }
     box.append(head, pills, out);
     return box;
   }
-  /* one size's figures, exactly as the server sent them, under the same label */
-  function sizeBreakdown(c, p) {
-    const nodes = [prelimLabel(text(c.label) || p.label), el('h5', 'ff-size-title', `Size ${c.size} · Fit Breakdown`)];
+  /* the server's signed difference, this size minus the garment owned: "+1.75 in", "−1.25 in".
+     "Exact match" only for two published values that are the same, never one that rounds to nothing
+     or rests on a converted value */
+  function signedDifference(r) {
+    if (typeof r.difference !== 'number') return '—';
+    if (r.difference === 0 && r.reference === r.target && !r.estimated) return 'Exact match';
+    const sign = r.difference > 0 ? '+' : r.difference < 0 ? '\u2212' : '';
+    return `${sign}${num(Math.abs(r.difference))} ${r.unit}${r.estimated ? ' (estimated)' : ''}`;
+  }
+  /* one size's figures, exactly as the server sent them */
+  function sizeBreakdown(c, how) {
+    const nodes = [el('h5', 'ff-size-title', `How Size ${c.size} Compares`)];
     const rows = Array.isArray(c.rows) ? c.rows.filter((r) => r && text(r.label)) : [];
+    const reasons = (Array.isArray(c.reasons) ? c.reasons : []).map((r) => r && text(r.message)).filter(Boolean);
     if (c.status !== 'compared' || !rows.length) {
-      (Array.isArray(c.reasons) ? c.reasons : []).forEach((r) => { if (r && text(r.message)) nodes.push(el('p', 'ff-size-note', r.message)); });
+      reasons.forEach((t) => nodes.push(el('p', 'ff-size-note', t)));
       return nodes;
     }
     const body = c.comparisonType === 'body-to-body-chart';
-    const heads = body ? ['Measurement', 'Your garment’s chart', `Size ${c.size}’s chart`, 'Where yours falls'] : ['Measurement', 'Your garment', `Size ${c.size}`, 'Difference', 'Fit'];
-    const table = el('table', 'fit-compare-table ff-breakdown-table ff-size-table');
+    const heads = body ? ['Measurement', 'Your garment’s chart', 'This size’s chart', 'Where yours falls'] : ['Measurement', 'Your garment', 'This size', 'Difference', 'Fit'];
+    const table = el('table', `fit-compare-table ff-breakdown-table ff-size-table${body ? ' ff-size-table--body' : ''}`);
     const hr = el('tr');
     heads.forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
     const thead = el('thead');
@@ -1119,10 +1212,16 @@
       tr.dataset.dim = r.dim;
       const th = el('th', null, r.label);
       th.scope = 'row';
-      if (text(r.methodWords)) th.append(el('span', 'ff-breakdown-method', r.methodWords));
-      const cells = body ? [value(r.reference, r.referenceUnit), value(r.target, r.targetUnit), text(r.positionWords) || '—']
-        : [value(r.reference, r.unit), value(r.target, r.unit), `${text(r.differenceWords) || '—'}${r.estimated ? ' (estimated)' : ''}`, text(r.fitWords) || '—'];
-      tr.append(th, ...cells.map((t, i) => { const td = el('td', null, t); td.dataset.label = heads[i + 1]; return td; }));
+      const cells = (body ? [value(r.reference, r.referenceUnit), value(r.target, r.targetUnit), text(r.positionWords) || '—']
+        : [value(r.reference, r.unit), value(r.target, r.unit), signedDifference(r), text(r.fitWords) ? null : '—'])
+        .map((t, i) => { const td = el('td', null, t); td.dataset.label = heads[i + 1]; return td; });
+      /* the server's own class for the difference, as a badge; a size it gave none has none */
+      if (!body && text(r.fitWords)) {
+        const badge = el('span', 'ff-fit-badge', r.fitWords);
+        badge.dataset.fit = text(r.fitClass) || '';
+        cells[3].append(badge);
+      }
+      tr.append(th, ...cells);
       if (typeof r.difference === 'number') tr.dataset.difference = String(r.difference);
       tbody.append(tr);
     });
@@ -1130,13 +1229,25 @@
     const wrap = el('div', 'size-chart-scroll');
     wrap.append(table);
     nodes.push(wrap);
-    if (body && rows[0].estimated) nodes.push(el('p', 'ff-size-note', `${rows[0].estimated}.`));
+    /* a measurement not compared is named apart from the table; why is with the methods below */
     const skipped = (Array.isArray(c.notCompared) ? c.notCompared : []).filter((x) => x && text(x.label) && text(x.why));
-    if (skipped.length) nodes.push(el('p', 'ff-size-note', `Not compared: ${skipped.map((x) => `${x.label.toLowerCase()} — ${x.why}`).join('; ')}.`));
+    if (skipped.length) nodes.push(el('p', 'ff-size-note ff-size-skipped', `Not compared: ${listed(skipped.map((x) => x.label.toLowerCase()))}.`));
     if (c.meetsCriteria === false) nodes.push(el('p', 'ff-size-note', `Size ${c.size} differs from your garment by more than Fynd’s comparison accepts.`));
-    if (text(c.note)) nodes.push(el('p', 'ff-size-note', c.note));
+    /* a size the server set beside the garment but couldn't rank says why */
+    if (c.meetsCriteria === null) reasons.forEach((t) => nodes.push(el('p', 'ff-size-note', t)));
+    const taken = rows.filter((r) => text(r.methodWords)).map((r) => [r.label, r.methodWords])
+      .concat(rows.filter((r) => text(r.estimated)).map((r) => [r.label, r.estimated]), skipped.map((x) => [`${x.label}, not compared`, x.why]));
+    if (taken.length) {
+      const box = el('details', 'ff-limits ff-size-how');
+      box.open = how.open;
+      box.addEventListener('toggle', () => { how.open = box.open; });
+      const ul = el('ul');
+      taken.forEach(([k, t]) => ul.append(el('li', null, `${k}: ${t}.`)));
+      box.append(el('summary', null, 'How these measurements are taken'), ul);
+      nodes.push(box);
+    }
     return nodes;
   }
 
-  global.FitCompare = { show, showCandidate, showAnswer, showEstimate, showPreliminary, focus, whyNot, chartState, HEADING };
+  global.FitCompare = { show, showCandidate, showAnswer, showEstimate, showPreliminary, hasBreakdown, focus, whyNot, chartState, HEADING };
 })(typeof window !== 'undefined' ? window : globalThis);

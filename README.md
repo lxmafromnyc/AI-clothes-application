@@ -3579,8 +3579,8 @@ decision:
 - While either record still lacks its approval, the same answer may carry a
   **preliminary estimate** (see "A preliminary estimate from unchecked store
   charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
-  **"Preliminary Size Estimate: [size]"** under the label **"Based on unchecked
-  store charts"**.
+  **"Closest Chart Match: Size [size]"** over one badge naming whose charts it
+  rests on, **"From [brand]'s published size chart · Not yet reviewed by Fynd"**.
 - Anything else shows no size and no closest size: one headline, "No automatic
   size match yet" (the item's **View on store** stays in its header, so the
   result doesn't repeat it). This covers a decision of
@@ -3667,7 +3667,8 @@ is shown. When the result gives no size, the item's own chart opens by itself
 (`FindFitItem.showChart`). When the server's OK estimate gives one, exactly
 that size is marked on the item's published sizes. An OK garment comparison
 leaves the item's figures folded, because the result carries the comparison's
-own figures.
+own figures, and so does a preliminary answer that set a size beside the garment:
+the whole chart then waits behind **View full [brand] size chart**.
 A garment let go, or changed to one Fynd can't use, closes step 2 again and drops
 its result; the item stays. Nothing in step 2 is taken in or compared while it is
 closed (a link pasted on the page, the extension's chart, an automatic compare,
@@ -4634,8 +4635,30 @@ both values, the signed difference, unit, method and the engine's class, or for 
 charts the two published ranges and where one falls in the other. It must be one of
 the record's own labels exactly: an unknown one is 400 `unknown-target-size`, and one
 only the body-size guide lists (Nike's "L Tall") is `size-not-in-compared-chart`,
-never read as L. Step 2 offers the sizes as buttons, each breakdown under the same
-label, and works out nothing itself.
+never read as L. Step 2 offers the sizes as buttons and works out nothing itself.
+
+How Step 2 draws it (`FitCompare.showPreliminary`):
+- The trust badge is drawn once, not again per size. It names the brands of both
+  charts and which side is unreviewed (each side's own `verified`), and carries
+  `data-verification-status`. A chart counts as the brand's published one only with
+  its brand, provenance and https source, which the server reads from a record only
+  when the address is on the brand's own site. Without all three the badge is the
+  server's own label and no source is named. "Official" appears only inside a
+  provenance that says it. The server's `disclaimer` isn't drawn: the badge says it.
+- "How Size [X] Compares" shows the server's two values, its signed difference (this
+  size minus the garment owned) and its own fit word as a badge. "Exact match" needs
+  two equal published values and no estimate. Where the engine gives no class (a
+  sweatshirt beside a hoodie, say) the Fit cell is a dash. Body charts show the two
+  ranges and where one falls in the other, with no difference and no fit word.
+- The measuring methods, conversions and why a measurement wasn't compared are in one
+  closed "How these measurements are taken". How each chart reached Fynd and the
+  engine's caveats are in a closed "Limits of this comparison". A footnote links the charts.
+- When `reference.id` equals `target.id`, the item is the product owned. In the size
+  owned the card says "You already own this exact product in Size [X]." with no match
+  and no table; another size is compared with it as usual. Names are never used for this.
+- The item's whole chart folds behind "View full [brand] size chart" only when
+  `sizeCheck` is `compared` with rows (`FitCompare.hasBreakdown`). With no comparison,
+  or after an error, it is open.
 
 As the records stand, garment against garment works among UNIQLO's two hoodies and
 its sweatshirt. Zara's hoodies share only chest and length with each other, because

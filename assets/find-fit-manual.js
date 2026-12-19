@@ -753,7 +753,9 @@
           return p && p.sizeCheck ? { check: p.sizeCheck } : { error: one && one.data && typeof one.data.error === 'string' ? one.data.error : null };
         };
         if (early && global.FitCompare.showPreliminary(early, compare, { check: checkSize })) {
-          if (item.showChart) item.showChart({ open: true, size: null });
+          /* the item's whole chart steps back only when the server set a size beside the garment */
+          const compared = global.FitCompare.hasBreakdown(early);
+          if (item.showChart) item.showChart({ open: !compared, compared, size: null });
           autoDone = key || '';
           failedKey = '';
           result.dataset.state = 'done';
@@ -763,7 +765,7 @@
         }
         const detail = early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
         const shown = global.FitCompare.showEstimate(target ? est : null, compare, { owned: refState.label || null, why, detail, tip: item.chartUse ? TIPS[item.chartUse()] : null });
-        if (shown === 'error') { failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
+        if (shown === 'error') { if (item.showChart) item.showChart({ open: true, size: null }); failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */
         if (item.showChart) item.showChart({ open: true, size: shown === 'estimate' && estDecision ? estDecision.size : null });
