@@ -4280,13 +4280,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const a = await answerShown(page);
         assert.deepStrictEqual([a.verdict, a.title], ['preliminary', 'Closest Chart Match: Size M']);
         assert.deepStrictEqual(await badges(page), ['From UNIQLO’s and Nike’s published size charts · Not yet reviewed by Fynd']);
-        /* the server's own sentence, then what it isn't — both in view */
-        assert.strictEqual(await page.textContent('#fit-compare > .ff-explain'), want.summary);
+        /* the two published ranges behind it, as the server sent them, said once; then what it isn't — both in view */
+        const WHY = 'Fynd compared the published body-size charts: your UNIQLO Size M chart gives a chest range of 37¾–41 in, while Nike Size M gives 37.5–41 in. These are body measurements, not measurements of either garment.';
+        const why = () => page.$$eval('#fit-compare > .ff-explain', (ps) => ps.map((p) => [p.textContent, p.offsetParent !== null]));
+        assert.deepStrictEqual(await why(), [[WHY, true]]);
+        assert.deepStrictEqual(await page.$$eval('#fit-compare > p', (ps) => ps.filter((p) => /37|41/.test(p.textContent)).length), 1, 'the ranges in one paragraph only');
         const START = 'This is a starting point from body-size charts, not a verified prediction of how the garment will fit.';
         assert.deepStrictEqual([await page.textContent('#fit-compare > .ff-estimate-kind'), await page.isVisible('#fit-compare > .ff-estimate-kind')], [START, true]);
-        /* the two published ranges behind it, as the server sent them */
-        const RANGES = 'Published body chest: UNIQLO Size M, 37 ¾ - 41 in; Nike Size M, 37.5 - 41 in.';
-        assert.deepStrictEqual([await page.textContent('#fit-compare > .ff-estimate-range'), await page.isVisible('#fit-compare > .ff-estimate-range')], [RANGES, true]);
         /* both published ranges, headed as body charts; no difference, no class */
         assert.deepStrictEqual(await breakdownNow(page), { title: 'How Size M Compares', rows: [['chest', '37 ¾ - 41 in', '37.5 - 41 in', 'falls inside this size’s range']] });
         assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-size-table thead th', (ts) => ts.map((t) => t.textContent)), ['Measurement', 'Your size’s body chart', 'This size’s body chart', 'Where yours falls']);
@@ -4311,7 +4311,31 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await sizeShown(page, 'L');
         assert.strictEqual((await answerShown(page)).title, 'Closest Chart Match: Size M');
         assert.deepStrictEqual((await breakdownNow(page)).rows[0].slice(1, 3), ['37 ¾ - 41 in', '41 - 44 in']);
-        assert.strictEqual(await page.textContent('#fit-compare > .ff-estimate-range'), RANGES, 'the match’s own ranges, whatever size is looked at');
+        assert.deepStrictEqual(await why(), [[WHY, true]], 'the match’s own ranges, whatever size is looked at');
+        /* other brands' real answers, drawn by the same renderer: each chart's own values and units, one
+           value never called a range; with a value missing, the server's summary and no half sentence */
+        if (!viewport) {
+          const said = (p) => page.evaluate((x) => {
+            const box = document.createElement('div');
+            window.FitCompare.showPreliminary(x, box, {});
+            return [...box.querySelectorAll(':scope > .ff-explain')].map((n) => n.textContent);
+          }, p);
+          const sentence = (p, mine, its) => [`Fynd compared the published body-size charts: your ${p.reference.brand} Size ${p.reference.size} chart gives a chest ${mine}, while ${p.target.brand} Size ${p.estimatedSize} gives ${its}. These are body measurements, not measurements of either garment.`];
+          const CARHARTT_HOODIE = recordOf('K121').id;
+          const toPoint = earlyAnswer(NIKE_ID, 'M', CARHARTT_HOODIE);
+          const fromPoint = earlyAnswer(CARHARTT_HOODIE, 'M', NIKE_CREW);
+          const tees = earlyAnswer('hm-0685816-regular-fit-tshirt-us', 'M', 'nike-ih1121-premium-essentials-tshirt-us');
+          [toPoint, fromPoint, tees].forEach((p) => assert.deepStrictEqual([p.status, p.comparisonType], ['estimate', 'body-to-body-chart']));
+          const row = (p) => p.sizeCheck.rows[0];
+          assert.match(row(toPoint).target, /^\d+$/);
+          assert.deepStrictEqual(await said(toPoint), sentence(toPoint, 'range of 37.5–41 in', `${row(toPoint).target} in`));
+          assert.match(row(fromPoint).reference, /^\d+$/);
+          assert.deepStrictEqual(await said(fromPoint), sentence(fromPoint, `of ${row(fromPoint).reference} in`, `${row(fromPoint).target.replace(' - ', '–')} in`));
+          assert.deepStrictEqual(await said(tees), sentence(tees, `range of ${row(tees).reference.replace('-', '–')} in`, `${row(tees).target.replace(' - ', '–')} in`));
+          const part = JSON.parse(JSON.stringify(want));
+          part.sizeCheck.rows[0].referenceUnit = null;
+          assert.deepStrictEqual(await said(part), [want.summary]);
+        }
         assert.deepStrictEqual(page.errors, []);
         await page.context().close();
       }

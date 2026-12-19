@@ -3602,9 +3602,12 @@ decision:
   charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
   **"Closest Chart Match: Size [size]"** over one badge naming whose charts it
   rests on, **"From [brand]'s published size chart · Not yet reviewed by Fynd"**.
-  From two body charts, one line gives the two published ranges behind the match
-  ("Published body chest: UNIQLO Size M, 37 ¾ - 41 in; Nike Size M, 37.5 - 41 in.",
-  the server's own values), and another adds "This is a starting point from
+  From two body charts, the explanation gives the two published ranges behind the
+  match, once ("Fynd compared the published body-size charts: your UNIQLO Size M chart
+  gives a chest range of 37¾–41 in, while Nike Size M gives 37.5–41 in. These are body
+  measurements, not measurements of either garment."). Brands, sizes, values and units
+  are the server's own, and only the spacing and dash are set for the sentence; if any is
+  missing, the server's summary stands instead. Another line adds "This is a starting point from
   body-size charts, not a verified prediction of how the garment will fit.", and the
   figures are headed "Your size's body chart" and "This size's body chart".
 - Anything else shows no size and no closest size: one headline, "No automatic
