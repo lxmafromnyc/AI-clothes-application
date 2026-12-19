@@ -726,7 +726,10 @@
     const nodes = [];
     if (recommended) {
       const pick = el('p', 'fit-compare-recommended');
-      pick.append(doc.createTextNode('Recommended size: '), el('strong', null, size));
+      /* on Find Fit, a size that rests on approved records on both sides says so; any other is only recommended */
+      const both = verdict && basisOf(c, basis).id === 'verified-garments';
+      if (both) nodes.push(el('p', 'ff-verified-tag', 'Verified Fit Match'));
+      pick.append(doc.createTextNode(both ? 'Verified Recommended Size: ' : 'Recommended size: '), el('strong', null, size));
       nodes.push(pick);
       /* on Find Fit, the engine's own reliability beside the size it recommends — said only with a recommendation */
       if (verdict && typeof c.reliability === 'string' && c.reliability) {
@@ -961,7 +964,9 @@
       /* ctx.tip: how the item's published chart can be read by hand (find-fit-manual.js TIPS) — help
          beneath the reason, never part of it and never a fit */
       const tip = typeof o.tip === 'string' && o.tip ? el('p', 'ff-unavailable-tip', o.tip) : null;
-      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, tip, store], 'estimate-unavailable');
+      /* ctx.detail: why these two charts give no preliminary estimate either (the server's own words) */
+      const detail = typeof o.detail === 'string' && o.detail && o.detail !== o.why ? el('p', 'ff-unavailable-detail', o.detail) : null;
+      done([el('h3', 'fit-compare-title', UNAVAILABLE), why, detail, tip, store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});
@@ -998,5 +1003,140 @@
     return 'estimate';
   }
 
-  global.FitCompare = { show, showCandidate, showAnswer, showEstimate, focus, whyNot, chartState, HEADING };
+  /* ---------- a preliminary estimate (`preliminary`, api/_sizing/preliminary.js) ----------
+     What store charts nobody has checked say, when there is no verified answer. Drawn only from an
+     answer that calls itself UNVERIFIED_PRELIMINARY, under the server's own label, which heads the
+     card and every size checked on it; never called recommended, a match or verified. Every size,
+     figure, class and sentence is the server's: nothing is worked out here. ctx.check(size) asks
+     the server for one size's figures and resolves to { check } or { error }.
+     Returns 'preliminary', or null when the answer gives no size and no nearest one (or doesn't
+     hold together), so the caller shows its own "no size" state instead. */
+  const PRELIMINARY = 'UNVERIFIED_PRELIMINARY';
+  const text = (v) => (typeof v === 'string' && v ? v : null);
+  const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
+  function showPreliminary(p, compare, ctx) {
+    const o = ctx || {};
+    if (!p || typeof p !== 'object' || p.verificationStatus !== PRELIMINARY || !text(p.label) || !text(p.disclaimer)) return null;
+    const sizes = strings(p.sizes);
+    const estimate = p.status === 'estimate' && sizes.includes(p.estimatedSize) && text(p.summary);
+    const noMatch = p.status === 'no-match' && p.estimatedSize === null && sizes.includes(p.closest);
+    if (!estimate && !noMatch) return null;
+    drawn.delete(compare);
+    const title = el('h3', 'fit-compare-title ff-prelim-title');
+    if (estimate) title.append(doc.createTextNode('Preliminary Size Estimate: '), el('strong', null, p.estimatedSize));
+    else title.append(doc.createTextNode('Preliminary check: no size fits like yours'));
+    const nodes = [prelimLabel(p.label), title];
+    (estimate ? [p.summary] : (Array.isArray(p.reasons) ? p.reasons : []).map((r) => r && text(r.message)).filter(Boolean)).forEach((t) => nodes.push(el('p', 'ff-explain', t)));
+    const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
+    if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
+    const pair = el('dl', 'ff-prelim-pair');
+    [['Your garment', p.reference], ['This item', p.target]].forEach(([k, s]) => {
+      if (!s || !text(s.words)) return;
+      pair.append(el('dt', null, k), el('dd', null, `${s.words}${text(s.size) ? ` · Size ${s.size}` : ''}`));
+    });
+    nodes.push(pair, el('p', 'ff-prelim-disclaimer', p.disclaimer), sizePicker(p, sizes, o.check));
+    const limitsOf = strings(p.limitations);
+    if (limitsOf.length) {
+      const box = el('details', 'ff-limits ff-estimate-limits ff-prelim-limits');
+      const ul = el('ul');
+      limitsOf.forEach((t) => ul.append(el('li', null, t)));
+      box.append(el('summary', null, 'Where these numbers come from, and their limits'), ul);
+      nodes.push(box);
+    }
+    compare.replaceChildren(...nodes);
+    compare.dataset.verdict = estimate ? 'preliminary' : 'preliminary-no-match';
+    compare.hidden = false;
+    return 'preliminary';
+  }
+  function prelimLabel(words) {
+    return el('p', 'ff-prelim-label', words);
+  }
+  /* the product's own sizes, each checked on request: its breakdown is the server's answer for exactly
+     that label. The sizes are the compared chart's: a body-size guide's Regular | Tall view, below,
+     is its own and changes nothing here */
+  function sizePicker(p, sizes, check) {
+    const box = el('section', 'ff-size-check');
+    const head = el('h4', 'ff-size-check-title', 'Check any size against your garment');
+    head.id = 'ff-size-check-title';
+    box.setAttribute('aria-labelledby', head.id);
+    const pills = el('div', 'ff-size-pills');
+    pills.setAttribute('role', 'group');
+    pills.setAttribute('aria-labelledby', head.id);
+    const out = el('div', 'ff-size-out');
+    out.setAttribute('aria-live', 'polite');
+    const known = new Map();
+    const first = p.sizeCheck && sizes.includes(p.sizeCheck.size) ? p.sizeCheck : null;
+    if (first) known.set(first.size, first);
+    let asked = 0;
+    const press = (size) => pills.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
+    const say = (size, words) => out.replaceChildren(prelimLabel(p.label), el('p', 'ff-size-note', words));
+    async function pick(size) {
+      const mine = ++asked;
+      press(size);
+      if (!known.has(size)) {
+        say(size, `Checking size ${size}…`);
+        let got = null;
+        try { got = typeof check === 'function' ? await check(size) : null; } catch (err) { got = null; }
+        const c = got && got.check;
+        if (c && c.size === size && c.verificationStatus === PRELIMINARY) known.set(size, c);
+        /* another size chosen while it ran: that one is what's shown */
+        if (mine !== asked) return;
+        if (!known.has(size)) { say(size, text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`); return; }
+      }
+      out.replaceChildren(...sizeBreakdown(known.get(size), p));
+    }
+    sizes.forEach((s) => {
+      const b = el('button', 'ff-size-pill', s);
+      b.type = 'button';
+      b.dataset.size = s;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => { pick(s); });
+      pills.append(b);
+    });
+    if (first) { press(first.size); out.append(...sizeBreakdown(first, p)); }
+    box.append(head, pills, out);
+    return box;
+  }
+  /* one size's figures, exactly as the server sent them, under the same label */
+  function sizeBreakdown(c, p) {
+    const nodes = [prelimLabel(text(c.label) || p.label), el('h5', 'ff-size-title', `Size ${c.size} · Fit Breakdown`)];
+    const rows = Array.isArray(c.rows) ? c.rows.filter((r) => r && text(r.label)) : [];
+    if (c.status !== 'compared' || !rows.length) {
+      (Array.isArray(c.reasons) ? c.reasons : []).forEach((r) => { if (r && text(r.message)) nodes.push(el('p', 'ff-size-note', r.message)); });
+      return nodes;
+    }
+    const body = c.comparisonType === 'body-to-body-chart';
+    const heads = body ? ['Measurement', 'Your garment’s chart', `Size ${c.size}’s chart`, 'Where yours falls'] : ['Measurement', 'Your garment', `Size ${c.size}`, 'Difference', 'Fit'];
+    const table = el('table', 'fit-compare-table ff-breakdown-table ff-size-table');
+    const hr = el('tr');
+    heads.forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+    const thead = el('thead');
+    thead.append(hr);
+    const tbody = el('tbody');
+    const value = (v, unit) => (typeof v === 'number' ? `${num(v)} ${unit}` : text(v) ? `${v} ${unit}` : '—');
+    rows.forEach((r) => {
+      const tr = el('tr');
+      tr.dataset.dim = r.dim;
+      const th = el('th', null, r.label);
+      th.scope = 'row';
+      if (text(r.methodWords)) th.append(el('span', 'ff-breakdown-method', r.methodWords));
+      const cells = body ? [value(r.reference, r.referenceUnit), value(r.target, r.targetUnit), text(r.positionWords) || '—']
+        : [value(r.reference, r.unit), value(r.target, r.unit), `${text(r.differenceWords) || '—'}${r.estimated ? ' (estimated)' : ''}`, text(r.fitWords) || '—'];
+      tr.append(th, ...cells.map((t, i) => { const td = el('td', null, t); td.dataset.label = heads[i + 1]; return td; }));
+      if (typeof r.difference === 'number') tr.dataset.difference = String(r.difference);
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    const wrap = el('div', 'size-chart-scroll');
+    wrap.append(table);
+    nodes.push(wrap);
+    if (body && rows[0].estimated) nodes.push(el('p', 'ff-size-note', `${rows[0].estimated}.`));
+    const skipped = (Array.isArray(c.notCompared) ? c.notCompared : []).filter((x) => x && text(x.label) && text(x.why));
+    if (skipped.length) nodes.push(el('p', 'ff-size-note', `Not compared: ${skipped.map((x) => `${x.label.toLowerCase()} — ${x.why}`).join('; ')}.`));
+    if (c.meetsCriteria === false) nodes.push(el('p', 'ff-size-note', `Size ${c.size} differs from your garment by more than Fynd’s comparison accepts.`));
+    if (text(c.note)) nodes.push(el('p', 'ff-size-note', c.note));
+    return nodes;
+  }
+
+  global.FitCompare = { show, showCandidate, showAnswer, showEstimate, showPreliminary, focus, whyNot, chartState, HEADING };
 })(typeof window !== 'undefined' ? window : globalThis);

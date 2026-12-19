@@ -19,7 +19,13 @@
                                  recommendation,       exact product the shopper owns,
                                  resultType }          by the size on its label (see An
                                                        estimate from the garment owned)
-   POST ?product=<id>&compare=1[&unit=in|cm]  { reference: { type, garment } }
+                                                       beside it, only while those records
+                                                       aren't all approved: `preliminary`,
+                                                       an estimate from store charts nobody
+                                                       has checked, never a decision (see
+                                                       A preliminary estimate). targetSize
+                                                       in the body: one size's own figures
+   POST ?product=<id>&compare=1[&unit=in|cm]  { reference: { type, garment }, targetSize? }
                             -> { comparison }          the same, for a reference
                                                        garment not saved: a visitor
                                                        without an account trying Find
@@ -174,6 +180,27 @@
    as `estimate`, whether the product checked could stand for one.
 
    ---------------------------------------------------------
+   A preliminary estimate, and one size checked
+   ---------------------------------------------------------
+   ?estimate=1 also carries `preliminary` (./_sizing/preliminary.js) when
+   the decision is missing or INSUFFICIENT_DATA and either record still
+   lacks its human approval: what those unchecked charts say, with
+   verificationStatus "UNVERIFIED_PRELIMINARY" and its own label. The
+   decision beside it is unchanged, and it is never "OK". With both
+   records approved the answer is exactly what it always was. The server
+   alone decides this: nothing in a request asks for it, or for
+   unverified data.
+
+   `targetSize` (in the body) asks for one size's figures: on
+   ?estimate=1 as preliminary.sizeCheck, or `sizeCheck` beside a verified
+   answer; on ?compare=1 for a record, as `sizeCheck`. It is held to the
+   record's own labels: 400 "unknown-target-size" for one the product
+   doesn't have, 400 "invalid-target-size" for anything that isn't a
+   label, and "size-not-in-compared-chart" for one only its body-size
+   guide lists (a Tall size): never read as another. A size check is
+   never a recommendation.
+
+   ---------------------------------------------------------
    Honest by construction
    ---------------------------------------------------------
    A product whose sizing nobody has checked against the brand's own
@@ -200,6 +227,9 @@ const decision = require('./_sizing/decision');
 const selectMeasurements = require('./_sizing/select-measurements');
 /* a body-size estimate from the exact product the shopper owns, by its label */
 const estimates = require('./_sizing/estimate');
+/* beside it, never in it: an estimate from charts nobody has checked yet; and one size's own figures */
+const preliminary = require('./_sizing/preliminary');
+const sizeCheck = require('./_sizing/size-check');
 /* A photo for a record Fynd's list doesn't carry, by its product code, from the brand's own photo
    file (_sizing/brands/<brand>-photos.json, each with where it was read) — only an https address
    on that brand's own image host, the one its official product pages name, else none. A photo
@@ -423,7 +453,7 @@ async function checkFirst(req, res) {
    it, so no field names a size the decision didn't recommend. Never a
    body estimate: decide() with via "compare" sets garment beside garment
    or abstains. */
-function comparedAnswer(profile, record, unit) {
+function comparedAnswer(profile, record, unit, asked) {
   /* the saved garment's measurements taken the way this chart measures, where it has them —
      the same selected profile to the decision and the comparison (./_sizing/select-measurements.js) */
   const selected = selectMeasurements.select(profile, record);
@@ -436,6 +466,12 @@ function comparedAnswer(profile, record, unit) {
   /* asked for only when measuring another way would make a comparison possible */
   const ask = selectMeasurements.request(compared, selected, record);
   if (ask) out.measurementRequest = ask;
+  /* one size's own figures, read out of the same comparison (./_sizing/size-check.js) */
+  if (asked && asked.elsewhere) out.sizeCheck = sizeCheck.elsewhereCheck(asked.elsewhere);
+  else if (asked && asked.size) {
+    const fit = engine.recommend(selected.profile, record);
+    out.sizeCheck = sizeCheck.garmentCheck(out.comparison, record, asked.size, fit.status === 'ok' && fit.method === 'reference-garment' ? fit.fitBySize : []);
+  }
   return out;
 }
 
@@ -457,6 +493,8 @@ async function estimateFromOwned(req, res) {
   await limits.note('sizing:compare-unsaved', address);
   const body = await readJson(req);
   const sent = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const asked = sizeCheck.read(record, sent.targetSize);
+  if (asked.error) return res.status(400).json(asked.error);
   let profile = null;
   let type = null;
   if (sent.reference !== undefined && sent.reference !== null) {
@@ -478,7 +516,17 @@ async function estimateFromOwned(req, res) {
   }
   const garment = type && profile && profile.garments ? profile.garments[type] : null;
   if (!garment || !garment.anchor) return res.status(404).json({ error: 'Choose the garment you own, and the size on its label.', reason: 'reference-not-found' });
-  return res.status(200).json(estimates.estimateFor(garment, type, record, sent.ownedRecordId));
+  const answer = estimates.estimateFor(garment, type, record, sent.ownedRecordId);
+  const unit = query.unit === 'in' || query.unit === 'cm' ? query.unit : undefined;
+  const early = preliminary.preliminaryFor(garment, type, record, answer, { recordId: sent.ownedRecordId, unit, targetSize: asked });
+  if (early) answer.preliminary = early;
+  else if (asked.elsewhere) answer.sizeCheck = sizeCheck.elsewhereCheck(asked.elsewhere);
+  else if (asked.size) {
+    const url = garment.anchor.product && garment.anchor.product.url;
+    const owned = answer.estimate.owned ? estimates.ownedRecord(url, sent.ownedRecordId) : null;
+    answer.sizeCheck = sizeCheck.bodyCheck(owned ? answer.recommendation : null, record, asked.size, owned, answer.estimate.owned && answer.estimate.owned.size);
+  }
+  return res.status(200).json(answer);
 }
 
 /* A comparison with a reference garment that isn't saved (see "A
@@ -498,11 +546,14 @@ async function compareUnsaved(req, res) {
   }
   await limits.note('sizing:compare-unsaved', address);
   const body = await readJson(req);
-  const read = unsavedProfile(body && typeof body === 'object' && !Array.isArray(body) ? body.reference : null);
+  const sent = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const asked = sizeCheck.read(record, sent.targetSize);
+  if (asked.error) return res.status(400).json(asked.error);
+  const read = unsavedProfile(sent.reference === undefined ? null : sent.reference);
   if (read.error) return res.status(400).json(read.error);
   const profile = read.profile;
   const unit = query.unit === 'in' || query.unit === 'cm' ? query.unit : undefined;
-  return res.status(200).json(comparedAnswer(profile, record, unit));
+  return res.status(200).json(comparedAnswer(profile, record, unit, asked));
 }
 
 /* A comparison with an item entered by hand (see "The item, entered by
