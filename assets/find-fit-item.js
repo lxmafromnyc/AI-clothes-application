@@ -188,7 +188,7 @@
     /* Fynd's record of the item, as the server's answer names it (whatever it holds of the garment):
        what a body-size estimate is asked for (find-fit-manual.js) — never a source to compare */
     const recordId = c.from === 'fynd-record' && typeof c.productId === 'string' && /^[a-z0-9-]{1,120}$/.test(c.productId) ? c.productId : null;
-    const base = { product, recordId, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
+    const base = { product, recordId, answer: c, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
     if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null, reason: typeof c.reason === 'string' ? c.reason : null });
     if (!garment && charts.some((x) => x.measures === 'not-stated')) return Object.assign(base, { state: 'incomplete', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'] });
     /* body-only: the lookup's own answer is kept as it came, to show (SizeChart.render) — never
@@ -1685,6 +1685,9 @@
     /* a record Fynd holds that no one has checked yet: shown as published, never compared */
     held: () => Boolean(item && item.held),
     showChart,
+    /* the lookup's whole answer for the item, only where it is Fynd's record with that very id, or null:
+       the result shows the item's own garment chart from it (fit-compare.js garmentView). Nothing is asked */
+    recordChart: (id) => (item && item.recordId && item.recordId === id && item.answer) || null,
     chartUse,
     hasChestFinder,
     /* Fynd's record of the item, whatever it holds — or null (fromAnswer) */

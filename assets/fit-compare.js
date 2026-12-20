@@ -1015,6 +1015,9 @@
      the server for one size's figures and resolves to { check } or { error }.
      The garment owned and the item being the very same record (their ids, never a name) is no match
      to announce: the card says it is the same product, and compares only its other sizes.
+     ctx.chart: the item's own chart answer, as its lookup gave it. Where body charts were compared and
+     that answer also holds the item's finished-garment chart, the chart is shown under the result
+     (garmentView): information about the item, never part of the match.
      Returns 'preliminary', or null when the answer gives no size and no nearest one (or doesn't
      hold together), so the caller shows its own "no size" state instead. */
   const PRELIMINARY = 'UNVERIFIED_PRELIMINARY';
@@ -1044,12 +1047,83 @@
       const alt = estimate && sizes.includes(p.alternative) ? p.alternative : null;
       if (alt) nodes.push(el('p', 'ff-estimate-alt', `Also possible: ${alt}.`));
     }
-    const details = prelimDetails(p);
-    nodes.push(prelimBadge(p), sizePicker(p, sizes, o.check, own, title, details.sized), details.box);
+    const view = garmentView(p, o.chart, estimate && !own ? p.estimatedSize : null);
+    const details = prelimDetails(p, view);
+    nodes.push(prelimBadge(p));
+    if (view) nodes.push(view.section);
+    nodes.push(sizePicker(p, sizes, o.check, own, title, details.sized, view));
+    if (view) nodes.push(view.body);
+    nodes.push(details.box);
     compare.replaceChildren(...nodes);
     compare.dataset.verdict = own ? 'preliminary-same-product' : estimate ? 'preliminary' : 'preliminary-no-match';
     compare.hidden = false;
     return 'preliminary';
+  }
+  /* ---------- the item's own clothes, under a body-chart result ----------
+     Two body charts say which size is meant for the same body; the item's finished-garment chart says
+     what its clothes measure. Where the item publishes one it is shown whole, right under the result:
+     the existing renderer's own table (SizeChart.render), every size and value as published. It is read
+     here only to be drawn: no figure in it reaches the match, a range or a difference. Only the very
+     record the server compared (its id, never a name), and only Fynd's record of that product, never a
+     general guide. The body figures behind the match wait in a disclosure of their own, so the two kinds
+     are never one table. Null when the item has no such chart: the result is then drawn as before. */
+  function garmentView(p, chart, best) {
+    if (p.comparisonType !== 'body-to-body-chart' || !chart || chart.from !== 'fynd-record' || !p.target || !text(p.target.id) || chart.productId !== p.target.id) return null;
+    const usable = (c) => Boolean(c && c.measures === 'finished-garment' && c.origin === 'fynd-record' && Array.isArray(c.columns) && Array.isArray(c.rows)
+      && c.rows.some((r) => r && Array.isArray(r.values) && r.values.some((v) => text(v))));
+    const garment = (Array.isArray(chart.charts) ? chart.charts : []).find(usable);
+    if (!garment) return null;
+    const drawnChart = el('div');
+    drawnChart.append(...global.SizeChart.render(chart, null, { linked: true, shopper: true }));
+    const tableOf = (measures) => drawnChart.querySelector(`.size-chart-table[data-measures="${measures}"]`);
+    const section = tableOf('finished-garment');
+    const bodyChart = tableOf('body');
+    /* under the result the heading says who published the chart and its unit; whether Fynd has checked it
+       is said in the details (prelimDetails), with the other charts' review */
+    [section, bodyChart].filter(Boolean).forEach((s) => {
+      const status = s.querySelector('.size-chart-meta > span');
+      if (status) { status.nextSibling.textContent = status.nextSibling.textContent.replace(/^ · /, ''); status.remove(); }
+      s.querySelector('table').removeAttribute('id');
+    });
+    section.classList.add('ff-garment');
+    /* a size chosen is said once, by the line under the buttons (note) */
+    [section, bodyChart].filter(Boolean).forEach((s) => s.setAttribute('aria-live', 'off'));
+    const rows = [section, bodyChart].filter(Boolean).flatMap((s) => [...s.querySelectorAll('tbody tr')]).map((tr) => {
+      const th = tr.firstElementChild;
+      const size = th.textContent;
+      const tag = el('span', 'ff-row-tag');
+      /* a real space between the two: "M Best match" */
+      th.append(' ', tag);
+      return { tr, size, tag };
+    });
+    const listed = (size) => garment.rows.some((r) => r && r.size === size);
+    /* a size the shopper's saved fit moved off their own chest range is their chart match, not the best one */
+    const bestWords = byPreference(p) ? 'Chart match' : 'Best match';
+    const note = el('p', 'ff-size-note ff-garment-note');
+    note.setAttribute('role', 'status');
+    /* the size matched keeps its label whichever size is looked at; the size looked at is the row
+       marked. Only that exact label: a size the chart doesn't list marks nothing */
+    const mark = (size) => {
+      rows.forEach((r) => {
+        const words = r.size === best ? bestWords : r.size === size ? 'Selected' : '';
+        r.tr.classList.toggle('is-estimated', r.size === size);
+        r.tag.textContent = words;
+        r.tag.hidden = !words;
+      });
+      const missing = !listed(size);
+      note.classList.toggle('sr-only', !missing);
+      note.textContent = missing ? `Size ${size} isn’t listed in this item’s finished-garment chart, so its measurements aren’t shown.` : `Size ${size} is marked in the finished-garment measurements.`;
+    };
+    /* the body figures are folded: a size that couldn't be checked is said in view too, until the next press */
+    const failed = (words) => {
+      const before = note.classList.contains('sr-only') ? '' : `${note.textContent} `;
+      note.textContent = `${before}Body-size comparison: ${words}`;
+      note.classList.remove('sr-only');
+    };
+    rows.forEach((r) => { r.tag.hidden = r.size !== best; r.tag.textContent = r.size === best ? bestWords : ''; });
+    const body = el('details', 'ff-limits ff-body-chart');
+    body.append(el('summary', null, 'Show body-size chart'));
+    return { section, body, note, mark, failed, garment, bodyChart, source: drawnChart.querySelector('.size-chart-details') };
   }
   /* a chart's own published text, set for a sentence: "37 ¾ - 41" reads "37¾–41". Only the spacing
      and the dash change, never a number; the item's own chart below keeps the text as published */
@@ -1158,7 +1232,7 @@
      the measurements of the size looked at were taken, what limits the comparison, whether Fynd has
      reviewed the charts, and the charts themselves. It stays as they left it from one size to the
      next: sized(check) redraws only the methods, for that size's figures, or clears them with none */
-  function prelimDetails(p) {
+  function prelimDetails(p, view) {
     const box = el('details', 'ff-limits ff-prelim-details');
     const part = (cls, title) => { const d = el('div', cls); d.append(el('h4', 'ff-limits-title', title), el('ul')); return d; };
     const fill = (d, lines) => { d.querySelector('ul').replaceChildren(...lines.map((t) => el('li', null, t))); d.hidden = !lines.length; };
@@ -1167,11 +1241,15 @@
     const limits = part('ff-prelim-limits', 'Limits of this comparison');
     const sources = part('ff-prelim-review', 'Sources and review');
     const said = prelimLimits(p);
-    fill(kind, KIND_WORDS[p.comparisonType] || []);
+    /* the garment chart shown under the result took no part in it, and its own review is said here */
+    const g = view && view.garment;
+    fill(kind, (KIND_WORDS[p.comparisonType] || []).concat(g ? ['The finished-garment measurements are shown as extra information about this item. They weren’t used in this comparison.'] : []));
     fill(limits, said);
-    fill(sources, provenanceOf(p).concat(reviewOf(p)));
+    fill(sources, provenanceOf(p).concat(g && g.verification !== 'verified' ? ['The finished-garment measurements are shown as published. Fynd hasn’t checked them yet.'] : [], reviewOf(p)));
     const foot = sourceFootnote(p);
     if (foot) sources.append(foot);
+    /* the item's chart answer, as the renderer says it: its market, status, notes and every page it came from */
+    if (view && view.source) sources.append(view.source);
     box.append(el('summary', null, 'Details & limitations'), kind, how, limits, sources);
     const sized = (c) => fill(how, methodLines(c, said));
     sized(null);
@@ -1211,8 +1289,10 @@
      that label. The sizes are the compared chart's: a body-size guide's Regular | Tall view, below,
      is its own and changes nothing here. own: the size owned, when this is the same product — that
      one has nothing to compare, and the title says so. sized(check): told the figures now shown, or
-     null with none */
-  function sizePicker(p, sizes, check, own, title, sized) {
+     null with none. view: the item's garment chart under the result (garmentView), or null. With it, a
+     size pressed is marked there at once, with nothing asked, and the body figures go into its
+     disclosure, above the item's whole body chart */
+  function sizePicker(p, sizes, check, own, title, sized, view) {
     const box = el('section', 'ff-size-check');
     const head = el('h4', 'ff-size-check-title', 'Check any size');
     head.id = 'ff-size-check-title';
@@ -1228,6 +1308,7 @@
     let asked = 0;
     const press = (size) => {
       pills.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
+      if (view) view.mark(size);
       if (own) title.textContent = size === own ? `You already own this exact product in Size ${own}.` : `Same product as your saved garment (Size ${own}). You’re checking Size ${size}.`;
     };
     const say = (words) => { out.replaceChildren(el('p', 'ff-size-note', words)); sized(null); };
@@ -1245,7 +1326,12 @@
         if (c && c.size === size && c.verificationStatus === PRELIMINARY) known.set(size, c);
         /* another size chosen while it ran: that one is what's shown */
         if (mine !== asked) return;
-        if (!known.has(size)) { say(text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`); return; }
+        if (!known.has(size)) {
+          const words = text(got && got.error) || `Size ${size} couldn’t be checked just now. Choose it again to retry.`;
+          say(words);
+          if (view) view.failed(words);
+          return;
+        }
       }
       draw(known.get(size));
     }
@@ -1258,7 +1344,12 @@
       pills.append(b);
     });
     if (own && (!first || first.size === own)) { press(own); sayOwn(); } else if (first) { press(first.size); draw(first); }
-    box.append(head, pills, out);
+    box.append(head, pills);
+    if (view) {
+      box.append(view.note);
+      view.body.append(out);
+      if (view.bodyChart) view.body.append(view.bodyChart);
+    } else box.append(out);
     return box;
   }
   /* the server's signed difference, this size minus the garment owned: "+1.75 in", "−1.25 in".

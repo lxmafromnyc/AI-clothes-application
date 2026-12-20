@@ -3209,6 +3209,15 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await audit('step 2: the best chart match with its methods, limits and sources opened');
         await page.click('#ffi-body-chart-toggle');
         await audit('step 2: the whole chart opened under the comparison');
+        /* UNIQLO's hoodie publishes both charts: its garment chart is in the result, another size marked in it, the body figures opened */
+        await page.click('#ffi-edit');
+        await pickItem('uniqlo hoodie', 'E475378-000');
+        await page.waitForSelector('#fit-compare > .ff-garment');
+        await audit('step 2: the best chart match with the item’s finished-garment chart under it');
+        await page.click('#fit-compare .ff-size-pill[data-size="XXL"]');
+        await page.waitForFunction(() => /How Size XXL Compares/.test(document.querySelector('#fit-compare .ff-size-out').textContent));
+        await page.click('#fit-compare > .ff-body-chart > summary');
+        await audit('step 2: another size marked in the garment chart, the body-size chart opened');
         /* Zara's hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */
         await page.click('#ffi-edit');
         await pickItem('zara heavyweight hoodie', '00761810');
