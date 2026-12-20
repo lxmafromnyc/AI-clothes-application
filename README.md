@@ -3600,15 +3600,20 @@ decision:
 - While either record still lacks its approval, the same answer may carry a
   **preliminary estimate** (see "A preliminary estimate from unchecked store
   charts" below), drawn by its own renderer (`FitCompare.showPreliminary`):
-  **"Closest Chart Match: Size [size]"** over one badge naming whose charts it
-  rests on, **"From [brand]'s published size chart · Not yet reviewed by Fynd"**.
-  From two body charts, the explanation gives the two published ranges behind the
-  match, once ("Fynd compared the published body-size charts: your UNIQLO Size M chart
-  gives a chest range of 37¾–41 in, while Nike Size M gives 37.5–41 in. These are body
-  measurements, not measurements of either garment."). Brands, sizes, values and units
-  are the server's own, and only the spacing and dash are set for the sentence; if any is
-  missing, the server's summary stands instead. Another line adds "This is a starting point from
-  body-size charts, not a verified prediction of how the garment will fit.", and the
+  **"Best Chart Match"** over **"Size [size]"**, the largest type on the card, then one
+  sentence saying what the charts show and one badge, **"Official Brand Size Guides"**.
+  From two body charts the sentence gives the two published ranges ("The published
+  body-chest ranges overlap: Nike Size M is 37.5–41 in, and UNIQLO Size M is 37¾–41 in.");
+  from two garment charts, the measurements compared ("UNIQLO Size L is the closest chart
+  match to your saved UNIQLO Size M across chest, length, and sleeve measurements.").
+  Brands, sizes, values and units are the server's own, and only the spacing and dash are
+  set for reading. An overlap is claimed only when the server places the middle of the owned
+  range inside the size's; with a brand that gives one value per size the sentence says the
+  sizes "are close". When a fit the shopper saved as theirs moved the size off that range (the
+  server sends no `fit-goal-assumed`), the label is **"Chart Match for the Fit You Like"** and
+  the sentence says it isn't the nearest range. If a part is missing, the range falls
+  elsewhere, or a size ranked closer was passed over, the server's summary stands instead. That these are body charts, not
+  garments, and predict no fit is said in **Details & limitations**. The
   figures are headed "Your size's body chart" and "This size's body chart".
 - Anything else shows no size and no closest size: one headline, "No automatic
   size match yet" (the item's **View on store** stays in its header, so the
@@ -4686,25 +4691,28 @@ only the body-size guide lists (Nike's "L Tall") is `size-not-in-compared-chart`
 never read as L. Step 2 offers the sizes as buttons and works out nothing itself.
 
 How Step 2 draws it (`FitCompare.showPreliminary`):
-- The trust badge is drawn once, not again per size. It names the brands of both
-  charts and which side is unreviewed (each side's own `verified`), and carries
-  `data-verification-status`. A chart counts as the brand's published one only with
-  its brand, provenance and https source, which the server reads from a record only
-  when the address is on the brand's own site. Without all three the badge is the
-  server's own label and no source is named. "Official" appears only inside a
-  provenance that says it. The server's `disclaimer` isn't drawn: the badge says it.
+- The badge is drawn once, not again per size, and carries `data-verification-status`. It
+  says where the numbers come from, never that Fynd checked them. It is
+  singular when both products share one guide. "Official" needs both charts' brand, provenance and https source, which the server reads from a record only when
+  the address is on the brand's own site. Without all three the badge is the server's own
+  label and no source is named. Which charts Fynd hasn't reviewed (each side's own
+  `verified`) is said under **Sources and review** in the details.
+- Neither product is named again on the card: step 1's card, **Comparing against** and the
+  item's header are right above it.
 - "How Size [X] Compares" shows the server's two values, its signed difference (this
   size minus the garment owned) and its own fit word as a badge. "Exact match" needs
   two equal published values and no estimate. Where the engine gives no class (a
   sweatshirt beside a hoodie, say) the Fit cell is a dash. Body charts show the two
-  ranges and where one falls in the other, with no difference and no fit word.
+  ranges and, under **Fit match**, where the middle of the owned size's falls in the other, from
+  the server's `position`: "Range match", "Above range" or "Below range", never "exact". Off the
+  range, one line says whose chart is the larger. No difference and no fit word.
 - Everything secondary is in one native disclosure, **Details & limitations**, closed on
-  every fresh result: how the measurements were taken (with conversions, and why one
-  wasn't compared unless the limits already give that reason), the limits of the
-  comparison (how each chart reached Fynd, then the engine's caveats), and the line
-  linking the charts. Choosing another size redraws only the methods, so it stays open
-  or closed as the shopper left it. The badge, what the charts compare, the body-chart
-  warning, the table, "Not compared: …" and the size buttons are never in it.
+  every fresh result: what kind of charts are compared and what they can't show; how the
+  measurements were taken (with conversions, and why one wasn't compared unless the limits
+  already give that reason); the engine's caveats; how each chart reached Fynd, that Fynd
+  hasn't reviewed it, and the line linking the charts. Choosing another size redraws only the
+  methods, so it stays open or closed as the shopper left it. The badge, the sentence, the
+  table, "Not compared: …" and the size buttons are never in it.
 - When `reference.id` equals `target.id`, the item is the product owned. In the size
   owned the card says "You already own this exact product in Size [X]." with no match
   and no table; another size is compared with it as usual. Names are never used for this.

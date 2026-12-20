@@ -3202,11 +3202,11 @@ const openFallbacks = (target) => target.addInitScript(() => {
         };
         await pickItem('carhartt hoodie', 'K121');
         assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'preliminary');
-        assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['From Nike’s and Carhartt’s published size charts · Not yet reviewed by Fynd'], 'one trust badge, on the card');
+        assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['Official Brand Size Guides'], 'one source badge, on the card');
         assert.deepStrictEqual(await page.$$eval('#fit-compare details', (ds) => ds.map((d) => [d.open, d.querySelector('summary').textContent])), [[false, 'Details & limitations']]);
-        await audit('step 2: the closest chart match — its badge, size buttons and one size’s breakdown; the details and the whole chart folded');
+        await audit('step 2: the best chart match — its size, badge, size buttons and one size’s breakdown; the details and the whole chart folded');
         await page.click('#fit-compare .ff-prelim-details > summary');
-        await audit('step 2: the closest chart match with its methods, limits and sources opened');
+        await audit('step 2: the best chart match with its methods, limits and sources opened');
         await page.click('#ffi-body-chart-toggle');
         await audit('step 2: the whole chart opened under the comparison');
         /* Zara's hoodie publishes only the garment, Nike only the body: nothing to compare, said plainly */

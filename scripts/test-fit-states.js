@@ -897,9 +897,9 @@ async function test(name, fn) {
   console.log('\na preliminary answer: its one badge, its sources, the same product, and its figures as sent');
 
   /* the server's own preliminary answer for a garment owned in one size and an item */
-  const early = (ownedId, size, targetId) => {
+  const early = (ownedId, size, targetId, fitGoal) => {
     const o = sizing.byId(ownedId);
-    const garment = { favorite: 'perfect', line: null, fitGoal: null, anchor: { brand: o.brand, size, product: { url: o.product.url } } };
+    const garment = { favorite: 'perfect', line: null, fitGoal: fitGoal || null, anchor: { brand: o.brand, size, product: { url: o.product.url } } };
     const t = sizing.byId(targetId);
     return clone(require('../api/_sizing/preliminary').preliminaryFor(garment, o.category, t, require('../api/_sizing/estimate').estimateFor(garment, o.category, t, ownedId), { recordId: ownedId }));
   };
@@ -914,36 +914,101 @@ async function test(name, fn) {
     const badge = box.querySelector('.ff-prelim-label');
     return { drew, compared: window.FitCompare.hasBreakdown(given), verdict: box.dataset.verdict, title: all('.fit-compare-title')[0], badges: all('.ff-prelim-label'),
       status: badge ? badge.dataset.verificationStatus : null, source: all('.ff-prelim-source')[0] || null,
-      links: [...box.querySelectorAll('.ff-prelim-source a')].map((a) => a.getAttribute('href')), limits: all('.ff-prelim-limits li'),
+      links: [...box.querySelectorAll('.ff-prelim-source a')].map((a) => a.getAttribute('href')), limits: all('.ff-prelim-limits li'), review: all('.ff-prelim-review li'), explain: all('.ff-explain'),
       differences: rows.map((tr) => tr.children[3].textContent), fits: rows.map((tr) => (tr.children[4] ? tr.children[4].textContent : null)), text: box.textContent };
   }, p);
 
-  await test('the badge names whose published charts and which are unreviewed, from each side’s own record — and falls back to the server’s label, naming no source, when a side’s source isn’t whole', async () => {
+  await test('the badge says official brand guides only of charts whose source is whole, the details which are unreviewed, from each side’s own record — and without one, the server’s label and disclaimer, naming no source', async () => {
     const two = early(OVERSIZED, 'M', HOODIE);
     const a = await drawEarly(two);
-    assert.deepStrictEqual([a.drew, a.badges, a.status], ['preliminary', ['From UNIQLO’s published size charts · Not yet reviewed by Fynd'], 'UNVERIFIED_PRELIMINARY']);
+    assert.deepStrictEqual([a.drew, a.badges, a.status], ['preliminary', ['Official Brand Size Guides'], 'UNVERIFIED_PRELIMINARY']);
     assert.deepStrictEqual(a.links, [two.reference.chart.source, two.target.chart.source]);
     const checked = clone(two);
     checked.reference.verified = true;
-    assert.deepStrictEqual((await drawEarly(checked)).badges, ['From UNIQLO’s published size charts · One not yet reviewed by Fynd']);
+    const half = await drawEarly(checked);
+    assert.deepStrictEqual([half.badges, half.review.pop()], [['Official Brand Size Guides'], 'Fynd hasn’t reviewed one of these size charts yet, so this is a preliminary comparison, not a verified result.']);
     /* the words rest on the source, never on a name alone */
     for (const spoil of [(p) => { p.target.chart.provenance = null; }, (p) => { p.target.chart.source = 'http://example.com/chart'; }, (p) => { p.reference.chart = null; }]) {
       const p = clone(two);
       spoil(p);
       const s = await drawEarly(p);
-      assert.deepStrictEqual([s.badges, s.source, s.links], [[p.label], null, []]);
+      assert.deepStrictEqual([s.badges, s.source, s.links, s.review], [[p.label], null, [], [p.disclaimer]]);
       assert.doesNotMatch(s.badges[0], /published|official/i);
     }
   });
 
-  await test('"official" is said only where a chart’s own provenance says it, and no chart is called live data', async () => {
+  await test('"official" is said only of the guides’ source, on the badge, and where a chart’s own provenance says it; no chart is called live data, verified or checked', async () => {
     const transcribed = await drawEarly(early(OVERSIZED, 'M', HOODIE));
-    const official = transcribed.limits.filter((t) => /official/i.test(t));
+    const official = transcribed.review.filter((t) => /official/i.test(t));
     assert.strictEqual(official.length, 1, 'the one transcribed from the official size guide');
     assert.match(official[0], /^UNIQLO Sweat Oversized Pullover Hoodie: size chart transcribed from /);
-    assert.doesNotMatch([transcribed.title, ...transcribed.badges, transcribed.source].join(' '), /official|\blive\b/i);
+    assert.doesNotMatch([transcribed.title, ...transcribed.explain, transcribed.source].join(' '), /official|\blive\b/i);
+    assert.doesNotMatch([transcribed.title, ...transcribed.explain, ...transcribed.badges].join(' '), /verified|checked|approved|recommended/i);
     const copied = await drawEarly(early(HOODIE, 'M', 'uniqlo-e475377-sweatshirt-us'));
-    assert.doesNotMatch(copied.text, /official|\blive\b/i);
+    assert.doesNotMatch(copied.text.replace('Official Brand Size Guides', ''), /official|\blive\b/i);
+  });
+
+  await test('the garment sentence names only the measurements the server compared, in the size matched — and gives way to the server’s summary when a size ranked closer was passed over, or a measurement isn’t one it knows', async () => {
+    const p = early(OVERSIZED, 'M', HOODIE);
+    const said = async (change) => { const x = clone(p); change(x); return (await drawEarly(x)).explain; };
+    const line = (dims) => [`UNIQLO Size ${p.estimatedSize} is the closest chart match to your saved UNIQLO Size M across ${dims} measurements.`];
+    assert.deepStrictEqual(await said(() => {}), line('chest, length, and sleeve'));
+    assert.deepStrictEqual(await said((x) => { x.dimensionsCompared = ['chestWidth', 'bodyLength', 'sleeveLength', 'shoulderWidth']; }), line('chest, length, shoulder, and sleeve'));
+    const closer = `${p.summary} XL ranks closer overall, but differs too much on at least one measurement.`;
+    for (const change of [(x) => { x.qualifiers = [{ code: 'closer-size-outside-limits', size: 'XL' }]; x.summary = closer; }]) assert.deepStrictEqual(await said(change), [closer]);
+    for (const change of [(x) => { x.dimensionsCompared = []; }, (x) => { x.dimensionsCompared = ['chestWidth', 'hemWidth', 'bodyLength']; }, (x) => { x.reference.size = null; }, (x) => { x.target.brand = null; }]) assert.deepStrictEqual(await said(change), [p.summary]);
+  });
+
+  await test('every body-chart match Fynd’s records can give, with and without a fit the shopper said they like: an overlap, a closeness or a best match is claimed only where the published numbers bear it out', async () => {
+    const nums = (t) => { const v = t.replace(/(\d+)?\s*([¼½¾])/g, (m, w, f) => String(Number(w || 0) + { '¼': 0.25, '½': 0.5, '¾': 0.75 }[f])).match(/\d+(\.\d+)?/g).map(Number); return [v[0], v[v.length - 1]]; };
+    const mid = ([lo, hi]) => (lo + hi) / 2;
+    const bodies = sizing.all().filter((r) => r.charts.body);
+    const seen = {};
+    const wrong = [];
+    for (const goal of [null, 'slim', 'true-to-size', 'oversized']) {
+      const answers = bodies.flatMap((o) => o.sizes.flatMap((s) => bodies.filter((t) => t.id !== o.id).map((t) => early(o.id, s, t.id, goal)))).filter((p) => p && p.status === 'estimate' && p.comparisonType === 'body-to-body-chart');
+      assert.ok(answers.length > 100);
+      const drawn = await page.evaluate((list) => list.map((p) => {
+        const box = document.createElement('div');
+        window.FitCompare.showPreliminary(p, box, {});
+        return [box.querySelector('.ff-hero-label').textContent, box.querySelector('.ff-explain').textContent];
+      }), answers);
+      answers.forEach((p, i) => {
+        const [label, said] = drawn[i];
+        const chart = sizing.byId(p.target.id).charts.body.sizes;
+        const mine = nums(p.sizeCheck.rows[0].reference);
+        const its = nums(p.sizeCheck.rows[0].target);
+        const kind = /overlap/.test(said) ? 'overlap' : /are close/.test(said) ? 'close' : /^Both charts give/.test(said) ? 'same' : /fit you like/.test(said) ? 'preference' : said === p.summary ? 'summary' : 'other';
+        seen[`${goal ? 'goal' : 'none'}:${kind}`] = (seen[`${goal ? 'goal' : 'none'}:${kind}`] || 0) + 1;
+        /* no other size's published middle is nearer than this one's, by more than the half step a single value stands for */
+        const gap = (t) => Math.abs(mid(nums(t)) - mid(mine));
+        const nearest = Math.min(...Object.values(chart).filter((x) => x.chest).map((x) => gap(x.chest.text)));
+        const holds = { overlap: mine[0] <= its[1] && its[0] <= mine[1] && mine[0] !== mine[1] && its[0] !== its[1], close: gap(p.sizeCheck.rows[0].target) <= 2.5,
+          same: mine[0] === its[0] && mine[1] === its[1], preference: goal !== null, summary: gap(p.sizeCheck.rows[0].target) <= nearest + 0.01, other: false }[kind];
+        if (!holds || (kind === 'preference') !== (label === 'Chart Match for the Fit You Like') || (kind !== 'preference' && label !== 'Best Chart Match')) wrong.push([goal, p.reference.id, p.reference.size, p.target.id, p.estimatedSize, label, said]);
+      });
+    }
+    assert.deepStrictEqual(wrong, []);
+    ['none:overlap', 'none:close', 'none:same', 'none:summary', 'goal:overlap', 'goal:preference'].forEach((k) => assert.ok(seen[k] > 0, `${k} ${JSON.stringify(seen)}`));
+    assert.ok(!seen['none:preference'] && !seen['goal:summary'], JSON.stringify(seen));
+  });
+
+  await test('two products that share their brand’s one guide: one guide on the badge, and no sentence setting a size against itself', async () => {
+    const p = early('nike-fn3859-club-pullover-fleece-hoodie-us', 'M', 'nike-fn3886-club-fleece-crew-us');
+    assert.strictEqual(p.reference.chart.source, p.target.chart.source);
+    const s = await drawEarly(p);
+    assert.deepStrictEqual([s.badges, s.explain], [['Official Brand Size Guide'], ['Both charts give Nike Size M the same body chest: 37.5–41 in.']]);
+    assert.match(s.review.pop(), /^Fynd hasn’t reviewed this size chart yet/);
+  });
+
+  await test('a body range the server didn’t place gets a dash, never a match; a side without a brand or size gets no half sentence', async () => {
+    const p = early('nike-fn3886-club-fleece-crew-us', 'M', HOODIE);
+    const at = async (change) => { const x = clone(p); change(x.sizeCheck.rows[0], x); const s = await drawEarly(x); return [s.differences, /chart puts your/.test(s.text)]; };
+    assert.deepStrictEqual(await at(() => {}), [['Range match'], false]);
+    assert.deepStrictEqual(await at((r) => { r.position = 'above'; }), [['Above range'], true]);
+    assert.deepStrictEqual(await at((r) => { r.position = 'below'; }), [['Below range'], true]);
+    for (const v of [null, undefined, 'near', '']) assert.deepStrictEqual(await at((r) => { r.position = v; }), [['—'], false]);
+    assert.deepStrictEqual(await at((r, x) => { r.position = 'above'; x.reference.brand = null; }), [['Above range'], false]);
   });
 
   await test('the same product is known by its record id alone: another product with the same brand, name and link is still another product', async () => {
@@ -953,7 +1018,7 @@ async function test(name, fn) {
     const twin = clone(same);
     twin.target = Object.assign(clone(same.reference), { id: `${same.reference.id}-2`, size: null });
     const t = await drawEarly(twin);
-    assert.deepStrictEqual([t.verdict, t.title], ['preliminary', 'Closest Chart Match: Size M']);
+    assert.deepStrictEqual([t.verdict, t.title], ['preliminary', 'Best Chart Match Size M']);
     assert.doesNotMatch(t.text, /already own|Same product/);
   });
 

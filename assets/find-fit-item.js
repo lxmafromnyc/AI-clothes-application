@@ -1025,7 +1025,7 @@
     extension: 'Shopper-imported chart — not verified by Fynd',
     paste: 'Shopper-imported chart — pasted by you, not verified by Fynd'
   };
-  const UNVERIFIED_HELP = 'This is the size information the brand publishes for this product, as Fynd copied it. Fynd hasn’t yet checked it against the brand’s own page, so it shows it as published and gives no size from it.';
+  const UNVERIFIED_HELP = 'This is the size information the brand publishes for this product, as Fynd copied it. Fynd hasn’t yet checked it against the brand’s own page, so it shows it as published, and a size worked out from it is preliminary, not verified.';
   /* a record's label: its source only as the server's answer establishes it (chartSourceOf), with
      the record's own brand — never from a brand name alone, never a product page called a size guide */
   function recordWords(p) {

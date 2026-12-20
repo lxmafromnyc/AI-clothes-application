@@ -2894,7 +2894,7 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual([got.decision, got.recommendation, got.resultType, got.estimate.eligible], [null, null, null, false]);
     assert.deepStrictEqual([got.preliminary.verificationStatus, got.preliminary.label], ['UNVERIFIED_PRELIMINARY', 'Based on unchecked store charts']);
     await page.waitForSelector('#fit-compare[data-verdict="preliminary"]:not([hidden])');
-    assert.deepStrictEqual([await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), await page.textContent('#fit-compare .fit-compare-title')], [['From Nike’s and Carhartt’s published size charts · Not yet reviewed by Fynd'], `Closest Chart Match: Size ${got.preliminary.estimatedSize}`]);
+    assert.deepStrictEqual([await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), await page.textContent('#fit-compare .fit-compare-title')], [['Official Brand Size Guides'], `Best Chart Match Size ${got.preliminary.estimatedSize}`]);
     assert.strictEqual(await page.$$eval('#fit-compare .fit-compare-recommended, #fit-compare .ff-estimate-title, #fit-compare .ff-verified-tag', (ns) => ns.length), 0, 'never a recommended, estimated or verified size');
     assert.strictEqual(sent.estimate.length, 1, 'the estimate route, once');
     assert.match(sent.estimate[0].url, new RegExp(`product=${CARHARTT_K121}&estimate=1`));
