@@ -919,10 +919,10 @@ const linkFromInbox = (pattern) => {
       /* shopping first, and the fit profile the one place for sizing; no fit guide anywhere */
       /* Find Fit names the account link "Sign in" once it knows the shopper is signed out */
       if (file === 'index.html') await page.waitForSelector('#ff-reference[data-state="signed-out"]', { state: 'attached' });
-      /* Find Fit's own header is the short one: Find Fit, Compare, Fit profile, Sign in — Pricing
-         and About in its footer */
+      /* Find Fit's own header is the short one: Find Fit and Sign in — Compare, Fit profile,
+         Pricing and About in its footer */
       assert.deepStrictEqual(await page.$$eval('.nav-links a', (ns) => ns.map((n) => n.textContent.trim())),
-        file === 'index.html' ? ['Find Fit', 'Compare', 'Fit profile', 'Sign in'] : ['Find Fit', 'Compare', 'Fit profile', 'Pricing', 'About', 'Account'], `${file}: main navigation`);
+        file === 'index.html' ? ['Find Fit', 'Sign in'] : ['Find Fit', 'Pricing', 'About', 'Account'], `${file}: main navigation`);
       if (file === 'index.html') {
         assert.deepStrictEqual(await page.$$eval('.footer-links a', (ns) => ns.map((n) => n.textContent.trim())),
           ['Find Fit', 'Compare', 'Fit profile', 'Pricing', 'About', 'Sign in'], 'index.html: footer');
@@ -935,9 +935,10 @@ const linkFromInbox = (pattern) => {
       assert.ok(await page.$('.footer-links a[href="compare.html"]'), `${file}: the footer links to Compare`);
       assert.ok(await page.$('.footer-links a[href="fit-profile.html"]'), `${file}: the footer links to the fit profile`);
     }
-    await open(page, 'fit-profile.html');
-    assert.strictEqual((await page.textContent('.nav-links a[aria-current="page"]')).trim(), 'Fit profile');
-    await page.click('.nav-links a[href="fit-profile.html"]');
+    /* the fit profile is reached from the footer, not the main navigation */
+    await open(page, 'index.html');
+    await page.click('.footer-links a[href="fit-profile.html"]');
+    await page.waitForURL(/\/fit-profile\.html$/);
     await page.waitForSelector('#profile-signed-out:not([hidden])');
 
     /* an old link or bookmark: lands on shopping, and nothing on the
@@ -956,6 +957,104 @@ const linkFromInbox = (pattern) => {
     await page.waitForURL(/\/fit-profile\.html$/);
     await page.waitForSelector('#profile-signed-out:not([hidden])');
     await context.close();
+  });
+
+  /* The top navigation is Find Fit and the account link (plus Pricing and About off Find Fit):
+     Compare and the fit profile live in every footer, and both still open from their own
+     addresses. Checked as a screen reader meets the header as well as in the DOM, at a
+     desktop width and at a phone width with the menu open. */
+  await test('the top navigation leaves Compare and the fit profile to the footer, on desktop and on a phone', async () => {
+    const context = await openContext();
+    const page = await context.newPage();
+    const PAGES = ['index.html', 'find-clothes.html', 'fit-profile.html', 'compare.html', 'pricing.html', 'about.html', 'account.html', 'product.html'];
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const phone = viewport.width < 768;
+      for (const file of PAGES) {
+        const where = `${file} at ${viewport.width}px`;
+        await open(page, file);
+        if (file === 'index.html') await page.waitForSelector('#ff-reference[data-state="signed-out"]', { state: 'attached' });
+        const expected = file === 'index.html' ? ['Find Fit', 'Sign in'] : ['Find Fit', 'Pricing', 'About', 'Account'];
+        /* gone from the markup, not merely hidden */
+        assert.strictEqual(await page.locator('header .nav-links a[href="compare.html"], header .nav-links a[href="fit-profile.html"]').count(), 0, `${where}: the header still links to Compare or the fit profile`);
+        assert.ok(!/Compare|Fit profile/.test(await page.textContent('header.site-header')), `${where}: the header still says Compare or Fit profile`);
+        if (phone) {
+          assert.strictEqual(await page.isVisible('.nav-links'), false, `${where}: the menu starts closed`);
+          await page.click('.nav-toggle');
+          await page.waitForSelector('.nav-links.open');
+          assert.strictEqual(await page.getAttribute('.nav-toggle', 'aria-expanded'), 'true', `${where}: the menu button says it is open`);
+        }
+        /* as a screen reader meets it: the Main navigation's links, by role and name */
+        const nav = page.getByRole('navigation', { name: 'Main' });
+        assert.strictEqual(await nav.getByRole('link').count(), expected.length, `${where}: links exposed in the Main navigation`);
+        for (const name of expected) assert.ok(await nav.getByRole('link', { name, exact: true }).isVisible(), `${where}: ${name} is not visible in the header`);
+        for (const name of ['Compare', 'Fit profile']) assert.strictEqual(await nav.getByRole('link', { name }).count(), 0, `${where}: ${name} is exposed in the Main navigation`);
+        /* no gap left behind: one link per item, each drawn, evenly spaced, nothing wider than the screen */
+        const layout = await page.$eval('.nav-links', (ul) => {
+          const items = [...ul.children].map((li) => ({ links: li.querySelectorAll('a').length, box: li.getBoundingClientRect(), link: li.querySelector('a') }));
+          return {
+            items: items.map((i) => ({ links: i.links, w: i.box.width, h: i.box.height, top: i.box.top, left: i.box.left, right: i.box.right, bottom: i.box.bottom, linkH: i.link ? i.link.getBoundingClientRect().height : 0 })),
+            right: ul.getBoundingClientRect().right,
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+          };
+        });
+        assert.deepStrictEqual(await page.$$eval('.nav-links a', (ns) => ns.map((n) => n.textContent.trim())), expected, `${where}: main navigation`);
+        assert.ok(layout.items.every((i) => i.links === 1 && i.w > 0 && i.h > 0), `${where}: an empty or undrawn navigation item`);
+        assert.strictEqual(layout.overflow, 0, `${where}: the page scrolls sideways`);
+        assert.ok(layout.right <= viewport.width, `${where}: the navigation runs off the screen`);
+        const steps = layout.items.slice(1).map((i, n) => phone ? i.top - layout.items[n].bottom : i.left - layout.items[n].right);
+        if (phone) {
+          /* stacked rows, one under the next, every link the same height (rows after the first add a 1px divider) */
+          assert.ok(steps.every((d) => Math.abs(d) < 1), `${where}: rows are not stacked flush: ${steps}`);
+          assert.ok(layout.items.every((i) => i.linkH > 0 && Math.abs(i.linkH - layout.items[0].linkH) < 1), `${where}: rows differ in height`);
+        } else {
+          /* one row, the same gap between every pair */
+          assert.ok(layout.items.every((i) => Math.abs(i.top - layout.items[0].top) < 1), `${where}: the links are not on one row`);
+          assert.ok(steps.every((d) => d > 0 && Math.abs(d - steps[0]) < 1), `${where}: uneven gaps between links: ${steps}`);
+        }
+        /* the footer keeps both, once each */
+        assert.deepStrictEqual(await page.$$eval('.footer-links a[href="compare.html"]', (ns) => ns.map((n) => n.textContent.trim())), ['Compare'], `${where}: footer Compare link`);
+        assert.deepStrictEqual(await page.$$eval('.footer-links a[href="fit-profile.html"]', (ns) => ns.map((n) => n.textContent.trim())), ['Fit profile'], `${where}: footer Fit profile link`);
+      }
+    }
+
+    /* both pages still open from their own addresses, and from the footer */
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, 'compare.html');
+    await page.waitForSelector('#compare-signed-out:not([hidden])');
+    await open(page, 'fit-profile.html');
+    await page.waitForSelector('#profile-signed-out:not([hidden])');
+    await open(page, 'about.html');
+    await page.click('.footer-links a[href="compare.html"]');
+    await page.waitForURL(/\/compare\.html$/);
+    await page.waitForSelector('#compare-signed-out:not([hidden])');
+    await page.click('.footer-links a[href="fit-profile.html"]');
+    await page.waitForURL(/\/fit-profile\.html$/);
+    await page.waitForSelector('#profile-signed-out:not([hidden])');
+
+    /* signed out, Find Fit's header offers Sign in, and it opens the account page's choices */
+    await open(page, 'index.html');
+    await page.waitForSelector('#ff-reference[data-state="signed-out"]', { state: 'attached' });
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Sign in', exact: true }).click();
+    await page.waitForURL(/\/account\.html$/);
+    await page.waitForSelector('#panel-choose:not([hidden])');
+    await context.close();
+
+    /* signed in, the same link says Account and opens the account itself — on a phone, from the menu */
+    const signed = await openContext();
+    const home = await signedIn(signed, 'nav@e2e.test');
+    await home.setViewportSize({ width: 390, height: 844 });
+    await open(home, 'index.html');
+    await home.waitForFunction(() => document.querySelector('.nav-links a[href="account.html"]').textContent.trim() === 'Account');
+    await home.click('.nav-toggle');
+    await home.waitForSelector('.nav-links.open');
+    const signedNav = home.getByRole('navigation', { name: 'Main' });
+    assert.deepStrictEqual(await home.$$eval('.nav-links a', (ns) => ns.map((n) => n.textContent.trim())), ['Find Fit', 'Account'], 'signed in: main navigation');
+    assert.strictEqual(await signedNav.getByRole('link').count(), 2, 'signed in: links exposed in the Main navigation');
+    await signedNav.getByRole('link', { name: 'Account', exact: true }).click();
+    await home.waitForURL(/\/account\.html$/);
+    await home.waitForSelector('#panel-account:not([hidden])');
+    await signed.close();
   });
 
   await test('a signed-out visitor sees no account information at all', async () => {

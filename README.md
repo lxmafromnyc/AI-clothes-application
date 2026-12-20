@@ -1869,7 +1869,7 @@ The foundation brand-specific size recommendations will be built on. It records
 what a shopper knows about how clothes fit them; **nothing is recommended from
 it yet**.
 
-It lives on `fit-profile.html`, reached from the main navigation, the account
+It lives on `fit-profile.html`, reached from the site footer, the account
 page, Compare, and the Search page's fit panel — the one place it is seen and
 edited. Every part is optional, and a profile with one answer is a profile:
 
@@ -4508,7 +4508,7 @@ memory driver. None of it is a live check.
 
 ## Compare before buying (hoodies and sweatshirts)
 
-`compare.html` (in the main navigation as **Compare**) walks a shopper through
+`compare.html` (in the site footer as **Compare**) walks a shopper through
 four steps, each backed by the systems above rather than new ones:
 
 1. **My fit reference.** A hoodie or sweatshirt they own and like: brand, the size
