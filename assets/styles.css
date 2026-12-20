@@ -1800,6 +1800,36 @@ strong { font-weight: 600; }
 .ff .ff-prelim-details > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ff-prelim-details .ff-limits-title { margin: 10px 0 0; }
 .ff .ff-prelim-source { margin-top: 6px; font-size: 13.5px; line-height: 1.45; color: var(--color-text-2); }
+/* the item's own finished-garment chart, whole, under a body-chart result. Its table fits a phone: headings
+   wrap, figures don't; a wider chart scrolls in its own box. The size looked at is the tinted, edged row;
+   the size matched keeps its label */
+.ff .ff-garment { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--color-border); }
+.ff .ff-verdict .size-chart-table .compare-table { min-width: 0; font-variant-numeric: tabular-nums; }
+.ff .ff-verdict .size-chart-table .compare-table thead th { vertical-align: bottom; }
+.ff .ff-verdict .size-chart-table tr.is-estimated > th { box-shadow: inset 4px 0 0 var(--color-primary); }
+.ff .ff-verdict .size-chart-table tbody th { padding-left: 12px; }
+.ff .ff-verdict .size-chart-table thead th:first-child { padding-left: 12px; }
+.ff .ff-row-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--color-primary); border-radius: var(--r-pill); background: var(--color-surface); font-size: 11.5px; font-weight: 600; line-height: 1.4; color: var(--color-text); }
+.ff .ff-row-tag[hidden] { display: none; }
+.ff .is-estimated .ff-row-tag { background: var(--color-primary); color: var(--color-text-on-primary); }
+.ff .ff-verdict .size-chart-how > summary, .ff .ff-verdict .size-chart-details > summary { padding: 4px 0; }
+.ff .ff-garment-note.sr-only { margin: -1px; }
+/* the body figures behind the match, closed until asked for */
+.ff .ff-body-chart { margin-top: 18px; }
+.ff .ff-body-chart > summary { padding: 4px 0; cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
+.ff .ff-body-chart > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ff-body-chart .ff-size-out { margin-top: 8px; }
+/* that chart shown in the result is the item's chart: its card doesn't offer a second copy below */
+.ff .ff-result:not([hidden]):has(.ff-garment) ~ .ffi-found[data-state="incomplete"],
+.ff .ff-result:not([hidden]):has(.ff-garment) ~ .ffi-found .ffi-details { display: none; }
+.ff .ff-prelim-details .size-chart-details { margin-top: 12px; padding-top: 0; border-top: 0; }
+@media (max-width: 520px) {
+  .ff .ff-verdict .size-chart-table .compare-table { font-size: 13.5px; }
+  .ff .ff-verdict .size-chart-table .compare-table th, .ff .ff-verdict .size-chart-table .compare-table td { padding: 9px 4px; }
+  .ff .ff-verdict .size-chart-table .compare-table tbody th, .ff .ff-verdict .size-chart-table .compare-table thead th:first-child { padding-left: 10px; }
+  .ff .ff-verdict .size-chart-table .compare-table thead th { font-size: 11.5px; }
+  .ff .ff-row-tag { display: block; width: fit-content; margin: 3px 0 0; padding: 1px 6px; font-size: 10.5px; }
+}
 .ff .ff-size-check { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--color-border); }
 .ff .ff-size-check-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--color-text); }
 .ff .ff-size-pills { display: flex; flex-wrap: wrap; gap: 8px; }

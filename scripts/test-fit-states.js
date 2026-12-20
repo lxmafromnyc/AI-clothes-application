@@ -993,6 +993,67 @@ async function test(name, fn) {
     assert.ok(!seen['none:preference'] && !seen['goal:summary'], JSON.stringify(seen));
   });
 
+  await test('the item’s finished-garment chart under a body-chart result: only that very record’s, every value as published; an unlisted size marks no row; a saved fit’s size isn’t called the best match; no chart, another record’s or a garment comparison leaves the card as it was', async () => {
+    const chartOf = (id) => clone(require('../api/_sizing/chart').fromRecord(sizing.byId(id)));
+    const draw = (p, chart, press) => page.evaluate(([given, c, size]) => {
+      const box = document.createElement('div');
+      window.FitCompare.showPreliminary(given, box, { chart: c, check: async () => ({ error: 'not now' }) });
+      const plain = document.createElement('div');
+      window.FitCompare.showPreliminary(given, plain, {});
+      if (size) box.querySelector(`.ff-size-pill[data-size="${size}"]`).click();
+      const s = box.querySelector('.ff-garment');
+      const same = box.innerHTML === plain.innerHTML;
+      if (!s) return { garment: null, same };
+      const label = (tr) => tr.firstElementChild.firstChild.textContent;
+      const trs = [...s.querySelectorAll('tbody tr')];
+      const note = box.querySelector('.ff-garment-note');
+      return { garment: trs.map((tr) => [label(tr), ...[...tr.querySelectorAll('td')].map((td) => td.textContent)]), same, meta: s.querySelector('.size-chart-meta').textContent,
+        marked: trs.filter((tr) => tr.classList.contains('is-estimated')).map(label), tags: trs.map((tr) => [label(tr), tr.querySelector('.ff-row-tag')]).filter(([, t]) => !t.hidden).map(([l, t]) => [l, t.textContent]),
+        note: [note.textContent, note.classList.contains('sr-only')], label: box.querySelector('.ff-hero-label').textContent, size: box.querySelector('.ff-hero-size').textContent,
+        review: [...box.querySelectorAll('.ff-prelim-review li')].map((n) => n.textContent), links: [...box.querySelectorAll('.ff-prelim-review a')].map((a) => a.getAttribute('href')), tables: box.querySelectorAll('[data-measures="finished-garment"]').length };
+    }, [p, chart, press || null]);
+    const CREW = 'nike-fn3886-club-fleece-crew-us';
+    const p = early(CREW, 'M', HOODIE);
+    const chart = chartOf(HOODIE);
+    const whole = chart.charts[0].rows.map((r) => [r.size, ...r.values]);
+    const a = await draw(p, chart);
+    assert.deepStrictEqual([a.garment, a.meta, a.marked, a.tags, a.tables], [whole, 'Published by UNIQLO · Inches', ['M'], [['M', 'Best match']], 1]);
+    /* the figures in it reach nothing: with others in their place, the match and every body figure are the same */
+    const odd = clone(chart);
+    odd.charts[0].rows.forEach((r) => { r.values = r.values.map(() => '99'); });
+    const b = await draw(p, odd);
+    assert.deepStrictEqual([b.size, b.label, b.marked], [a.size, a.label, a.marked]);
+    /* sizes the garment chart doesn't list: none marked, no neighbour, said plainly — pressed, or the match itself */
+    const short = clone(chart);
+    short.charts[0].rows = short.charts[0].rows.filter((r) => !['M', 'XXL'].includes(r.size));
+    const gone = (size) => [`Size ${size} isn’t listed in this item’s finished-garment chart, so its measurements aren’t shown.`, false];
+    const noM = await draw(p, short);
+    assert.deepStrictEqual([noM.marked, noM.tags, noM.note, noM.size], [[], [], gone('M'), 'Size M']);
+    const noXxl = await draw(p, short, 'XXL');
+    assert.deepStrictEqual([noXxl.marked, noXxl.tags, noXxl.note], [[], [], gone('XXL')]);
+    const l = await draw(p, short, 'L');
+    assert.deepStrictEqual([l.marked, l.tags], [['L'], [['L', 'Selected']]]);
+    /* a size the shopper's saved fit chose */
+    const liked = early(CREW, 'M', HOODIE, 'oversized');
+    const f = await draw(liked, chart);
+    assert.deepStrictEqual([f.label, f.tags], ['Chart Match for the Fit You Like', [[liked.estimatedSize, 'Chart match']]]);
+    /* its review, and its own page where the match's links lead elsewhere */
+    const OPEN = 'The finished-garment measurements are shown as published. Fynd hasn’t checked them yet.';
+    const over = await draw(early(CREW, 'M', OVERSIZED), chartOf(OVERSIZED));
+    const overG = sizing.byId(OVERSIZED).charts.garment;
+    assert.ok(a.review.includes(OPEN) && over.review.includes(OPEN));
+    assert.ok(over.links.includes(overG.source), JSON.stringify(over.links));
+    const checked = clone(chart);
+    checked.charts.forEach((c) => { c.verification = 'verified'; });
+    const ok = await draw(p, checked);
+    assert.deepStrictEqual([ok.review.includes(OPEN), ok.meta], [false, 'Published by UNIQLO · Inches']);
+    /* no such chart, one of another product (same brand), a page's or a general guide's table, an empty one, or two garment charts compared: as before */
+    const spoil = (change) => { const c = clone(chart); change(c); return c; };
+    const none = [[p, null], [p, chartOf(OVERSIZED)], [p, spoil((c) => { c.from = 'live-page'; })], [p, spoil((c) => { c.charts[0].origin = 'official-general'; })], [p, spoil((c) => { c.charts.shift(); })],
+      [p, spoil((c) => { c.charts[0].rows.forEach((r) => { r.values = r.values.map(() => ''); }); })], [early(HOODIE, 'M', CREW), chartOf(CREW)], [early(OVERSIZED, 'M', HOODIE), chart]];
+    for (const [q, c] of none) assert.deepStrictEqual(await draw(q, c), { garment: null, same: true });
+  });
+
   await test('two products that share their brand’s one guide: one guide on the badge, and no sentence setting a size against itself', async () => {
     const p = early('nike-fn3859-club-pullover-fleece-hoodie-us', 'M', 'nike-fn3886-club-fleece-crew-us');
     assert.strictEqual(p.reference.chart.source, p.target.chart.source);

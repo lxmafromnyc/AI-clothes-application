@@ -4716,7 +4716,25 @@ How Step 2 draws it (`FitCompare.showPreliminary`):
 - When `reference.id` equals `target.id`, the item is the product owned. In the size
   owned the card says "You already own this exact product in Size [X]." with no match
   and no table; another size is compared with it as usual. Names are never used for this.
-- The item's whole chart folds behind "View full [brand] size chart" only when
+- **Body charts compared, and the item also publishes its finished garment** (Nike or
+  Carhartt → UNIQLO): that garment chart is shown whole right under the result
+  (`garmentView`), because a body match says which size is meant for the same body, not what the
+  clothes measure. It is the item lookup's own answer (`FindFitItem.recordChart`, only for
+  the very record the server compared), drawn by `SizeChart.render`; nothing is asked for it
+  and no figure in it reaches the match, a range or a difference. The size matched is
+  labelled "Best match" ("Chart match" where a saved fit moved it) whichever size is looked
+  at; the size looked at is the tinted row, labelled "Selected" when it is another one. Only
+  the exact label is marked: one the chart doesn't list is said to be missing. "How Size [X]
+  Compares" and the item's body chart wait in **Show body-size chart**, closed at first and
+  then left as the shopper has it. The heading says only who published the chart and its unit;
+  that Fynd hasn't checked it, and that it wasn't used for the match, are in the details, with the
+  chart's own "Source details". A size whose body figures couldn't be fetched is said so under
+  the buttons too, since the disclosure may be closed. The
+  item's card below steps out of view while the result shows its chart, so it is never on the
+  page twice. The garment owned has no such table: only the figure for its one size is sent. An
+  item with no garment chart (Nike, Carhartt) and a garment-to-garment result are drawn
+  as before.
+- Otherwise the item's whole chart folds behind "View full [brand] size chart" only when
   `sizeCheck` is `compared` with rows (`FitCompare.hasBreakdown`). With no comparison,
   or after an error, it is open.
 

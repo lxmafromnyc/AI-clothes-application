@@ -778,9 +778,10 @@
           const p = one && one.ok && one.data ? one.data.preliminary : null;
           return p && p.sizeCheck ? { check: p.sizeCheck } : { error: one && one.data && typeof one.data.error === 'string' ? one.data.error : null };
         };
-        if (early && global.FitCompare.showPreliminary(early, compare, { check: checkSize })) {
-          /* the item's whole chart steps back only when the server set a size beside the garment */
-          const compared = global.FitCompare.hasBreakdown(early);
+        if (early && global.FitCompare.showPreliminary(early, compare, { check: checkSize, chart: item.recordChart ? item.recordChart(target) : null })) {
+          /* the item's whole chart steps back only when the server set a size beside the garment, or the
+             result itself shows the item's garment chart (its card's copy is then out of view: styles.css) */
+          const compared = global.FitCompare.hasBreakdown(early) || Boolean(compare.querySelector('.ff-garment'));
           if (item.showChart) item.showChart({ open: !compared, compared, size: null });
           autoDone = key || '';
           failedKey = '';
