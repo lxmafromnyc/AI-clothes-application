@@ -133,23 +133,11 @@
      server's own words (the catalogue's status.garment, a record's
      `garment`): 'verified' only for an approved record
      (a person's approval, read only by schema.isVerified) — never decided here.
-     Anything else said is 'none': no measurements are assumed. */
-  const READINESS = {
-    verified: 'Verified garment measurements',
-    unverified: 'Published garment measurements — unverified',
-    none: 'Size chart needed — open on store with Fynd extension'
-  };
+     Anything else said is 'none': no measurements are assumed. It travels with
+     a suggestion (and on its row's data-readiness) but is never shown in the
+     list: every row looks the same, and what Fynd holds is said once a product
+     is picked, by the server's check. */
   const readinessOf = (said) => (said === 'verified' || said === 'unverified' ? said : 'none');
-  /* The same answer for the garment a shopper owns (Find Fit's step 1, `owned`): there the way on
-     without checked garment measurements is to measure the garment itself, never the extension.
-     'body-only': the record holds the brand's body-size guide and no garment measurements — the
-     body each size fits, shown for choosing the size on its label, never a garment measurement. */
-  const OWNED_READINESS = {
-    verified: 'Verified garment measurements',
-    unverified: 'Published garment measurements — unverified, measure yours',
-    'body-only': 'Body-size chart only — measure your garment',
-    none: 'No garment measurements — measure your garment'
-  };
   /* a record's body-size guide as the server sent it (body-guide.js toChart), or null */
   const guideOf = (g) => (g && typeof g === 'object' && typeof g.title === 'string' && Array.isArray(g.columns) && g.columns.every((c) => typeof c === 'string')
     && Array.isArray(g.rows) && g.rows.length && g.rows.every((r) => r && typeof r.size === 'string' && Array.isArray(r.values) && r.values.length === g.columns.length && r.values.every((v) => typeof v === 'string'))
@@ -242,8 +230,9 @@
   /* ---------- one box's suggestions ----------
      attach({ input, box, list, status, idPrefix, anchors, casual, owned, onPick,
               say: { unavailable, empty(text), ready(n) } })
-     `owned`: the box finds a garment the shopper owns (with `casual`): its
-     badge says what Fynd holds in OWNED_READINESS's words.
+     `owned`: the box finds a garment the shopper owns (with `casual`).
+     Each row is the product's name, then its brand, category and line — no
+     chart kind or review status: those are said after the pick.
      The box is a combobox (role, aria-expanded, aria-activedescendant);
      the host calls soon(text) as the words change and key(event) on
      keydown, which returns true when it used the key. A match is
@@ -306,19 +295,11 @@
         li.setAttribute('aria-selected', 'false');
         if (f.product.code) li.dataset.code = f.product.code;
         li.dataset.from = f.from;
+        /* what Fynd holds of it rides on the row for scripts only, never as words: for a garment
+           owned, a body-size guide with no garment measurements is 'body-only' */
+        li.dataset.readiness = o.owned && (f.readiness || 'none') === 'none' && f.product.guide ? 'body-only' : f.readiness || 'none';
         li.append(el('span', 'ff-suggest-name', f.product.name),
           el('span', 'ff-suggest-meta', [f.brand.name, f.product.categoryLabel, LINE_WORDS[f.product.line]].filter(Boolean).join(' · ')));
-        if (o.casual) {
-          /* a garment owned: a catalogue product keeps what the catalogue says it holds, in its words */
-          if (o.owned && f.from === 'catalogue' && typeof f.product.holdsText === 'string' && f.product.holdsText) li.append(el('span', 'ff-suggest-holds', f.product.holdsText));
-          /* one badge: what Fynd holds of the garment's own measurements — for a garment owned,
-             a body-size guide with no garment measurements is said apart */
-          const said = o.owned && (f.readiness || 'none') === 'none' && f.product.guide ? 'body-only' : f.readiness || 'none';
-          const badge = el('span', 'ff-suggest-badge', (o.owned ? OWNED_READINESS : READINESS)[said] || (o.owned ? OWNED_READINESS : READINESS).none);
-          badge.dataset.readiness = said;
-          li.dataset.readiness = badge.dataset.readiness;
-          li.append(badge);
-        } else if (f.from === 'catalogue' && typeof f.product.holdsText === 'string' && f.product.holdsText) li.append(el('span', 'ff-suggest-holds', f.product.holdsText));
         /* pressed, not clicked: the box keeps focus, so nothing closes first */
         li.addEventListener('mousedown', (event) => event.preventDefault());
         li.addEventListener('click', () => pick(i));
@@ -369,6 +350,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, READINESS, OWNED_READINESS, readinessOf, casualMatch, guideOf };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, READINESS, OWNED_READINESS, readinessOf, casualMatch, guideOf };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3615,16 +3615,18 @@ const linkFromInbox = (pattern) => {
     const offered = await refOptions(page);
     assert.ok(offered.length > 0 && offered.every((n) => /hoodie|sweat/i.test(n)), offered.join(' | '));
     assert.ok((await page.$$eval('#ffr-suggest .ff-suggest-meta', (ns) => ns.map((n) => n.textContent))).every((t) => t.startsWith('UNIQLO · ')), 'each says its brand, as the server listed it');
-    /* and what the catalogue says it holds, as the server said it — never more */
-    /* step 1's search asks the catalogue for up to 8 (catalog-suggest.js, casual) */
-    const listed = await page.evaluate(async () => Object.fromEntries((await (await fetch('/api/size-recommendation?brand=uniqlo&q=hoodie&limit=8')).json()).products.map((p) => [p.code, p.holdsText])));
-    const fromCatalogue = await page.$$eval('#ffr-suggest .ff-suggest-option[data-from="catalogue"]', (ns) => ns.map((n) => [n.dataset.code, n.querySelector('.ff-suggest-holds').textContent]));
+    /* the catalogue's matches in the server's own order; step 1's search asks the catalogue for up to 8
+       (catalog-suggest.js, casual) */
+    const listed = await page.evaluate(async () => (await (await fetch('/api/size-recommendation?brand=uniqlo&q=hoodie&limit=8')).json()).products.map((p) => p.code));
+    const fromCatalogue = await page.$$eval('#ffr-suggest .ff-suggest-option[data-from="catalogue"]', (ns) => ns.map((n) => n.dataset.code));
     assert.ok(fromCatalogue.length > 0, 'the catalogue’s own matches');
-    assert.deepStrictEqual(fromCatalogue, Object.entries(listed).filter(([code]) => code).slice(0, fromCatalogue.length));
-    /* every match, the catalogue's and the records', badged with what Fynd holds of the garment's own measurements:
-       production's UNIQLO records are published but unapproved — never verified */
-    const badges = await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => n.querySelector('.ff-suggest-badge') && n.querySelector('.ff-suggest-badge').dataset.readiness));
-    assert.ok(badges.length === offered.length && badges.every((b) => ['unverified', 'none', 'body-only'].includes(b)), JSON.stringify(badges));
+    assert.deepStrictEqual(fromCatalogue, listed.filter(Boolean).slice(0, fromCatalogue.length));
+    /* every match, the catalogue's and the records', is its name and brand · category · line alone — no chart
+       kind and no review status in the row. What Fynd holds of the garment's own measurements still rides on the
+       row, unseen: production's UNIQLO records are published but unapproved — never verified */
+    const rows = await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => ({ readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className), text: n.textContent })));
+    assert.ok(rows.length === offered.length && rows.every((r) => ['unverified', 'none', 'body-only'].includes(r.readiness)), JSON.stringify(rows));
+    assert.ok(rows.every((r) => r.parts.join() === 'ff-suggest-name,ff-suggest-meta' && !/verified|published|measurement|chart|measure your|checked/i.test(r.text)), JSON.stringify(rows));
     assert.match(await page.textContent('#ffr-suggest-status'), /Size M read apart from the product’s name\. Fynd’s list: .*not UNIQLO’s full range\./);
     assert.deepStrictEqual(checks, [], 'nothing checked before a pick');
     /* picked by keyboard: the form filled from the server's listing */

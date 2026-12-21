@@ -996,7 +996,7 @@
     go.addEventListener('click', liveSearch);
     const suggest = global.FyndSuggest.attach({
       /* every product Fynd holds a record of, as well as its list and the checked records: each
-         says what Fynd holds of the garment's own measurements (catalog-suggest.js `owned`) */
+         row its name, brand, category and line; what Fynd holds of it is said after the pick */
       input: search, box, list, status, idPrefix: 'ffr-suggest', anchors: true, casual: true, owned: true,
       onPick: (f, size) => usePicked(f, size, search, held),
       say: {

@@ -328,9 +328,9 @@
      "uniqlo hoodie", "oversized hood", "471808": as the shopper types,
      the products in Fynd's catalogue and sizing records matching every
      word (FyndSuggest.attach, casual) — free and unmetered, so typing
-     never spends a live product search. Each match says what Fynd holds
-     of its garment measurements (FyndSuggest.READINESS, the server's
-     own words). A pick goes straight to the existing link lookup
+     never spends a live product search. Each match is its name, then its
+     brand, category and line: what Fynd holds of it is said after the
+     pick, never in the list. A pick goes straight to the existing link lookup
      (choose → FindFitItem.lookUp), which alone decides what can be
      compared: nothing is read from the pick but its address. The link
      box and the extension stay one click away. */
