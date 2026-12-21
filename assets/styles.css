@@ -2069,14 +2069,10 @@ strong { font-weight: 600; }
 .ff .ff-suggest-option { display: flex; flex-direction: column; gap: 1px; min-height: 44px; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
 .ff .ff-suggest-option:hover, .ff .ff-suggest-option[aria-selected="true"] { background: var(--color-accent-soft); }
 .ff .ff-suggest-name { font-size: 15px; font-weight: 600; color: var(--color-text); }
-.ff .ff-suggest-meta, .ff .ff-suggest-holds { font-size: 13px; color: var(--color-text-2); }
+.ff .ff-suggest-meta { font-size: 13px; color: var(--color-text-2); }
 .ff .ff-suggest-status { padding: 6px 10px 4px; font-size: 13px; color: var(--color-text-muted); }
 .ff .ff-suggest-status:empty { display: none; }
 .ff .ff-suggest[data-state="error"] .ff-suggest-status { color: var(--color-warning-ink); }
-/* the item search: what Fynd holds of each match's garment measurements */
-.ff .ff-suggest-badge { align-self: flex-start; margin-top: 3px; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); font-size: 12px; font-weight: 500; color: var(--color-text-2); }
-.ff .ff-suggest-badge[data-readiness="verified"] { color: var(--color-success-ink); }
-.ff .ff-suggest-badge[data-readiness="none"], .ff .ff-suggest-badge[data-readiness="body-only"] { border-color: var(--color-warning-line); background: var(--color-warning-soft); color: var(--color-warning-ink); }
 .ff .ffq[hidden], .ff .ffi-paste[hidden] { display: none; }
 .ff .ffi-paste { display: grid; gap: 6px; }
 .ff .ffi-chart-text { width: 100%; min-height: 120px; resize: vertical; font-size: 15px; font-family: inherit; }

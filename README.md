@@ -3136,20 +3136,20 @@ keystroke would use up a day's searches in a few words. It stays the garment
 search's alone. Any brand named, even partly ("uniq"), narrows the catalogue
 to that brand.
 
-Each match shows one badge for what Fynd holds of the finished garment's
-measurements, in the server's own words (catalogue `status.garment`, record
-`garment`):
-
-- **Verified garment measurements**: only for a record approved in
-  `api/_sizing/approvals.json` (`schema.isVerified`). There are none today.
-- **Published garment measurements — unverified**: published, not approved.
-- **Size chart needed — open on store with Fynd extension**: no garment
-  measurements are held. Picking one never makes up numbers: the item's card
-  says what the lookup found (below).
+Each match shows the product's name, then its brand, category and line
+("UNIQLO · Sweatshirts & Hoodies · Men"), from the listing's own fields. A row
+shows no chart kind and no review status, so an approved record and an
+unapproved one look the same in the list. What Fynd holds of the finished
+garment's measurements (catalogue `status.garment`, record `garment`:
+verified only for a record approved in `api/_sizing/approvals.json`,
+`schema.isVerified`) still travels with each match, on the row's
+`data-readiness` for scripts, and is said after the pick: the item's card,
+its provenance and "Details & limitations" (below). Picking one never makes
+up numbers, and the list never decides what can be compared.
 
 When the catalogue and a record list the same product, the record's own answer
-sets the badge, because the catalogue works out its status once, when its list
-loads. The dropdown line says the matches come "from Fynd's list — not every
+sets that status, because the catalogue works out its status once, when its
+list loads. The dropdown line says the matches come "from Fynd's list — not every
 store yet".
 
 How a pick is compared (`api/_sizing/chart.js` `chartFor`): a record with
@@ -3164,7 +3164,7 @@ reports it as unreadable. It is never compared.
 
 A pick needs no confirmation. Its address goes straight to the link lookup
 below (`FindFitItem.lookUp`), which alone decides what can be compared. The
-badge is never used as data. What the catalogue holds of the picked product
+row's `data-readiness` is never used as data. What the catalogue holds of the picked product
 (its photo, style code and kind) is handed to the item's card
 (`FindFitItem.hint`) and shown only for that same link.
 
@@ -3497,10 +3497,11 @@ shopper's own measurements of it do.
 well as its catalogue and the checked records: "nike", "Nike Club", "FN3859",
 "carhartt", "Carhartt Marquette" and "K121" find the Nike and Carhartt records,
 by the same word matching as the item's search (every word the start of one of
-the product's words; nothing approximate). Each match's badge says what Fynd
-holds of the garment's own measurements (`OWNED_READINESS`): verified, published
-but unverified, a body-size chart only, or none. `GET ?records=1` carries each
-record's own `sizes` and its whole body-size guide as `body-guide.js` `toChart`
+the product's words; nothing approximate). Each match shows its name, then its
+brand, category and line, with no chart kind or review status: what Fynd holds
+of the garment's own measurements (verified, published but unverified, a
+body-size chart only, or none) is said once it is picked. `GET ?records=1`
+carries each record's own `sizes` and its whole body-size guide as `body-guide.js` `toChart`
 validates and shapes it (`guide`, or null). A record picked from the list is
 checked by its id as well as its link (`recordId`, used only when the link is
 exactly that record's own: `chart.recordById`, as `?chart=` does), so FN3859,

@@ -12,7 +12,8 @@
    (free: no live search spent), or its link pasted; the live search is
    the garment owned's, in step 01. What is asserted:
      * the item's casual search: lowercase and partial words in any
-       order, a code, the readiness badge from the server, the arrows,
+       order, a code, rows of name and brand · category · line only (no
+       chart kind or review status), the arrows,
        Enter and Escape, a pick looked up at once; the link box behind
        its toggle still runs Check link; an item with no garment
        measurements says a size chart is needed, nothing compared
@@ -267,11 +268,20 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     console.log('\nthe item: typed casually, picked from Fynd’s own list');
 
     const { approvals } = require('../api/_sizing/approvals.json');
-    const options = (page) => page.$$eval('#ffq-list .ff-suggest-option', (ns) => ns.map((n) => ({
-      name: n.querySelector('.ff-suggest-name').textContent,
-      readiness: n.dataset.readiness,
-      badge: n.querySelector('.ff-suggest-badge').textContent
+    /* a list's rows: each one's name, its brand · category · line, and every part it holds (what it reads as, whole) */
+    const rowsIn = (page, list) => page.$$eval(`${list} .ff-suggest-option`, (ns) => ns.map((n) => ({
+      code: n.dataset.code || null, from: n.dataset.from,
+      name: n.querySelector('.ff-suggest-name').textContent, meta: n.querySelector('.ff-suggest-meta').textContent,
+      readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className), text: n.textContent
     })));
+    const options = (page) => rowsIn(page, '#ffq-list');
+    /* a clean row: the name, then the brand · category · line, nothing else — no chart kind, no review status */
+    const ROW_LABELS = /verified|published|measurement|body-size|size chart|chart only|measure your|checked/i;
+    const cleanRow = (o) => {
+      assert.deepStrictEqual(o.parts, ['ff-suggest-name', 'ff-suggest-meta'], JSON.stringify(o));
+      assert.strictEqual(o.text, o.name + o.meta, JSON.stringify(o));
+      assert.ok(!ROW_LABELS.test(o.text), `no chart or review label in the row: ${o.text}`);
+    };
     const typeQuery = async (page, text) => {
       await reopenSearch(page);
       await page.fill('#ffq-input', '');
@@ -322,15 +332,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await typeQuery(page, 'zara hood');
       got = await options(page);
       assert.ok(got.length >= 1 && got.every((o) => /hoodie/i.test(o.name)), JSON.stringify(got));
-      /* the badge is the server's: unverified while nothing is approved, verified only from approvals.json */
+      /* the server's status rides on the row unseen: unverified while nothing is approved, verified only from
+         approvals.json — and every row reads as its name and brand · category · line alone */
       await typeQuery(page, 'uniqlo hoodie');
       got = await options(page);
       const hoodie = got.find((o) => o.name === 'Sweat Pullover Hoodie');
       if (!approvals.length) {
         assert.strictEqual(hoodie.readiness, 'unverified');
-        assert.strictEqual(hoodie.badge, 'Published garment measurements — unverified');
         assert.ok(got.every((o) => o.readiness !== 'verified'), 'nothing is verified without an approval');
       }
+      got.forEach(cleanRow);
       /* typing never spends a live product search, and the list says how far it reaches */
       assert.deepStrictEqual(hits.filter((h) => h === '/api/search' || h === '/api/interpret'), []);
       assert.match(await page.textContent('#ffq-status'), /^\d+ match(es)? from Fynd’s list — not every store yet$/);
@@ -407,7 +418,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const got = await options(page);
       const i = got.findIndex((o) => o.readiness === 'none');
       assert.ok(i >= 0, JSON.stringify(got));
-      assert.strictEqual(got[i].badge, 'Size chart needed — open on store with Fynd extension');
+      cleanRow(got[i]);
       await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
       /* one card, inside the item's card: the page was never fetched (the server's reason kept on the card,
@@ -421,12 +432,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(['unavailable', 'body-only', 'incomplete', 'error'].includes(await page.getAttribute('#ffi-found', 'data-state')));
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true, 'no measurements to compare');
-      /* a record holding only a body chart: the same badge, and never compared with a garment. Its link
+      /* a record holding only a body chart: the same clean row, and never compared with a garment. Its link
          carries no product code, so the pick names its record (?record=<id>): the server answers with that
          record's stored body chart, because the link is exactly the record's own */
       await typeQuery(page, 'nike club hoodie');
       const nike = await options(page);
       assert.deepStrictEqual(nike.map((o) => [o.name, o.readiness]), [[require('../api/_sizing/records').byId('nike-fn3859-club-pullover-fleece-hoodie-us').product.name, 'none']], JSON.stringify(nike));
+      nike.forEach(cleanRow);
       hits.length = 0;
       await page.click('#ffq-list .ff-suggest-option >> nth=0');
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
@@ -2375,13 +2387,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await odd.context().close();
     });
 
-    await test('an approved record (in memory, approvals.json untouched) is badged verified and picked onto the record path: its own measurements, compared server-side', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+    await test('an approved record (in memory, approvals.json untouched) is read as verified, its row no different from the rest, and picked onto the record path: its own measurements, compared server-side', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       const page = await openPage();
       hits.length = 0;
       await typeQuery(page, 'uniqlo hoodie');
       const got = await options(page);
       const i = got.findIndex((o) => o.name === 'Sweat Pullover Hoodie');
-      assert.deepStrictEqual([got[i].readiness, got[i].badge], ['verified', 'Verified garment measurements']);
+      assert.strictEqual(got[i].readiness, 'verified');
+      got.forEach(cleanRow);
       /* the record not approved stays unverified beside it */
       assert.strictEqual(got.find((o) => o.name === 'Sweat Oversized Pullover Hoodie').readiness, 'unverified');
       await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
@@ -3432,10 +3445,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const records = require('../api/_sizing/records');
     const bodyGuide = require('../api/_sizing/body-guide');
     const recordOf = (code) => records.all().find((r) => r.product.code === code);
-    const ownOptions = (page) => page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => ({
-      code: n.dataset.code || null, name: n.querySelector('.ff-suggest-name').textContent, meta: n.querySelector('.ff-suggest-meta').textContent,
-      readiness: n.dataset.readiness, badge: n.querySelector('.ff-suggest-badge').textContent
-    })));
+    const ownOptions = (page) => rowsIn(page, '#ffr-suggest');
     const ownSearch = async (page, text) => {
       await page.fill('#ffr-search', '');
       await page.type('#ffr-search', text, { delay: 10 });
@@ -3492,7 +3502,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const FIELDS_FOLDED = { area: false, units: false, cue: false, chest: false, construction: false, details: false, use: true, link: false };
     const FIELDS_OPEN = { area: true, units: true, cue: true, chest: true, construction: true, details: true, use: true, link: false };
 
-    await test('step 1’s search finds every product Fynd holds a record of — Nike and Carhartt as well as UNIQLO — by brand, name or code, every word matched, nothing approximate; each badge says what Fynd holds of the garment’s own measurements', async () => {
+    await test('step 1’s search finds every product Fynd holds a record of — Nike and Carhartt as well as UNIQLO — by brand, name or code, every word matched, nothing approximate; each row its name and brand · category · line, what Fynd holds of it carried unseen', async () => {
       const page = await openPage(null, null, null, { step: 1 });
       await page.waitForSelector('#ffr-search');
       const searched = searchBodies.length;
@@ -3504,15 +3514,18 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(await codes('Carhartt Marquette'), ['K121', 'K124']);
       assert.deepStrictEqual(await codes('K121'), ['K121']);
       assert.deepStrictEqual(await codes('Nike Club hoodie'), ['FN3859'], 'every word matched');
-      /* body-size guide only: said so, apart from measurements Fynd holds */
+      /* body-size guide only: known apart from measurements Fynd holds, though not said in the row */
       const nike = await ownSearch(page, 'FN3859');
-      assert.deepStrictEqual(nike.map((o) => [o.name, o.readiness, o.badge]), [['Nike Club', 'body-only', 'Body-size chart only — measure your garment']]);
+      assert.deepStrictEqual(nike.map((o) => [o.name, o.readiness]), [['Nike Club', 'body-only']]);
       assert.match(nike[0].meta, /^Nike/);
+      nike.forEach(cleanRow);
       const carhartt = await ownSearch(page, 'K121');
-      assert.deepStrictEqual(carhartt.map((o) => [o.readiness, o.badge]), [['body-only', 'Body-size chart only — measure your garment']]);
-      /* UNIQLO still found as before: published, unapproved garment measurements, said so */
+      assert.deepStrictEqual(carhartt.map((o) => o.readiness), ['body-only']);
+      carhartt.forEach(cleanRow);
+      /* UNIQLO still found as before: published, unapproved garment measurements, known as such */
       const uq = await ownSearch(page, 'uniqlo hoodie');
-      assert.ok(uq.some((o) => o.code === 'E475378-000' && o.readiness === 'unverified' && /unverified/.test(o.badge)), JSON.stringify(uq));
+      assert.ok(uq.some((o) => o.code === 'E475378-000' && o.readiness === 'unverified'), JSON.stringify(uq));
+      uq.forEach(cleanRow);
       assert.ok(uq.every((o) => o.readiness !== 'verified' && o.readiness !== 'body-only'), JSON.stringify(uq));
       /* nothing close offered for words no record holds */
       assert.deepStrictEqual(await ownSearch(page, 'nike zzzz'), []);
@@ -3522,6 +3535,153 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
+
+    console.log('\nthe search lists, in both steps: each row the product’s name, then its brand · category · line — no chart kind, no review status');
+
+    /* how each row looks, as drawn: the row and its two parts (their box, type and colour), and its height */
+    const looks = (page, list) => page.$$eval(`${list} .ff-suggest-option`, (ns) => ns.map((n) => {
+      const of = (e) => { const c = getComputedStyle(e); return [c.display, c.backgroundColor, c.borderTopWidth, c.paddingTop, c.paddingLeft, c.marginTop, c.fontSize, c.fontWeight, c.color].join('|'); };
+      return { row: of(n), name: of(n.children[0]), meta: of(n.children[1]), height: Math.round(n.getBoundingClientRect().height) };
+    }));
+    /* every row drawn alike, and compact: a name and one line under it, nothing left where a badge was */
+    const allAlike = (rows, got, viewport) => {
+      const { height, ...first } = got[0];
+      got.forEach((g, n) => {
+        const { height: h, ...rest } = g;
+        assert.deepStrictEqual(rest, first, `row ${n} (${rows[n].name}) is drawn like the first`);
+        assert.ok(h <= (viewport ? 80 : 64), `row ${n} (${rows[n].name}) is compact: ${h}px`);
+      });
+    };
+    /* the list as the arrows move: its roles, which option is active, and which is selected */
+    const aria = (page, input, list) => page.evaluate(([i, l]) => ({
+      combobox: [document.getElementById(i).getAttribute('role'), document.getElementById(i).getAttribute('aria-controls'), document.getElementById(i).getAttribute('aria-expanded')],
+      active: document.getElementById(i).getAttribute('aria-activedescendant'),
+      listbox: document.getElementById(l).getAttribute('role'),
+      options: [...document.querySelectorAll(`#${l} .ff-suggest-option`)].map((n) => [n.id, n.getAttribute('role'), n.getAttribute('aria-selected')])
+    }), [input, list]);
+    const PHONE = { width: 390, height: 844 };
+    const strip = ({ height, ...rest }) => rest;
+    const shoot = async (page, box, name, viewport) => { if (process.env.FYND_SHOTS) await (await page.$(box)).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-suggest-${name}-${viewport ? 'phone' : 'desktop'}.png`) }); };
+    /* the UNIQLO hoodies Fynd's list offers, in the order it offers them (catalogue first, then records) */
+    const UQ_HOODIES = ['E471808-000', 'E475378-000'];
+    /* a catalogue row's second line, from the catalogue's own fields: brand · category · line */
+    const LINES = { men: 'Men', women: 'Women', unisex: 'Unisex', kids: 'Kids', baby: 'Baby' };
+    const metaOf = (code) => { const p = catalogued(code); return ['UNIQLO', p.categoryLabel, LINES[p.line]].filter(Boolean).join(' · '); };
+
+    for (const viewport of [null, PHONE]) {
+      await test(`step 2’s list (${viewport ? 'phone' : 'desktop'}): an approved record, an unapproved one and a body-chart-only one are drawn alike — name, then brand · category · line; order, arrows, Enter and roles as before; what each holds said only once picked, and each as restricted as before`, () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+        const page = await openPage(viewport);
+        await typeQuery(page, 'uniqlo hoodie');
+        await page.mouse.move(0, 0);
+        const rows = await options(page);
+        rows.forEach(cleanRow);
+        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'the order Fynd’s list gives');
+        const approved = rows.findIndex((o) => o.code === 'E475378-000');
+        const unapproved = rows.findIndex((o) => o.code === 'E471808-000');
+        assert.deepStrictEqual([rows[approved].readiness, rows[unapproved].readiness], ['verified', 'unverified'], 'what Fynd holds still rides on each row, unseen');
+        assert.deepStrictEqual([rows[approved].name, rows[approved].meta], ['Sweat Pullover Hoodie', metaOf('E475378-000')]);
+        assert.deepStrictEqual([rows[unapproved].name, rows[unapproved].meta], ['Sweat Oversized Pullover Hoodie', metaOf('E471808-000')]);
+        assert.match(rows[unapproved].meta, /^UNIQLO · Sweatshirts & Hoodies · (Men|Women|Unisex)$/);
+        const uqLooks = await looks(page, '#ffq-list');
+        allAlike(rows, uqLooks, viewport);
+        await shoot(page, '#ffq-box', 'step2-uniqlo', viewport);
+        /* roles and the arrows: down, down, up — one option active and selected at a time; Escape closes */
+        await page.press('#ffq-input', 'ArrowDown');
+        await page.press('#ffq-input', 'ArrowDown');
+        await page.press('#ffq-input', 'ArrowUp');
+        const a = await aria(page, 'ffq-input', 'ffq-list');
+        assert.deepStrictEqual([a.combobox, a.active, a.listbox], [['combobox', 'ffq-list', 'true'], 'ffq-opt-0', 'listbox']);
+        assert.deepStrictEqual(a.options, rows.map((o, n) => [`ffq-opt-${n}`, 'option', String(n === 0)]));
+        await page.press('#ffq-input', 'Escape');
+        assert.deepStrictEqual([await page.isHidden('#ffq-box'), await page.getAttribute('#ffq-input', 'aria-expanded')], [true, 'false']);
+        /* Enter on the approved row: that record, compared server-side, said to be checked by Fynd */
+        await page.type('#ffq-input', ' ');
+        await page.waitForSelector('#ffq-box[data-state="ready"]');
+        assert.deepStrictEqual((await options(page)).map((o) => o.code), rows.map((o) => o.code), 'the same order again');
+        for (let n = 0; n <= approved; n += 1) await page.press('#ffq-input', 'ArrowDown');
+        await page.press('#ffq-input', 'Enter');
+        await page.waitForSelector('#ffi-found[data-state="automatic"]');
+        assert.deepStrictEqual(await page.evaluate(() => window.FindFitItem.source()), { mode: 'record', productId: 'uniqlo-e475378-sweat-pullover-hoodie-us' });
+        assert.deepStrictEqual((await idOf(page)).provenance, ['approved-record', 'Measurements checked by Fynd']);
+        /* a click on the unapproved row: that record, held as before — its provenance and review status on its card */
+        await page.click('#ffi-edit');
+        await typeQuery(page, 'uniqlo hoodie');
+        await page.click(`#ffq-list .ff-suggest-option >> nth=${unapproved}`);
+        await page.waitForSelector(HELD);
+        assert.match(await page.textContent('#ffi-head .ffi-name'), /Sweat Oversized Pullover Hoodie/);
+        /* who published it, as the record establishes it (as in the label test above), and not yet checked by Fynd */
+        assert.deepStrictEqual((await idOf(page)).provenance, ['record', 'Published by UNIQLO']);
+        assert.match(await page.textContent('#ffi-found'), /not yet checked by Fynd/i);
+        assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true], 'never compared');
+        /* a record holding only a body chart: its row like the others, and never compared with a garment */
+        await page.click('#ffi-edit');
+        await typeQuery(page, 'nike club hoodie');
+        await page.mouse.move(0, 0);
+        const nike = await options(page);
+        nike.forEach(cleanRow);
+        assert.deepStrictEqual(nike.map((o) => [o.name, o.meta]), [['Nike Club', 'Nike · Men']]);
+        const nikeLooks = await looks(page, '#ffq-list');
+        allAlike(nike, nikeLooks, viewport);
+        assert.deepStrictEqual(strip(nikeLooks[0]), strip(uqLooks[0]), 'a body-chart row is drawn like a garment-chart row');
+        await shoot(page, '#ffq-box', 'step2-nike', viewport);
+        await page.click('#ffq-list .ff-suggest-option >> nth=0');
+        await page.waitForSelector('#ffi-found[data-state="body-only"]');
+        assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }));
+
+      await test(`step 1’s list (${viewport ? 'phone' : 'desktop'}): approved, unapproved and body-chart-only garments drawn alike — name, then brand · category · line; order, arrows, Enter and roles as before; what Fynd holds said once picked, as before`, () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+        const page = await openPage(viewport, null, null, { step: 1 });
+        await page.waitForSelector('#ffr-search');
+        const rows = await ownSearch(page, 'uniqlo hoodie');
+        await page.mouse.move(0, 0);
+        rows.forEach(cleanRow);
+        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'the order Fynd’s list gives');
+        const approved = rows.findIndex((o) => o.code === 'E475378-000');
+        const unapproved = rows.findIndex((o) => o.code === 'E471808-000');
+        assert.deepStrictEqual([rows[approved].readiness, rows[unapproved].readiness], ['verified', 'unverified']);
+        assert.deepStrictEqual([rows[approved].name, rows[approved].meta], ['Sweat Pullover Hoodie', metaOf('E475378-000')]);
+        assert.deepStrictEqual([rows[unapproved].name, rows[unapproved].meta], ['Sweat Oversized Pullover Hoodie', metaOf('E471808-000')]);
+        const uqLooks = await looks(page, '#ffr-suggest');
+        allAlike(rows, uqLooks, viewport);
+        await shoot(page, '#ffr-suggest-box', 'step1-uniqlo', viewport);
+        await page.press('#ffr-search', 'ArrowDown');
+        await page.press('#ffr-search', 'ArrowDown');
+        await page.press('#ffr-search', 'ArrowUp');
+        const a = await aria(page, 'ffr-search', 'ffr-suggest');
+        assert.deepStrictEqual([a.combobox, a.active, a.listbox], [['combobox', 'ffr-suggest', 'true'], 'ffr-suggest-0', 'listbox']);
+        assert.deepStrictEqual(a.options, rows.map((o, n) => [`ffr-suggest-${n}`, 'option', String(n === 0)]));
+        await page.press('#ffr-search', 'Escape');
+        assert.deepStrictEqual([await page.isHidden('#ffr-suggest-box'), await page.getAttribute('#ffr-search', 'aria-expanded')], [true, 'false']);
+        /* a click on the unapproved garment: said to be not yet reviewed, as before */
+        assert.deepStrictEqual((await ownSearch(page, 'uniqlo hoodie')).map((o) => o.code), rows.map((o) => o.code), 'the same order again');
+        await page.click('#ffr-suggest .ff-suggest-option[data-code="E471808-000"]');
+        assert.strictEqual(await heldStatus(page), 'unchecked');
+        assert.match(await page.textContent('#ffr-held'), /hasn’t been reviewed yet/);
+        /* Enter on the approved garment: checked, as before */
+        await page.click('#ffr-change');
+        await ownSearch(page, 'uniqlo hoodie');
+        for (let n = 0; n <= approved; n += 1) await page.press('#ffr-search', 'ArrowDown');
+        await page.press('#ffr-search', 'Enter');
+        assert.strictEqual(await heldStatus(page), 'checked');
+        /* body-size charts only: rows like the rest, said apart once picked */
+        await page.click('#ffr-change');
+        const nike = await ownSearch(page, 'nike');
+        await page.mouse.move(0, 0);
+        nike.forEach(cleanRow);
+        assert.ok(nike.every((o) => o.readiness === 'body-only' && o.meta === 'Nike · Men'), JSON.stringify(nike));
+        const nikeLooks = await looks(page, '#ffr-suggest');
+        allAlike(nike, nikeLooks, viewport);
+        assert.deepStrictEqual(strip(nikeLooks[0]), strip(uqLooks[0]), 'a body-chart row is drawn like a garment-chart row');
+        await shoot(page, '#ffr-suggest-box', 'step1-nike', viewport);
+        /* never checked garment measurements: its published record not yet reviewed, as before */
+        await page.click('#ffr-suggest .ff-suggest-option[data-code="FN3859"]');
+        assert.strictEqual(await heldStatus(page), 'unchecked');
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }));
+    }
 
     await test('GET ?records=1 carries each exact product’s own sizes and its validated body-size guide (body-guide.js toChart) — Nike FN3859 and Carhartt K121 in full; no guide where none is published', async () => {
       const res = await fetch(`${ORIGIN}/api/size-recommendation?records=1`);
@@ -3769,12 +3929,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a verified exact garment (approved in memory, approvals.json untouched), picked from step 1’s list: badged verified, no body chart, its size picked — nothing kept by the size alone; Use keeps it at once through the existing checked path, with no measurements asked for, and opens step 2 against it', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+    await test('a verified exact garment (approved in memory, approvals.json untouched), picked from step 1’s list: read as verified (its row like any other), no body chart, its size picked — nothing kept by the size alone; Use keeps it at once through the existing checked path, with no measurements asked for, and opens step 2 against it', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       const page = await openPage(null, null, null, { step: 1 });
       await page.waitForSelector('#ffr-search');
       const found = await ownSearch(page, 'uniqlo hoodie');
       const uq = found.find((o) => o.code === 'E475378-000');
-      assert.deepStrictEqual([uq.readiness, uq.badge], ['verified', 'Verified garment measurements']);
+      assert.strictEqual(uq.readiness, 'verified');
+      found.forEach(cleanRow);
       await page.click('#ffr-suggest .ff-suggest-option[data-code="E475378-000"]');
       assert.strictEqual(await heldStatus(page), 'checked');
       await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
@@ -3814,7 +3975,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     }));
 
-    await test('a check still pending never keeps a product, even one badged verified: Use says so and keeps nothing; a check that fails is never taken as verified — Use says so, keeps nothing and asks again, with no measurement field opened', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
+    await test('a check still pending never keeps a product, even one read as verified: Use says so and keeps nothing; a check that fails is never taken as verified — Use says so, keeps nothing and asks again, with no measurement field opened', () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
       let release = null;
       const answered = new Promise((resolve) => { release = resolve; });
       const page = await openPage(null, null, async (context) => {
