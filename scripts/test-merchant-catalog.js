@@ -321,13 +321,13 @@ function inChild(env, code) {
     });
   });
 
-  await test('as deployed — no test merchant named, or one named in a production environment — Find Fit browses UNIQLO only', () => {
+  await test('as deployed — no test merchant named, or one named in a production environment — Find Fit browses UNIQLO and the brands listed from Fynd’s own records only, no merchant', () => {
     const plain = inChild({}, 'return require("./api/_sizing/brands").list().map((b) => b.id);');
-    assert.deepStrictEqual(plain, ['uniqlo']);
+    assert.deepStrictEqual(plain, ['uniqlo', 'carhartt', 'hm', 'nike', 'zara']);
     const r = path.join(tmp, 'deployed.json');
     fs.copyFileSync(path.join(tmp, 'csv.json'), r);
     const prod = inChild({ NODE_ENV: 'production', FYND_TEST_MERCHANTS: CONFIG, FYND_CATALOG_NORTHWIND_FIXTURE: r }, 'return require("./api/_sizing/brands").list().map((b) => b.id);');
-    assert.deepStrictEqual(prod, ['uniqlo']);
+    assert.deepStrictEqual(prod, ['uniqlo', 'carhartt', 'hm', 'nike', 'zara']);
   });
 
   /* ---------- the snapshot held to the reviewed authorization ---------- */
@@ -460,7 +460,7 @@ function inChild(env, code) {
         page2: s({ limit: '2', offset: '2' }), cheap: s({ sort: 'price-asc' }), byName: s({ sort: 'name' }),
         facets: b.browse(m, {}).facets
       };`);
-    assert.deepStrictEqual(r.list, [['uniqlo', 5], ['northwind-fixture', 7]]);
+    assert.deepStrictEqual(r.list, [['uniqlo', 5], ['carhartt', 2], ['hm', 1], ['nike', 3], ['zara', 5], ['northwind-fixture', 7]]);
     assert.strictEqual(r.all.total, 7);
     assert.deepStrictEqual(r.hoodie.codes.slice(0, 2), ['NW-HD-1001', 'NW-HD-1002']);
     assert.deepStrictEqual(r.tees.codes, ['NW-TS-3001', 'NW-TS-3002']);
@@ -506,7 +506,7 @@ function inChild(env, code) {
         handler({ method: 'GET', query, headers: {} }, res);
       });
       return { brands: await call({ brands: '1' }), search: await call({ brand: 'northwind-fixture', q: 'tee', size: 'XS' }), detail: await call({ brand: 'northwind-fixture', detail: 'NW-TS-3002' }), missing: await call({ brand: 'northwind-fixture', detail: 'NW-XX-0000' }) };`);
-    assert.deepStrictEqual(r.brands.body.brands.map((b) => b.id), ['uniqlo', 'northwind-fixture']);
+    assert.deepStrictEqual(r.brands.body.brands.map((b) => b.id), ['uniqlo', 'carhartt', 'hm', 'nike', 'zara', 'northwind-fixture']);
     assert.deepStrictEqual([r.search.code, r.search.body.total, r.search.body.products.map((p) => p.code)], [200, 1, ['NW-TS-3002']]);
     assert.deepStrictEqual([r.search.body.brand.merchant, r.search.body.brand.imageHosts], [true, ['images.northwind.example']]);
     assert.deepStrictEqual([r.detail.code, r.detail.body.product.code, r.detail.body.product.sizing.decision.outcome], [200, 'NW-TS-3002', 'INSUFFICIENT_DATA']);

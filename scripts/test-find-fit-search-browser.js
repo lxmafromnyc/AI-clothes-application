@@ -2131,7 +2131,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const RECORDS = require('../api/_sizing/records');
     /* Nike's photos, by product code (api/_sizing/brands/nike-photos.json) */
     const NIKE_PHOTOS = require('../api/_sizing/brands/nike-photos.json').photos;
-    /* every brand's photo file, and the one image host each may name (api/size-recommendation.js RECORD_PHOTOS) */
+    /* every brand's photo file, and the one image host each may name (api/_sizing/brands/record-photos.js) */
     const BRAND_PHOTOS = {
       Nike: ['static.nike.com', NIKE_PHOTOS],
       Carhartt: ['imgcdn.carhartt.com', require('../api/_sizing/brands/carhartt-photos.json').photos],
@@ -2173,7 +2173,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const { records } = await getJson('/api/size-recommendation?records=1');
       assert.strictEqual(records.length, RECORDS.all().length);
       records.forEach((r) => {
-        assert.deepStrictEqual(Object.keys(r).sort(), ['bodyGuide', 'brand', 'browse', 'category', 'code', 'comparable', 'garment', 'guide', 'id', 'imageUrl', 'line', 'name', 'sizes', 'title', 'url'], r.id);
+        assert.deepStrictEqual(Object.keys(r).sort(), ['bodyGuide', 'brand', 'browse', 'category', 'code', 'comparable', 'garment', 'guide', 'id', 'imageUrl', 'line', 'name', 'region', 'sizes', 'title', 'url'], r.id);
+        /* its market, so a suggestion is matched to its catalogue listing by brand, market and link */
+        assert.strictEqual(r.region, RECORDS.byId(r.id).region, r.id);
         /* the product's own sizes, and its body-size guide only as body-guide.js validates and shapes it */
         assert.deepStrictEqual(r.sizes, RECORDS.byId(r.id).sizes, r.id);
         assert.deepStrictEqual(r.guide, require('../api/_sizing/body-guide').toChart(RECORDS.byId(r.id)), r.id);
@@ -3576,8 +3578,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const PHONE = { width: 390, height: 844 };
     const strip = ({ height, ...rest }) => rest;
     const shoot = async (page, box, name, viewport) => { if (process.env.FYND_SHOTS) await (await page.$(box)).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-suggest-${name}-${viewport ? 'phone' : 'desktop'}.png`) }); };
-    /* the UNIQLO hoodies Fynd's list offers, in the order it offers them (catalogue first, then records) */
-    const UQ_HOODIES = ['E471808-000', 'E475378-000'];
+    /* the UNIQLO hoodies Fynd's list offers for "uniqlo hoodie", one as well matched as the other:
+       with E475378's record approved, the one Fynd's server says holds verified measurements comes
+       first (assets/catalog-suggest.js rank), whichever source listed it */
+    const UQ_HOODIES = ['E475378-000', 'E471808-000'];
     /* a catalogue row's second line, from the catalogue's own fields: brand · category · line — the
        category left out where the row's type pill already says the kind (an exact hoodie, sweatshirt or T-shirt) */
     const LINES = { men: 'Men', women: 'Women', unisex: 'Unisex', kids: 'Kids', baby: 'Baby' };
@@ -3590,7 +3594,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.mouse.move(0, 0);
         const rows = await options(page);
         rows.forEach(cleanRow);
-        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'the order Fynd’s list gives');
+        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'equally matched: the approved record first');
         const approved = rows.findIndex((o) => o.code === 'E475378-000');
         const unapproved = rows.findIndex((o) => o.code === 'E471808-000');
         assert.deepStrictEqual([rows[approved].readiness, rows[unapproved].readiness], ['verified', 'unverified'], 'what Fynd holds still rides on each row, unseen');
@@ -3654,7 +3658,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const rows = await ownSearch(page, 'uniqlo hoodie');
         await page.mouse.move(0, 0);
         rows.forEach(cleanRow);
-        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'the order Fynd’s list gives');
+        assert.deepStrictEqual(rows.map((o) => o.code).filter((c) => UQ_HOODIES.includes(c)), UQ_HOODIES, 'equally matched: the approved record first');
         const approved = rows.findIndex((o) => o.code === 'E475378-000');
         const unapproved = rows.findIndex((o) => o.code === 'E471808-000');
         assert.deepStrictEqual([rows[approved].readiness, rows[unapproved].readiness], ['verified', 'unverified']);
@@ -3714,8 +3718,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const TEE = { type: 'tshirts', size: 'M', unit: 'cm', measurements: { chestWidth: 52, shoulderWidth: 45, bodyLength: 70, sleeveLength: 21 } };
     const REFS = [['Hoodie', OWN], ['Sweatshirt', SWEAT], ['T-shirt', TEE]];
     const LEAD = { fleece: 'Compare a new hoodie or sweatshirt with one you already own.', tees: 'Compare a new T-shirt with one you already own.' };
-    const TYPE_HINT = { fleece: 'Best match: another hoodie or sweatshirt. You can still search any item.', tees: 'Best match: another T-shirt. You can still search any item.' };
-    const NEUTRAL = ['Compare an item with one you already own.', 'Search any item by its name or brand.'];
+    const TYPE_HINT = { fleece: 'Best match: another hoodie or sweatshirt. You can still search any item by name or style code, or paste its link.', tees: 'Best match: another T-shirt. You can still search any item by name or style code, or paste its link.' };
+    const NEUTRAL = ['Compare an item with one you already own.', 'Search by product name or style code, or paste a product link.'];
     const copyNow = (page) => page.evaluate(() => [document.getElementById('ff-lead').textContent, document.getElementById('ffq-hint').textContent]);
     const againstType = (page) => page.evaluate(() => { const n = document.getElementById('ff-against-type'); return [n.hidden ? null : n.textContent, n.dataset.type || null]; });
     /* every expected row there with its kind, and the note exactly where the families differ */

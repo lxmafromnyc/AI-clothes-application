@@ -697,7 +697,7 @@ function inChild(env, code) {
         next: await call({ brand: 'uniqlo', offset: '24' }),
         stock: await call({ brand: 'uniqlo', inStock: '1', category: 'sweatshirts-hoodies', limit: '48' }),
         odd: await call({ brand: 'uniqlo', q: '<img src=x onerror=alert(1)>', category: '../../etc', offset: 'NaN', limit: '1e9' }),
-        nike: await call({ brand: 'nike', q: 'hoodie' })
+        unknown: await call({ brand: 'levis', q: 'hoodie' })
       };`);
     assert.strictEqual(r.hoodie.status, 200);
     assert.deepStrictEqual(r.hoodie.body.products.map((p) => p.code), ['E471808-000', 'E910001-000']);
@@ -709,7 +709,7 @@ function inChild(env, code) {
     assert.ok(!r.stock.body.products.some((p) => p.code === 'E910004-000'), 'the sold-out hoodie');
     assert.ok(r.stock.body.products.every((p) => p.availability === 'in_stock'), 'products with no known stock aren’t claimed to be in stock');
     assert.deepStrictEqual([r.odd.status, r.odd.body.total, r.odd.body.query.category, r.odd.body.query.offset, r.odd.body.query.limit], [200, 0, 'all', 0, 24]);
-    assert.strictEqual(r.nike.status, 404);
+    assert.strictEqual(r.unknown.status, 404);
   });
 
   await test('choosing a product: found by its exact code only; its page shows the catalogue’s colours, size labels, price and stock — each said to be the catalogue’s — and never measurements', () => {
