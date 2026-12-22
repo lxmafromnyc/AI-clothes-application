@@ -343,6 +343,11 @@
     let pickedName = null;
     const suggest = global.FyndSuggest.attach({
       input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
+      /* the kind of the garment kept in step 1, read as each list is drawn: a row of another family says so */
+      reference: () => {
+        const c = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
+        return c ? c.type : null;
+      },
       say: {
         unavailable: 'Fynd’s list isn’t answering right now. Paste a product link instead.',
         empty: () => 'Not in Fynd’s list yet. Paste its product link.',

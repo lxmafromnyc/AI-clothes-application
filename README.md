@@ -3136,9 +3136,40 @@ keystroke would use up a day's searches in a few words. It stays the garment
 search's alone. Any brand named, even partly ("uniq"), narrows the catalogue
 to that brand.
 
-Each match shows the product's name, then its brand, category and line
-("UNIQLO · Sweatshirts & Hoodies · Men"), from the listing's own fields. A row
-shows no chart kind and no review status, so an approved record and an
+Each match shows the product's name with its kind beside it as a small pill
+(**Hoodie**, **Sweatshirt**, **T-shirt**), then its brand, category and line
+("UNIQLO · Men"), from the listing's own fields. The category is left out when
+the pill already says the kind, and kept when no kind is known ("UNIQLO ·
+Sweaters & Cardigans · Men").
+
+*Why the kind comes only from what the product says.* `FyndSuggest.typeOf`
+(`assets/catalog-suggest.js`, over `FitCandidate.typeOf` in
+`assets/fit-candidate.js`) takes a record's exact category (`hoodies`,
+`sweatshirts`, `tshirts`) first, so Carhartt's "Marquette Sweatshirt" (a
+`hoodies` record) is a Hoodie. A catalogue's category is only its own grouping:
+a hoodie or sweatshirt there is the server's own narrower `kind`, and its
+"T-shirts" group, which files polos too, is a T-shirt only when the product's
+name says so. Only when the category is missing, or is the catalogue's broad
+"Sweatshirts & Hoodies" (which can't tell the two apart), is the product's own
+name read, with the same patterns Find Fit's item already used (`typeFromName`;
+a bare "crew neck" is no sweatshirt). A category of another kind of clothing
+("Hooded Jacket" in outerwear) is never overruled by its name, and an unknown
+kind gets no pill.
+
+*Why step 2 notes a different type but never removes it.* Step 2's list (and
+only step 2's: in step 1 the shopper is choosing the garment they own) reads the
+kind of the garment kept in step 1 each time it is drawn
+(`FyndSuggest.attach({ reference })`, from `FindFitReference.choice()`). A row
+whose known kind is of another comparison family adds **· Different type**
+("T-shirt · Different type" beside a hoodie). The families are the engine's own
+(`FitCandidate.FAMILY`, checked equal to `engine.FAMILY`): a hoodie and a
+sweatshirt are one family, so they never note each other, and an unknown kind on
+either side notes nothing. The note is information only. Rows are not filtered,
+reordered or disabled, and a pick runs the same lookup. Whether the two can be
+compared is still the server's to say after the pick, and a saved garment of
+another family keeps its existing mismatch line and **Change**.
+
+A row shows no chart kind and no review status, so an approved record and an
 unapproved one look the same in the list. What Fynd holds of the finished
 garment's measurements (catalogue `status.garment`, record `garment`:
 verified only for a record approved in `api/_sizing/approvals.json`,
@@ -3575,8 +3606,17 @@ Either way Use is the shopper's word that this is their garment
 answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
 `assets/find-fit-manual.js`), the item search (**Search the item you want to
 buy**) is focused, and **Comparing against: [brand] [product] · Size [X]** is
-shown above it, with **Change** back to step 1 (the garment and the item stay as
-they were). Choosing a size keeps nothing until Use is pressed. Nothing from a
+shown above it with the garment's kind as a pill (**Hoodie**), and **Change**
+back to step 1 (the garment and the item stay as they were). Step 1's one-line
+summary ("Your garment: …") carries the same pill. Under the search's label, a
+muted hint names the best match for that kind ("Best match: another hoodie or
+sweatshirt. You can still search any item." or "…another T-shirt…"), and the
+page's lead follows it too ("Compare a new hoodie or sweatshirt with one you
+already own.", "Compare a new T-shirt with one you already own."). With no
+garment of a known kind, both stay neutral ("Compare an item with one you
+already own."). All of them are drawn from `FindFitReference.choice()` on every
+`progress()` (`drawAgainst`, `drawTypeCopy` in `assets/find-fit-manual.js`),
+which `fynd:reference-change` already triggers, so none can go stale. Choosing a size keeps nothing until Use is pressed. Nothing from a
 body-size chart is ever copied into a garment measurement.
 
 **Step 2's answer.** Only the server says a size, and only from its own `OK`

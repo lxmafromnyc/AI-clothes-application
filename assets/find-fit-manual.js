@@ -363,6 +363,7 @@
       nextNote.dataset.state = ref.ok ? 'ready' : ref.why;
     }
     drawAgainst(ref);
+    drawTypeCopy();
     form.dataset.step = stepTwo ? '2' : '1';
     /* the unit choice follows: never left inside a hidden step */
     if (was !== form.dataset.step && Item() && Item().syncStrip) Item().syncStrip();
@@ -396,6 +397,31 @@
     const text = `Comparing against: ${named}${d.size ? ` · Size ${d.size}` : ''}${d.measured && !d.name ? ' · your measurements' : ''}`;
     if (againstText.textContent !== text) againstText.textContent = text;
     against.dataset.kind = ref.ok ? 'reference' : 'label';
+    /* its kind, as a label beside it — none when the kind isn't known */
+    const pill = $('ff-against-type');
+    if (pill) {
+      const label = Candidate.TYPE_LABELS[d.type] || '';
+      if (pill.textContent !== label) pill.textContent = label;
+      if (label) pill.dataset.type = d.type; else delete pill.dataset.type;
+      pill.hidden = !label;
+    }
+  }
+  /* The page's lead and step 2's search hint follow the garment kept in step 1
+     (FindFitReference.choice, read each time — the same garment the bar above shows):
+     its family is the best match, and any item can still be searched. */
+  const lead = $('ff-lead');
+  const searchHint = $('ffq-hint');
+  const TYPE_COPY = {
+    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.', hint: 'Best match: another hoodie or sweatshirt. You can still search any item.' },
+    tees: { lead: 'Compare a new T-shirt with one you already own.', hint: 'Best match: another T-shirt. You can still search any item.' }
+  };
+  const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.', hint: 'Search any item by its name or brand.' };
+  function drawTypeCopy() {
+    const R = global.FindFitReference;
+    const c = R && R.choice ? R.choice() : null;
+    const copy = (c && TYPE_COPY[Candidate.FAMILY[c.type]]) || NEUTRAL_COPY;
+    if (lead && lead.textContent !== copy.lead) lead.textContent = copy.lead;
+    if (searchHint && searchHint.textContent !== copy.hint) searchHint.textContent = copy.hint;
   }
   if ($('ff-against-change')) $('ff-against-change').addEventListener('click', () => {
     /* back to step 1: the garment as kept, its Change opened; the item stays as it is */

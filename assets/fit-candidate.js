@@ -65,6 +65,29 @@
   const LABELS = { chestWidth: 'Chest width', shoulderWidth: 'Shoulder width', bodyLength: 'Body length', sleeveLength: 'Sleeve length' };
   const TYPES = ['hoodies', 'sweatshirts', 'tshirts'];
   const TYPE_LABELS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' };
+  /* the comparison family of each kind: a hoodie and a sweatshirt stand in for each other, a
+     T-shirt never does (assets/find-fit-reference.js chooses a saved garment by it) */
+  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+  /* a catalogue's one category for both fleece tops ("Sweatshirts & Hoodies"): never a kind on its own */
+  const BROAD = ['sweatshirts-hoodies'];
+  /* the kind a product's own name says, or null */
+  function typeFromName(name) {
+    const n = String(name || '').toLowerCase();
+    if (/\bhood(ie|y|ed)\b/.test(n)) return 'hoodies';
+    if (/\bsweat ?shirt\b|\bcrew ?neck sweat/.test(n)) return 'sweatshirts';
+    if (/\bt-?shirt\b|\btee\b/.test(n)) return 'tshirts';
+    return null;
+  }
+  /* A product's kind, only from what it says: its exact category; else, with no category or only
+     the broad fleece one, its own name. A category of another kind of clothing (outerwear, say)
+     is never overruled by a name ("Hooded Jacket"). Unknown is null — never a guess. */
+  function typeOf(category, name) {
+    if (TYPES.includes(category)) return category;
+    if (category && !BROAD.includes(category)) return null;
+    return typeFromName(name);
+  }
+  /* two known kinds of different families (a T-shirt beside a hoodie); unknown is never different */
+  const otherFamily = (a, b) => Boolean(FAMILY[a] && FAMILY[b] && FAMILY[a] !== FAMILY[b]);
   const LIMITS = { brand: 80, name: 80, size: 20 };
 
   const blank = (v) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
@@ -264,7 +287,7 @@
     return from === 'in' ? Math.round(value * CM_PER_INCH * 10) / 10 : Math.round((value / CM_PER_INCH) * 100) / 100;
   }
 
-  const FitCandidate = { readCandidate, readChart, MAX_SIZES, SOURCES, convertValue, rangeFor, METHODS, DIMS, LABELS, TYPES, TYPE_LABELS, LIMITS, REGISTRY, NOT_STATED, CONSTRUCTIONS };
+  const FitCandidate = { readCandidate, readChart, MAX_SIZES, SOURCES, convertValue, rangeFor, METHODS, DIMS, LABELS, TYPES, TYPE_LABELS, FAMILY, typeFromName, typeOf, otherFamily, LIMITS, REGISTRY, NOT_STATED, CONSTRUCTIONS };
   global.FitCandidate = FitCandidate;
   if (typeof module !== 'undefined' && module.exports) module.exports = FitCandidate;
 })(typeof window !== 'undefined' ? window : globalThis);

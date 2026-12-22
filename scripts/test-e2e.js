@@ -1611,7 +1611,8 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ff-reference[data-state="signed-out"] #ffr-search');
     assert.strictEqual((await page.textContent('#find-fit-title')).trim(), 'Find the size closest to the clothes you love.');
-    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
+    /* no garment kept yet: the lead names no kind */
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare an item with one you already own.');
     /* two steps, the garment first: two plain titles, no questionnaire */
     assert.strictEqual(await page.$('.ff-step-kicker, .ff-step-num, .ff-columns, #ffr-add'), null);
     assert.deepStrictEqual(await page.$$eval('#ff-form .ff-step-title', (hs) => hs.map((h) => h.textContent.replace(/\s+/g, ' ').trim())), ['Step 1 · A garment you already own', 'Step 2 · The item you’re considering']);
@@ -1652,6 +1653,8 @@ const linkFromInbox = (pattern) => {
     /* a garment kept with measurements Fynd can use (kept on an earlier visit): Next */
     await describe(page, MY_HOODIE);
     assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden]), [false, true]);
+    /* a hoodie kept: the lead says its family */
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
     await page.click('#ff-next');
     await page.waitForSelector('#ff-step-target:not([hidden])');
     assert.strictEqual(await page.isHidden('#ff-next-step'), true);
@@ -1748,6 +1751,9 @@ const linkFromInbox = (pattern) => {
     /* the saved hoodie chosen for it; the T-shirt can't be */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.chosen, n.dataset.other || ''])), [['hoodies', 'true', ''], ['tshirts', 'false', 'true']]);
     assert.strictEqual(await page.isDisabled('#ff-reference input[value="tshirts"]'), true);
+    /* the saved garment in use, named with its kind beside it — one pill — and the lead saying its family */
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['Hoodie', 'hoodies']]);
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
     assert.strictEqual(posted.length, 0, 'nothing compared before the check');
     assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'true');
     /* one primary at a time: a chart found, Check link steps back; Compare sizes stays inactive until the check */
@@ -1784,6 +1790,37 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual([kept[0].category, kept[0].sizeTried, kept[0].recommendedSize, kept[0].asExpected, kept[0].issues.join(), kept[0].referenceType, kept[0].reference.brand],
       ['hoodies', 'M', 'M', false, 'too-long', 'hoodies', 'UNIQLO']);
     assert.ok(/^https:\/\/www\.uniqlo\.com\/us\/en\/products\/E471808/.test(kept[0].product.url), kept[0].product.url);
+    await context.close();
+  });
+
+  await test('garment types and the mismatch kept as before: a saved T-shirt alone is named “T-shirt”, the lead says T-shirts; a hoodie found as the item finds no saved garment of its kind — no stale pill, the lead neutral, the same explanation and Change opening the saved garments with Add another for a hoodie', async () => {
+    const context = await openContext({ byHand: false });
+    await asPageRead(context, UQ_OVERSIZED);
+    const page = await signedIn(context, 'tees-only@e2e.test');
+    const p = Schema.empty();
+    p.garments = { tshirts: Object.assign(Schema.emptyGarment('tshirts'), { favorite: 'perfect', anchor: { brand: 'Gap', size: 'M', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 52, shoulderWidth: 45, bodyLength: 70, sleeveLength: 21 }, methods: SHOULDER_WAY } }) };
+    await fitProfiles.save((await users.byEmail('tees-only@e2e.test')).id, p);
+    await open(page, 'index.html');
+    await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref-summary--saved', { state: 'attached' });
+    /* no item yet: the saved T-shirt is the garment, named with its kind */
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['T-shirt', 'tshirts']]);
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new T-shirt with one you already own.');
+    assert.strictEqual(await page.textContent('#ffq-hint'), 'Best match: another T-shirt. You can still search any item.');
+    /* a hoodie as the item: none of the saved garments is of its family — the existing mismatch, unchanged */
+    await openLinkBox(page);
+    await page.fill('#ffi-link', UQ_OVERSIZED);
+    await page.click('#ffi-link-go');
+    await itemFound(page);
+    await page.waitForFunction(() => /None of your saved garments is a hoodie or its kind\./.test(document.querySelector('#ff-reference .ff-ref-summary--saved .ff-ref-name').textContent));
+    assert.deepStrictEqual(await page.$$('#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill'), [], 'no pill left from the T-shirt');
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare an item with one you already own.');
+    assert.strictEqual(await page.textContent('#ff-progress-garment'), 'Your garment: none of this kind saved');
+    assert.strictEqual(await page.textContent('#ff-submit-note'), 'Your saved garments are a different kind from this item. Add one of its kind on your fit profile.');
+    /* its one action, Change: the saved T-shirt marked a different kind, and Add another for a hoodie */
+    await page.click('#ff-ref-manage');
+    assert.strictEqual(await page.isVisible('#ff-ref-panel'), true);
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.other || ''])), [['tshirts', 'true']]);
+    assert.ok(await page.$('#ff-ref-panel a[href*="for=hoodies"]'), 'Add another: a hoodie, on the fit profile');
     await context.close();
   });
 
@@ -2349,9 +2386,12 @@ const linkFromInbox = (pattern) => {
 
     /* 1: the garment in use, once — one line, no checkmark, nothing else about it in view */
     assert.strictEqual(await page.$$eval('#ff-step-reference .ff-ref-summary', (ns) => ns.length), 1);
-    assert.strictEqual((await page.textContent('#ff-reference .ff-ref-summary .ff-ref-name')).trim(), 'Your garment: UNIQLO Sweatshirt · Size L · men’s');
+    /* the garment, then its kind in one pill beside it */
+    assert.strictEqual((await page.textContent('#ff-reference .ff-ref-summary .ff-ref-name')).trim(), 'Your garment: UNIQLO Sweatshirt · Size L · men’s Sweatshirt');
+    assert.deepStrictEqual(await page.$$eval('#ff-step-reference .ff-type-pill', (ns) => ns.filter((n) => n.offsetParent).map((n) => n.textContent)), ['Sweatshirt'], 'its kind said once');
     const seenText = await page.$eval('#ff-step-reference', (s) => s.innerText);
-    assert.strictEqual(seenText.split('Sweatshirt').length - 1, 1, `the garment said once: ${seenText}`);
+    assert.strictEqual(seenText.split('UNIQLO Sweatshirt').length - 1, 1, `the garment said once: ${seenText}`);
+    assert.strictEqual(seenText.split('Sweatshirt').length - 1, 2, `its name and its kind, nothing more: ${seenText}`);
     assert.ok(!/✓/.test(seenText), 'no checkmark: choosing a garment checks nothing');
     /* a saved garment needing an update is never hidden: said beside Change */
     assert.strictEqual(await page.textContent('#ff-reference .ff-ref-attention'), '1 saved garment needs an update');
@@ -3624,9 +3664,10 @@ const linkFromInbox = (pattern) => {
     /* every match, the catalogue's and the records', is its name and brand · category · line alone — no chart
        kind and no review status in the row. What Fynd holds of the garment's own measurements still rides on the
        row, unseen: production's UNIQLO records are published but unapproved — never verified */
-    const rows = await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => ({ readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className), text: n.textContent })));
+    const rows = await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => ({ readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className), head: [...n.firstElementChild.children].map((c) => c.className), text: n.textContent })));
     assert.ok(rows.length === offered.length && rows.every((r) => ['unverified', 'none', 'body-only'].includes(r.readiness)), JSON.stringify(rows));
-    assert.ok(rows.every((r) => r.parts.join() === 'ff-suggest-name,ff-suggest-meta' && !/verified|published|measurement|chart|measure your|checked/i.test(r.text)), JSON.stringify(rows));
+    /* the name with its kind beside it (a hoodie or sweatshirt, as each product says) — never a "Different type" note in step 1 */
+    assert.ok(rows.every((r) => r.parts.join() === 'ff-suggest-head,ff-suggest-meta' && r.head.join() === 'ff-suggest-name,ff-suggest-kind' && !/verified|published|measurement|chart|measure your|checked|Different type/i.test(r.text)), JSON.stringify(rows));
     assert.match(await page.textContent('#ffr-suggest-status'), /Size M read apart from the product’s name\. Fynd’s list: .*not UNIQLO’s full range\./);
     assert.deepStrictEqual(checks, [], 'nothing checked before a pick');
     /* picked by keyboard: the form filled from the server's listing */

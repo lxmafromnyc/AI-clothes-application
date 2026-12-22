@@ -1868,8 +1868,11 @@ strong { font-weight: 600; }
    just above, shows it in full */
 .ff .ff-against { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .ff .ff-against[hidden] { display: none; }
-.ff .ff-against-text { min-width: 0; font-size: 14px; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ff-against-line { min-width: 0; font-size: 14px; color: var(--color-text-2); overflow-wrap: anywhere; }
 .ff .ff-against-change { flex: none; }
+/* a garment's kind — Hoodie, Sweatshirt, T-shirt — beside its name: step 1's garment, step 2's bar and each suggestion; secondary to the name */
+.ff .ff-type-pill { display: inline-block; padding: 0 7px; border: 1px solid var(--color-border-strong); border-radius: var(--r-pill); background: var(--color-surface-2); font-size: 12px; font-weight: 600; line-height: 18px; letter-spacing: .01em; color: var(--color-text-2); white-space: nowrap; vertical-align: 1px; }
+.ff .ff-type-pill[hidden] { display: none; }
 .ff .ff-verdict .fit-compare-recommended { font-size: 17px; color: var(--color-text); }
 .ff .ff-verdict .fit-compare-closest { font-size: 17px; color: var(--color-text); }
 .ff .ff-verdict .fit-compare-closest strong { display: inline-block; margin: 0 4px; padding: 1px 11px; border: 1px solid var(--color-text); border-radius: var(--r-pill); font-size: 20px; }
@@ -2070,6 +2073,12 @@ strong { font-weight: 600; }
 .ff .ff-suggest-option:hover, .ff .ff-suggest-option[aria-selected="true"] { background: var(--color-accent-soft); }
 .ff .ff-suggest-name { font-size: 15px; font-weight: 600; color: var(--color-text); }
 .ff .ff-suggest-meta { font-size: 13px; color: var(--color-text-2); }
+/* a suggestion's name with its kind beside it, and a note when that kind is of another family than the garment kept */
+.ff .ff-suggest-head { display: block; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.ff .ff-suggest-head .ff-type-pill { line-height: 16px; }
+.ff .ff-suggest-kind { white-space: nowrap; }
+.ff .ff-suggest-differs { font-size: 12.5px; font-weight: 500; color: var(--color-warning-ink); white-space: nowrap; }
+.ff .ff-suggest-differs::before { content: '·'; content: '·' / ''; margin-right: 4px; }
 .ff .ff-suggest-status { padding: 6px 10px 4px; font-size: 13px; color: var(--color-text-muted); }
 .ff .ff-suggest-status:empty { display: none; }
 .ff .ff-suggest[data-state="error"] .ff-suggest-status { color: var(--color-warning-ink); }
@@ -2479,6 +2488,8 @@ strong { font-weight: 600; }
 
 /* Paste a size chart and the extension's install guide: one quiet line, each link whole, wrapping as a unit on a phone */
 .ff .ffq-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-2); }
+/* the best match for the garment kept in step 1, under the search's label */
+.ff .ffq-hint { margin: -2px 0 8px; font-size: 13px; color: var(--color-text-muted); }
 /* the paste box opened from "Paste a size chart": the unit choice readable beside its button, and on its own row on a phone */
 .ff .ffi-chart-paste .ffi-link-row .select-wrap { flex: 1; min-width: 0; }
 @media (max-width: 480px) {

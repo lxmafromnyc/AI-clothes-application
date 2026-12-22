@@ -119,13 +119,7 @@
   }
 
   /* the kind of garment, only from the product's own name (as the extension reads it) */
-  function guessType(name) {
-    const n = String(name || '').toLowerCase();
-    if (/\bhood(ie|y|ed)\b/.test(n)) return 'hoodies';
-    if (/\bsweat ?shirt\b|\bcrew ?neck sweat/.test(n)) return 'sweatshirts';
-    if (/\bt-?shirt\b|\btee\b/.test(n)) return 'tshirts';
-    return null;
-  }
+  const guessType = (name) => Candidate.typeFromName(name);
 
   function changed(by) {
     try { doc.dispatchEvent(new global.CustomEvent('fynd:item-change', { detail: { type: item ? item.type : null, state, by: by || 'page' } })); } catch (err) { /* no events here */ }

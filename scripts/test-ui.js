@@ -3191,6 +3191,11 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ff-step-target:not([hidden]) #ff-against:not([hidden])');
         assert.strictEqual(await page.evaluate(() => Boolean(document.querySelector('#ffr-m-chestWidth') && document.querySelector('#ffr-m-chestWidth').getClientRects().length)), false, 'no measurement field');
         await audit('Use: the garment kept by its label — step 2 open, the line naming the garment and Change');
+        /* step 2's list beside a hoodie: each row's kind in its pill, and the T-shirt noted as a different type */
+        await page.type('#ffq-input', 'uniqlo', { delay: 10 });
+        await page.waitForSelector('#ffq-list .ff-suggest-option[data-differs="true"] .ff-suggest-differs');
+        await audit('step 2’s list: each row its kind, a T-shirt noted “Different type” beside the hoodie kept');
+        await page.press('#ffq-input', 'Escape');
         /* the item: Fynd's Carhartt K121 — production approves no record, so no verified size: the two body
            charts give a preliminary estimate, under its label */
         const pickItem = async (query, code) => {

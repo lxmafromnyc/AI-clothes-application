@@ -228,16 +228,34 @@
   }
 
   /* ---------- one box's suggestions ----------
-     attach({ input, box, list, status, idPrefix, anchors, casual, owned, onPick,
+     attach({ input, box, list, status, idPrefix, anchors, casual, owned, reference, onPick,
               say: { unavailable, empty(text), ready(n) } })
      `owned`: the box finds a garment the shopper owns (with `casual`).
-     Each row is the product's name, then its brand, category and line — no
+     `reference`: () => the kind of the garment the item is set against, read
+     each time the list is drawn (step 2): a row of another family says so.
+     Each row is the product's name with its kind ("Hoodie") when the product
+     says it, then its brand, category (when no kind is shown) and line — no
      chart kind or review status: those are said after the pick.
      The box is a combobox (role, aria-expanded, aria-activedescendant);
      the host calls soon(text) as the words change and key(event) on
      keydown, which returns true when it used the key. A match is
      picked by click, tap, or the arrow keys and Enter; Escape closes. */
   const LINE_WORDS = { men: 'Men', women: 'Women', unisex: 'Unisex', kids: 'Kids', baby: 'Baby' };
+  /* A suggestion's kind and its label (assets/fit-candidate.js, loaded after this file: read when
+     a list is drawn), or null when nothing says it. A record's category is exact. A catalogue's
+     is its own grouping: its hoodie or sweatshirt as the server read it (`kind`), and its
+     "T-shirts" — which files polos too — a T-shirt only when the product's name says so. */
+  function typeOf(f) {
+    const C = global.FitCandidate;
+    const p = f && f.product;
+    if (!C || !p) return null;
+    if (f.from === 'catalogue') {
+      if (C.TYPES.includes(p.kind)) return p.kind;
+      if (p.category === 'tshirts') return C.typeFromName(p.name) === 'tshirts' ? 'tshirts' : null;
+    }
+    return C.typeOf(p.category, p.name);
+  }
+  const typeLabel = (type) => global.FitCandidate.TYPE_LABELS[type];
   function attach(o) {
     const doc = global.document;
     const el = global.SizeChart.el;
@@ -288,6 +306,8 @@
       shown = got.found;
       active = -1;
       o.input.removeAttribute('aria-activedescendant');
+      /* the garment kept, as it is now (step 2): never one read when the box was set up */
+      const mine = typeof o.reference === 'function' ? o.reference() : null;
       o.list.replaceChildren(...shown.map((f, i) => {
         const li = el('li', 'ff-suggest-option');
         li.id = `${o.idPrefix}-${i}`;
@@ -298,8 +318,27 @@
         /* what Fynd holds of it rides on the row for scripts only, never as words: for a garment
            owned, a body-size guide with no garment measurements is 'body-only' */
         li.dataset.readiness = o.owned && (f.readiness || 'none') === 'none' && f.product.guide ? 'body-only' : f.readiness || 'none';
-        li.append(el('span', 'ff-suggest-name', f.product.name),
-          el('span', 'ff-suggest-meta', [f.brand.name, f.product.categoryLabel, LINE_WORDS[f.product.line]].filter(Boolean).join(' · ')));
+        /* its kind beside its name, when the product says it (typeOf): then the category isn't
+           said again in the meta line; with step 2's garment (o.reference), a kind of another
+           family is noted — a note only: the row stays as it is, in its place, and can be picked */
+        const type = typeOf(f);
+        const head = el('span', 'ff-suggest-head');
+        head.append(el('span', 'ff-suggest-name', f.product.name));
+        if (type) {
+          li.dataset.type = type;
+          /* the pill and its note kept together, wrapping as one */
+          const kind = el('span', 'ff-suggest-kind');
+          const pill = el('span', 'ff-type-pill', typeLabel(type));
+          pill.dataset.type = type;
+          kind.append(pill);
+          if (global.FitCandidate.otherFamily(mine, type)) {
+            li.dataset.differs = 'true';
+            kind.append(doc.createTextNode(' '), el('span', 'ff-suggest-differs', 'Different type'));
+          }
+          head.append(doc.createTextNode(' '), kind);
+        }
+        li.append(head,
+          el('span', 'ff-suggest-meta', [f.brand.name, type ? null : f.product.categoryLabel, LINE_WORDS[f.product.line]].filter(Boolean).join(' · ')));
         /* pressed, not clicked: the box keeps focus, so nothing closes first */
         li.addEventListener('mousedown', (event) => event.preventDefault());
         li.addEventListener('click', () => pick(i));
@@ -350,6 +389,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf };
 })(typeof window !== 'undefined' ? window : globalThis);
