@@ -88,6 +88,63 @@ const post = (body, opts) => new Promise((resolve) => {
 (async () => {
   out('\nthe reader (assets/fit-candidate.js)\n');
 
+  await test('garment types for Find Fit’s labels: the family map is the engine’s own; a kind only from an exact category, or a name where the category is missing or the broad fleece one — never from another kind of clothing or a guess; “different” only between two known families', () => {
+    assert.deepStrictEqual(Candidate.FAMILY, engine.FAMILY, 'the same families the engine compares by');
+    assert.deepStrictEqual(Candidate.TYPE_LABELS, { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' });
+    /* the exact category wins over the name (Carhartt K121 is named "Marquette Sweatshirt" and is a hoodie) */
+    assert.strictEqual(Candidate.typeOf('hoodies', 'Marquette Sweatshirt'), 'hoodies');
+    assert.strictEqual(Candidate.typeOf('sweatshirts', 'Nike Club'), 'sweatshirts');
+    assert.strictEqual(Candidate.typeOf('tshirts', 'Nike Sportswear Premium Essentials'), 'tshirts');
+    /* the broad "Sweatshirts & Hoodies" says neither on its own: only the name can */
+    assert.strictEqual(Candidate.typeOf('sweatshirts-hoodies', 'Sweat Pullover Hoodie'), 'hoodies');
+    assert.strictEqual(Candidate.typeOf('sweatshirts-hoodies', 'Crewneck Sweatshirt'), 'sweatshirts');
+    assert.strictEqual(Candidate.typeOf('sweatshirts-hoodies', 'Fleece Pullover'), null, 'never assumed a hoodie');
+    /* no category: the name, as Find Fit's item already reads it */
+    assert.strictEqual(Candidate.typeOf(null, 'Basic Heavyweight Hoodie'), 'hoodies');
+    assert.strictEqual(Candidate.typeOf(undefined, 'Regular Fit T-shirt'), 'tshirts');
+    assert.strictEqual(Candidate.typeOf(null, 'Nike Club'), null);
+    /* a category of another kind of clothing is never overruled by its name */
+    assert.strictEqual(Candidate.typeOf('outerwear', 'Hooded Jacket'), null);
+    assert.strictEqual(Candidate.typeOf('knitwear', 'Extra Fine Merino Crew Neck Sweater'), null);
+    assert.strictEqual(Candidate.typeOf('pants', 'Sweatshirt Fleece Pants'), null);
+    /* a bare crew neck is no sweatshirt: a crew-neck T-shirt stays a T-shirt */
+    assert.strictEqual(Candidate.typeFromName('Supima Cotton Crew Neck T-Shirt'), 'tshirts');
+    assert.strictEqual(Candidate.typeFromName('Crew Neck Sweatshirt'), 'sweatshirts');
+    assert.strictEqual(Candidate.typeFromName(''), null);
+    /* the comparison table: a hoodie and a sweatshirt are one family; a T-shirt another; unknown never differs */
+    const table = [['hoodies', 'hoodies', false], ['hoodies', 'sweatshirts', false], ['sweatshirts', 'hoodies', false], ['sweatshirts', 'sweatshirts', false],
+      ['hoodies', 'tshirts', true], ['sweatshirts', 'tshirts', true], ['tshirts', 'hoodies', true], ['tshirts', 'sweatshirts', true], ['tshirts', 'tshirts', false],
+      [null, 'tshirts', false], ['hoodies', null, false], [undefined, undefined, false], ['jeans', 'tshirts', false]];
+    table.forEach(([ref, item, differs]) => assert.strictEqual(Candidate.otherFamily(ref, item), differs, `${ref} beside ${item}`));
+  });
+
+  await test('a suggestion’s kind (FyndSuggest.typeOf): a record’s category exact; a catalogue’s hoodie or sweatshirt as the server read it (kind); the catalogue’s “T-shirts”, which files polos too, a T-shirt only when the name says so; anything else unknown', () => {
+    const had = globalThis.FitCandidate;
+    globalThis.FitCandidate = Candidate;
+    try {
+      const { typeOf } = require('../assets/catalog-suggest.js');
+      const row = (from, product) => typeOf({ from, product });
+      /* records: the category is the product's own kind, whatever its name */
+      assert.strictEqual(row('record', { category: 'hoodies', name: 'Marquette Sweatshirt' }), 'hoodies');
+      assert.strictEqual(row('record', { category: 'tshirts', name: 'Nike Sportswear Premium Essentials' }), 'tshirts');
+      /* the catalogue's narrower kind, as the server read it, over its broad group */
+      assert.strictEqual(row('catalogue', { category: 'sweatshirts-hoodies', kind: 'sweatshirts', name: 'Crew Neck Pullover' }), 'sweatshirts');
+      assert.strictEqual(row('catalogue', { category: 'sweatshirts-hoodies', kind: null, name: 'Sweat Pullover Hoodie' }), 'hoodies');
+      assert.strictEqual(row('catalogue', { category: 'sweatshirts-hoodies', kind: null, name: 'Fleece Pullover' }), null, 'the broad group alone says nothing');
+      /* the catalogue's T-shirts: a polo filed there is never called a T-shirt */
+      assert.strictEqual(row('catalogue', { category: 'tshirts', kind: null, name: 'SUPIMA® Cotton T-Shirt' }), 'tshirts');
+      assert.strictEqual(row('catalogue', { category: 'tshirts', kind: null, name: 'Dry Pique Polo Shirt' }), null);
+      assert.strictEqual(row('catalogue', { category: 'knitwear', kind: null, name: 'Extra Fine Merino Crew Neck Sweater' }), null);
+      assert.strictEqual(row('catalogue', { category: 'outerwear', kind: null, name: 'Hooded Parka' }), null);
+      assert.strictEqual(typeOf(null), null);
+      /* no FitCandidate on the page: nothing said, nothing thrown */
+      globalThis.FitCandidate = undefined;
+      assert.strictEqual(row('record', { category: 'hoodies', name: 'Hoodie' }), null);
+    } finally {
+      globalThis.FitCandidate = had;
+    }
+  });
+
   await test('a whole item reads as given: type, labels cleaned, every value to a hundredth in its own unit, each with its method', () => {
     const r = Candidate.readCandidate(item({ chestWidth: '58.256', bodyLength: '68', shoulderWidth: 50, sleeveLength: ' 62 ' }, null, { brand: '  Any   Brand ', name: 'Heavy\u0000Hood' }));
     assert.deepStrictEqual(r.errors, []);

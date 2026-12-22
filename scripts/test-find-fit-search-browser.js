@@ -268,18 +268,32 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     console.log('\nthe item: typed casually, picked from Fynd’s own list');
 
     const { approvals } = require('../api/_sizing/approvals.json');
-    /* a list's rows: each one's name, its brand · category · line, and every part it holds (what it reads as, whole) */
-    const rowsIn = (page, list) => page.$$eval(`${list} .ff-suggest-option`, (ns) => ns.map((n) => ({
-      code: n.dataset.code || null, from: n.dataset.from,
-      name: n.querySelector('.ff-suggest-name').textContent, meta: n.querySelector('.ff-suggest-meta').textContent,
-      readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className), text: n.textContent
-    })));
+    /* a list's rows: each one's name, its kind (the type pill) and any Different type note, its
+       brand · category · line, and every part it holds (what it reads as, whole) */
+    const rowsIn = (page, list) => page.$$eval(`${list} .ff-suggest-option`, (ns) => ns.map((n) => {
+      const pill = n.querySelector('.ff-suggest-head .ff-type-pill');
+      const differs = n.querySelector('.ff-suggest-head .ff-suggest-differs');
+      return {
+        code: n.dataset.code || null, from: n.dataset.from,
+        name: n.querySelector('.ff-suggest-name').textContent, meta: n.querySelector('.ff-suggest-meta').textContent,
+        type: pill ? pill.textContent : null, typeId: n.dataset.type || null, differs: differs ? differs.textContent : null,
+        readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className),
+        head: [...n.querySelector('.ff-suggest-head').children].map((c) => c.className), text: n.textContent,
+        kind: n.querySelector('.ff-suggest-kind') ? [...n.querySelector('.ff-suggest-kind').children].map((c) => c.className) : null,
+        /* nothing inside an option can take focus or be pressed on its own */
+        controls: n.querySelectorAll('a, button, input, select, textarea, [tabindex], [role]').length
+      };
+    }));
     const options = (page) => rowsIn(page, '#ffq-list');
-    /* a clean row: the name, then the brand · category · line, nothing else — no chart kind, no review status */
+    /* a clean row: the name with its kind beside it when known (and, in step 2, a Different type note),
+       then the brand · category · line, nothing else — no chart kind, no review status */
     const ROW_LABELS = /verified|published|measurement|body-size|size chart|chart only|measure your|checked/i;
     const cleanRow = (o) => {
-      assert.deepStrictEqual(o.parts, ['ff-suggest-name', 'ff-suggest-meta'], JSON.stringify(o));
-      assert.strictEqual(o.text, o.name + o.meta, JSON.stringify(o));
+      assert.deepStrictEqual(o.parts, ['ff-suggest-head', 'ff-suggest-meta'], JSON.stringify(o));
+      assert.deepStrictEqual(o.head, ['ff-suggest-name'].concat(o.type ? ['ff-suggest-kind'] : []), JSON.stringify(o));
+      if (o.type) assert.deepStrictEqual(o.kind, ['ff-type-pill'].concat(o.differs ? ['ff-suggest-differs'] : []), JSON.stringify(o));
+      assert.strictEqual(o.text, o.name + (o.type ? ` ${o.type}` : '') + (o.differs ? ` ${o.differs}` : '') + o.meta, JSON.stringify(o));
+      assert.strictEqual(o.controls, 0, `no control inside the option: ${o.text}`);
       assert.ok(!ROW_LABELS.test(o.text), `no chart or review label in the row: ${o.text}`);
     };
     const typeQuery = async (page, text) => {
@@ -3564,9 +3578,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     const shoot = async (page, box, name, viewport) => { if (process.env.FYND_SHOTS) await (await page.$(box)).screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-suggest-${name}-${viewport ? 'phone' : 'desktop'}.png`) }); };
     /* the UNIQLO hoodies Fynd's list offers, in the order it offers them (catalogue first, then records) */
     const UQ_HOODIES = ['E471808-000', 'E475378-000'];
-    /* a catalogue row's second line, from the catalogue's own fields: brand · category · line */
+    /* a catalogue row's second line, from the catalogue's own fields: brand · category · line — the
+       category left out where the row's type pill already says the kind (an exact hoodie, sweatshirt or T-shirt) */
     const LINES = { men: 'Men', women: 'Women', unisex: 'Unisex', kids: 'Kids', baby: 'Baby' };
-    const metaOf = (code) => { const p = catalogued(code); return ['UNIQLO', p.categoryLabel, LINES[p.line]].filter(Boolean).join(' · '); };
+    const metaOf = (code) => { const p = catalogued(code); return ['UNIQLO', ['hoodies', 'sweatshirts', 'tshirts'].includes(p.category) ? null : p.categoryLabel, LINES[p.line]].filter(Boolean).join(' · '); };
 
     for (const viewport of [null, PHONE]) {
       await test(`step 2’s list (${viewport ? 'phone' : 'desktop'}): an approved record, an unapproved one and a body-chart-only one are drawn alike — name, then brand · category · line; order, arrows, Enter and roles as before; what each holds said only once picked, and each as restricted as before`, () => asChecked(['uniqlo-e475378-sweat-pullover-hoodie-us'], async () => {
@@ -3581,7 +3596,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.deepStrictEqual([rows[approved].readiness, rows[unapproved].readiness], ['verified', 'unverified'], 'what Fynd holds still rides on each row, unseen');
         assert.deepStrictEqual([rows[approved].name, rows[approved].meta], ['Sweat Pullover Hoodie', metaOf('E475378-000')]);
         assert.deepStrictEqual([rows[unapproved].name, rows[unapproved].meta], ['Sweat Oversized Pullover Hoodie', metaOf('E471808-000')]);
-        assert.match(rows[unapproved].meta, /^UNIQLO · Sweatshirts & Hoodies · (Men|Women|Unisex)$/);
+        /* the kind in its pill, so the broad "Sweatshirts & Hoodies" isn't said again */
+        assert.match(rows[unapproved].meta, /^UNIQLO · (Men|Women|Unisex)$/);
+        assert.deepStrictEqual([rows[approved].type, rows[unapproved].type], ['Hoodie', 'Hoodie']);
         const uqLooks = await looks(page, '#ffq-list');
         allAlike(rows, uqLooks, viewport);
         await shoot(page, '#ffq-box', 'step2-uniqlo', viewport);
@@ -3682,6 +3699,160 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.context().close();
       }));
     }
+
+    console.log('\ngarment types: a pill beside each name in both lists, the garment kept named with its kind, and a note on step 2’s rows of another family');
+
+    /* what each row says of its kind: [pill, note] by product code */
+    const typesIn = (rows) => Object.fromEntries(rows.map((o) => [o.code, [o.type, o.differs]]));
+    /* the kinds as the records and catalogue hold them — the record's category over its name (K121 is
+       called "Marquette Sweatshirt" and is a hoodie; Nike's two are both "Nike Club"); no kind for knitwear */
+    const UQ_TYPES = { 'E471808-000': 'Hoodie', 'E475378-000': 'Hoodie', 'E475377-000': 'Sweatshirt', 'E455365-000': 'T-shirt', 'E429066-000': null };
+    const RECORD_TYPES = { K121: 'Hoodie', K124: 'Sweatshirt', FN3859: 'Hoodie', FN3886: 'Sweatshirt', IH1121: 'T-shirt' };
+    /* the compatibility families, as the spec sets them: a hoodie and a sweatshirt are one, a T-shirt another */
+    const FAMILY_OF = { Hoodie: 'fleece', Sweatshirt: 'fleece', 'T-shirt': 'tees' };
+    const SWEAT = Object.assign({}, OWN, { type: 'sweatshirts' });
+    const TEE = { type: 'tshirts', size: 'M', unit: 'cm', measurements: { chestWidth: 52, shoulderWidth: 45, bodyLength: 70, sleeveLength: 21 } };
+    const REFS = [['Hoodie', OWN], ['Sweatshirt', SWEAT], ['T-shirt', TEE]];
+    const LEAD = { fleece: 'Compare a new hoodie or sweatshirt with one you already own.', tees: 'Compare a new T-shirt with one you already own.' };
+    const TYPE_HINT = { fleece: 'Best match: another hoodie or sweatshirt. You can still search any item.', tees: 'Best match: another T-shirt. You can still search any item.' };
+    const NEUTRAL = ['Compare an item with one you already own.', 'Search any item by its name or brand.'];
+    const copyNow = (page) => page.evaluate(() => [document.getElementById('ff-lead').textContent, document.getElementById('ffq-hint').textContent]);
+    const againstType = (page) => page.evaluate(() => { const n = document.getElementById('ff-against-type'); return [n.hidden ? null : n.textContent, n.dataset.type || null]; });
+    /* every expected row there with its kind, and the note exactly where the families differ */
+    const expectKinds = (rows, expected, refLabel) => {
+      const got = typesIn(rows);
+      Object.entries(expected).forEach(([code, label]) => {
+        assert.ok(code in got, `${code} is offered: ${JSON.stringify(Object.keys(got))}`);
+        const differs = Boolean(refLabel && label && FAMILY_OF[refLabel] !== FAMILY_OF[label]);
+        assert.deepStrictEqual(got[code], [label, differs ? 'Different type' : null], `${code} beside a ${refLabel || 'garment of no known kind'}`);
+      });
+    };
+
+    await test('step 2 for each kind of garment kept: its kind beside it in “Comparing against” and in step 1, the lead and the search hint for its family; each row of the list its kind, “Different type” only where the families differ (a hoodie beside a sweatshirt never) — same rows, same order, the same as with no note', async () => {
+      let order = null;
+      for (const [label, ref] of REFS) {
+        const page = await openPage(null, null, (c) => seedGarment(c, ref));
+        const family = FAMILY_OF[label];
+        /* the garment kept: its kind beside its name in step 1 and in step 2's bar, the bar's own words as before */
+        assert.deepStrictEqual(await page.$$eval('.ff-ref--visit .ff-ref-name .ff-type-pill', (ns) => ns.map((n) => n.textContent)), [label]);
+        assert.deepStrictEqual(await againstType(page), [label, ref.type]);
+        assert.match(await page.textContent('#ff-against-text'), /^Comparing against: Your [a-zA-Z-]+ · Size M · your measurements$/);
+        assert.deepStrictEqual(await copyNow(page), [LEAD[family], TYPE_HINT[family]]);
+        assert.strictEqual(await page.getAttribute('#ffq-input', 'aria-describedby'), 'ffq-hint', 'the hint is read with the search');
+        assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search the item you want to buy');
+        /* Fynd's list: each row its kind, and the note only across families */
+        await typeQuery(page, 'uniqlo');
+        const rows = await options(page);
+        rows.forEach(cleanRow);
+        expectKinds(rows, UQ_TYPES, label);
+        assert.match(rows.find((o) => o.code === 'E429066-000').meta, /Sweaters & Cardigans/, 'no kind known: its category still said');
+        assert.ok(rows.filter((o) => o.type).every((o) => !/Sweatshirts & Hoodies|T-shirts/.test(o.meta)), 'the category not said again beside the pill');
+        if (order) assert.deepStrictEqual(rows.map((o) => o.code), order, 'the same rows in the same order whatever the garment kept');
+        order = rows.map((o) => o.code);
+        for (const q of ['carhartt', 'nike']) {
+          await typeQuery(page, q);
+          const recs = await options(page);
+          recs.forEach(cleanRow);
+          expectKinds(recs, Object.fromEntries(Object.entries(RECORD_TYPES).filter(([code]) => recs.some((o) => o.code === code))), label);
+        }
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    await test('a “Different type” row stays a row like any other: picked by the arrows and Enter or by a click, the same lookup runs; the note is read with the row, nothing inside it can be pressed; the list keeps its roles', async () => {
+      const page = await openPage(null, null, (c) => seedGarment(c, TEE));
+      await typeQuery(page, 'uniqlo hoodie');
+      const rows = await options(page);
+      rows.forEach(cleanRow);
+      const at = rows.findIndex((o) => o.code === 'E471808-000');
+      assert.ok(at >= 0 && rows[at].differs === 'Different type', JSON.stringify(rows));
+      /* its accessible name: the product's name, its kind and the note, then brand and line */
+      assert.strictEqual(rows[at].text, 'Sweat Oversized Pullover Hoodie Hoodie Different typeUNIQLO · Men');
+      for (let n = 0; n <= at; n += 1) await page.press('#ffq-input', 'ArrowDown');
+      const a = await aria(page, 'ffq-input', 'ffq-list');
+      assert.deepStrictEqual([a.combobox, a.active, a.listbox], [['combobox', 'ffq-list', 'true'], `ffq-opt-${at}`, 'listbox']);
+      await page.press('#ffq-input', 'Enter');
+      await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])');
+      assert.match(await page.textContent('#ffi-head .ffi-name'), /Sweat Oversized Pullover Hoodie/);
+      /* by a click, the same */
+      await page.click('#ffi-edit');
+      await typeQuery(page, 'uniqlo t-shirt');
+      const tee = await options(page);
+      assert.deepStrictEqual(typesIn(tee)['E455365-000'], ['T-shirt', null], 'a T-shirt beside a T-shirt: no note');
+      await page.click('#ffq-list .ff-suggest-option[data-code="E455365-000"]');
+      await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])');
+      assert.match(await page.textContent('#ffi-head .ffi-name'), /SUPIMA/);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('the garment kept changed without a reload: step 2’s list reads its kind as it is drawn (no stale note), the bar drops a kind no longer known, and the lead and hint go back to neutral; Change still goes back to step 1, whose own list never says “Different type”', async () => {
+      const page = await openPage();
+      await typeQuery(page, 'uniqlo');
+      expectKinds(await options(page), UQ_TYPES, 'Hoodie');
+      /* the bar for a garment whose kind isn't known: no pill left behind */
+      const unknown = await page.evaluate(() => {
+        const R = window.FindFitReference;
+        const was = R.describe;
+        R.describe = () => Object.assign({}, was(), { type: null });
+        window.FindFitManual.progress();
+        const n = document.getElementById('ff-against-type');
+        const out = [n.hidden, n.textContent, n.dataset.type || null, document.getElementById('ff-against-text').textContent];
+        R.describe = was;
+        window.FindFitManual.progress();
+        return out;
+      });
+      assert.deepStrictEqual(unknown.slice(0, 3), [true, '', null]);
+      assert.match(unknown[3], /^Comparing against: Your garment · Size M/);
+      assert.deepStrictEqual(await againstType(page), ['Hoodie', 'hoodies'], 'and back again');
+      /* Change: back to step 1 as before */
+      await page.click('#ff-against-change');
+      await page.waitForSelector('#ff-step-target', { state: 'hidden' });
+      /* the garment let go: nothing kept, so no kind anywhere — and the list, drawn again, notes nothing */
+      await page.evaluate(() => window.FindFitReference.forget());
+      await page.waitForFunction(() => document.getElementById('ff-lead').textContent === 'Compare an item with one you already own.');
+      assert.deepStrictEqual(await copyNow(page), NEUTRAL);
+      assert.deepStrictEqual(await page.$$('#ff-reference .ff-type-pill'), []);
+      await page.waitForSelector('#ffr-search');
+      const own = await ownSearch(page, 'uniqlo');
+      own.forEach(cleanRow);
+      expectKinds(own, UQ_TYPES, null);
+      assert.ok(own.every((o) => o.differs === null), 'step 1 never notes a different type');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('step 1’s list with a T-shirt kept (through Change): each row its kind, never “Different type” — the shopper is choosing the garment they own', async () => {
+      const page = await openPage(null, null, (c) => seedGarment(c, TEE));
+      await page.click('#ff-against-change');
+      await page.waitForSelector('#ff-step-target', { state: 'hidden' });
+      await page.waitForSelector('#ffr-search');
+      const own = await ownSearch(page, 'uniqlo');
+      own.forEach(cleanRow);
+      expectKinds(own, UQ_TYPES, null);
+      assert.ok(own.every((o) => o.differs === null), JSON.stringify(own));
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('on a 390px phone: the bar with its pill, the hint, and step 2’s rows with “Different type” wrap within the screen — rows compact, nothing wider than the screen', async () => {
+      const page = await openPage(PHONE, null, (c) => seedGarment(c, TEE));
+      assert.deepStrictEqual(await againstType(page), ['T-shirt', 'tshirts']);
+      await typeQuery(page, 'uniqlo');
+      await page.mouse.move(0, 0);
+      const rows = await options(page);
+      rows.forEach(cleanRow);
+      assert.ok(rows.some((o) => o.differs), 'a different-type row is on screen');
+      const heights = await page.$$eval('#ffq-list .ff-suggest-option', (ns) => ns.map((n) => Math.round(n.getBoundingClientRect().height)));
+      heights.forEach((h, n) => assert.ok(h <= 80, `row ${n} (${rows[n].name}) is compact: ${h}px`));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+      assert.ok(await page.evaluate(() => { const b = document.getElementById('ff-against').getBoundingClientRect(); return b.right <= window.innerWidth; }), 'the bar within the screen');
+      await shoot(page, '#ffq-box', 'step2-tee-types', PHONE);
+      if (process.env.FYND_SHOTS) await (await page.$('#ff-step-target')).screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step2-tee-phone.png') });
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
 
     await test('GET ?records=1 carries each exact product’s own sizes and its validated body-size guide (body-guide.js toChart) — Nike FN3859 and Carhartt K121 in full; no guide where none is published', async () => {
       const res = await fetch(`${ORIGIN}/api/size-recommendation?records=1`);
@@ -4762,7 +4933,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
         const c = await page.evaluate(() => window.FindFitReference.choice());
         assert.deepStrictEqual([c.source, c.type, c.garment.line, c.garment.anchor.size, c.garment.anchor.product.url], ['saved', 'hoodies', line, 'M', UQ_LINK], 'the line’s id, not the words shown for it');
-        assert.strictEqual(await page.textContent('#ff-reference .ff-ref-summary .ff-ref-name'), `Your garment: UNIQLO · Size M${line ? ` · ${line}’s` : ''}`);
+        /* the saved garment, then its kind beside it */
+        assert.strictEqual(await page.textContent('#ff-reference .ff-ref-summary .ff-ref-name'), `Your garment: UNIQLO · Size M${line ? ` · ${line}’s` : ''} Hoodie`);
+        assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['Hoodie', 'hoodies']]);
         await toItem(page);
         const answered = page.waitForResponse((r) => /[?&]estimate=1/.test(r.url()));
         await pickItem(page, 'nike club', 'FN3886');

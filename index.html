@@ -85,7 +85,8 @@
             to a fit profile (assets/find-fit-save.js) -->
   <section class="container ff-hero" id="find-fit" aria-labelledby="find-fit-title">
     <h1 id="find-fit-title">Find the size closest to the clothes you love.</h1>
-    <p class="lead ff-lead">Compare a new hoodie or sweatshirt with one you already own.</p>
+    <!-- follows the garment kept in step 1 (assets/find-fit-manual.js, drawTypeCopy) -->
+    <p class="lead ff-lead" id="ff-lead">Compare an item with one you already own.</p>
 
     <form class="ff-flow" id="ff-form" data-builder="hidden" novalidate>
       <section class="ff-step" id="ff-step-reference" aria-labelledby="ff-step-reference-title">
@@ -120,7 +121,7 @@
         <!-- the garment kept in step 1, that the item is set against, with Change back to it
              (assets/find-fit-manual.js, drawAgainst) -->
         <div class="ff-against" id="ff-against" hidden>
-          <p class="ff-against-text" id="ff-against-text"></p>
+          <p class="ff-against-line"><span class="ff-against-text" id="ff-against-text"></span> <span class="ff-type-pill" id="ff-against-type" hidden></span></p>
           <button class="link-btn ff-against-change" type="button" id="ff-against-change" aria-label="Change the garment you own">Change</button>
         </div>
         <!-- the item: typed casually and picked from Fynd's own list and
@@ -131,7 +132,9 @@
         <div class="ffi-link" id="ffi-link-box">
           <div class="ff-smart ffq" id="ffq">
             <label class="ffq-label" for="ffq-input">Search the item you want to buy</label>
-            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list">
+            <!-- the best match for the garment kept in step 1; any item can still be searched (assets/find-fit-manual.js, drawTypeCopy) -->
+            <p class="ffq-hint" id="ffq-hint">Search any item by its name or brand.</p>
+            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list" aria-describedby="ffq-hint">
             <div class="ff-suggest" id="ffq-box" hidden>
               <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
               <p class="ff-suggest-status" id="ffq-status" role="status"></p>

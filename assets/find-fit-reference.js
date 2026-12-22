@@ -94,7 +94,7 @@
   const doc = global.document;
   const root = doc && doc.getElementById('ff-reference');
   const Schema = global.FitProfileSchema;
-  if (!root || !global.SizeChart || !Schema) return;
+  if (!root || !global.SizeChart || !Schema || !global.FitCandidate) return;
   const { el } = global.SizeChart;
 
   /* the kinds the size engine can compare, in the order a shopper thinks of them */
@@ -154,7 +154,10 @@
   const itemKind = () => itemType || (global.FindFitItem && global.FindFitItem.type ? global.FindFitItem.type() : null);
   /* the saved garment the shopper chose, or null for Fynd's own choice */
   let chosenKind = null;
-  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+  /* the comparison family of each kind and the kind's label (assets/fit-candidate.js), shared
+     with the type labels on the summary, step 2 and the suggestions */
+  const Candidate = global.FitCandidate;
+  const FAMILY = Candidate.FAMILY;
 
   /* ---------- the form ---------- */
 
@@ -1708,6 +1711,14 @@
     return wrap;
   }
 
+  /* the garment's kind beside its name — "Hoodie" — from the kind it is kept as; nothing when unknown */
+  function appendTypePill(line, kind) {
+    const label = Candidate.TYPE_LABELS[kind];
+    if (!label) return;
+    const pill = el('span', 'ff-type-pill', label);
+    pill.dataset.type = kind;
+    line.append(doc.createTextNode(' '), pill);
+  }
   /* a garment's name for one line: the brand once, not over a name that already starts with it ("Nike Club") */
   const shortName = (brand, name) => {
     const b = brand && !(name && name.toLowerCase().startsWith(brand.toLowerCase())) ? brand : null;
@@ -1781,6 +1792,8 @@
     line.append(el('strong', 'ff-ref-garment', garmentName));
     const sizeWords = [a.size ? `Size ${a.size}` : null, value.garment.line ? LINE_WORDS[value.garment.line] : null].filter(Boolean).join(' · ');
     if (sizeWords) line.append(el('span', 'ff-ref-size', ` · ${sizeWords}`));
+    /* its kind, as a label beside the name: "Hoodie" */
+    appendTypePill(line, value.type);
     const tools = el('span', 'ff-ref-tools');
     const attention = needsUpdateNote();
     if (attention) tools.append(attention);
@@ -1993,6 +2006,8 @@
       line.append(el('span', 'ff-ref-lead', 'Your garment: '), el('strong', 'ff-ref-garment', name));
       const sizeWords = [a.size ? `Size ${a.size}` : null, entry.line ? LINE_WORDS[entry.line] : null].filter(Boolean).join(' · ');
       if (sizeWords) line.append(el('span', 'ff-ref-size', ` · ${sizeWords}`));
+      /* its kind, as a label beside the name: "Hoodie" */
+      appendTypePill(line, kind);
       summary.dataset.kind = kind;
       /* one concise status, only when this garment can't be compared yet */
       const readiness = Schema.readiness(profile, kind);
