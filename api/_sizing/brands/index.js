@@ -23,21 +23,28 @@
    official fallback, or why there is none), from the address the brand
    module gives — never one the browser sent.
 
-   Only brands with a working way to pick a product are listed. To add
-   one (Nike, Zara, H&M…), write its module beside uniqlo.js and add it
-   to BRANDS; Find Fit needs no change.
+   Only brands with a working way to pick a product are listed. Every
+   other brand Fynd holds a sizing record of (Nike, Carhartt, H&M, Zara…)
+   is listed from those records alone (./records-brand.js): only the
+   products recorded, and its coverage says so. To give a brand its own
+   catalogue, write its module beside uniqlo.js and add it to BRANDS;
+   Find Fit needs no change.
    ========================================================= */
 
 'use strict';
 
 const { createIndex } = require('../../_catalog/search');
 
-/* UNIQLO, then every participating merchant whose own catalogue a person
-   has listed (api/_catalog/merchants) — none yet */
+/* UNIQLO, then every other brand Fynd holds sizing records of, listed from
+   those records only, then every participating merchant whose own
+   catalogue a person has listed (api/_catalog/merchants) — none yet */
 const { MERCHANTS } = require('../../_catalog/merchants');
 const { createMerchantBrand } = require('./merchant');
+const { recordsBrands } = require('./records-brand');
 
-const BRANDS = [require('./uniqlo')].concat(MERCHANTS.map(createMerchantBrand));
+const OWN = [require('./uniqlo')];
+const MERCHANT_BRANDS = MERCHANTS.map(createMerchantBrand);
+const BRANDS = OWN.concat(recordsBrands(OWN.concat(MERCHANT_BRANDS)), MERCHANT_BRANDS);
 
 const get = (id) => (typeof id === 'string' ? BRANDS.find((b) => b.id === id) || null : null);
 
@@ -78,7 +85,7 @@ function browse(brand, query) {
 }
 
 /* the brands planned but not yet browsable, named so the page can say
-   which are coming rather than offer choices that do nothing */
-const PLANNED = ['Nike', 'Zara', 'H&M'];
+   which are coming rather than offer choices that do nothing: none listed above */
+const PLANNED = ['Nike', 'Zara', 'H&M'].filter((name) => !BRANDS.some((b) => b.name === name));
 
 module.exports = { BRANDS, get, list, browse, PLANNED };

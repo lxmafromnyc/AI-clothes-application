@@ -99,6 +99,7 @@ const GROUPS = {
     ['test-size-eval', 'the size engine against hand-worked expectations from published charts'],
     ['test-catalog-audit', 'the catalogue audit: every card proved from its row'],
     ['test-rakuten-preflight', "the Rakuten SFTP preflight (every setting, no credential printed) and a feed sample through the sync's own import"],
+    ['test-catalog-suggest', 'every brand Fynd holds sizing records of, listed from those records only (each brand and market once, coverage counted, never the full range, sizing as unverified as it was), and Find Fit’s suggestions ranked together across brands and sources: exact codes first, each product once, readiness only between equals, the same words the same list'],
     ['test-merchant-catalog', "a merchant's own catalogue: config, CSV and JSON import, licensed fields, validation and duplicates, the authorization's dates, Find Fit's search over it, sizing apart from listing, and that no test product can reach customers"],
     ['test-catalog-feed',"a brand's authorized catalogue: feed import, sync, the API fetch, search, filters, pages, staleness, and each product's sizing by its exact code"],
     ['test-demo-audio', "the landing demo's sound: loudness, ducking, captions"],

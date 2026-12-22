@@ -159,12 +159,93 @@
     });
   }
 
+  /* ---------- one product, however many sources list it ----------
+     A product is the same product only by its identity: the same brand,
+     the same market (where both say one) and the same product link —
+     never a similar name ("Nike Club" is two products). A link is
+     compared as an address: its host's case, a trailing slash and a
+     #fragment don't make another product; its path and query do. */
+  const brandKey = (t) => fold(t).replace(/[^a-z0-9]/g, '');
+  function linkKey(url) {
+    try {
+      const u = new URL(String(url));
+      const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, '') : u.pathname;
+      return `${u.protocol}//${u.host}${path}${u.search}`;
+    } catch (err) { return String(url || ''); }
+  }
+  function sameProduct(a, b) {
+    return linkKey(a.url) === linkKey(b.url) && brandKey(a.brand) === brandKey(b.brand)
+      && (!a.market || !b.market || a.market === b.market);
+  }
+  /* a found product's identity, as sameProduct reads it */
+  const identityOf = (f) => ({ url: f.product.url, brand: f.product.brand || f.brand.name, market: f.market || null });
+
+  /* ---------- the order of the list ----------
+     Every product found is ranked together, whichever source listed it,
+     before the list is cut to its length — never the order the sources
+     answered in. By the words typed (brand and all, the size read apart):
+       1  the product's exact code ("FN3886", "Carhartt K121", "E471808"
+          for E471808-000 — the style before its colour): the whole code,
+          never a few of its characters
+       2  its exact name ("Nike Club"), with or without its brand
+       3  every word found in its brand and name (or its page's title)
+       4  then by how many words are whole words of it, then the start of
+          one, then only inside one ("471808")
+     Products alike in all of that: what Fynd's server says it holds of
+     the garment's measurements first (verified, then unverified — never
+     worked out here), then brand, name and link, so the same words
+     always give the same list. */
+  const compact = (t) => fold(t).replace(/[^a-z0-9]/g, '');
+  const stemOf = (w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
+  const READINESS_RANK = { verified: 2, unverified: 1, none: 0 };
+  function relevance(words, f) {
+    const said = tokens(words);
+    const p = f.product;
+    const brand = f.brand && f.brand.name ? f.brand.name : p.brand || '';
+    const out = { tier: 0, whole: 0, start: 0, inside: 0 };
+    if (!said.length) return out;
+    /* the code: the whole of it, or its style before a colour or size ("E471808" of "E471808-000") */
+    const code = compact(p.code);
+    const style = String(p.code || '').split(/[^a-z0-9]+/i).filter(Boolean);
+    const codes = [code].concat(style.length > 1 && style[0].length >= 4 ? [compact(style[0])] : []).filter((c) => c.length >= 3);
+    const exactCode = codes.length > 0 && (codes.includes(said.join('')) || said.some((w) => codes.includes(w)));
+    /* the name, with or without the brand before it */
+    const brandT = tokens(brand);
+    const names = [p.name, p.title].filter((n) => typeof n === 'string' && n).map(tokens);
+    const asked = said.join(' ');
+    const exactName = names.some((n) => n.join(' ') === asked
+      || (n.slice(0, brandT.length).join(' ') !== brandT.join(' ') && brandT.concat(n).join(' ') === asked));
+    const named = tokens(`${brand} ${p.name || ''} ${p.title || ''}`);
+    const inName = said.every((w) => named.some((h) => h.startsWith(w) || h.startsWith(stemOf(w))));
+    const hay = tokens(`${brand} ${p.name || ''} ${p.title || ''} ${p.code || ''} ${code} ${p.category || ''} ${p.kind || ''}`);
+    said.forEach((w) => {
+      const stem = stemOf(w);
+      if (hay.some((h) => h === w || h === stem || stemOf(h) === stem)) out.whole += 1;
+      else if (hay.some((h) => h.startsWith(w) || h.startsWith(stem))) out.start += 1;
+      else if (hay.some((h) => h.includes(w))) out.inside += 1;
+    });
+    out.tier = exactCode ? 3 : exactName ? 2 : inName ? 1 : 0;
+    return out;
+  }
+  function rank(words, found) {
+    const scored = found.map((f) => ({ f, r: relevance(words, f) }));
+    const by = (x) => fold(x || '');
+    scored.sort((a, b) => (b.r.tier - a.r.tier) || (b.r.whole - a.r.whole) || (b.r.start - a.r.start) || (b.r.inside - a.r.inside)
+      || ((READINESS_RANK[b.f.readiness] || 0) - (READINESS_RANK[a.f.readiness] || 0))
+      || by(a.f.brand && a.f.brand.name).localeCompare(by(b.f.brand && b.f.brand.name))
+      || by(a.f.product.name).localeCompare(by(b.f.product.name))
+      || linkKey(a.f.product.url).localeCompare(linkKey(b.f.product.url))
+      || String(a.f.from).localeCompare(String(b.f.from)));
+    return scored.map((x) => x.f);
+  }
+
   /* The products matching the words: a brand named narrows it to that
      brand, and only products matching every word are offered — never
      the "closest". `failed` is true when no source answered at all.
      With `casual` (Find Fit's item search): a brand named by the start of
      its name ("uniq") narrows too, and every record Fynd holds is
-     searched as well, each found product carrying its `readiness`. */
+     searched as well, each found product carrying its `readiness`.
+     Each product once (sameProduct), all of them ranked together (rank). */
   async function search(words, withAnchors, casual) {
     const sizing = sizingApi();
     const [brands, anchors, records] = await Promise.all([brandsNow(), withAnchors ? anchorsNow() : [], casual ? recordsNow() : []]);
@@ -191,7 +272,22 @@
       if (data.partial) return;
       data.products.forEach((p) => {
         if (p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string') {
-          found.push({ from: 'catalogue', brand: data.brand, product: p, readiness: readinessOf(p.status && p.status.garment) });
+          const f = { from: 'catalogue', brand: data.brand, market: typeof data.brand.market === 'string' ? data.brand.market : null, product: p, readiness: readinessOf(p.status && p.status.garment) };
+          /* a catalogue product Fynd also holds a record of: the record's own
+             answer is the authority on its measurements (the catalogue's status
+             is worked out once, when its list loads) */
+          const r = records.find((x) => sameProduct(identityOf(f), { url: x.url, brand: x.brand, market: x.region || null }));
+          if (r) {
+            /* a brand listed from Fynd's records alone (status.catalogue 'fynd-records') lists
+               nothing its record doesn't: the record stands for it, found by its own words below */
+            if (p.status && p.status.catalogue === 'fynd-records') return;
+            f.readiness = readinessOf(r.garment);
+            /* the record of this exact product: its body-size guide goes with it (its sizes stay the
+               catalogue's own, looked up as ever) */
+            const { recordId, guide } = recordBits(r);
+            f.product = Object.assign({}, p, { recordId, guide });
+          }
+          if (!found.some((g) => sameProduct(identityOf(g), identityOf(f)))) found.push(f);
         }
       });
     });
@@ -200,31 +296,19 @@
     anchors.forEach((a) => {
       const hay = fold(`${a.brand} ${a.name}`);
       if (!all.length || !all.every((w) => hay.includes(w))) return;
-      if (found.some((f) => f.product.url === a.url)) return;
-      found.push({ from: 'record', brand: { id: null, name: a.brand }, product: { recordId: a.id, code: null, name: a.name, url: a.url, category: a.category, line: a.line }, readiness: 'verified' });
-    });
-    /* a catalogue product Fynd also holds a record of: the record's own
-       answer is the authority on its measurements (the catalogue's status
-       is worked out once, when its list loads) */
-    found.forEach((f) => {
-      const r = f.from === 'catalogue' && records.find((x) => x.url === f.product.url);
-      if (r) {
-        f.readiness = readinessOf(r.garment);
-        /* the record of this exact product: its body-size guide goes with it (its sizes stay the
-           catalogue's own, looked up as ever) */
-        const { recordId, guide } = recordBits(r);
-        f.product = Object.assign({}, f.product, { recordId, guide });
-      }
+      const f = { from: 'record', brand: { id: null, name: a.brand }, market: typeof a.region === 'string' ? a.region : null, product: { recordId: a.id, code: null, name: a.name, url: a.url, category: a.category, line: a.line }, readiness: 'verified' };
+      if (found.some((g) => sameProduct(identityOf(g), identityOf(f)))) return;
+      found.push(f);
     });
     /* every record Fynd holds, matched casually (casual only) */
     records.forEach((r) => {
-      if (!casualMatch(words, r) || found.some((f) => f.product.url === r.url)) return;
+      if (!casualMatch(words, r) || found.some((f) => sameProduct(identityOf(f), { url: r.url, brand: r.brand, market: r.region || null }))) return;
       /* the record's photo, when the server names one (an https address only) */
       const imageUrl = typeof r.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(r.imageUrl) ? r.imageUrl : null;
-      found.push({ from: 'record', brand: { id: null, name: r.brand }, product: Object.assign({ code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, recordBits(r)), readiness: readinessOf(r.garment) });
+      found.push({ from: 'record', brand: { id: null, name: r.brand }, market: typeof r.region === 'string' ? r.region : null, product: Object.assign({ code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, recordBits(r)), readiness: readinessOf(r.garment) });
     });
     const noneAnswered = (answers.length === 0 || failed === answers.length) && !(casual && recordsKnown);
-    return { found: found.slice(0, max), failed: noneAnswered && !found.length, coverage };
+    return { found: rank(words, found).slice(0, max), failed: noneAnswered && !found.length, coverage };
   }
 
   /* ---------- one box's suggestions ----------
@@ -389,6 +473,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, search };
 })(typeof window !== 'undefined' ? window : globalThis);

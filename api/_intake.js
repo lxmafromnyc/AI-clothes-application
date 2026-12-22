@@ -107,7 +107,7 @@ const WAIT = { timeoutMs: STORE_WAIT_MS };
 
 /* A photo is kept as the product's own only on its brand's image host —
    the hosts Fynd already reads product photos from
-   (api/size-recommendation.js RECORD_PHOTOS, api/_sizing/brands/uniqlo.js).
+   (api/_sizing/brands/record-photos.js, api/_sizing/brands/uniqlo.js).
    Any other address is kept as text only, never fetched or shown. */
 const IMAGE_HOSTS = {
   UNIQLO: ['image.uniqlo.com'],

@@ -43,7 +43,7 @@
                                                        chart.imageUrl, only when the lookup
                                                        matched a record, or the link is exactly
                                                        a record's stored product link: that
-                                                       record's photo (recordPhoto, below) or null
+                                                       record's photo (recordPhoto) or null
    POST ?metrics=1 { events }  -> { ok }             anonymous daily counters of how much
                                                        work a comparison took (api/_metrics.js)
    POST ?submit=1 { payload, review } -> 201/200/4xx/503  a shopper sharing a chart read by
@@ -60,7 +60,7 @@
                                                        garment's (records.summary
                                                        comparable); public, read-only
    GET ?records=1              -> { records }      every product Fynd holds a sizing
-                                                       record for, and what the record
+                                                       record for (region: its market), and what the record
                                                        holds of the finished garment:
                                                        'verified' (approved), 'unverified'
                                                        (published, not approved) or
@@ -72,7 +72,7 @@
                                                        its brand's photo file
                                                        (_sizing/brands/<brand>-photos.json),
                                                        https on that brand's own image
-                                                       host only (RECORD_PHOTOS), else
+                                                       host only (record-photos.js), else
                                                        null — never from the record;
                                                        comparable: records.summary's own
                                                        answer; bodyGuide: the record holds
@@ -230,26 +230,8 @@ const estimates = require('./_sizing/estimate');
 /* beside it, never in it: an estimate from charts nobody has checked yet; and one size's own figures */
 const preliminary = require('./_sizing/preliminary');
 const sizeCheck = require('./_sizing/size-check');
-/* A photo for a record Fynd's list doesn't carry, by its product code, from the brand's own photo
-   file (_sizing/brands/<brand>-photos.json, each with where it was read) — only an https address
-   on that brand's own image host, the one its official product pages name, else none. A photo
-   identifies the product: it never touches the record, its hash or whether it is verified.
-   UNIQLO's photos stay with its list. */
-const RECORD_PHOTOS = {
-  Nike: { hosts: ['static.nike.com'], photos: require('./_sizing/brands/nike-photos.json').photos },
-  Carhartt: { hosts: ['imgcdn.carhartt.com'], photos: require('./_sizing/brands/carhartt-photos.json').photos },
-  'H&M': { hosts: ['image.hm.com'], photos: require('./_sizing/brands/hm-photos.json').photos },
-  Zara: { hosts: ['static.zara.net'], photos: require('./_sizing/brands/zara-photos.json').photos }
-};
-function recordPhoto(r) {
-  const brand = RECORD_PHOTOS[r.brand];
-  const url = brand && r.product && r.product.code ? brand.photos[r.product.code] : null;
-  if (typeof url !== 'string') return null;
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && brand.hosts.includes(u.hostname) ? url : null;
-  } catch (err) { return null; }
-}
+/* a record's photo, by its code, on its brand's own image host only (_sizing/brands/record-photos.js) */
+const { recordPhoto } = require('./_sizing/brands/record-photos');
 const Candidate = require('../assets/fit-candidate.js');
 const brands = require('./_sizing/brands');
 
@@ -381,11 +363,14 @@ async function checkFirst(req, res) {
   const body = await readJson(req);
   const target = body && typeof body === 'object' && body.target && typeof body.target === 'object' ? body.target : {};
   let link = null;
+  /* a product listed from Fynd's own records names its record (records-brand.js) */
+  let listedRecord;
   if (typeof target.brand === 'string' && typeof target.code === 'string') {
     const brand = brands.get(target.brand);
     const item = brand ? brand.find(target.code) : null;
     if (!item) return res.status(404).json({ error: 'That product isn’t one Find Fit lists.', reason: 'unknown-product' });
     link = item.url;
+    if (typeof item.recordId === 'string') listedRecord = item.recordId;
   } else if (typeof target.url === 'string') {
     link = target.url;
   } else {
@@ -398,7 +383,7 @@ async function checkFirst(req, res) {
   const access = pageAccess.permission(checked.host);
   /* a pick from Fynd's own list names its record: used only when this link is exactly that
      record's own (chart.recordById, as ?chart= does) — FN3859's own link names no style code */
-  const recordId = typeof target.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(target.recordId) ? target.recordId : undefined;
+  const recordId = typeof target.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(target.recordId) ? target.recordId : listedRecord;
   const record = checked.brand ? charts.recordFor(checked) || charts.recordById(recordId, checked) : null;
   const general = !record && checked.brand ? officialCharts.fallbackFor(checked) : null;
   /* what a chart lookup would be able to show, without anyone reading anything now */
@@ -667,7 +652,7 @@ async function handler(req, res) {
       /* the product page's own title as the record copied it, without the shop's name
          after it ("… | UNIQLO US", "…. Nike.com"); null when the record has none */
       const page = typeof r.product.pageTitle === 'string' ? r.product.pageTitle.replace(/\s*\|\s*[^|]*$/, '').replace(/\.\s+[\w-]+\.com$/i, '').trim() : '';
-      return { id: s.id, brand: s.brand, name: s.name, title: page || null, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
+      return { id: s.id, brand: s.brand, region: r.region, name: s.name, title: page || null, code: r.product.code || null, category: s.category, line: s.line, url: s.url,
         garment: s.garmentDimensions.length ? (s.verified ? 'verified' : 'unverified') : 'none', imageUrl: recordPhoto(r),
         /* the record's own two answers, for Find Fit's Quick Picks: a comparison is possible
            (records.summary comparable: checked, approved, a garment measurement eligible),
@@ -704,7 +689,8 @@ async function handler(req, res) {
     }
     await limits.note('sizing:chart', address);
     try {
-      const chart = await charts.chartFor(item.url);
+      /* a product listed from Fynd's records names its own record, as a pick's ?chart=&record= does */
+      const chart = await charts.chartFor(item.url, typeof item.recordId === 'string' ? { recordId: item.recordId } : undefined);
       return res.status(200).json({ chart, item: { brand: brand.id, code: item.code, name: item.name, url: item.url } });
     } catch (err) {
       console.error('Sizing chart failed', err && err.message);

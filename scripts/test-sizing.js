@@ -2538,9 +2538,9 @@ section('browsing a brand in Find Fit');
 const brandsIndex = require('../api/_sizing/brands');
 const uniqloBrand = brandsIndex.get('uniqlo');
 
-await test('only brands with a working product list are offered; the rest are named as coming, not offered', () => {
-  assert.deepStrictEqual(brandsIndex.list().map((b) => b.id), ['uniqlo']);
-  assert.deepStrictEqual(brandsIndex.PLANNED, ['Nike', 'Zara', 'H&M']);
+await test('only brands with a working product list are offered: UNIQLO, then every brand Fynd holds sizing records of (listed from those records alone); none is left "planned"', () => {
+  assert.deepStrictEqual(brandsIndex.list().map((b) => b.id), ['uniqlo', 'carhartt', 'hm', 'nike', 'zara']);
+  assert.deepStrictEqual(brandsIndex.PLANNED, []);
   assert.match(uniqloBrand.coverage, /not UNIQLO’s full range/);
 });
 
@@ -2647,7 +2647,7 @@ await test('/api/size-recommendation lists brands and products, and looks a chos
   try {
     const get = (query, o) => call(recommendEndpoint, Object.assign({ method: 'GET', jar: {}, query, url: '/api/size-recommendation' }, o));
     const listed = await get({ brands: '1' });
-    assert.deepStrictEqual([listed.status, listed.body.brands.map((b) => b.name), listed.body.planned], [200, ['UNIQLO'], ['Nike', 'Zara', 'H&M']]);
+    assert.deepStrictEqual([listed.status, listed.body.brands.map((b) => b.name), listed.body.planned], [200, ['UNIQLO', 'Carhartt', 'H&M', 'Nike', 'Zara'], []]);
     const page = await get({ brand: 'uniqlo', detail: 'E475378-000' });
     assert.deepStrictEqual([page.status, page.body.product.name, page.body.product.sizes.list.length], [200, 'Sweat Pullover Hoodie', 8]);
     assert.deepStrictEqual([(await get({ brand: 'uniqlo', detail: 'E999999-000' })).status, (await get({ brand: 'uniqlo', detail: '../x' })).status], [404, 404]);
@@ -2656,7 +2656,7 @@ await test('/api/size-recommendation lists brands and products, and looks a chos
     assert.strictEqual(catalog.status, 200);
     assert.strictEqual(catalog.body.products.length, uniqloBrand.products().length);
     assert.ok(catalog.body.products.every((p) => !('source' in p)), 'bookkeeping stays on the server');
-    assert.deepStrictEqual([(await get({ brand: 'nike' })).status, (await get({ brand: 'nike' })).body.reason], [404, 'unknown-brand']);
+    assert.deepStrictEqual([(await get({ brand: 'levis' })).status, (await get({ brand: 'levis' })).body.reason], [404, 'unknown-brand']);
 
     /* a checked record: its own charts, no page asked */
     const hoodie = await get({ brand: 'uniqlo', item: 'E475378-000' });

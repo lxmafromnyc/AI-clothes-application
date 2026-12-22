@@ -957,7 +957,7 @@ asks two sources at once:
 | Source | What it holds | Cost |
 |---|---|---|
 | `/api/search`, with `paginate: true` | live listings from the connected product source (`PRODUCT_SOURCE`: OpenWeb Ninja, Serper or SerpApi — Google Shopping and, for Serper, retailers' own pages), through the same verification gate, garment filter and caches as the Search page | one of the plan's **live product searches** per new search (3 a day on Free, as on the Search page); Load more is not one |
-| Fynd's own list (`?brand=&q=`) | the catalogue Find Fit already browses — today five UNIQLO products; any merchant or authorized feed once connected. Only products matching every word | free, unmetered |
+| Fynd's own list (`?brand=&q=`) | the catalogue Find Fit already browses — today five UNIQLO products, and the products of every other brand Fynd holds a sizing record of (Nike, Carhartt, H&M, Zara: see [Brands listed from Fynd's records](#brands-listed-from-fynds-records)); any merchant or authorized feed once connected. Only products matching every word | free, unmetered |
 
 It is **not** every retailer on the internet: it is what the connected source
 indexes and what Fynd's own list holds, and the page says so under the results.
@@ -3051,7 +3051,74 @@ survive closing the dialog and reloading the page.
 
 **Adding a brand:** write a module beside `api/_sizing/brands/uniqlo.js` with
 `id`, `name`, `market`, `coverage`, `products()` and `find(code)`, and add it to
-`BRANDS` in `api/_sizing/brands/index.js`. Find Fit needs no change.
+`BRANDS` in `api/_sizing/brands/index.js`. Find Fit needs no change. A brand
+with no module of its own is already listed from its sizing records (below).
+
+#### Brands listed from Fynd's records
+
+Every brand and market Fynd holds a sizing record of, other than one listed by
+its own module (UNIQLO) or a merchant's, is a brand Find Fit browses, made by
+one factory (`createRecordsBrand`, `api/_sizing/brands/records-brand.js`) rather
+than a module each. Today that is Carhartt (2 products), H&M (1), Nike (3) and
+Zara (5), all US, in `brands.list()` after UNIQLO; `brands.PLANNED` drops any
+brand that is listed, so it is now empty.
+
+- **Only the records.** Each product is its record's own identity — brand,
+  market (`region`), exact code, the record's product link, name, category and
+  line — with its sizes as size labels and a photo only from the brand's own
+  image host (`brands/record-photos.js`, the same photo files `?records=1`
+  uses). Nothing a record lacks is filled in: `detail()` lists price, reviews,
+  stock and the rest as missing.
+- **Coverage says so:** "3 Nike US products in Fynd’s saved sizing records — not
+  Nike’s full range.", counted from the products listed.
+- **Listed is not comparable.** `status` is worked out as UNIQLO's is, from the
+  record and `schema.isVerified` alone (`catalogue: 'fynd-records'`): with no
+  approvals every one is `unchecked-chart`, and a body-chart-only record says
+  `garment: 'none'`. Nothing here changes a record, an approval or the engine.
+- **Picked by code, the record goes with it.** `find(code)` takes the exact code
+  only. Its product carries its record's id on the server (never on a card), so
+  `?brand=&item=` and `POST ?check=1` with `{ brand, code }` find FN3859's record
+  although its link names no style code — through `chart.recordById`, which
+  still answers only for the record's own link.
+
+#### How suggestions are ordered
+
+`FyndSuggest` (`assets/catalog-suggest.js`) gathers the catalogue answers,
+the checked records (`anchors`) and, in casual mode, every record, then ranks
+all of them together (`rank`, `relevance`) **before** cutting the list to its
+length (8 for the item search, 6 otherwise). It used to keep them in source
+order, so an exact code could fall off the end behind a page of catalogue rows.
+
+1. The product's **exact code**: the whole code, or its style before a colour
+   ("E471808" for E471808-000), typed alone or among other words ("Carhartt
+   K121"), any case or punctuation. A few of a code's characters ("FN38",
+   "3886") are never an exact code.
+2. Its **exact name**, with or without its brand ("Nike Club").
+3. **Every word** in its brand and name, or its page's own title.
+4. Then more whole words, then more word starts, then words only inside one.
+
+Between products alike in all of that, what the server says it holds of the
+garment's measurements (`readiness`: verified, unverified, none) goes first —
+never worked out in the page — then brand, name and link, so the same words
+always give the same list. Which products match is as before: every word.
+For a brand listed from records alone, that is its record's own words (brand,
+name, code, category) in the item search, as before this list existed, so
+"nike men" or "nike tee" finds nothing there, though the brand's own list
+(`?brand=nike&q=`) matches its line and synonyms.
+
+**Each product once.** A product is one product by its identity: brand, market
+(where both say one) and its link, compared as an address (host case, a
+trailing slash and a `#fragment` aside; path and query count). Two products
+sharing a name ("Nike Club") stay two. A catalogue product with a record takes
+the record's readiness and id, as before; a product listed from records alone
+(`status.catalogue: 'fynd-records'`) is its record's row, found by the record's
+own words, so "Nike Club hoodie" still offers only FN3859.
+
+**The search hint** under Step 2's box says what it takes: "Search by product
+name or style code, or paste a product link." (with a garment kept: "Best
+match: another hoodie or sweatshirt. You can still search any item by name or
+style code, or paste its link."). A link typed there goes to the link box's own
+lookup, as before; **Or paste a product link** stays beside it.
 
 ### Find Fit: two questions, Fynd does the measuring
 
@@ -3610,7 +3677,7 @@ shown above it with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a
 muted hint names the best match for that kind ("Best match: another hoodie or
-sweatshirt. You can still search any item." or "…another T-shirt…"), and the
+sweatshirt. You can still search any item by name or style code, or paste its link." or "…another T-shirt…"), and the
 page's lead follows it too ("Compare a new hoodie or sweatshirt with one you
 already own.", "Compare a new T-shirt with one you already own."). With no
 garment of a known kind, both stay neutral ("Compare an item with one you
