@@ -280,11 +280,11 @@ async function browserTests() {
       const page = await openPage('index.html');
       const compares = [];
       page.on('request', (r) => { if (/[?&](compare|estimate|candidate)=1/.test(r.url())) compares.push(r.url()); });
-      const NO_FORM = '#ffr-manual-link, #ffr-manual, #ffr-unit, input[data-measure], input[name="ff-unit"], #ff-manual, #ffc-form, #ffi-chart-paste, #ff-measure-more';
+      const NO_FORM = '#ffr-manual-link, #ffr-manual, #ffr-unit, input[data-measure], input[name="ff-unit"], #ff-manual, #ffc-form, #ffi-chart-paste:not([hidden]), #ff-measure-more';
       /* step 1 in view, the item's step waiting — and no measurement form anywhere */
       await page.waitForSelector('#ff-reference .ffr-form');
       assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled]), [true, true]);
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no measurement form in step 1');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form in step 1');
       /* the garment owned: Fynd's own records answer without a product source */
       await page.fill('#ffr-search', 'uniqlo sweatshirt');
       await page.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
@@ -300,7 +300,7 @@ async function browserTests() {
       /* Use opens step 2 by itself, naming the garment */
       await page.waitForSelector('#ff-step-target:not([hidden])');
       assert.match(await page.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no measurement form in step 2');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form in step 2');
       assert.strictEqual(await page.$('#fit-browser, #fit-url, #fit-live'), null, 'no list, link box or live search');
       /* a product link Fynd can't verify: said so, never fetched, no chart made up, no size */
       if (await page.isHidden('#ffi-paste')) await page.click('#ffi-paste-toggle');
@@ -362,3 +362,10 @@ const openFallbacks = (target) => target.addInitScript(() => {
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exit(1);
 })();
+
+/* what a selector matches, described as tag#id.class: a failed assertion on this prints a short list,
+   where one on Playwright's element handles inspects the whole browser connection and can exhaust the heap */
+function matched(page, selector) {
+  return page.$$eval(selector, (ns) => ns.map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : '')
+    + (typeof n.className === 'string' && n.className.trim() ? `.${n.className.trim().split(/\s+/).join('.')}` : '')));
+}

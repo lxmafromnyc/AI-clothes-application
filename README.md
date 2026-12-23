@@ -3199,9 +3199,9 @@ product codes such as `471808`) and every sizing record (`GET ?records=1`,
 matched the same way in `FyndSuggest` casual mode, `assets/catalog-suggest.js`).
 Both are free and unmetered. The live product search (`/api/search`) is
 metered, at three searches a day on Free, so a search that ran on every
-keystroke would use up a day's searches in a few words. It stays the garment
-search's alone. Any brand named, even partly ("uniq"), narrows the catalogue
-to that brand.
+keystroke would use up a day's searches in a few words. Step 2 spends one
+only when the shopper asks, with **Search shops** (below). Any brand named,
+even partly ("uniq"), narrows the catalogue to that brand.
 
 Each match shows the product's name with its kind beside it as a small pill
 (**Hoodie**, **Sweatshirt**, **T-shirt**), then its brand, category and line
@@ -3222,6 +3222,80 @@ name read, with the same patterns Find Fit's item already used (`typeFromName`;
 a bare "crew neck" is no sweatshirt). A category of another kind of clothing
 ("Hooded Jacket" in outerwear) is never overruled by its name, and an unknown
 kind gets no pill.
+
+**Open-ended matching (step 2 only).** Step 2's list reads the words more
+forgivingly than step 1's (`FyndSuggest.attach({ discover: true })` →
+`discoverSearch`, `assets/catalog-suggest.js`). Step 1 keeps `parseQuery` and
+its casual match unchanged. `parseDiscovery` reads the raw words, kept as typed,
+into a brand, product codes, a kind, a line (men, women, unisex, kids), colours,
+years (1950–2049, never sizes, so "511" and "2025" stay words), a size and the
+remaining terms.
+
+- **Brands, conservatively.** Only brands Fynd actually lists (`?brands=1`)
+  are considered. An exact name wins, punctuation and spacing aside ("H & M",
+  "hm"). Otherwise a unique prefix of 3+ letters ("Zar") counts, or one slip
+  in a word of 4+ letters with the same first letter ("Uniqo", "Carhart",
+  "Nikee"; two slips for names of 7+ letters). For a short brand name the
+  slip must be one extra letter or a swap, so "nice" and "zura" stay words.
+  Two brands equally near means no brand. Codes are never fuzzy-matched.
+- **Kinds.** tee / t-shirt / tshirt / t shirts mean T-shirt. Crewneck /
+  crew neck / crew-neck mean a sweatshirt, or an item of unknown kind whose
+  name says crew. Pants / trousers / slacks only match pants and jeans
+  categories. "Pullover" is not a kind. A kind named must equal the
+  product's own (`FitCandidate`, as above), so "uniqlo hoodie" never lists a
+  sweatshirt, and the broad "Sweatshirts & Hoodies" group never stands in
+  for either. Two kinds named means no kind.
+- **Attributes only rank.** A line, colour or year that agrees lifts a
+  match; one that contradicts lowers it; one the product doesn't say counts
+  as unknown. None removes a match.
+- **Order** (`rankDiscover`): exact code, exact name, all core terms
+  (synonyms read), brand plus strong terms, partial or slipped words,
+  attributes, the server's readiness, then a stable tie-break. Dedupe stays
+  brand + market + canonical link (`sameProduct`).
+
+**Search shops (step 2).** When the list has nothing for the words ("Not in
+Fynd’s list yet. Search the shops, or paste its product link."), **Search
+shops** (`#ffq-live-go`) appears under it. It, or Enter with nothing listed,
+runs one live search with the shopper's words. This is the same
+`FyndLiveSearch.create()` → `ProductSearch.find(..., { paginate: true })` →
+`/api/search` as step 1, with its quota, usage line and server-held **Load
+more** (by cursor, not metered). It never runs on a keystroke, on focus or
+after a pause. Enter with the list showing picks its suggestion, as before. A
+link typed in the box still goes to `FindFitItem.takeLink`. The results are
+listings only. **Check its fit** sends the listing's link through the same
+item lookup as a pasted link, carrying the listing's own name and brand
+(`FindFitItem.hint`), so a page Fynd can't read still shows what was picked.
+The out-of-searches, shop-unavailable and nothing-found states each say so,
+and leave the product link and the next option usable.
+
+**Use this item anyway.** Once the shops have answered, `#ffq-anyway` keeps
+the item as the shopper named it, for this page only
+(`FindFitItem.useCustom`): their words as its name, a brand only when the
+words named one of Fynd's brands exactly (a slip like "Nikee" gives none),
+and the kind, line, colours, years and size they said. It creates no
+product, record, link or id. It opens
+[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) with "For
+“…”, as you named it — Fynd hasn’t identified this product." A chart pasted
+there keeps that name (provenance `paste`, identity `paste:N`, "Named by
+you"). It is compared as the shopper's own numbers, never verified, by the
+existing engine, which matches no record by name (`engine.candidateRecord`).
+A body-only or unlabelled paste stays ineligible, as any paste does. Nothing
+about it is stored or sent except the comparison. A link looked up afterwards
+lets the named item go.
+
+Search shops runs one search at a time: while one is on its way it says it is
+busy (`aria-disabled`), and Search shops or Enter again on words the shops
+already answered spends nothing (an answer that failed may be tried again). A new item looked up, or a new pick,
+shuts and empties the paste box and lets the named item go, as do new words
+typed in the search: a chart pasted is always for the item it was opened for.
+
+Not built yet: tolerance for typos in kinds or other words (only brands);
+fuzzy matching across merchant feeds beyond the brands listed; keeping a
+named item past a reload. Two known limits of the brand rule, latent with
+today's five US brands: a brand listed in two markets counts as two names, so
+it would be read as ambiguous (no brand) until `brandIn` groups a brand's
+markets; and a three-letter start of a brand's name ("car", "uni") is read as
+that brand when no other brand starts the same way.
 
 *Why step 2 notes a different type but never removes it.* Step 2's list (and
 only step 2's: in step 1 the shopper is choosing the garment they own) reads the
@@ -3412,15 +3486,20 @@ with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
 Club or Uniqlo hoodie"), then one quiet line,
 "Or paste a product link", and nothing else: no paste-a-chart or extension link,
 and no promotional row in their place. An item missing from Fynd's list says
-"Not in Fynd's list yet. Paste its product link." The page first had a "Compare
+"Not in Fynd’s list yet. Search the shops, or paste its product link.", with
+**Search shops** and, after it, **Use this item anyway** (see
+[Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
 any item" card, then a quiet line of two links (**Paste a size chart** and **Use
 the Fynd Chrome extension**, `#ffi-tools`); both were removed to keep the screen
 on finding the product. What they opened is unchanged. The one
 [Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box
 (`#ffi-chart-paste`) stays in the page, `hidden` at load
-(`.ff .ffi-paste[hidden] { display: none }`). It opens when a chart is pasted
-anywhere on the page outside a field, from an item card that offers a paste,
-or from `FindFitItem.openChartPaste`. The code that once referred to the toggle
+(`.ff .ffi-paste[hidden] { display: none }`). It opens from **Use this item
+anyway**, from the quiet paste line of an item card whose page couldn't be
+read, or from `FindFitItem.openChartPaste`. A chart pasted anywhere else on
+the page is not read. A held record's card (Fynd's own published numbers,
+not yet reviewed) and a body-size guide offer no paste: a paste there would
+bring Fynd's unreviewed numbers back as the shopper's own. The code that once referred to the toggle
 checks for it first, so its absence raises no error. The extension, its
 `#fynd-chart=` hand-off and its install guide (`extension/README.md`) are
 unchanged. There is one chart textarea on the page, and no empty-state callout.
@@ -3637,10 +3716,13 @@ measurement in either step. Step 1 has no hand-entry link or area
 length, sleeve or shoulder fields, no sleeve-construction choice, no brand,
 product and fit fold, and no "sizes struck through" warning: a product's sizes
 that the fit profile can't keep are simply not offered. Step 2 has no hand-entry
-form (`#ff-manual`), no measurement difference preview (`#ffp`), no Paste
-Size Chart box (`#ffi-chart-paste`), and no "measure more" request after a result (`#ff-measure-more`); the item
-card offers none of them (`byHandButton` and `pasteLine` draw nothing where
-the page has no such form). All of these still exist in the code paths that use
+form (`#ff-manual`), no measurement difference preview (`#ffp`), and no
+"measure more" request after a result (`#ff-measure-more`); the item card
+offers none of them (`byHandButton` draws nothing where the page has no such
+form). Step 2's one paste box, Paste Size Chart (`#ffi-chart-paste`), is
+back: shut until **Use this item anyway** or a card whose page couldn't be
+read opens it (`pasteLine`), the chart pasted there the shopper's own and
+never verified. All of these still exist in the code paths that use
 them elsewhere: the fit profile page, the extension, the backend, the schema and
 the engine are unchanged. Step 1 shows only **Search a garment you own**, the
 product found (photo or outline, name, brand, style code, Change), its size
@@ -3912,12 +3994,16 @@ so a garment measured only one way could never be compared with the other.
 
 ### Find Fit: a size chart the shopper pastes
 
-**Paste Size Chart** is the way in for any shop. The landing screen no longer
-links to it: the shopper copies the size chart from the product page and pastes
-it, either anywhere on Find Fit outside a field or into its own box
-(`#ffi-chart-paste`, opened from any card that can't compare). It is
-read at once, with no button to press (**Compare pasted chart** reads the box
-again after an edit).
+**Paste Size Chart** is the way in for any shop. The landing screen doesn't
+link to it: the shopper copies the size chart from the product page and pastes
+it into its own box in step 2 (`#ffi-chart-paste`). The box opens from **Use
+this item anyway** or the paste line of a card whose page couldn't be read.
+It is never offered on a held record's card or a body-size guide. A chart
+pasted anywhere else on the page is not read. It is read at once on paste
+(**Compare pasted chart** reads the box again after an edit). Its name is the
+item's as the shopper gave it: the words they named it by, or the link they
+gave or picked, whose name and brand stay. Otherwise it is "Your pasted size
+chart".
 
 *How it is read.* `assets/chart-paste.js` (UMD, tested in node):
 
@@ -3969,13 +4055,14 @@ approved is never compared, by any path.
 Tests: `test-chart-paste` (the reader, labelling, unit rules, and the real
 handler: compared as shopper-entered; body and unstated charts refused;
 `fynd-record` still `409`) and `test-chart-import-browser` (Chromium against the
-real handler: pasted into its box and anywhere on the page, compared at once;
-body, unstated, no-unit and unit-conflict charts; the Paste a size chart link and
-the held cards' paste line; a paste with no garment yet (the next-step line);
-the whole journey to an OK through "Measure one more thing", its breakdown the
-engine's own; the extension's chart labelled, compared only after
-the tick). Both run on invented fixture charts. Neither is real retailer
-verification.
+real handler: the box step 2's and shut until opened; a chart pasted outside
+it never taken in; a link Fynd can't read, its card's paste line, the pasted
+chart compared by the engine as `your-candidate` to an OK, never verified;
+held cards with no paste; the extension's chart labelled, compared only after
+the tick). `test-find-fit-search-browser` covers Use this item anyway: the
+name, brand only when exact, "Named by you", body-only and unlabelled pastes
+ineligible, nothing stored, and a listing's name kept through a failed lookup.
+All run on invented fixture charts. None is real retailer verification.
 
 Not built yet: carrying a pasted chart that can't be compared into the hand-entry
 form with its values filled in; reading a chart pasted as an image or a PDF;
