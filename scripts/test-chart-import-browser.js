@@ -3,12 +3,14 @@
    Fynd — a shopper-imported size chart on Find Fit, in a browser
 
    index.html in Chromium against Fynd's REAL /api/size-recommendation
-   handler (the engine and decision, unchanged), offline. Find Fit is
-   search and pick only: it has no Paste Size Chart box and no measurement
-   form in either step, so a chart the shopper pastes — into the page,
-   anywhere outside a field — is never taken in (a product link pasted
-   the same way still is). The one way a shopper brings a chart Fynd
-   doesn't hold:
+   handler (the engine and decision, unchanged), offline. Find Fit has no
+   measurement form in either step. Its one paste box, Paste Size Chart,
+   is step 2's: shut until a card whose page couldn't be read, or Use this
+   item anyway, opens it; a chart pasted there is the shopper's own
+   numbers, never verified, and only the engine says a size. A chart
+   pasted anywhere else on the page, outside a field, is never taken in
+   (a product link pasted the same way still is). The other way a shopper
+   brings a chart Fynd doesn't hold:
 
      the extension      #fynd-chart=… as the Fynd extension opens Find Fit:
                         consumed from the address, held as the item (never
@@ -187,10 +189,12 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     }, [text, html || null]);
   }
-  /* everything Find Fit no longer has in either step: a paste box or its toggle, a unit choice, the
-     item's or the garment's hand entry, a measurement field, the request to measure more, and a
-     card's paste or hand-entry button */
-  const NO_FORM = '#ffi-chart-paste, #ffi-chart-text, #ffi-chart-unit, #ffi-chart-toggle, #ff-manual, #ffc-form, #ffr-manual, #ffr-manual-link, input[data-measure], input[name="ff-unit"], #ff-measure-more, #ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand';
+  /* everything Find Fit no longer has in either step: a paste-box toggle row, a unit choice outside the
+     paste box, the item's or the garment's hand entry, a measurement field, the request to measure
+     more, and a card's hand-entry button */
+  const NO_FORM = '#ffi-chart-toggle, #ff-manual, #ffc-form, #ffr-manual, #ffr-manual-link, input[data-measure], input[name="ff-unit"], #ff-measure-more, #ffi-found .ffi-by-hand';
+  /* the Paste Size Chart box, step 2's: shut, and no card button that opens it */
+  const pasteShut = (page) => page.evaluate(() => [document.getElementById('ffi-chart-paste').hidden, document.querySelectorAll('#ffi-found .ffi-paste-chart').length]);
   /* a chart as the Fynd extension hands it over (#fynd-chart=…), read from an invented shop's page */
   const SHOP = 'https://shop.example.test/products/harbour-fleece-hoodie';
   const fromExtension = (rows, caption) => Payload.encode(Payload.build({
@@ -207,18 +211,18 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
   const UNAVAILABLE_SAID = 'No automatic size match yet';
 
   try {
-    console.log('\nNo Paste Size Chart: Find Fit takes no chart the shopper types or pastes');
+    console.log('\nPaste Size Chart: step 2 only, shut until asked for; a chart pasted elsewhere is never taken in');
 
-    await test('the landing screen has no paste or extension row, and no paste box at all — in either step; FindFitItem.openChartPaste opens nothing', async () => {
+    await test('the landing screen has no paste or extension row; the Paste Size Chart box is step 2’s and shut — FindFitItem.openChartPaste opens it, its field focused', async () => {
       const page = await openPage();
-      assert.deepStrictEqual(await page.$$('#ffh, #ffh-title, #ffh-ext, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), [], 'no Compare any item card, no paste or extension row');
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box, no measurement form in step 1');
+      assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-ext, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), [], 'no Compare any item card, no paste or extension row');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form in step 1');
+      assert.strictEqual(await page.evaluate(() => Boolean(document.getElementById('ffi-chart-paste').closest('#ff-step-target')) && !document.getElementById('ffi-chart-paste').closest('#ff-step-reference')), true, 'the box is step 2’s');
       await garment(page);
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'none in step 2 either');
-      const focused = await page.evaluate(() => document.activeElement && document.activeElement.id);
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'none in step 2 either');
+      assert.deepStrictEqual(await pasteShut(page), [true, 0]);
       await page.evaluate(() => window.FindFitItem.openChartPaste(true));
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'nothing opened');
-      assert.strictEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), focused, 'nothing focused');
+      assert.deepStrictEqual([await page.isVisible('#ffi-chart-text'), await page.evaluate(() => document.activeElement && document.activeElement.id)], [true, 'ffi-chart-text']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -232,7 +236,8 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await pasteAnywhere(page, GARMENT_TSV);
       await page.waitForTimeout(300);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]), before, 'no item from a pasted chart');
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no form opened for it');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no form opened for it');
+      assert.deepStrictEqual(await pasteShut(page), [true, 0], 'and the paste box stays shut');
       assert.strictEqual(await page.isHidden('#fit-result'), true);
       /* the garment let go: back to step 1 */
       await page.click('#ff-ref-manage'); await page.click('#ff-reference .ff-ref-remove');
@@ -331,7 +336,8 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await pasteAnywhere(page, GARMENT_HTML_TEXT, GARMENT_HTML);
       await page.waitForTimeout(300);
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]), ['none', false], 'the clipboard’s table is not taken in');
-      assert.deepStrictEqual(await page.$$(NO_FORM), []);
+      assert.deepStrictEqual(await matched(page, NO_FORM), []);
+      assert.deepStrictEqual(await pasteShut(page), [true, 0]);
       assert.deepStrictEqual(page.posted, []);
       /* a link, pasted the same way: looked up as the item */
       await pasteAnywhere(page, SHOP);
@@ -351,7 +357,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await garment(page);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
       assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-step-target').hidden, document.querySelector('.ff-action').hidden]), [false, true], 'step 2 stays, the Compare area goes');
-      assert.deepStrictEqual(await page.$$('#ffi-next, #ffi-confirm'), [], 'a body chart is never offered a garment comparison');
+      assert.deepStrictEqual(await matched(page, '#ffi-next, #ffi-confirm'), [], 'a body chart is never offered a garment comparison');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
       assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.anchor.measurements), undefined, 'no body value made a garment measurement');
       await page.waitForTimeout(200);
@@ -365,9 +371,9 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.waitForSelector('#ffi-found[data-state="incomplete"]');
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)),
         ['The chart doesn’t say how “Chest” is measured.', 'The chart doesn’t say how “Length” is measured.']);
-      assert.deepStrictEqual(await page.$$('#ffi-next, #ffi-confirm'), []);
+      assert.deepStrictEqual(await matched(page, '#ffi-next, #ffi-confirm'), []);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no form to fill in what it doesn’t say');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no form to fill in what it doesn’t say');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, []);
       assert.deepStrictEqual(page.errors, []);
@@ -382,12 +388,53 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), ['The chart doesn’t say whether it is in centimetres or inches.']);
       /* its kind read from the product's own name; its unit never guessed */
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.type()]), [false, 'hoodies']);
-      assert.deepStrictEqual(await page.$$('#ffi-chart-unit, input[name="ff-unit"], #ffi-confirm'), [], 'no unit to choose, nothing to tick');
+      assert.deepStrictEqual(await matched(page, 'input[name="ff-unit"], #ffi-confirm'), [], 'no unit to choose, nothing to tick');
+      assert.strictEqual(await page.isVisible('#ffi-chart-unit'), false, 'the paste box’s own unit stays shut away with it');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, []);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
+
+    await test('a link Fynd can’t read: its card’s quiet paste line opens Paste Size Chart; the retailer’s chart pasted there is the shopper’s own (UNIQLO pair checked in memory) — compared by the engine as “your-candidate”, never verified, and said to be their pasted chart', () => asChecked(UQ_PAIR, async () => {
+      const page = await openPage();
+      await garment(page);
+      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', SHOP);
+      await page.press('#ffi-link', 'Enter');
+      await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here']);
+      assert.deepStrictEqual(page.posted, [], 'nothing compared for a page Fynd couldn’t read');
+      await page.click('#ffi-found .ffi-paste-chart');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
+      /* measured UNIQLO's way (length and sleeve from the centre back), in inches, as copied from the page */
+      const answers = [];
+      page.on('response', (r) => { if (/size-recommendation\?compare=1&candidate=1/.test(r.url())) answers.push(r); });
+      await page.fill('#ffi-chart-text', 'Garment measurements (laid flat, inches)\nSize\tChest width\tBody length (from centre back)\tSleeve length (from centre back)\nS\t22.25\t25.5\t33.75\nM\t23.5\t26.75\t34.75\nL\t25\t28\t35.75');
+      await page.click('#ffi-chart-go');
+      await page.waitForFunction(() => window.FindFitItem.basis() === 'paste');
+      /* a pasted table doesn't say its kind, and this link names no product: asked, never guessed */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.type(), window.FindFitItem.ready()]), [null, false]);
+      assert.deepStrictEqual(page.posted, [], 'nothing compared before the kind is said');
+      await page.selectOption('#ffi-type', 'hoodies');
+      await page.waitForTimeout(300);
+      if (!page.posted.length && await page.isEnabled('#ff-submit')) await page.click('#ff-submit');
+      for (let i = 0; i < 80 && !answers.length; i += 1) await page.waitForTimeout(100);
+      assert.strictEqual(answers.length, 1, 'compared once');
+      const got = await answers[0].json();
+      assert.deepStrictEqual([got.decision.outcome, got.decision.size, got.comparison.productId], ['OK', 'M', 'your-candidate'], JSON.stringify(got.decision).slice(0, 300));
+      assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)), 'never verified');
+      const sent = page.posted[0].chart;
+      /* the shopper's numbers alone: the link stays on the card, never sent to tie the chart to anything */
+      assert.deepStrictEqual([sent.measures, sent.unit, sent.url == null], ['finished-garment', 'in', true]);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.product().url), SHOP, 'the card keeps the link the shopper gave');
+      assert.ok(sent.sizes.every((x) => Object.values(x.provenance).every((p) => p.source === 'shopper')), JSON.stringify(sent.sizes[0].provenance));
+      await page.waitForSelector('#fit-compare .fit-compare-recommended');
+      assert.deepStrictEqual([await page.getAttribute('#fit-compare .ff-basis', 'data-basis'), await page.textContent('#fit-compare .ff-basis')],
+        ['shopper-paste', 'Based on your pasted chart — shopper-provided chart, not independently verified']);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
 
     console.log('\nThe homepage: no dead-end cards, nothing unapproved compared');
 
@@ -400,12 +447,13 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
-    await test('with nothing approved (today), no record card, no callout and no paste box: a stored chart opened by its link is still held — never ticked, no paste or hand entry in its place, never compared; a body guide is information only', async () => {
+    await test('with nothing approved (today), no record card, no callout and the paste box shut: a stored chart opened by its link is still held — never ticked, no paste or hand entry in its place, never compared; a body guide is information only', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
       assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card at all');
       assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no empty-state callout of its own');
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box at all');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form');
+      assert.deepStrictEqual(await pasteShut(page), [true, 0], 'the paste box shut');
       /* a stored garment chart, by its link: held */
       await openLink(page, RECORDS.byId('zara-00761810-basic-heavyweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
@@ -416,12 +464,13 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       assert.strictEqual(await page.$('#ffi-confirm'), null);
       assert.strictEqual(await page.$('#ffi-next'), null, 'a held record is never offered a comparison');
       assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.ready(), window.FindFitItem.source() == null]), [false, true]);
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste or hand entry offered in its place');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no hand entry offered in its place');
+      assert.deepStrictEqual(await pasteShut(page), [true, 0], 'nor a paste: Fynd’s own unreviewed numbers never come back as the shopper’s');
       /* a body-size guide, by its link: information only */
       await page.click('#ffi-edit');
       await openLink(page, RECORDS.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url);
       await page.waitForSelector('#ffi-found[data-state="body-only"]');
-      assert.deepStrictEqual(await page.$$('#ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand'), []);
+      assert.deepStrictEqual(await matched(page, '#ffi-found .ffi-paste-chart, #ffi-found .ffi-by-hand'), []);
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing unapproved compared');
       assert.deepStrictEqual(page.errors, []);
@@ -433,7 +482,8 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       const z = RECORDS.byId('zara-00761350-basic-relaxed-fit-hoodie-us');
       await openLink(page, z.product.url);
       await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]');
-      assert.deepStrictEqual(await page.$$(NO_FORM), [], 'no paste box, no hand entry');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no hand entry');
+      assert.deepStrictEqual(await pasteShut(page), [true, 0], 'no paste box');
       await page.waitForTimeout(200);
       assert.deepStrictEqual(page.posted, [], 'nothing compared');
       /* the stored copy, sent as a chart to compare: refused by the server, as before */
@@ -502,3 +552,10 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exitCode = 1;
 })();
+
+/* what a selector matches, described as tag#id.class: a failed assertion on this prints a short list,
+   where one on Playwright's element handles inspects the whole browser connection and can exhaust the heap */
+function matched(page, selector) {
+  return page.$$eval(selector, (ns) => ns.map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : '')
+    + (typeof n.className === 'string' && n.className.trim() ? `.${n.className.trim().split(/\s+/).join('.')}` : '')));
+}

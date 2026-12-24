@@ -139,6 +139,19 @@
               <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
               <p class="ff-suggest-status" id="ffq-status" role="status"></p>
             </div>
+            <!-- nothing on Fynd's list: the shops, searched only when asked (one of the plan's live
+                 product searches, FyndLiveSearch in assets/find-fit-search.js), and then the item as
+                 the shopper named it, with its chart pasted (FindFitItem.useCustom) -->
+            <div class="ffq-more" id="ffq-more" hidden>
+              <button class="btn btn-secondary" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
+              <button class="link-btn" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste" hidden>Use this item anyway</button>
+            </div>
+            <div class="ffs ffq-live" id="ffq-live" hidden>
+              <p class="ffs-status" id="ffq-live-status" role="status" aria-live="polite"></p>
+              <ul class="ffs-results" id="ffq-live-results" aria-label="Products found across shops"></ul>
+              <button class="btn btn-secondary ffs-more" type="button" id="ffq-live-more" hidden>Load more</button>
+              <p class="ffr-hint ffs-note" id="ffq-live-note"></p>
+            </div>
           </div>
           <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button></p>
           <div class="ffi-paste" id="ffi-paste" hidden>
@@ -148,6 +161,22 @@
               <button class="btn btn-secondary" type="button" id="ffi-link-go">Check link</button>
             </div>
             <p class="form-error ffr-error" id="ffi-link-error" role="alert"></p>
+          </div>
+          <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js):
+               a chart copied from the product's own page, compared as the shopper's own
+               numbers — never a Fynd record, never verified. Opened by Use this item anyway
+               and by an item card whose page couldn't be read -->
+          <div class="ffi-paste ffi-chart-paste" id="ffi-chart-paste" hidden>
+            <label class="ffi-link-label" for="ffi-chart-text">Paste a size chart</label>
+            <p class="ffr-hint ffi-chart-for" id="ffi-chart-for" hidden></p>
+            <p class="ffr-hint" id="ffi-chart-hint">Copy the size chart from the product page &mdash; its headings and every size &mdash; and paste it here. Fynd compares it as your own numbers, measured as its headings say; it isn&rsquo;t checked by Fynd.</p>
+            <textarea class="profile-input ffi-chart-text" id="ffi-chart-text" name="pasted-chart" rows="5" autocomplete="off" spellcheck="false" aria-describedby="ffi-chart-for ffi-chart-hint ffi-chart-error" placeholder="Size    Chest width (laid flat)    Length (from high point of shoulder)"></textarea>
+            <div class="ffi-link-row">
+              <label class="sr-only" for="ffi-chart-unit">The chart&rsquo;s unit</label>
+              <span class="select-wrap"><select class="profile-input profile-select" id="ffi-chart-unit"><option value="">Unit: as the chart says</option><option value="cm">Centimetres</option><option value="in">Inches</option></select></span>
+              <button class="btn btn-secondary" type="button" id="ffi-chart-go">Compare pasted chart</button>
+            </div>
+            <p class="form-error ffr-error" id="ffi-chart-error" role="alert"></p>
           </div>
           <!-- Fynd Verified Picks (assets/find-fit-quick-picks.js): only records
                the server says are ready to compare (browse 'ready', comparable,

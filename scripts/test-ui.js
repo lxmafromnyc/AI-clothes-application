@@ -3129,7 +3129,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       const audit = guideAudit(page, viewport);
       await keepGarment(page);
       await toItem(page);
-      assert.deepStrictEqual(await page.$$('#ff-manual, #ffc-form, #ffp, #ffi-chart-paste, #ff-units-strip, input[name="ff-unit"], #ff-step-target input[data-measure]'), [], 'no form to type the item in');
+      assert.deepStrictEqual(await matched(page, '#ff-manual, #ffc-form, #ffp, #ffi-chart-paste:not([hidden]), #ff-units-strip, input[name="ff-unit"], #ff-step-target input[data-measure]'), [], 'no form to type the item in');
       assert.strictEqual(await page.isHidden('.ff-action'), true);
       await audit('step 2: the item search, nothing to type');
       await submitItem(page);
@@ -3230,12 +3230,12 @@ const openFallbacks = (target) => target.addInitScript(() => {
         assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), UNAVAILABLE_SAID, 'one neutral line');
         assert.strictEqual(await page.$('#fit-compare .ff-estimate-why'), null, 'no reason under it');
         assert.match(await page.textContent('#fit-compare .ff-unavailable-detail'), /can’t be compared, even as a preliminary estimate\.$/);
-        assert.deepStrictEqual(await page.$$('#fit-compare .ff-prelim-title, #fit-compare .ff-size-pill'), [], 'nothing left of the estimate before it');
+        assert.deepStrictEqual(await matched(page, '#fit-compare .ff-prelim-title, #fit-compare .ff-size-pill'), [], 'nothing left of the estimate before it');
         await audit('step 2: no reliable estimate yet — no size, said plainly, View on store');
         /* the garment let go: the search back, with nothing to type a measurement into */
         await page.click('#ff-ref-manage'); await page.click('#ff-reference .ff-ref-remove');
         await page.waitForSelector('#ffr-search');
-        assert.deepStrictEqual(await page.$$('#ffr-manual-link, #ffr-details, input[data-measure]'), []);
+        assert.deepStrictEqual(await matched(page, '#ffr-manual-link, #ffr-details, input[data-measure]'), []);
         await audit('the garment let go: the search again');
         /* a finished-garment chart owned beside a body-size chart: one explanation, one tip, the chest finder, the table behind its button */
         await page.fill('#ffr-search', '00761810');
@@ -3457,7 +3457,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
     /* in centimetres too: no size */
     const page = await showing({ width: 1280, height: 900 }, 'closest-mismatch-cm');
     assert.strictEqual(await page.textContent('#fit-compare .fit-compare-title'), UNAVAILABLE_SAID);
-    assert.deepStrictEqual(await page.$$('#fit-compare .fit-compare-tradeoffs li'), []);
+    assert.deepStrictEqual(await matched(page, '#fit-compare .fit-compare-tradeoffs li'), []);
     await page.close();
     accountState = accountReply({});
     fitProfileState = fitProfileReply(null);
@@ -3472,7 +3472,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.waitForSelector('#ff-anchors:not([hidden]) .ff-anchor', { timeout: 10000 });
       const audit = guideAudit(page, viewport);
       await audit('step 1: the wardrobe anchors, the search and Next, waiting');
-      assert.deepStrictEqual(await page.$$('#ffr-manual-link, input[data-measure], input[name="ff-unit"]'), [], 'nothing to type');
+      assert.deepStrictEqual(await matched(page, '#ffr-manual-link, input[data-measure], input[name="ff-unit"]'), [], 'nothing to type');
       await keepGarment(page);
       await audit('the garment kept for this visit, and Next');
       await submitItem(page);
@@ -3749,3 +3749,10 @@ const openFallbacks = (target) => target.addInitScript(() => {
   console.log(`\n${passed} passed, ${failures.length} failed\n`);
   process.exit(failures.length ? 1 : 0);
 })().catch((err) => { console.error(err); server.close(); process.exit(1); });
+
+/* what a selector matches, described as tag#id.class: a failed assertion on this prints a short list,
+   where one on Playwright's element handles inspects the whole browser connection and can exhaust the heap */
+function matched(page, selector) {
+  return page.$$eval(selector, (ns) => ns.map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : '')
+    + (typeof n.className === 'string' && n.className.trim() ? `.${n.className.trim().split(/\s+/).join('.')}` : '')));
+}

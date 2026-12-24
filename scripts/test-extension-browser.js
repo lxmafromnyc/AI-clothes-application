@@ -470,7 +470,7 @@ async function launch(extDir) {
       assert.strictEqual(new URL(opened.url()).hash, '');
       assert.deepStrictEqual(await opened.evaluate(() => [document.getElementById('ff-step-target').hidden, document.getElementById('ff-next').disabled, window.FindFitReference.current(), window.FindFitItem.state()]), [true, true, null, 'assisted'], 'the imported chart: the item, held in step 2 — no garment of the shopper’s');
       /* step 1 has no measurement form: the garment owned is found by search, its label size pressed, then Use */
-      assert.deepStrictEqual(await opened.$$('#ffr-manual-link, #ffr-manual, input[data-measure], input[name="ff-unit"], #ffi-chart-paste, #ff-manual'), [], 'no measurement form');
+      assert.deepStrictEqual(await matched(opened, '#ffr-manual-link, #ffr-manual, input[data-measure], input[name="ff-unit"], #ffi-chart-paste:not([hidden]), #ff-manual'), [], 'no measurement form');
       await opened.waitForSelector('#ffr-search');
       await opened.fill('#ffr-search', 'uniqlo sweatshirt');
       await opened.waitForSelector('#ffr-suggest .ff-suggest-option[data-code="E475377-000"]');
@@ -606,3 +606,10 @@ async function launch(extDir) {
   out(`\n${passed} passed, ${failures.length} failed\n`);
   process.exit(failures.length ? 1 : 0);
 })().catch((err) => { console.error(err); process.exit(1); });
+
+/* what a selector matches, described as tag#id.class: a failed assertion on this prints a short list,
+   where one on Playwright's element handles inspects the whole browser connection and can exhaust the heap */
+function matched(page, selector) {
+  return page.$$eval(selector, (ns) => ns.map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : '')
+    + (typeof n.className === 'string' && n.className.trim() ? `.${n.className.trim().split(/\s+/).join('.')}` : '')));
+}

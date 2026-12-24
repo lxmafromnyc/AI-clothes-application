@@ -73,7 +73,8 @@ const realSizing = {
   brands: () => call({ brands: '1' }),
   anchors: () => call({ anchors: '1' }),
   records: () => call({ records: '1' }),
-  catalog: (brand, q) => { asked.push(brand); return call(Object.assign({ brand }, q && q.q ? { q: q.q } : {}, q && q.limit ? { limit: String(q.limit) } : {})); }
+  /* as Account.sizing.catalog sends it: q, category and limit when given */
+  catalog: (brand, q) => { asked.push(brand); return call(Object.assign({ brand }, q && q.q ? { q: q.q } : {}, q && q.category ? { category: q.category } : {}, q && q.limit ? { limit: String(q.limit) } : {})); }
 };
 /* a fresh copy of the suggestions module (its lists are kept once loaded), on a given Account.sizing */
 function suggestOn(sizing) {
@@ -367,6 +368,154 @@ const keyOf = (f) => `${f.product.brand || f.brand.name}|${f.market || ''}|${f.p
     const P = suggestOn(stub('none', 'unverified', 'fynd-records'));
     const plain = await P.search('test hoodie', false, false);
     assert.deepStrictEqual(plain.found.map((f) => f.from), ['catalogue']);
+  });
+
+  /* ---------- Step 2's discovery (attach({ discover: true })): open-ended words ---------- */
+  console.log('\nStep 2 discovery: brand slips, synonyms, types kept apart, attributes kept');
+  globalThis.FitCandidate = require('../assets/fit-candidate.js');
+  const BRANDS = brands.list().map((b) => ({ id: b.id, name: b.name }));
+  const discover = async (words) => {
+    const D = suggestOn(realSizing);
+    return D.search(words, false, true, true);
+  };
+  const typesOf = (got) => got.found.map((f) => S.typeOf(f));
+  const brandsOfFound = (got) => [...new Set(got.found.map((f) => f.brand.name))];
+  const parse = (q, list) => S.parseDiscovery(q, list || BRANDS);
+
+  await test('a brand slipped or begun is the brand Fynd lists: Uniqo, Carhart, Nikee, Zar — and its products come back as that brand’s own', async () => {
+    for (const [q, name] of [['Uniqo', 'UNIQLO'], ['Carhart', 'Carhartt'], ['Nikee', 'Nike'], ['Zar', 'Zara'], ['nkie', 'Nike'], ['H & M', 'H&M'], ['hm', 'H&M'], ['H&M', 'H&M']]) {
+      assert.strictEqual(parse(q).brand && parse(q).brand.name, name, q);
+      const got = await discover(q);
+      assert.ok(got.found.length > 0, q);
+      assert.deepStrictEqual(brandsOfFound(got), [name], `${q}: ${JSON.stringify(brandsOfFound(got))}`);
+      /* each product's own brand (a record's, else the catalogue's) is the brand named */
+      const key = (b) => String(b).toLowerCase().replace(/[^a-z0-9]/g, '');
+      got.found.forEach((f) => { const rec = records.all().find((r) => r.product.url === f.product.url); assert.strictEqual(key(rec ? rec.brand : f.product.brand || f.brand.name), key(name), `${q}: ${f.product.name}`); });
+    }
+  });
+
+  await test('the exact name wins: an exact brand is "exact"; a slip only when one brand alone is that close; a word is never a brand ("nice", "zura"); a code never', () => {
+    assert.strictEqual(parse('UNIQLO hoodie').brandHow, 'exact');
+    assert.strictEqual(parse('Uniqo hoodie').brandHow, 'slip');
+    assert.strictEqual(parse('nice tee').brand, null);
+    assert.strictEqual(parse('zura hoodie').brand, null);
+    assert.strictEqual(parse('K121').brand, null);
+    assert.strictEqual(parse('N1KE').brand, null, 'a word with a digit is never corrected');
+    const two = parse('Marmat jacket', [{ id: 'a', name: 'Marmot' }, { id: 'b', name: 'Marmut' }]);
+    assert.deepStrictEqual([two.brand, two.ambiguous], [null, ['Marmot', 'Marmut']], 'two as close: none guessed');
+    const pre = parse('car hoodie', [{ id: 'a', name: 'Carhartt' }, { id: 'b', name: 'Cardinal' }]);
+    assert.strictEqual(pre.brand, null, 'a start two brands share: none guessed');
+  });
+
+  await test('a T-shirts group is not a type: a polo filed there is no tee, and nor is a product whose group only says so', async () => {
+    const polo = { from: 'catalogue', brand: { name: 'UNIQLO' }, product: { name: 'AIRism Cotton Polo Shirt', url: 'https://x.example/polo', category: 'tshirts' } };
+    const tee = { from: 'catalogue', brand: { name: 'UNIQLO' }, product: { name: 'Supima Cotton Crew Neck T-Shirt', url: 'https://x.example/tee', category: 'tshirts' } };
+    const d = parse('uniqlo tee');
+    assert.deepStrictEqual([S.discoverMatch(d, polo, true), S.discoverMatch(d, tee, true)], [false, true]);
+  });
+
+  await test('tee, t-shirt, tshirt and t shirts find the same T-shirts, and only T-shirts', async () => {
+    const want = codesOf(await discover('nike tee'));
+    assert.deepStrictEqual(want, ['IH1121']);
+    for (const q of ['nike t-shirt', 'nike tshirt', 'nike t shirts', 'Nike Tees']) assert.deepStrictEqual(codesOf(await discover(q)), want, q);
+    const all = await discover('tee');
+    assert.ok(all.found.length > 0);
+    assert.ok(typesOf(all).every((t) => t === 'tshirts'), JSON.stringify(typesOf(all)));
+  });
+
+  await test('crewneck, crew neck and crew-neck agree, and a crewneck is never a hoodie or a T-shirt', async () => {
+    const want = codesOf(await discover('crewneck'));
+    assert.ok(want.includes('K124') && want.includes('FN3886'), JSON.stringify(want));
+    for (const q of ['crew neck', 'crew-neck', 'Crew Necks']) assert.deepStrictEqual(codesOf(await discover(q)), want, q);
+    /* a sweatshirt, or a product of no known type whose own name says crew (a crew-neck sweater) — never a hoodie or a T-shirt */
+    const crew = await discover('crewneck');
+    crew.found.forEach((f) => assert.ok(S.typeOf(f) === 'sweatshirts' || (!S.typeOf(f) && /crew/i.test(`${f.product.name} ${f.product.title || ''}`)), f.product.name));
+    assert.ok(!typesOf(crew).includes('hoodies') && !typesOf(crew).includes('tshirts'));
+  });
+
+  await test('a hoodie search offers hoodies only, a sweatshirt search sweatshirts only — never a broad "Sweatshirts & Hoodies" group standing in', async () => {
+    const hoodies = await discover('uniqlo hoodie');
+    assert.deepStrictEqual(codesOf(hoodies).sort(), ['E471808-000', 'E475378-000']);
+    assert.ok(!codesOf(hoodies).includes('E475377-000'), 'the UNIQLO sweatshirt the catalogue files with hoodies');
+    assert.deepStrictEqual(codesOf(await discover('uniqlo sweatshirt')), ['E475377-000']);
+    assert.deepStrictEqual(codesOf(await discover('Nike Club hoodie')), ['FN3859']);
+    assert.ok(typesOf(await discover('hoodie')).every((t) => t === 'hoodies'));
+    assert.ok(typesOf(await discover('sweatshirt')).every((t) => t === 'sweatshirts'));
+  });
+
+  await test('pullover is a word, never a type; trousers, slacks and pants only a product filed as pants — no top', async () => {
+    const pull = await discover('pullover');
+    assert.ok(pull.found.every((f) => /pullover/i.test(`${f.product.name} ${f.product.title || ''}`)), JSON.stringify(pull.found.map((f) => f.product.name)));
+    /* "pullover" is no type: the hoodies called pullovers are found as words, so hoodies may be among them */
+    assert.ok(typesOf(pull).includes('hoodies'), JSON.stringify(typesOf(pull)));
+    for (const q of ['trousers', 'slacks', 'pants']) assert.deepStrictEqual((await discover(q)).found, [], `${q}: Fynd lists no pants`);
+    const stub = { from: 'catalogue', brand: { name: 'X' }, product: { name: 'Wide Trousers', url: 'https://x.example/p', category: 'pants' } };
+    const top = { from: 'catalogue', brand: { name: 'X' }, product: { name: 'Pants Print Tee', url: 'https://x.example/t', category: 'tshirts' } };
+    const d = parse('slacks', []);
+    assert.deepStrictEqual([S.discoverMatch(d, stub, false), S.discoverMatch(d, top, false)], [true, false]);
+    /* filed as shorts, named pants: its category says what it is */
+    const shorts = { from: 'catalogue', brand: { name: 'X' }, product: { name: 'Sweat Pants Shorts', url: 'https://x.example/s', category: 'shorts' } };
+    assert.strictEqual(S.discoverMatch(parse('pants', []), shorts, false), false);
+  });
+
+  await test('words in another order find the same product; men’s, black and 2025 are read apart and kept, never left out or claimed', async () => {
+    assert.deepStrictEqual(codesOf(await discover('club nike')).sort(), ['FN3859', 'FN3886']);
+    assert.deepStrictEqual(codesOf(await discover('oversized hoodie uniqlo')), ['E471808-000']);
+    const d = parse('Nike men’s black hoodie 2025');
+    assert.deepStrictEqual([d.brand.name, d.line, d.colours, d.years, d.type, d.size], ['Nike', 'men', ['black'], ['2025'], 'hoodies', null]);
+    assert.strictEqual(d.text, 'Nike men’s black hoodie 2025', 'the text as typed');
+    /* no colour or year on FN3859's record: unknown, not a mismatch */
+    assert.deepStrictEqual(codesOf(await discover('Nike men’s black hoodie 2025')), ['FN3859']);
+  });
+
+  await test('a known contradiction lowers a product, never removes it; agreement raises it', () => {
+    const mk = (code, line, name) => ({ from: 'record', brand: { name: 'B' }, product: { code, name: name || 'Club Hoodie', url: `https://b.example/${code}`, category: 'hoodies', line }, readiness: 'none' });
+    const d = parse('club hoodie women', [{ id: 'b', name: 'B' }]);
+    const ranked = S.rankDiscover(d, [mk('M1', 'men'), mk('W1', 'women'), mk('U1', 'unisex')]).map((f) => f.product.code);
+    assert.deepStrictEqual(ranked, ['W1', 'U1', 'M1']);
+    const black = parse('black club hoodie', []);
+    /* none of them named exactly "Club Hoodie": an exact name outranks every attribute */
+    const byColour = S.rankDiscover(black, [mk('R1', 'men', 'Club Fleece Hoodie Red'), mk('N1', 'men', 'Club Fleece Hoodie'), mk('K1', 'men', 'Club Fleece Hoodie Black')]).map((f) => f.product.code);
+    assert.deepStrictEqual(byColour, ['K1', 'N1', 'R1']);
+  });
+
+  await test('a size is read apart as before; 511 and 2025 are never sizes', () => {
+    assert.deepStrictEqual(parse('Nike tee size L').size, { kind: 'letter', letter: 'L', label: 'L' });
+    assert.strictEqual(parse('Levi’s 511').size, null);
+    assert.strictEqual(parse('Nike hoodie 2025').size, null);
+    assert.deepStrictEqual(parse('Levi’s 511 32x32').size.label, '32x32');
+    assert.deepStrictEqual(S.parseQuery('H & M'), { words: 'H &', size: { kind: 'letter', letter: 'M', label: 'M' } }, 'step 1’s parseQuery as it was');
+  });
+
+  await test('exact codes first and never invented: FN3886, FN3859, IH1121, K121, E471808; a few of a code’s characters are never exact', async () => {
+    for (const [q, code] of [['FN3886', 'FN3886'], ['FN3859', 'FN3859'], ['IH1121', 'IH1121'], ['Carhart K121', 'K121'], ['E471808', 'E471808-000']]) {
+      assert.strictEqual(codesOf(await discover(q))[0], code, q);
+    }
+    const partial = await discover('fn38');
+    const fn38 = parse('fn38');
+    assert.ok(partial.found.every((f) => S.relevance('fn38', f).tier < 3), 'never an exact code');
+    assert.strictEqual(fn38.brand, null);
+    assert.deepStrictEqual(codesOf(await discover('FN3887')), [], 'a code one digit off finds nothing: codes are never corrected');
+  });
+
+  await test('the same words, the same list; each product once; nothing for words no product has', async () => {
+    for (const q of ['hoodie', 'Uniqo', 'crewneck', 'nike tee']) {
+      const a = await discover(q);
+      const b = await discover(q);
+      assert.deepStrictEqual(codesOf(a), codesOf(b), q);
+      const keys = a.found.map(keyOf);
+      assert.strictEqual(new Set(keys).size, keys.length, q);
+    }
+    assert.deepStrictEqual((await discover('qwertyzz')).found, []);
+    assert.deepStrictEqual((await discover('Zara wool coat')).found, [], 'no wool coat in Fynd’s list: none made up');
+  });
+
+  await test('step 1’s search is as it was: the same rows for the same words, discovery off', async () => {
+    const one = async (q) => codesOf(await suggestOn(realSizing).search(S.parseQuery(q).words, true, true));
+    assert.deepStrictEqual(await one('Uniqo'), [], 'no slips in step 1');
+    assert.deepStrictEqual((await one('Nike Club')).sort(), ['FN3859', 'FN3886']);
+    assert.deepStrictEqual(await one('Nike Club hoodie'), ['FN3859']);
+    assert.deepStrictEqual(await one('nike tee'), [], 'no synonyms in step 1');
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed\n`);

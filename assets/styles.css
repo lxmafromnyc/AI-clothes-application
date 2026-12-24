@@ -2263,6 +2263,12 @@ strong { font-weight: 600; }
 .ff .ffr-find-row .ff-smart { flex: 1; min-width: 0; }
 .ff .ffr-live { margin-top: 8px; }
 .ff .ffr-live .ffs-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+/* step 2: the shops and the item as named, when Fynd's list has nothing for the words */
+.ff .ffq-more { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
+.ff .ffq-more[hidden], .ff .ffs[hidden] { display: none; }
+.ff .ffq-live { margin-top: 10px; }
+.ff .ffq-live .ffs-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.ff .ffi-named { margin: 4px 0 0; }
 .ff .ffs { display: grid; gap: 10px; }
 .ff .ffs-form { display: grid; gap: 6px; }
 .ff .ffs-status { margin: 0; font-size: 14px; color: var(--color-text-2); }
@@ -2289,7 +2295,7 @@ strong { font-weight: 600; }
   .ff .ffr-find-row { flex-direction: column; align-items: stretch; }
   /* stacked, the suggestions push Search shops down rather than cover it */
   .ff .ff-suggest { position: static; margin-top: 6px; }
-  .ff .ffs-results, .ff .ffr-live .ffs-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ff .ffs-results, .ff .ffr-live .ffs-results, .ff .ffq-live .ffs-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ff .ffs-more { justify-self: stretch; }
 }
 .ff .ffi-type { display: grid; gap: 6px; max-width: 260px; }

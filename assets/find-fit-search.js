@@ -288,9 +288,10 @@
       if (text.length < 2) {
         say('Type what you’re looking for — a name, a brand, or a description.', 'error');
         input.focus();
-        return;
+        return Promise.resolve();
       }
-      search(text);
+      /* settled once the search has drawn (step 02's item search waits on it) */
+      return search(text);
     }
     if (go) go.addEventListener('click', () => submit());
     /* Enter searches here — it must never submit Find Fit's own form. A
@@ -343,6 +344,10 @@
     let pickedName = null;
     const suggest = global.FyndSuggest.attach({
       input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
+      /* step 2's own reading of open-ended words: brand slips, garment synonyms, line, colour and
+         year (FyndSuggest.parseDiscovery) — step 1's search is as it was */
+      discover: true,
+      drawn: (s, q, got) => drawn(s, q, got),
       /* the kind of the garment kept in step 1, read as each list is drawn: a row of another family says so */
       reference: () => {
         const c = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
@@ -350,7 +355,7 @@
       },
       say: {
         unavailable: 'Fynd’s list isn’t answering right now. Paste a product link instead.',
-        empty: () => 'Not in Fynd’s list yet. Paste its product link.',
+        empty: () => 'Not in Fynd’s list yet. Search the shops, or paste its product link.',
         ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
       },
       onPick: (f) => pickFound(f)
@@ -362,6 +367,8 @@
       const brandName = f.brand && f.brand.name;
       pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
       qInput.value = pickedName;
+      /* the shops' answer was for other words */
+      clearLive();
       /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
       if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
         global.FindFitItem.hint({ url: f.product.url, recordId: f.from === 'record' ? f.product.recordId : null, imageUrl: f.product.imageUrl, code: f.product.code, category: f.product.kindLabel, name: f.product.title || f.product.name, brand: f.brand && f.brand.name });
@@ -370,6 +377,11 @@
     }
     qInput.addEventListener('input', () => {
       if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
+      /* other words: the shops' last answer was for the old ones */
+      if (liveText !== null && qInput.value.trim() !== liveText) clearLive();
+      /* other words: the item named before (Use this item anyway) is let go */
+      const named = global.FindFitItem && typeof global.FindFitItem.custom === 'function' ? global.FindFitItem.custom() : null;
+      if (named && named.query !== qInput.value.trim() && typeof global.FindFitItem.forgetCustom === 'function') global.FindFitItem.forgetCustom();
       /* a product link typed or pasted here: the link box takes it, through its own lookup */
       const said = qInput.value.trim();
       if (/^https?:\/\/[^\s]+\.[^\s]+$/i.test(said) && global.FindFitItem && typeof global.FindFitItem.takeLink === 'function') {
@@ -381,8 +393,117 @@
       suggest.soon(qInput.value);
     });
     qInput.addEventListener('focus', () => { if (pickedName === null && qInput.value.trim()) suggest.soon(qInput.value); });
-    /* Enter never submits Find Fit's form from here; the arrows, Enter and Escape drive the list */
-    qInput.addEventListener('keydown', (e) => { if (!suggest.key(e) && e.key === 'Enter') e.preventDefault(); });
+    /* Enter never submits Find Fit's form from here; the arrows, Enter and Escape drive the list.
+       With no match on Fynd's list for these words, Enter searches the shops — once, as Search
+       shops does; with Fynd's list still answering, it waits for that answer first */
+    qInput.addEventListener('keydown', (e) => {
+      if (suggest.key(e) || e.key !== 'Enter') return;
+      e.preventDefault();
+      const said = qInput.value.trim();
+      if (said.length < 2 || /^https?:\/\//i.test(said)) return;
+      /* once per words: the shops' answer for them already shown (or on its way) is not asked again —
+         each new search is one of the plan's — unless that answer was an error, which may be retried */
+      if (local.text === said && (local.state === 'empty' || local.state === 'error')) enterSearch();
+      else if (local.text === said && local.state === 'loading') enterWaits = said;
+      else if (local.text !== said) { enterWaits = said; suggest.soon(qInput.value); }
+      else suggest.soon(qInput.value);
+    });
+
+    /* ---------- step 2's other ways on, when Fynd's list has nothing for the words ----------
+       Search shops: one new search through the existing live product search (FyndLiveSearch →
+       ProductSearch.find → /api/search), only when asked — never as the shopper types, focuses
+       or pauses: it is one of the plan's live product searches, said under its results, and Load
+       more is not. Its results are listings only: a pick goes to the same lookup as any link
+       (choose), carrying the listing's own name and brand, so they stay on the card if the page
+       can't be read. Then Use this item anyway: the item as the shopper named it, kept for the
+       chart they paste (FindFitItem.useCustom) — no product is made up for it. */
+    const more = $('ffq-more');
+    const liveGo = $('ffq-live-go');
+    const anyway = $('ffq-anyway');
+    const liveBox = $('ffq-live');
+    let local = { state: null, text: null, parsed: null };
+    let enterWaits = null;
+    let liveText = null;
+    let live = null;
+    function clearLive() {
+      liveText = null;
+      if (liveBox) liveBox.hidden = true;
+      if (anyway) anyway.hidden = true;
+    }
+    function drawn(s, q, got) {
+      const text = q && typeof q.text === 'string' ? q.text.trim() : null;
+      local = { state: s, text, parsed: got && got.parsed ? got.parsed : local.text === text ? local.parsed : null };
+      const none = s === 'empty' || s === 'error';
+      if (more) more.hidden = !(none || (liveText !== null && liveText === text));
+      if (s === null || (s === 'ready' && liveText !== text)) clearLive();
+      if (none && enterWaits === text) enterSearch();
+      if (s !== 'loading') enterWaits = null;
+    }
+    function liveNow() {
+      if (live) return live;
+      const Live = global.FyndLiveSearch;
+      if (!Live || !liveBox || !$('ffq-live-results') || !$('ffq-live-status') || !$('ffq-live-more')) return null;
+      live = Live.create({
+        input: qInput, go: null, list: $('ffq-live-results'), status: $('ffq-live-status'), more: $('ffq-live-more'), note: $('ffq-live-note'), box: liveBox,
+        enterSearches: false,
+        pickLabel: 'Check its fit',
+        fallback: 'Paste the product’s link',
+        coverageTail: 'A listing is only the product: what Fynd can compare is said once you pick one.',
+        onPick: (picked) => pickListing(picked)
+      });
+      return live;
+    }
+    const liveState = () => (liveBox && !liveBox.hidden ? liveBox.dataset.state || null : null);
+    /* Search shops, or Enter (now or once Fynd's list has answered): once per words — each new
+       search is one of the plan's — unless the shops' answer for them was an error, which may be
+       tried again */
+    function enterSearch() {
+      if (liveText === qInput.value.trim() && liveState() !== 'error') { enterWaits = null; return; }
+      liveSearch();
+    }
+    function liveSearch() {
+      const said = qInput.value.trim();
+      if (said.length < 2 || /^https?:\/\//i.test(said) || !liveNow()) return;
+      /* one search at a time: a second press while one is on its way would be metered too */
+      if (liveState() === 'loading') return;
+      enterWaits = null;
+      suggest.close();
+      liveText = said;
+      liveBox.hidden = false;
+      if (more) more.hidden = false;
+      if (anyway) anyway.hidden = true;
+      /* the shopper's own words, the size read apart as Fynd's list reads it: nothing corrected */
+      const mine = said;
+      if (liveGo) liveGo.setAttribute('aria-disabled', 'true');
+      const settled = () => {
+        if (liveGo) liveGo.removeAttribute('aria-disabled');
+        if (liveText === mine && anyway) anyway.hidden = false;
+      };
+      Promise.resolve(live.submit(global.FyndSuggest.parseQuery(said).words)).then(settled, settled);
+    }
+    /* a listing picked: the existing lookup, by its link, with what the listing itself names */
+    function pickListing(picked) {
+      const p = picked.product || {};
+      const brand = picked.from === 'catalogue' ? p.brandName : p.brand;
+      if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
+        global.FindFitItem.hint({ url: picked.url, imageUrl: p.imageUrl, code: picked.from === 'catalogue' ? p.code : null, category: picked.from === 'catalogue' ? p.kindLabel : null, name: p.name, brand: brand || null, from: picked.from === 'catalogue' ? 'list' : 'listing' });
+      }
+      choose(picked.url);
+    }
+    function useAnyway() {
+      const said = (liveText || qInput.value).trim();
+      if (said.length < 2 || !global.FindFitItem || typeof global.FindFitItem.useCustom !== 'function') return;
+      const d = local.text === said && local.parsed ? local.parsed : global.FyndSuggest.parseDiscovery(said, []);
+      global.FindFitItem.useCustom({
+        query: said,
+        name: d.words || said,
+        /* a brand only when the words name one of Fynd's brands exactly */
+        brand: d.brand && d.brandHow === 'exact' ? d.brand.name : null,
+        type: d.type, line: d.line, colours: d.colours, years: d.years, size: d.size ? d.size.label : null
+      });
+    }
+    if (liveGo) liveGo.addEventListener('click', enterSearch);
+    if (anyway) anyway.addEventListener('click', useAnyway);
 
     /* the fallbacks: paste a link instead (the existing Check link flow), or back to searching */
     const setPaste = (open) => {

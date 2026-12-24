@@ -239,6 +239,217 @@
     return scored.map((x) => x.f);
   }
 
+  /* ---------- step 2's discovery: open-ended words, read apart ----------
+     Opt-in (attach({ discover: true }), Find Fit's item search only): step 1's
+     search, parseQuery and the plain search are as they were. The words are
+     read into what they say, each kept — never deleted — and matched against
+     what each product's own data says:
+       brand      one of the brands Fynd's server lists (GET ?brands=1): its
+                  name, its start ("carhart", "zar"), or — only for a word of
+                  four letters or more, none of them digits, and only when one
+                  brand alone is that close — a slip of a letter or two
+                  ("uniqo", "nikee"). Two brands as close: none is guessed.
+                  Never a code. Finding a product this way never changes its
+                  brand: the product's own is shown.
+       type       hoodie, sweatshirt, T-shirt ("tee", "t-shirt", "tshirt"):
+                  only a product of that type as assets/fit-candidate.js reads
+                  it (its exact category, else its own name) — never a broad
+                  group ("Sweatshirts & Hoodies") standing in for it
+       crewneck   ("crew neck", "crew-neck"): a sweatshirt, or a product whose
+                  own name says crew — never a hoodie or a T-shirt
+       pants      ("trousers", "slacks"): a product filed as pants, never a top
+       line, colour, year
+                  ("men's", "black", "2025"): what the product's own fields
+                  say raises it, a contradiction lowers it, and nothing said
+                  is no contradiction — none of them ever leaves a product out,
+                  or is claimed of one that doesn't say it
+       the rest   every word, as before ("pullover" is a word, not a type)
+     A size is read apart first, by parseQuery, as everywhere. */
+  const LINE_OF = { men: 'men', mens: 'men', man: 'men', women: 'women', womens: 'women', woman: 'women', ladies: 'women', unisex: 'unisex', kids: 'kids', kid: 'kids', boys: 'kids', girls: 'kids', youth: 'kids' };
+  const COLOURS = ['black', 'white', 'grey', 'gray', 'navy', 'blue', 'red', 'green', 'beige', 'brown', 'pink', 'purple', 'yellow', 'orange', 'cream', 'khaki', 'olive', 'charcoal', 'burgundy', 'tan', 'ivory'];
+  const TYPE_OF_WORD = { hoodie: 'hoodies', sweatshirt: 'sweatshirts', tshirt: 'tshirts' };
+  const YEAR = /^(19[5-9]\d|20[0-4]\d)$/;
+  /* one spelling for each way of writing the same garment word */
+  const canon = (t) => fold(t)
+    .replace(/\bt[\s-]?shirts?\b|\btees?\b/g, ' tshirt ')
+    .replace(/\bcrew[\s-]?necks?\b/g, ' crewneck ')
+    .replace(/\bsweat[\s-]?shirts?\b/g, ' sweatshirt ')
+    .replace(/\bhood(?:ie|ies|y|ed)\b/g, ' hoodie ')
+    .replace(/\b(?:trousers?|slacks|pants)\b/g, ' pants ');
+  const canonTokens = (t) => canon(t).split(/[^a-z0-9]+/).filter(Boolean);
+  const VOCABULARY = new Set(['tshirt', 'crewneck', 'sweatshirt', 'hoodie', 'pants', 'pullover', 'fleece', 'jacket', 'sweater', ...Object.keys(LINE_OF), ...COLOURS]);
+  /* letters apart, with a swap of two neighbours as one (optimal string alignment); past `most`, stops */
+  function distance(a, b, most) {
+    if (Math.abs(a.length - b.length) > most) return most + 1;
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i].concat(new Array(b.length).fill(0)));
+    for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
+    for (let i = 1; i <= a.length; i += 1) {
+      let low = Infinity;
+      for (let j = 1; j <= b.length; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        low = Math.min(low, d[i][j]);
+      }
+      if (low > most) return most + 1;
+    }
+    return d[a.length][b.length];
+  }
+  /* the one brand the words name, and how: exactly, by its start, or by a slip — or none */
+  function brandIn(said, brands) {
+    const keys = brands.map((b) => ({ b, key: brandKey(b.name) })).filter((x) => x.key.length >= 2);
+    /* exactly: its name in one to three words ("h&m", "h & m", "carhartt") */
+    for (let n = 3; n >= 1; n -= 1) {
+      for (let i = 0; i + n <= said.length; i += 1) {
+        const run = said.slice(i, i + n).join('');
+        const hit = keys.filter((x) => x.key === run);
+        if (hit.length === 1) return { brand: hit[0].b, at: [i, n], how: 'exact' };
+      }
+    }
+    const alpha = (w) => /^[a-z]+$/.test(w);
+    /* its start: three letters or more, one brand only */
+    for (let i = 0; i < said.length; i += 1) {
+      const w = said[i];
+      if (!alpha(w) || w.length < 3 || VOCABULARY.has(w)) continue;
+      const hit = keys.filter((x) => x.key.startsWith(w));
+      if (hit.length === 1) return { brand: hit[0].b, at: [i, 1], how: 'start' };
+      if (hit.length > 1) return { brand: null, ambiguous: hit.map((x) => x.b.name), how: 'start' };
+    }
+    /* a slip: four letters or more on both sides, the same first letter, one or two letters off
+       (two only for a name of seven or more), and one brand nearest. A short name (five letters
+       or fewer) is a slip only with every one of its letters kept in order — a letter doubled or
+       added ("nikee"), or two swapped ("nkie") — never another letter in its place: "nice" is a
+       word, not Nike */
+    const inOrder = (word, key) => { let k = 0; for (const ch of word) if (ch === key[k]) k += 1; return k === key.length; };
+    const swapped = (word, key) => word.length === key.length && [...word].some((ch, i) => i > 0 && word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === key);
+    let best = null;
+    for (let i = 0; i < said.length; i += 1) {
+      const w = said[i];
+      if (!alpha(w) || w.length < 4 || VOCABULARY.has(w)) continue;
+      keys.filter((x) => alpha(x.key) && x.key.length >= 4 && x.key[0] === w[0]).forEach((x) => {
+        const most = x.key.length >= 7 ? 2 : 1;
+        const d = distance(w, x.key, most);
+        if (d > most) return;
+        if (x.key.length <= 5 && !(w.length > x.key.length && inOrder(w, x.key)) && !swapped(w, x.key)) return;
+        if (!best || d < best.d) best = { d, list: [{ b: x.b, i }] };
+        else if (d === best.d && !best.list.some((y) => y.b === x.b)) best.list.push({ b: x.b, i });
+      });
+    }
+    if (best && best.list.length === 1) return { brand: best.list[0].b, at: [best.list[0].i, 1], how: 'slip' };
+    if (best) return { brand: null, ambiguous: best.list.map((y) => y.b.name), how: 'slip' };
+    return null;
+  }
+  /* Step 2's words, read apart: { text, words, size, brand, brandHow, ambiguous, type, crewneck,
+     pants, line, colours, years, terms, generic } — the text and every word kept */
+  function parseDiscovery(raw, brands) {
+    let { words, size } = parseQuery(raw);
+    /* a brand whose own name ends in a size's letter ("H & M") is the brand, not size M */
+    if (size && size.kind === 'letter') {
+      const all = canonTokens(raw);
+      const whole = brandIn(all, Array.isArray(brands) ? brands : []);
+      if (whole && whole.brand && whole.how === 'exact' && whole.at[0] + whole.at[1] === all.length) {
+        words = String(raw || '').replace(/\s+/g, ' ').trim();
+        size = null;
+      }
+    }
+    const said = canonTokens(words);
+    const found = brandIn(said, Array.isArray(brands) ? brands : []);
+    const skip = new Set();
+    if (found && found.brand) for (let k = 0; k < found.at[1]; k += 1) skip.add(found.at[0] + k);
+    const out = { text: String(raw || ''), words, size, brand: found && found.brand ? { id: found.brand.id, name: found.brand.name } : null, brandHow: found && found.brand ? found.how : null,
+      ambiguous: found && found.ambiguous ? found.ambiguous : null, type: null, crewneck: false, pants: false, line: null, colours: [], years: [], terms: [], generic: [] };
+    const types = new Set();
+    said.forEach((w, i) => {
+      if (skip.has(i)) return;
+      if (LINE_OF[w]) { out.line = out.line || LINE_OF[w]; return; }
+      if (COLOURS.includes(w)) { out.colours.push(w === 'gray' ? 'grey' : w); return; }
+      if (YEAR.test(w)) { out.years.push(w); return; }
+      out.terms.push(w);
+      if (TYPE_OF_WORD[w]) types.add(TYPE_OF_WORD[w]);
+      else if (w === 'crewneck') out.crewneck = true;
+      else if (w === 'pants') out.pants = true;
+      else out.generic.push(w);
+    });
+    /* two types at once ("hoodie sweatshirt") say no one type */
+    out.type = types.size === 1 ? [...types][0] : null;
+    if (types.size > 1) out.generic.push(...said.filter((w) => TYPE_OF_WORD[w]));
+    /* words that are only a line, colour or year are still words to find */
+    if (!out.terms.length && !out.brand) out.generic = said.filter((w, i) => !skip.has(i));
+    return out;
+  }
+  /* a product's own words, in the same spelling: brand, name, page title, code — and its own
+     category only where it is a category, never a broad group ("sweatshirts-hoodies") */
+  function ownWords(f) {
+    const p = f.product;
+    const cat = typeof p.category === 'string' && !p.category.includes('-') ? p.category : '';
+    return canonTokens(`${p.brand || f.brand.name || ''} ${p.name || ''} ${p.title || ''} ${p.code || ''} ${compact(p.code)} ${cat} ${p.kind || ''}`);
+  }
+  /* the product's own name alone: where its type is unknown, the type is read only from what the
+     product calls itself — never from a group it is filed in ("T-shirts" files polos too) */
+  const nameWords = (f) => canonTokens(`${f.product.name || ''} ${f.product.title || ''}`);
+  const wordIn = (w, hay) => {
+    const stem = stemOf(w);
+    return hay.some((h) => h.startsWith(w) || h.startsWith(stem) || (w.length >= 4 && /\d/.test(w) && h.includes(w)));
+  };
+  /* whether a product is one the words describe (Step 2): its brand the brand named, its type the
+     type named, and — for a product from Fynd's records, or every word for one the server didn't
+     match by its words — each other word in its own words */
+  function discoverMatch(d, f, trustWords) {
+    const p = f.product;
+    if (d.brand && brandKey(p.brand || f.brand.name) !== brandKey(d.brand.name)) return false;
+    if (!d.brand && !d.terms.length && !d.generic.length) return false;
+    const type = typeOf(f);
+    const hay = ownWords(f);
+    const named = nameWords(f);
+    if (d.type && !(type ? type === d.type : named.includes(Object.keys(TYPE_OF_WORD).find((k) => TYPE_OF_WORD[k] === d.type)))) return false;
+    if (d.crewneck && !(type === 'sweatshirts' || (!type && (named.includes('crewneck') || named.includes('crew'))))) return false;
+    /* pants: a product filed as pants or jeans, or of no known category that calls itself pants */
+    if (d.pants && !(!type && (p.category === 'pants' || p.category === 'jeans' || (!p.category && named.includes('pants'))))) return false;
+    return trustWords || d.generic.every((w) => wordIn(w, hay));
+  }
+  /* line, colour and year: +1 for each the product's own data says too, -1 for each it contradicts */
+  function attributesOf(d, f) {
+    const p = f.product;
+    const hay = ownWords(f);
+    let score = 0;
+    if (d.line && LINES_KNOWN.includes(p.line)) {
+      if (p.line === d.line) score += 1;
+      else if (!(p.line === 'unisex' && (d.line === 'men' || d.line === 'women'))) score -= 1;
+    }
+    d.colours.forEach((c) => {
+      if (hay.includes(c) || (c === 'grey' && hay.includes('gray'))) score += 1;
+      else if (hay.some((h) => COLOURS.includes(h))) score -= 1;
+    });
+    d.years.forEach((y) => { if (hay.includes(y)) score += 1; });
+    return score;
+  }
+  const LINES_KNOWN = ['men', 'women', 'unisex', 'kids', 'baby'];
+  /* Step 2's order (rank's, in the same spelling): the exact code, the exact name with or without
+     its brand, every word in its brand and name, then whole words, starts, insides; then what the
+     line, colour and year say; then the server's readiness; then brand, name and link */
+  function discoverRelevance(d, f) {
+    const p = f.product;
+    const brand = f.brand && f.brand.name ? f.brand.name : p.brand || '';
+    const said = (d.brand ? canonTokens(d.brand.name) : []).concat(d.terms.length ? d.terms : d.generic);
+    const base = relevance(said.join(' '), Object.assign({}, f, { product: Object.assign({}, p, { name: canon(p.name || ''), title: p.title ? canon(p.title) : p.title }), brand: Object.assign({}, f.brand, { name: brand }) }));
+    /* an exact code is the whole code as typed, never as spelt again */
+    const raw = tokens(d.words).filter((w, i, all) => !d.brand || brandKey(d.brand.name) !== w);
+    const exact = relevance(raw.join(' '), f).tier === 3;
+    return Object.assign(base, { tier: exact ? 3 : base.tier === 3 ? 0 : base.tier, attributes: attributesOf(d, f) });
+  }
+  function rankDiscover(d, found) {
+    const scored = found.map((f) => ({ f, r: discoverRelevance(d, f) }));
+    const by = (x) => fold(x || '');
+    scored.sort((a, b) => (b.r.tier - a.r.tier) || (b.r.whole - a.r.whole) || (b.r.start - a.r.start) || (b.r.inside - a.r.inside)
+      || (b.r.attributes - a.r.attributes)
+      || ((READINESS_RANK[b.f.readiness] || 0) - (READINESS_RANK[a.f.readiness] || 0))
+      || by(a.f.brand && a.f.brand.name).localeCompare(by(b.f.brand && b.f.brand.name))
+      || by(a.f.product.name).localeCompare(by(b.f.product.name))
+      || linkKey(a.f.product.url).localeCompare(linkKey(b.f.product.url))
+      || String(a.f.from).localeCompare(String(b.f.from)));
+    return scored.map((x) => x.f);
+  }
+
   /* The products matching the words: a brand named narrows it to that
      brand, and only products matching every word are offered — never
      the "closest". `failed` is true when no source answered at all.
@@ -246,9 +457,10 @@
      its name ("uniq") narrows too, and every record Fynd holds is
      searched as well, each found product carrying its `readiness`.
      Each product once (sameProduct), all of them ranked together (rank). */
-  async function search(words, withAnchors, casual) {
+  async function search(words, withAnchors, casual, discover) {
     const sizing = sizingApi();
     const [brands, anchors, records] = await Promise.all([brandsNow(), withAnchors ? anchorsNow() : [], casual ? recordsNow() : []]);
+    if (discover) return discoverSearch(words, sizing, brands, records);
     if (!casual && (!sizing || !sizing.catalog || !brands.length)) return { found: [], failed: true, coverage: [] };
     const said = fold(words);
     const saidWords = said.split(/\s+/).filter(Boolean);
@@ -311,6 +523,51 @@
     return { found: rank(words, found).slice(0, max), failed: noneAnswered && !found.length, coverage };
   }
 
+  /* Step 2's search (search(..., discover)): the brand read as parseDiscovery reads it narrows
+     the catalogue to it; a type goes to the catalogue as its category filter (the server's own
+     product type, never a word its group label could answer); the line, colour and year go
+     nowhere but the order. Each catalogue answer matching every other word is kept where its
+     brand and type agree; each record, where all of it agrees (discoverMatch). */
+  async function discoverSearch(words, sizing, brands, records) {
+    const d = parseDiscovery(words, brands);
+    const max = 8;
+    const named = d.brand ? brands.filter((b) => b.id === d.brand.id) : brands;
+    const category = d.type || (d.crewneck ? 'sweatshirts' : d.pants ? 'pants' : null);
+    const q = d.generic.join(' ');
+    const ask = (b) => sizing.catalog(b.id, Object.assign({ q, limit: max }, category ? { category } : {}));
+    const answers = sizing && sizing.catalog && (q || category || d.brand) ? await Promise.all(named.map(ask)) : [];
+    const found = [];
+    const coverage = [];
+    let failed = 0;
+    answers.forEach((got) => {
+      const data = got && got.ok && got.data;
+      if (!data || !Array.isArray(data.products) || !data.brand) { failed += 1; return; }
+      if (typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
+      if (data.partial) return;
+      data.products.forEach((p) => {
+        if (!(p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string')) return;
+        const f = { from: 'catalogue', brand: data.brand, market: typeof data.brand.market === 'string' ? data.brand.market : null, product: p, readiness: readinessOf(p.status && p.status.garment) };
+        const r = records.find((x) => sameProduct(identityOf(f), { url: x.url, brand: x.brand, market: x.region || null }));
+        if (r) {
+          if (p.status && p.status.catalogue === 'fynd-records') return;
+          f.readiness = readinessOf(r.garment);
+          const { recordId, guide } = recordBits(r);
+          f.product = Object.assign({}, p, { recordId, guide });
+        }
+        /* the server matched its words; its brand and type are checked here, by its own data */
+        if (discoverMatch(d, f, true) && !found.some((g) => sameProduct(identityOf(g), identityOf(f)))) found.push(f);
+      });
+    });
+    records.forEach((r) => {
+      const imageUrl = typeof r.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(r.imageUrl) ? r.imageUrl : null;
+      const f = { from: 'record', brand: { id: null, name: r.brand }, market: typeof r.region === 'string' ? r.region : null, product: Object.assign({ code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, recordBits(r)), readiness: readinessOf(r.garment) };
+      if (!discoverMatch(d, f, false) || found.some((g) => sameProduct(identityOf(g), identityOf(f)))) return;
+      found.push(f);
+    });
+    const noneAnswered = (answers.length === 0 || failed === answers.length) && !recordsKnown;
+    return { found: rankDiscover(d, found).slice(0, max), failed: noneAnswered && !found.length, coverage, parsed: d };
+  }
+
   /* ---------- one box's suggestions ----------
      attach({ input, box, list, status, idPrefix, anchors, casual, owned, reference, onPick,
               say: { unavailable, empty(text), ready(n) } })
@@ -370,8 +627,9 @@
     function soon(text) {
       global.clearTimeout(timer);
       const mine = ++ask;
-      parsed = parseQuery(text);
-      if (parsed.words.length < 2) { close(); return; }
+      /* step 2 keeps the words as typed: its own reading (parseDiscovery) reads the size apart */
+      parsed = Object.assign(parseQuery(text), { text: String(text || '') });
+      if (parsed.words.length < 2) { close(); if (typeof o.drawn === 'function') o.drawn(null, parsed, null); return; }
       shown = [];
       active = -1;
       o.list.replaceChildren();
@@ -379,11 +637,14 @@
       o.input.setAttribute('aria-expanded', 'false');
       if (parsed.size) o.box.dataset.size = parsed.size.label; else delete o.box.dataset.size;
       state('Searching…', 'loading');
+      if (typeof o.drawn === 'function') o.drawn('loading', parsed, null);
       timer = global.setTimeout(() => run(parsed, mine), WAIT);
     }
     async function run(q, mine) {
-      const got = await search(q.words, Boolean(o.anchors), Boolean(o.casual));
+      const got = await search(o.discover ? q.text : q.words, Boolean(o.anchors), Boolean(o.casual), Boolean(o.discover));
       if (mine !== ask) return;
+      /* the size as step 2's reading took it ("H & M" names a brand, not size M) */
+      if (got.parsed) { q.size = got.parsed.size; parsed = q; }
       draw(got, q);
     }
     function draw(got, q) {
@@ -435,6 +696,8 @@
       if (got.failed) state(o.say.unavailable, 'error');
       else if (!shown.length) state(`${o.say.empty(q.words)}${size}${covers}`, 'empty');
       else state(`${o.say.ready(shown.length)}${size}${covers}`, 'ready');
+      /* the host told what was drawn, and for which words (step 2: its Search shops) */
+      if (typeof o.drawn === 'function') o.drawn(o.box.dataset.state, q, got);
     }
     function highlight(i) {
       active = i;
@@ -473,6 +736,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, search };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, parseDiscovery, discoverMatch, rankDiscover };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, search, parseDiscovery, discoverMatch, rankDiscover, distance };
 })(typeof window !== 'undefined' ? window : globalThis);
