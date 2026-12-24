@@ -4280,19 +4280,48 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           assert.ok(g.sw <= g.vw && g.pop.left >= 0 && g.pop.right <= g.vw, `no sideways scroll, the popup fits across — ${where}`);
           g.ys.forEach((y, i) => assert.ok(i === 0 || y >= g.ys[i - 1], `no jitter: the page only ever moved down — ${where}`));
         };
-        /* the field's foot put 60px above the screen's foot (a gap added above step 2 when the screen shows it higher), the scroll log emptied */
+        /* the field's foot put 60px above the screen's foot, the scroll log emptied. Not one move trusted to land:
+           the page is scrolled down by whole pixels (never past the spot) and a gap added above step 2 for the
+           rest, and the offset left is measured again a frame later and put right, until it reads 0 for three
+           frames running — whatever the page's layout does after a move (a reflow, a snapped scroll), the field
+           ends where the test means it to be. The page's own scroll anchoring is off meanwhile, as it would undo
+           a gap added above what's on the screen */
         const fieldLow = async () => {
-          await phone.evaluate(() => {
-            window.scrollTo(0, 0);
-            const gap = window.innerHeight - 60 - document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
+          const fix = await phone.evaluate(async () => {
+            const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+            const field = () => document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
             const step = document.getElementById('ff-step-target');
-            if (gap > 0) step.style.marginTop = `${(parseFloat(getComputedStyle(step).marginTop) || 0) + gap}px`;
-            else window.scrollBy(0, -gap);
+            const root = document.documentElement;
+            const anchoring = root.style.overflowAnchor;
+            root.style.overflowAnchor = 'none';
+            step.style.marginTop = '';
+            const base = parseFloat(getComputedStyle(step).marginTop) || 0;
+            let added = 0;
+            window.scrollTo(0, 0);
+            const offs = [];
+            const until = performance.now() + 3000;
+            for (let still = 0; still < 3 && performance.now() < until;) {
+              await frame();
+              /* > 0: the field above the spot; < 0: below it */
+              const off = window.innerHeight - 60 - field();
+              offs.push(Math.round(off * 100) / 100);
+              if (Math.abs(off) <= 0.1) { still += 1; continue; }
+              still = 0;
+              if (off > 0) added += off;
+              else {
+                const less = Math.min(added, -off);
+                added -= less;
+                if (-off - less > 0.1) window.scrollBy(0, Math.ceil(-off - less));
+              }
+              step.style.marginTop = added ? `${base + added}px` : '';
+            }
+            root.style.overflowAnchor = anchoring;
+            return { off: window.innerHeight - 60 - field(), offs, added, y: window.scrollY };
           });
           /* the scroll's own event lands a frame later: the log emptied after it */
           await phone.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.__ys = []; done(); }))));
           const g = await look();
-          assert.ok(Math.abs(g.vh - 60 - g.field.bottom) <= 1, `the field near the screen's foot: ${JSON.stringify(g)}`);
+          assert.ok(Math.abs(fix.off) <= 0.1 && Math.abs(g.vh - 60 - g.field.bottom) <= 1, `the field near the screen's foot: ${JSON.stringify({ fix, g })}`);
           return g.scrollY;
         };
         /* opened low with its first answer: scrolled by just what's missing, the list still scrolling inside it */
