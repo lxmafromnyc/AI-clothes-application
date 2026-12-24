@@ -3256,11 +3256,15 @@ remaining terms.
 
 **Step 2's search popup.** Fynd's list is never presented as the whole
 choice. For any words of two or more characters, the popup (`#ffq-box`)
-shows Fynd's matches, then, pinned at its foot on a quieter band and apart
-from the list, two real buttons: **Search shops for “…”** (`#ffq-live-go`)
+shows Fynd's matches (the **Fynd catalog** section) and, once Search shops
+is pressed, the shops' listings under them (**Online stores**, below), both in
+one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
+and apart from the list are two real buttons: **Search shops for “…”** (`#ffq-live-go`)
 and **Use “…” anyway** (`#ffq-anyway`). They show with one match, several,
 or none; with none the list is hidden and the popup says only "No match
-in Fynd’s catalog" above them. Over matches, a short heading reads "Fynd
+in Fynd’s catalog" above them, and Search shops is drawn as the primary
+button with one line saying where it looks ("Search shops looks for it in
+online stores — one live product search", `#ffq-beyond`). Over matches, a short heading reads "Fynd
 catalog · N matches" (no apology: Search shops, just below, is the way past
 Fynd's list). The matches are a `role="listbox"` of `role="option"` rows
 only (`ffq-opt-N` ids, `aria-selected`). Each row (`FyndSuggest.attach`
@@ -3272,14 +3276,16 @@ card shows); with none, or one that fails to load, a garment outline. The
 code is the product's own `code` from its catalogue or record (Nike
 FN3886 and FN3859, both "Nike Club", are told apart by it and by their
 kind): never a record id, nor read from a name or link. A long name
-shortens first; the code never does. Step 1's list keeps its plainer rows.
+shortens first; the code never does. The chevron is drawn in the muted text
+ink (darker on hover and on the highlighted row), so a row reads as something
+to press. Step 1's list keeps its plainer rows.
 Nothing focusable sits in a row, and the buttons are outside the listbox. The field keeps
 `role="combobox"`, `aria-controls="ffq-list"`, `aria-expanded` (true only
 while the listbox has options) and `aria-activedescendant`. The arrows move
 through the matches with focus in the field; Enter picks the highlighted
 match, else the first; Escape closes the popup and keeps the words. Tab
 reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
-then the two buttons, with the popup still open (`FyndSuggest.attach`
+then any Online stores rows and Load more, then the two buttons, with the popup still open (`FyndSuggest.attach`
 `within`, step 2 only); focus or a click anywhere else closes it. Escape on
 a button closes it and puts focus back in the field. The popup always
 opens below the field, its edges the field's (`top: calc(100% + 6px)`,
@@ -3289,10 +3295,22 @@ itself. When it is drawn with too little room in view below (`place` in
 but never so far that the field goes under the sticky site header. Room
 still short (a short window), its height is held to the room below, never
 less than its status, its buttons and one row, and the list scrolls inside
-it while the status and both buttons stay whole at its foot. As the shopper
+it while both buttons stay whole at its foot (it is the one scrolling
+surface, both sections together, that gives). Laid over the page, a popup
+taller than what is under the field in step 2's card makes the card itself
+that much taller while it is open (`reserve`, padding on `#ff-step-target`):
+the card's edge goes round the popup and the page's footer moves below it.
+That room follows the popup's own drawn height each time it is placed
+(opened, Fynd's matches or the shops' answer drawn, Load more, scroll,
+resize): it grows at once, and is given back once nothing is still loading
+(so typing never makes the page under it jump) and only as far as the page
+reaches below the screen, so the page never shortens under the shopper's view;
+the rest goes as they scroll or at the next answer. It goes whole once both
+popups close, and a phone holds none. As the shopper
 scrolls or resizes, it is held again; the page is moved only when it is
 drawn, and focus stays put. On a phone (560px and narrower) the popup sits
-in the page's flow, its list short enough that both buttons show at once,
+in the page's flow, its scrolling surface short enough
+(`min(340px, 50vh)`) that both buttons show at once,
 and is never held; drawn with its foot past the visible screen (the visual
 viewport, so not under an on-screen keyboard), the page scrolls by just
 what is missing under the same header rule, and not at all when it is
@@ -3305,6 +3323,13 @@ brand, product name, or style code — or paste a product link."
 saw only Fynd's few local rows and read them as everything there is. The
 wider search and the shopper's own item are always one press away, and
 neither spends anything until pressed.
+
+*Why the card goes round it.* The popup is laid over the page, and it is
+often taller than what sits under the field. It used to hang past step 2's
+card over the site footer, so the card's rounded corners and the footer's
+words showed right beside its lower edges and read as page text bleeding
+round the dropdown. Its width and background were already the field's and
+opaque: the fix is the room under it, not a wider or more opaque panel.
 
 *Why always below.* Step 2's field sits low on the page with little under
 it, so the popup used to open above it, over step 1 and the garment the
@@ -3328,20 +3353,42 @@ listed, runs one live search with the shopper's words. This is the same
 `/api/search` as step 1, with its quota, usage line and server-held **Load
 more** (by cursor, not metered). It never runs on a keystroke, on focus or
 after a pause. Enter with the list showing picks its suggestion, as before.
-After it, the popup closes, focus stays in the field, and the results show
-under it. The same words again (compared without case or extra spaces) are
+After it, the popup stays open, focus stays in the field, and the results
+come into the same popup as the **Online stores** section (`#ffq-live`,
+`role="group"`), under Fynd's matches, which stay as they were while it
+loads, fails, finds nothing or is out of searches. Its section scrolls into
+view inside the popup. The same words again (compared without case or extra spaces) are
 not searched again: back in the field, the button reads **Shops searched
 for “…” — see results** (`data-searched="true"`) and pressing it only shows
 them. The results are
-listings only. **Check its fit** sends the listing's link through the same
-item lookup as a pasted link, carrying the listing's own name and brand
-(`FindFitItem.hint`), so a page Fynd can't read still shows what was picked.
+listings only, and each is one row drawn like Fynd's own (`row` in
+`FyndLiveSearch.create`, `rows: true`; step 1 keeps its cards): a 40px photo
+(https only; none, an http one or one that fails to load gives the garment
+outline), the provider's own title (its brand before it only when the
+provider names one the title doesn't start with), then the retailer's domain
+read from the listing's own validated link (`www.` dropped, never from a
+name) and **Web listing**, then a chevron. No style code, kind or status: a
+listing carries none Fynd has checked, and a kind read from a listing's title
+alone ("Hooded Jacket") would be a guess. On a phone a domain that needs the
+room puts "Web listing" on the next line rather than being shortened. A
+listing with no https product link is not drawn. The row is a real button
+(not a listbox option, nothing else pressable inside it) named
+"Check its size chart: … — domain, web listing". Pressing it closes the popup
+and sends the listing's link through the same item lookup as a pasted link
+(`choose` → `FindFitItem.lookUp`), carrying the listing's own name and brand
+(`FindFitItem.hint`, from `listing`), so a page Fynd can't read still shows
+what was picked, with Paste Size Chart. While it runs, the item says
+"Checking the size chart from shop.example…". Fynd's own matches are not
+listed again among the listings (they are remembered, so the same product
+link is never shown twice). Load more sits inside the section, appends under
+the rows already shown, and is said busy (`aria-disabled`) rather than
+disabled, so a keyboard press keeps focus (on the first new row) and the
+popup open.
 The out-of-searches, shop-unavailable and nothing-found states each say so,
 and leave the product link and Use “…” anyway usable.
 
-**Use this item anyway.** **Use “…” anyway** (`#ffq-anyway` in the popup,
-and `#ffq-live-anyway` under the shops' results once they have answered)
-keeps the item as the shopper named it, for this page only
+**Use this item anyway.** **Use “…” anyway** (`#ffq-anyway`, pinned in the popup
+under both sections) keeps the item as the shopper named it, for this page only
 (`FindFitItem.useCustom`): their words exactly (spaces collapsed, a size
 included) as its name, a brand only when the
 words named one of Fynd's brands exactly (a slip like "Nikee" gives none),

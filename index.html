@@ -137,7 +137,8 @@
             <!-- the field, its Clear, and its popup (assets/find-fit-search.js). The popup holds Fynd's
                  matches as a listbox of options only, and under them, apart from the listbox, two real
                  buttons shown for any words typed, matches or none: Search shops (one of the plan's live
-                 product searches, FyndLiveSearch — only when pressed) and Use this item anyway (the item as
+                 product searches, FyndLiveSearch — only when pressed; its listings join the same popup
+                 under Online stores) and Use this item anyway (the item as
                  the shopper named it, with its chart pasted: FindFitItem.useCustom). A product link typed
                  or pasted gets its own popup, with Check product link: never looked up until asked -->
             <div class="ffq-field" id="ffq-field">
@@ -147,9 +148,22 @@
                 <button class="ffq-clear" type="button" id="ffq-clear" aria-label="Clear search" hidden><span aria-hidden="true">&times;</span></button>
               </div>
               <div class="ff-suggest ffq-pop" id="ffq-box" hidden>
-                <p class="ff-suggest-status" id="ffq-status" role="status"></p>
-                <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" tabindex="-1" hidden></ul>
+                <!-- one scrolling surface, two sections: Fynd's catalog (the listbox), then Online stores —
+                     the shops' listings once Search shops is pressed, each a button that checks its size
+                     chart through the existing link lookup. The two actions stay pinned under both -->
+                <div class="ffq-scroll" id="ffq-scroll">
+                  <p class="ff-suggest-status" id="ffq-status" role="status"></p>
+                  <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" tabindex="-1" hidden></ul>
+                  <div class="ffs ffq-live" id="ffq-live" role="group" aria-labelledby="ffq-live-title" hidden>
+                    <p class="ffq-live-title" id="ffq-live-title"><span class="ff-suggest-heading">Online stores</span></p>
+                    <p class="ffs-status" id="ffq-live-status" role="status" aria-live="polite"></p>
+                    <ul class="ffs-results ffq-rows" id="ffq-live-results" aria-label="Web listings from online stores"></ul>
+                    <button class="btn btn-secondary ffs-more" type="button" id="ffq-live-more" hidden>Load more</button>
+                    <p class="ffr-hint ffs-note" id="ffq-live-note"></p>
+                  </div>
+                </div>
                 <div class="ffq-more" id="ffq-more" role="group" aria-label="More ways to find the item">
+                  <p class="ffq-beyond" id="ffq-beyond" hidden>Search shops looks for it in online stores &mdash; one live product search.</p>
                   <button class="btn btn-secondary ffq-shops" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
                   <button class="link-btn ffq-anyway" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button>
                 </div>
@@ -160,13 +174,6 @@
                   <button class="btn btn-secondary ffq-shops" type="button" id="ffq-url-go" hidden>Check product link</button>
                 </div>
               </div>
-            </div>
-            <div class="ffs ffq-live" id="ffq-live" hidden>
-              <p class="ffs-status" id="ffq-live-status" role="status" aria-live="polite"></p>
-              <ul class="ffs-results" id="ffq-live-results" aria-label="Products found across shops"></ul>
-              <button class="btn btn-secondary ffs-more" type="button" id="ffq-live-more" hidden>Load more</button>
-              <p class="ffr-hint ffs-note" id="ffq-live-note"></p>
-              <p class="ffq-live-foot" id="ffq-live-foot" hidden><button class="link-btn ffq-anyway" type="button" id="ffq-live-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button></p>
             </div>
           </div>
           <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button></p>

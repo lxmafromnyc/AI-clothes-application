@@ -1349,7 +1349,10 @@
     box.hidden = false;
     box.dataset.state = state;
     if (state === 'loading') {
-      const p = el('p', 'ffi-status ffi-loading', 'Looking up the product…');
+      /* a web listing picked (Search shops): the retailer named by its own link's domain while its chart is checked */
+      let site = null;
+      if (hint && hint.from === 'listing' && hint.url === askedUrl) { try { site = new URL(hint.url).hostname.toLowerCase().replace(/^www\d*\./, ''); } catch (e) { site = null; } }
+      const p = el('p', 'ffi-status ffi-loading', site ? `Checking the size chart from ${site}…` : 'Looking up the product…');
       p.setAttribute('role', 'status');
       box.replaceChildren(p);
       putHead(null);
