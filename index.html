@@ -133,24 +133,39 @@
           <div class="ff-smart ffq" id="ffq">
             <label class="ffq-label" for="ffq-input">Search the item you want to buy</label>
             <!-- the best match for the garment kept in step 1; any item can still be searched (assets/find-fit-manual.js, drawTypeCopy) -->
-            <p class="ffq-hint" id="ffq-hint">Search by product name or style code, or paste a product link.</p>
-            <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list" aria-describedby="ffq-hint">
-            <div class="ff-suggest" id="ffq-box" hidden>
-              <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items"></ul>
-              <p class="ff-suggest-status" id="ffq-status" role="status"></p>
-            </div>
-            <!-- nothing on Fynd's list: the shops, searched only when asked (one of the plan's live
-                 product searches, FyndLiveSearch in assets/find-fit-search.js), and then the item as
-                 the shopper named it, with its chart pasted (FindFitItem.useCustom) -->
-            <div class="ffq-more" id="ffq-more" hidden>
-              <button class="btn btn-secondary" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
-              <button class="link-btn" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste" hidden>Use this item anyway</button>
+            <p class="ffq-hint" id="ffq-hint">Search by brand, product name, or style code &mdash; or paste a product link.</p>
+            <!-- the field, its Clear, and its popup (assets/find-fit-search.js). The popup holds Fynd's
+                 matches as a listbox of options only, and under them, apart from the listbox, two real
+                 buttons shown for any words typed, matches or none: Search shops (one of the plan's live
+                 product searches, FyndLiveSearch — only when pressed) and Use this item anyway (the item as
+                 the shopper named it, with its chart pasted: FindFitItem.useCustom). A product link typed
+                 or pasted gets its own popup, with Check product link: never looked up until asked -->
+            <div class="ffq-field" id="ffq-field">
+              <div class="ffq-control">
+                <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list" aria-describedby="ffq-hint">
+                <button class="ffq-clear" type="button" id="ffq-clear" aria-label="Clear search" hidden><span aria-hidden="true">&times;</span></button>
+              </div>
+              <div class="ff-suggest ffq-pop" id="ffq-box" hidden>
+                <p class="ff-suggest-status" id="ffq-status" role="status"></p>
+                <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" hidden></ul>
+                <div class="ffq-more" id="ffq-more" role="group" aria-label="More ways to find the item">
+                  <button class="btn btn-secondary ffq-shops" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
+                  <button class="link-btn ffq-anyway" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button>
+                </div>
+              </div>
+              <div class="ff-suggest ffq-pop ffq-url" id="ffq-url" hidden>
+                <p class="ffq-url-note" id="ffq-url-note" role="status"></p>
+                <div class="ffq-more">
+                  <button class="btn btn-secondary ffq-shops" type="button" id="ffq-url-go" hidden>Check product link</button>
+                </div>
+              </div>
             </div>
             <div class="ffs ffq-live" id="ffq-live" hidden>
               <p class="ffs-status" id="ffq-live-status" role="status" aria-live="polite"></p>
               <ul class="ffs-results" id="ffq-live-results" aria-label="Products found across shops"></ul>
               <button class="btn btn-secondary ffs-more" type="button" id="ffq-live-more" hidden>Load more</button>
               <p class="ffr-hint ffs-note" id="ffq-live-note"></p>
+              <p class="ffq-live-foot" id="ffq-live-foot" hidden><button class="link-btn ffq-anyway" type="button" id="ffq-live-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button></p>
             </div>
           </div>
           <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button></p>

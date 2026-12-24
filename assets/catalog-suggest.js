@@ -633,6 +633,8 @@
       shown = [];
       active = -1;
       o.list.replaceChildren();
+      /* step 2: an empty listbox is hidden, so the popup holds only its status and the host's own actions */
+      if (o.discover) o.list.hidden = true;
       o.box.hidden = false;
       o.input.setAttribute('aria-expanded', 'false');
       if (parsed.size) o.box.dataset.size = parsed.size.label; else delete o.box.dataset.size;
@@ -689,6 +691,7 @@
         li.addEventListener('click', () => pick(i));
         return li;
       }));
+      if (o.discover) o.list.hidden = !shown.length;
       o.input.setAttribute('aria-expanded', String(shown.length > 0));
       const size = q.size ? ` ${q.size.kind === 'waist-inseam' ? 'Waist and inseam' : 'Size'} ${q.size.label} read apart from the product’s name.` : '';
       /* the item search keeps its dropdown short: its empty line says where else to look */
@@ -724,7 +727,10 @@
       event.preventDefault();
       return true;
     }
-    o.input.addEventListener('blur', () => { global.setTimeout(() => { if (doc.activeElement !== o.input) close(); }, 0); });
+    /* focus leaving the box closes it. With o.within (step 2: the field, its Clear and its popup's own
+       buttons), focus may move to those by Tab and the list stays open; anywhere else closes it */
+    if (o.within) o.within.addEventListener('focusout', () => { global.setTimeout(() => { if (!o.within.contains(doc.activeElement)) close(); }, 0); });
+    else o.input.addEventListener('blur', () => { global.setTimeout(() => { if (doc.activeElement !== o.input) close(); }, 0); });
     return { soon, close, key, isOpen };
   }
 

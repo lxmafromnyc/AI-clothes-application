@@ -2263,9 +2263,59 @@ strong { font-weight: 600; }
 .ff .ffr-find-row .ff-smart { flex: 1; min-width: 0; }
 .ff .ffr-live { margin-top: 8px; }
 .ff .ffr-live .ffs-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-/* step 2: the shops and the item as named, when Fynd's list has nothing for the words */
-.ff .ffq-more { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
-.ff .ffq-more[hidden], .ff .ffs[hidden] { display: none; }
+/* step 2's search: the field with its Clear, and under it one popup — Fynd's matches in a bounded,
+   scrolling listbox, then, pinned at its foot on a quieter band, the two ways past Fynd's list
+   (Search shops, Use the words anyway). A product link gets the same popup with Check product link */
+.ff .ffq-field { position: relative; }
+/* a grid item of the link box: never wider than it, however long a name in the list (names shorten instead) */
+.ff .ffq, .ff .ffq-field, .ff .ffq-pop { min-width: 0; }
+.ff .ffq-control { position: relative; }
+.ff .ffq-control .ff-smart-input { padding-right: 48px; }
+.ff .ffq-clear {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
+  border: none; border-radius: var(--r-sm); background: none; cursor: pointer;
+  font-size: 22px; line-height: 1; color: var(--color-text-muted);
+}
+.ff .ffq-clear:hover { background: var(--color-surface-2); color: var(--color-text); }
+.ff .ffq-clear[hidden] { display: none; }
+.ff .ffq-pop {
+  display: flex; flex-direction: column; max-height: min(440px, 72vh); padding: 0; overflow: hidden;
+  border-color: var(--color-border-strong); background: var(--color-surface);
+}
+.ff .ffq-pop [hidden] { display: none; }
+/* too little room in view below the field: above it (find-fit-search.js, place) */
+.ff .ffq-pop[data-place="above"] { top: auto; bottom: calc(100% + 6px); }
+.ff .ffq-pop .ff-suggest-status { flex: none; padding: 10px 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--color-text-muted); }
+.ff .ffq-pop[data-state="empty"] .ff-suggest-status { padding: 14px 14px 12px; font-size: 14px; color: var(--color-text-2); }
+.ff .ffq-pop .ff-suggest-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; gap: 2px; }
+.ff .ffq-pop .ff-suggest-option { flex: none; gap: 2px; min-height: 56px; padding: 9px 10px; justify-content: center; }
+/* the name first and strongest, its kind beside it; a long name shortens rather than pushing the kind away */
+.ff .ffq-pop .ff-suggest-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ff .ffq-pop .ff-suggest-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.ff .ffq-pop .ff-suggest-kind { flex: none; }
+.ff .ffq-pop .ff-suggest-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; color: var(--color-text-muted); }
+.ff .ffq-more {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 10px 12px; border-top: 1px solid var(--color-border); background: var(--color-bg-subtle);
+}
+.ff .ffq-pop .ff-suggest-status:empty + .ff-suggest-list[hidden] + .ffq-more,
+.ff .ffq-url .ffq-url-note.sr-only + .ffq-more { border-top: none; }
+.ff .ffq-more .ffq-shops { min-height: 40px; height: auto; max-width: 100%; padding: 8px 16px; font-size: 14px; }
+.ff .ffq-more .ffq-anyway { min-height: 40px; max-width: 100%; padding: 8px 4px; font-size: 14px; font-weight: 600; color: var(--color-text-2); text-decoration: underline; text-underline-offset: 3px; }
+.ff .ffq-more .ffq-anyway:hover { color: var(--color-text); }
+/* a label with the shopper's words in it: one line, shortened at its end to fit (its accessible name stays whole) */
+.ff .ffq-say { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff .ffq-more .ffq-shops, .ff .ffq-more .ffq-anyway { min-width: 0; }
+.ff .ffq-shops[data-searched="true"] { border-color: var(--color-border); color: var(--color-text-2); }
+.ff .ffq-url-note { margin: 0; padding: 14px 14px 12px; font-size: 14px; color: var(--color-text-2); }
+.ff .ffq-url .ffq-more { border-top: none; }
+.ff .ffq-url[data-state="home"] .ffq-more { display: none; }
+.ff .ffq-live-foot { margin: 0; }
+.ff .ffq-live-foot[hidden], .ff .ffs[hidden] { display: none; }
+/* with the popup open over them, the shops' results don't repeat its Use … anyway */
+.ff .ffq-field:has(#ffq-box:not([hidden])) ~ .ffq-live .ffq-live-foot { display: none; }
+.ff .ffq-live-foot .ffq-anyway { min-height: 40px; padding: 8px 2px; font-size: 14px; font-weight: 600; color: var(--color-text-2); text-decoration: underline; text-underline-offset: 3px; }
 .ff .ffq-live { margin-top: 10px; }
 .ff .ffq-live .ffs-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .ff .ffi-named { margin: 4px 0 0; }
@@ -2295,6 +2345,12 @@ strong { font-weight: 600; }
   .ff .ffr-find-row { flex-direction: column; align-items: stretch; }
   /* stacked, the suggestions push Search shops down rather than cover it */
   .ff .ff-suggest { position: static; margin-top: 6px; }
+  /* step 2 on a phone: the popup in the page's flow, its list short enough that its two actions show at once */
+  .ff .ffq-pop { max-height: none; box-shadow: none; }
+  .ff .ffq-pop .ff-suggest-list { max-height: 248px; }
+  .ff .ffq-more { flex-direction: column; align-items: stretch; }
+  .ff .ffq-more .ffq-shops, .ff .ffq-more .ffq-anyway { width: 100%; }
+  .ff .ffq-more .ffq-anyway { text-align: center; }
   .ff .ffs-results, .ff .ffr-live .ffs-results, .ff .ffq-live .ffs-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ff .ffs-more { justify-self: stretch; }
 }

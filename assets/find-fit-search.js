@@ -334,19 +334,40 @@
      pick, never in the list. A pick goes straight to the existing link lookup
      (choose → FindFitItem.lookUp), which alone decides what can be
      compared: nothing is read from the pick but its address. The link
-     box and the extension stay one click away. */
+     box and the extension stay one click away.
+
+     The popup (#ffq-box) is Fynd's matches — a listbox of options only —
+     and under them, apart from the listbox, two real buttons for any words
+     typed, whether Fynd's list has matches or none: Search shops for the
+     words (one live search, only when pressed) and Use the words anyway
+     (the item as named, for its pasted chart). Fynd's list is never the
+     whole choice. A product link typed or pasted gets its own popup
+     (#ffq-url) with Check product link, looked up only when pressed or on
+     Enter. Clear (×) empties the words and the popups, nothing else. */
   const qInput = $('ffq-input');
   const qBox = $('ffq-box');
   const qWrap = $('ffq');
+  const qField = $('ffq-field');
   const paste = $('ffi-paste');
   const toggle = $('ffi-paste-toggle');
   if (qInput && qBox && $('ffq-list') && $('ffq-status') && global.FyndSuggest && global.FyndSuggest.attach && global.SizeChart) {
     let pickedName = null;
+    /* focus put back in the field by the page itself (after Search shops, Clear or Escape): the
+       popup is not opened again by that focus */
+    let quiet = false;
+    const focusField = () => { quiet = true; try { qInput.focus({ preventScroll: true }); } finally { quiet = false; } };
+    /* the words as shown (spaces collapsed), and as compared for "already searched" (case too) */
+    const collapse = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+    const norm = (t) => collapse(t).toLowerCase();
+    /* starts like a link: never a product-name query, never a shop search */
+    const linkish = (t) => /^https?:\/\//i.test(String(t || '').trim());
     const suggest = global.FyndSuggest.attach({
       input: qInput, box: qBox, list: $('ffq-list'), status: $('ffq-status'), idPrefix: 'ffq-opt', casual: true,
       /* step 2's own reading of open-ended words: brand slips, garment synonyms, line, colour and
          year (FyndSuggest.parseDiscovery) — step 1's search is as it was */
       discover: true,
+      /* Tab from the field to Clear and the popup's buttons keeps the popup open */
+      within: qField || null,
       drawn: (s, q, got) => drawn(s, q, got),
       /* the kind of the garment kept in step 1, read as each list is drawn: a row of another family says so */
       reference: () => {
@@ -354,8 +375,8 @@
         return c ? c.type : null;
       },
       say: {
-        unavailable: 'Fynd’s list isn’t answering right now. Paste a product link instead.',
-        empty: () => 'Not in Fynd’s list yet. Search the shops, or paste its product link.',
+        unavailable: 'Fynd’s list isn’t answering right now.',
+        empty: () => 'Not in Fynd’s list yet',
         ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
       },
       onPick: (f) => pickFound(f)
@@ -367,6 +388,8 @@
       const brandName = f.brand && f.brand.name;
       pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
       qInput.value = pickedName;
+      syncClear();
+      closeUrl();
       /* the shops' answer was for other words */
       clearLive();
       /* what Fynd's list holds of it, for the item's card: its photo, code and kind */
@@ -376,31 +399,39 @@
       choose(f.product.url);
     }
     qInput.addEventListener('input', () => {
+      syncClear();
       if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
       /* other words: the shops' last answer was for the old ones */
-      if (liveText !== null && qInput.value.trim() !== liveText) clearLive();
+      if (liveText !== null && norm(qInput.value) !== liveText) clearLive();
       /* other words: the item named before (Use this item anyway) is let go */
       const named = global.FindFitItem && typeof global.FindFitItem.custom === 'function' ? global.FindFitItem.custom() : null;
       if (named && named.query !== qInput.value.trim() && typeof global.FindFitItem.forgetCustom === 'function') global.FindFitItem.forgetCustom();
-      /* a product link typed or pasted here: the link box takes it, through its own lookup */
-      const said = qInput.value.trim();
-      if (/^https?:\/\/[^\s]+\.[^\s]+$/i.test(said) && global.FindFitItem && typeof global.FindFitItem.takeLink === 'function') {
-        qInput.value = '';
-        setPaste(true);
-        global.FindFitItem.takeLink(said);
-        return;
-      }
+      /* a product link typed or pasted here: its own popup, Check product link — nothing is looked
+         up while it is edited, only when the shopper asks (checkLink) */
+      if (linkish(qInput.value)) { suggest.close(); drawUrl(); return; }
+      closeUrl();
       suggest.soon(qInput.value);
     });
-    qInput.addEventListener('focus', () => { if (pickedName === null && qInput.value.trim()) suggest.soon(qInput.value); });
+    /* back in the field (focus or a click), the words' popup again — never when the page itself put focus there */
+    const reopen = () => {
+      if (quiet) return;
+      if (linkish(qInput.value)) { drawUrl(); return; }
+      if (pickedName === null && qInput.value.trim() && qBox.hidden) suggest.soon(qInput.value);
+    };
+    qInput.addEventListener('focus', reopen);
+    qInput.addEventListener('click', reopen);
     /* Enter never submits Find Fit's form from here; the arrows, Enter and Escape drive the list.
-       With no match on Fynd's list for these words, Enter searches the shops — once, as Search
-       shops does; with Fynd's list still answering, it waits for that answer first */
+       A product link: Enter checks it. With no match on Fynd's list for these words, Enter searches
+       the shops — once, as Search shops does; with Fynd's list still answering, it waits for that
+       answer first. With matches listed, Enter picks one (the highlighted one, else the first) and
+       never searches the shops */
     qInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && urlBox && !urlBox.hidden) { e.preventDefault(); closeUrl(); return; }
       if (suggest.key(e) || e.key !== 'Enter') return;
       e.preventDefault();
       const said = qInput.value.trim();
-      if (said.length < 2 || /^https?:\/\//i.test(said)) return;
+      if (linkish(said)) { checkLink(); return; }
+      if (said.length < 2) return;
       /* once per words: the shops' answer for them already shown (or on its way) is not asked again —
          each new search is one of the plan's — unless that answer was an error, which may be retried */
       if (local.text === said && (local.state === 'empty' || local.state === 'error')) enterSearch();
@@ -409,33 +440,61 @@
       else suggest.soon(qInput.value);
     });
 
-    /* ---------- step 2's other ways on, when Fynd's list has nothing for the words ----------
+    /* ---------- the popup's two actions, for any words, matches or none ----------
        Search shops: one new search through the existing live product search (FyndLiveSearch →
        ProductSearch.find → /api/search), only when asked — never as the shopper types, focuses
        or pauses: it is one of the plan's live product searches, said under its results, and Load
-       more is not. Its results are listings only: a pick goes to the same lookup as any link
-       (choose), carrying the listing's own name and brand, so they stay on the card if the page
-       can't be read. Then Use this item anyway: the item as the shopper named it, kept for the
-       chart they paste (FindFitItem.useCustom) — no product is made up for it. */
-    const more = $('ffq-more');
+       more is not. Words already searched (compared without case or extra spaces) are not searched
+       again: the button says so and shows the results. Its results are listings only: a pick goes
+       to the same lookup as any link (choose), carrying the listing's own name and brand, so they
+       stay on the card if the page can't be read. Use the words anyway: the item exactly as the
+       shopper named it, kept for the chart they paste (FindFitItem.useCustom) — no product is made
+       up for it, and nothing is kept past this page. */
     const liveGo = $('ffq-live-go');
     const anyway = $('ffq-anyway');
     const liveBox = $('ffq-live');
+    const liveFoot = $('ffq-live-foot');
+    const liveAnyway = $('ffq-live-anyway');
     let local = { state: null, text: null, parsed: null };
     let enterWaits = null;
+    /* the words the shops were last searched for: compared (norm), and as shown */
     let liveText = null;
+    let liveSaid = null;
+    /* the words whose shop search the results box holds, answered or still on its way — kept past an
+       edit or Clear, which only hide it: the same words asked again are shown that answer, never a
+       second search (unless it was an error) */
+    let heldFor = null;
     let live = null;
+    /* a label with the shopper's words in it, quoted: one line, shortened at its end to fit (the
+       button's name stays whole) */
+    const quoted = (btn, before, text, after) => { if (btn) btn.replaceChildren(el('span', 'ffq-say', `${before}“${text}”${after}`)); };
+    function label() {
+      const text = collapse(qInput.value);
+      if (!text || linkish(text)) return;
+      const state = liveState();
+      const mine = liveText !== null && liveText === norm(text);
+      if (liveGo) {
+        if (mine && state === 'loading') quoted(liveGo, 'Searching shops for ', text, '…');
+        else if (mine && state !== 'error') quoted(liveGo, 'Shops searched for ', text, ' — see results');
+        else quoted(liveGo, 'Search shops for ', text, '');
+        liveGo.dataset.searched = String(Boolean(mine && state !== 'error' && state !== 'loading'));
+      }
+      quoted(anyway, 'Use ', text, ' anyway');
+      /* under the shops' results: the words as typed now (the same words, perhaps in other case) */
+      if (mine) quoted(liveAnyway, 'Use ', text, ' anyway');
+    }
     function clearLive() {
       liveText = null;
+      liveSaid = null;
       if (liveBox) liveBox.hidden = true;
-      if (anyway) anyway.hidden = true;
+      if (liveFoot) liveFoot.hidden = true;
     }
     function drawn(s, q, got) {
       const text = q && typeof q.text === 'string' ? q.text.trim() : null;
       local = { state: s, text, parsed: got && got.parsed ? got.parsed : local.text === text ? local.parsed : null };
       const none = s === 'empty' || s === 'error';
-      if (more) more.hidden = !(none || (liveText !== null && liveText === text));
-      if (s === null || (s === 'ready' && liveText !== text)) clearLive();
+      if (s === null || (s === 'ready' && liveText !== norm(text))) clearLive();
+      if (s !== null) { label(); place(qBox); }
       if (none && enterWaits === text) enterSearch();
       if (s !== 'loading') enterWaits = null;
     }
@@ -454,32 +513,60 @@
       return live;
     }
     const liveState = () => (liveBox && !liveBox.hidden ? liveBox.dataset.state || null : null);
+    /* the popup shut by one of its own buttons: focus back in the field (a button pressed by
+       keyboard is about to be hidden), without opening the popup again */
+    function shutPopup() {
+      if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
+      suggest.close();
+      closeUrl();
+    }
     /* Search shops, or Enter (now or once Fynd's list has answered): once per words — each new
        search is one of the plan's — unless the shops' answer for them was an error, which may be
-       tried again */
+       tried again. Words already searched: their results shown, nothing spent */
     function enterSearch() {
-      if (liveText === qInput.value.trim() && liveState() !== 'error') { enterWaits = null; return; }
+      if (liveText === norm(qInput.value) && liveState() !== 'error') {
+        enterWaits = null;
+        shutPopup();
+        if (liveBox && !liveBox.hidden && liveBox.scrollIntoView) liveBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
       liveSearch();
     }
     function liveSearch() {
       const said = qInput.value.trim();
-      if (said.length < 2 || /^https?:\/\//i.test(said) || !liveNow()) return;
+      if (said.length < 2 || linkish(said) || !liveNow()) return;
       /* one search at a time: a second press while one is on its way would be metered too */
       if (liveState() === 'loading') return;
       enterWaits = null;
-      suggest.close();
-      liveText = said;
+      shutPopup();
+      /* these words already searched (their answer hidden by an edit or Clear, or still on its way): shown again, not asked again */
+      if (heldFor !== null && heldFor === norm(said) && liveBox.dataset.state !== 'error') {
+        liveText = heldFor;
+        liveSaid = collapse(said);
+        liveBox.hidden = false;
+        if (liveFoot && liveBox.dataset.state !== 'loading') liveFoot.hidden = false;
+        label();
+        return;
+      }
+      liveText = norm(said);
+      liveSaid = collapse(said);
       liveBox.hidden = false;
-      if (more) more.hidden = false;
-      if (anyway) anyway.hidden = true;
-      /* the shopper's own words, the size read apart as Fynd's list reads it: nothing corrected */
-      const mine = said;
+      if (liveFoot) liveFoot.hidden = true;
+      const mine = liveText;
+      heldFor = mine;
       if (liveGo) liveGo.setAttribute('aria-disabled', 'true');
       const settled = () => {
         if (liveGo) liveGo.removeAttribute('aria-disabled');
-        if (liveText === mine && anyway) anyway.hidden = false;
+        if (liveText === mine && liveFoot) {
+          quoted(liveAnyway, 'Use ', liveSaid, ' anyway');
+          liveFoot.hidden = false;
+        }
+        label();
       };
-      Promise.resolve(live.submit(global.FyndSuggest.parseQuery(said).words)).then(settled, settled);
+      /* the shopper's own words, the size read apart as Fynd's list reads it: nothing corrected */
+      const asked = live.submit(global.FyndSuggest.parseQuery(said).words);
+      label();
+      Promise.resolve(asked).then(settled, settled);
     }
     /* a listing picked: the existing lookup, by its link, with what the listing itself names */
     function pickListing(picked) {
@@ -490,27 +577,144 @@
       }
       choose(picked.url);
     }
+    /* the item as the shopper named it: their words exactly (spaces collapsed) are its name, for this
+       page only; a brand only when the words name one of Fynd's brands exactly. A chart pasted for it
+       stays the shopper's own (FindFitItem.takePaste): the name is display, never its identity */
     function useAnyway() {
-      const said = (liveText || qInput.value).trim();
-      if (said.length < 2 || !global.FindFitItem || typeof global.FindFitItem.useCustom !== 'function') return;
+      const said = qInput.value.trim();
+      if (said.length < 2 || linkish(said) || !global.FindFitItem || typeof global.FindFitItem.useCustom !== 'function') return;
       const d = local.text === said && local.parsed ? local.parsed : global.FyndSuggest.parseDiscovery(said, []);
+      shutPopup();
       global.FindFitItem.useCustom({
         query: said,
-        name: d.words || said,
-        /* a brand only when the words name one of Fynd's brands exactly */
+        name: collapse(said),
         brand: d.brand && d.brandHow === 'exact' ? d.brand.name : null,
         type: d.type, line: d.line, colours: d.colours, years: d.years, size: d.size ? d.size.label : null
       });
     }
     if (liveGo) liveGo.addEventListener('click', enterSearch);
     if (anyway) anyway.addEventListener('click', useAnyway);
+    if (liveAnyway) liveAnyway.addEventListener('click', useAnyway);
+
+    /* ---------- a product link in the search: Check product link ----------
+       A link that reads as a page under a shop (never its home page alone, as
+       FindFitItem's productPageOf reads it) is offered as "Check product link: <shop>".
+       Pressed, or Enter, it goes to the link box and its existing lookup (takeLink →
+       lookUp), with the same https, page-access and error handling as any link. Nothing
+       is asked while the link is being typed or edited. */
+    const urlBox = $('ffq-url');
+    const urlGo = $('ffq-url-go');
+    const urlNote = $('ffq-url-note');
+    function readLink(text) {
+      const t = String(text || '').trim();
+      if (!/^https?:\/\/[^\s]+\.[^\s]+$/i.test(t)) return null;
+      let u;
+      try { u = new URL(t); } catch (err) { return null; }
+      if (!/^https?:$/.test(u.protocol) || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
+      const parts = u.pathname.split('/').filter(Boolean);
+      const home = !parts.length || parts.every((x) => /^[a-z]{2}(?:[_-][a-z]{2})?$/i.test(x));
+      return { url: t, site: u.hostname.replace(/^www\./i, ''), home };
+    }
+    function drawUrl() {
+      if (!urlBox) return;
+      const link = readLink(qInput.value);
+      /* a link still being typed: nothing to offer yet */
+      if (!link) { closeUrl(); return; }
+      urlBox.dataset.state = link.home ? 'home' : 'link';
+      if (urlGo) {
+        urlGo.hidden = link.home;
+        urlGo.replaceChildren(el('span', 'ffq-say', `Check product link: ${link.site}`));
+      }
+      if (urlNote) {
+        urlNote.textContent = link.home ? 'That’s a shop’s home page. Paste the link of the product’s own page.' : 'Product link. Press Enter or Check product link.';
+        urlNote.classList.toggle('sr-only', !link.home);
+      }
+      urlBox.hidden = false;
+      place(urlBox);
+    }
+    function closeUrl() {
+      if (urlBox) urlBox.hidden = true;
+    }
+    function checkLink() {
+      const link = readLink(qInput.value);
+      if (!link || link.home || !global.FindFitItem || typeof global.FindFitItem.takeLink !== 'function') return;
+      closeUrl();
+      qInput.value = '';
+      syncClear();
+      setPaste(true);
+      global.FindFitItem.takeLink(link.url);
+    }
+    if (urlGo) urlGo.addEventListener('click', checkLink);
+
+    /* ---------- Clear: the words and the popups only ----------
+       The garment kept (step 1), an item already chosen and its sizing are left as they are; the
+       shops' answer and an item named from these words go with them, as on any edit of the words */
+    const clear = $('ffq-clear');
+    function syncClear() { if (clear) clear.hidden = !qInput.value; }
+    if (clear) {
+      clear.addEventListener('click', () => {
+        qInput.value = '';
+        qInput.dispatchEvent(new global.Event('input', { bubbles: true }));
+        focusField();
+      });
+    }
+    /* pressed, not clicked: focus stays in the field, so nothing closes before the press lands
+       (a keyboard still reaches every button by Tab) */
+    [qBox, urlBox, clear].forEach((n) => { if (n) n.addEventListener('mousedown', (e) => e.preventDefault()); });
+    /* Escape on one of the popup's buttons, or on Clear: the popup closes, the words stay, focus is back in the field */
+    [qBox, urlBox, clear].forEach((n) => {
+      if (n) n.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); shutPopup(); focusField(); } });
+    });
+    /* ---------- where a popup opens: by the room in view ----------
+       Below the field when it fits there; else above it when it fits there (never under the sticky
+       site header); else on the roomier side, its height held to that room. Its list is what gives:
+       the status and the two actions stay whole, pinned at its foot, and the list scrolls. Placed
+       again on each draw, and as the page scrolls or the window changes size — the page itself never
+       moves, and focus stays where it is. On a phone the popup is in the page's flow (styles.css,
+       max-width 560px), so it is neither placed nor held */
+    const control = qField ? qField.querySelector('.ffq-control') : null;
+    const header = doc.querySelector('.site-header');
+    const GAP = 6;
+    const EDGE = 8;
+    function topEdge() {
+      if (!header) return 0;
+      const how = global.getComputedStyle(header).position;
+      return how === 'sticky' || how === 'fixed' ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    }
+    function place(box) {
+      if (!box || box.hidden || !control) return;
+      /* its own height first, as the stylesheet caps it */
+      box.style.maxHeight = '';
+      delete box.dataset.place;
+      if (global.getComputedStyle(box).position !== 'absolute') return;
+      const want = box.getBoundingClientRect().height;
+      const c = control.getBoundingClientRect();
+      const below = Math.floor(global.innerHeight - c.bottom - GAP - EDGE);
+      const above = Math.floor(c.top - topEdge() - GAP - EDGE);
+      const side = want <= below ? 'below' : want <= above ? 'above' : above > below ? 'above' : 'below';
+      box.dataset.place = side;
+      const room = side === 'above' ? above : below;
+      if (want > room) box.style.maxHeight = `${Math.max(0, room)}px`;
+    }
+    let placing = 0;
+    const placeSoon = () => {
+      if (placing) return;
+      placing = global.requestAnimationFrame(() => { placing = 0; place(qBox); place(urlBox); });
+    };
+    global.addEventListener('scroll', placeSoon, { passive: true });
+    global.addEventListener('resize', placeSoon);
+
+    /* focus anywhere outside the field and its popups (a click away included) closes the link's popup;
+       the words' popup closes the same way (FyndSuggest.attach, within) */
+    if (qField) qField.addEventListener('focusout', () => { global.setTimeout(() => { if (!qField.contains(doc.activeElement)) closeUrl(); }, 0); });
+    syncClear();
 
     /* the fallbacks: paste a link instead (the existing Check link flow), or back to searching */
     const setPaste = (open) => {
       if (!paste || !toggle) return;
       paste.hidden = !open;
       if (qWrap) qWrap.hidden = open;
-      if (open) suggest.close();
+      if (open) { suggest.close(); closeUrl(); }
       toggle.setAttribute('aria-expanded', String(open));
       toggle.textContent = open ? 'Or search by name' : 'Or paste a product link';
       const f = open ? $('ffi-link') : qInput;
@@ -520,6 +724,6 @@
     /* on a desktop, the search is ready for typing the moment the page opens */
     const desktop = Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
     if (desktop && (!doc.activeElement || doc.activeElement === doc.body)) qInput.focus({ preventScroll: true });
-    global.FindFitQuick = { setPaste, close: () => suggest.close(), pick: pickFound };
+    global.FindFitQuick = { setPaste, close: () => { suggest.close(); closeUrl(); }, pick: pickFound };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

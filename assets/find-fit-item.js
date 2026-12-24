@@ -1573,11 +1573,12 @@
     if (b) b.focus();
   }
   if (cancelChange) cancelChange.addEventListener('click', closeChange);
-  /* the search's own list closes first (find-fit-search.js); a second Escape leaves Change item —
-     whether the list was open is read before the search's own handler closes it */
+  /* the search's own popup (its list, or its Check product link) closes first (find-fit-search.js);
+     a second Escape leaves Change item — whether a popup was open is read before the search's own
+     handler closes it */
   let listWasOpen = false;
   if (linkBox) {
-    linkBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const list = $('ffq-box'); listWasOpen = Boolean(list && !list.hidden); } }, true);
+    linkBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { listWasOpen = ['ffq-box', 'ffq-url'].some((id) => { const n = $(id); return Boolean(n && !n.hidden); }); } }, true);
     linkBox.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !linkOpen || !identified() || listWasOpen) return;
       closeChange();
@@ -1790,6 +1791,9 @@
     const c = ctx && typeof ctx === 'object' ? ctx : {};
     const name = words(c.name) || words(c.query);
     if (!name || !chartBox) return false;
+    /* another item named over a held record or a body-size guide shown: that item gives way, so the
+       box opens empty for the item named — never over Fynd's own numbers (pasteRefused) */
+    if (pasteRefused()) reset('shopper');
     custom = {
       query: words(c.query) || name,
       name,
