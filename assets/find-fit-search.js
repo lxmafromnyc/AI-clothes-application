@@ -329,8 +329,9 @@
      "uniqlo hoodie", "oversized hood", "471808": as the shopper types,
      the products in Fynd's catalogue and sizing records matching every
      word (FyndSuggest.attach, casual) — free and unmetered, so typing
-     never spends a live product search. Each match is its name, then its
-     brand, category and line: what Fynd holds of it is said after the
+     never spends a live product search. Each match is its photo (or a
+     garment outline), its name and kind, then its brand, line and its own
+     style code: what Fynd holds of it is said after the
      pick, never in the list. A pick goes straight to the existing link lookup
      (choose → FindFitItem.lookUp), which alone decides what can be
      compared: nothing is read from the pick but its address. The link
@@ -374,10 +375,14 @@
         const c = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
         return c ? c.type : null;
       },
+      /* each row its photo (or a garment outline), its name and kind, then what tells alike names
+         apart: its brand, line and own style code (FyndSuggest.attach, rich) */
+      rich: true,
+      /* a short heading over the list; Search shops, under it, is the way past Fynd's list */
       say: {
         unavailable: 'Fynd’s list isn’t answering right now.',
-        empty: () => 'Not in Fynd’s list yet',
-        ready: (n) => `${n} ${n === 1 ? 'match' : 'matches'} from Fynd’s list — not every store yet`
+        empty: () => 'No match in Fynd’s catalog',
+        ready: (n) => `Fynd catalog · ${n} ${n === 1 ? 'match' : 'matches'}`
       },
       onPick: (f) => pickFound(f)
     });
@@ -494,7 +499,7 @@
       local = { state: s, text, parsed: got && got.parsed ? got.parsed : local.text === text ? local.parsed : null };
       const none = s === 'empty' || s === 'error';
       if (s === null || (s === 'ready' && liveText !== norm(text))) clearLive();
-      if (s !== null) { label(); place(qBox); }
+      if (s !== null) { label(); place(qBox, true); }
       if (none && enterWaits === text) enterSearch();
       if (s !== 'loading') enterWaits = null;
     }
@@ -630,7 +635,7 @@
         urlNote.classList.toggle('sr-only', !link.home);
       }
       urlBox.hidden = false;
-      place(urlBox);
+      place(urlBox, true);
     }
     function closeUrl() {
       if (urlBox) urlBox.hidden = true;
@@ -665,41 +670,64 @@
     [qBox, urlBox, clear].forEach((n) => {
       if (n) n.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); shutPopup(); focusField(); } });
     });
-    /* ---------- where a popup opens: by the room in view ----------
-       Below the field when it fits there; else above it when it fits there (never under the sticky
-       site header); else on the roomier side, its height held to that room. Its list is what gives:
-       the status and the two actions stay whole, pinned at its foot, and the list scrolls. Placed
-       again on each draw, and as the page scrolls or the window changes size — the page itself never
-       moves, and focus stays where it is. On a phone the popup is in the page's flow (styles.css,
-       max-width 560px), so it is neither placed nor held */
+    /* ---------- a popup's room: always below the field ----------
+       The popup opens under the field (styles.css: top, never bottom) — never above it, where it
+       would cover the field and step 1. Drawn (it opened, or its answer came) with too little room
+       in view below, the page scrolls just enough to show it whole, never so far that the field
+       goes under the sticky site header. Whatever room is still short, its list gives: its height is
+       held to the room in view (never below a row's worth with the status and actions whole), the
+       list scrolls, and the status and both actions stay pinned at its foot. As the shopper scrolls
+       or resizes, it is held again and the page is never moved. On a phone (styles.css, max-width
+       560px) the popup is in the page's flow, never held: drawn with its foot past the visible
+       screen (the visual viewport, so not under an on-screen keyboard), the page scrolls by just
+       what's missing, under the same header rule — and not at all when it is already in view */
     const control = qField ? qField.querySelector('.ffq-control') : null;
     const header = doc.querySelector('.site-header');
     const GAP = 6;
     const EDGE = 8;
+    const ROW = 64;
     function topEdge() {
       if (!header) return 0;
       const how = global.getComputedStyle(header).position;
       return how === 'sticky' || how === 'fixed' ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
     }
-    function place(box) {
+    /* the page scrolled down by what's missing, never so far that the field goes under the header
+       (instant: the page's own smooth scrolling would measure mid-way); focus stays where it is */
+    function scrollDown(missing) {
+      const most = Math.floor(control.getBoundingClientRect().top - topEdge() - EDGE);
+      const by = Math.min(Math.ceil(missing), most);
+      if (by <= 0) return;
+      /* an engine that doesn't know "instant" refuses the whole call: scrolled the plain way then */
+      try { global.scrollBy({ top: by, left: 0, behavior: 'instant' }); } catch (err) { global.scrollBy(0, by); }
+    }
+    function place(box, reveal) {
       if (!box || box.hidden || !control) return;
       /* its own height first, as the stylesheet caps it */
       box.style.maxHeight = '';
-      delete box.dataset.place;
-      if (global.getComputedStyle(box).position !== 'absolute') return;
+      if (global.getComputedStyle(box).position !== 'absolute') {
+        /* a phone: in the page's flow, never held — only scrolled to, when drawn past the visible screen */
+        if (!reveal) return;
+        const vv = global.visualViewport;
+        const foot = vv ? Math.min(global.innerHeight, vv.offsetTop + vv.height) : global.innerHeight;
+        const missing = box.getBoundingClientRect().bottom - (foot - EDGE);
+        if (missing > 0.5) scrollDown(missing);
+        return;
+      }
       const want = box.getBoundingClientRect().height;
-      const c = control.getBoundingClientRect();
-      const below = Math.floor(global.innerHeight - c.bottom - GAP - EDGE);
-      const above = Math.floor(c.top - topEdge() - GAP - EDGE);
-      const side = want <= below ? 'below' : want <= above ? 'above' : above > below ? 'above' : 'below';
-      box.dataset.place = side;
-      const room = side === 'above' ? above : below;
-      if (want > room) box.style.maxHeight = `${Math.max(0, room)}px`;
+      const roomBelow = () => Math.floor(global.innerHeight - control.getBoundingClientRect().bottom - GAP - EDGE);
+      if (reveal && want > roomBelow()) scrollDown(want - roomBelow());
+      const room = roomBelow();
+      if (want <= room) return;
+      /* the least it is held to: the status and actions whole, and a row of the list (when it has one) */
+      const list = box.querySelector('.ff-suggest-list');
+      const listH = list && !list.hidden ? list.getBoundingClientRect().height : 0;
+      const least = Math.ceil(want - listH + Math.min(listH, ROW));
+      box.style.maxHeight = `${Math.min(want, Math.max(room, least))}px`;
     }
     let placing = 0;
     const placeSoon = () => {
       if (placing) return;
-      placing = global.requestAnimationFrame(() => { placing = 0; place(qBox); place(urlBox); });
+      placing = global.requestAnimationFrame(() => { placing = 0; place(qBox, false); place(urlBox, false); });
     };
     global.addEventListener('scroll', placeSoon, { passive: true });
     global.addEventListener('resize', placeSoon);

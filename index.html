@@ -142,12 +142,13 @@
                  or pasted gets its own popup, with Check product link: never looked up until asked -->
             <div class="ffq-field" id="ffq-field">
               <div class="ffq-control">
+                <svg class="ffq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
                 <input class="profile-input ff-smart-input" type="text" id="ffq-input" name="item-search" autocomplete="off" spellcheck="false" placeholder="e.g. Nike Club or Uniqlo hoodie" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ffq-list" aria-describedby="ffq-hint">
                 <button class="ffq-clear" type="button" id="ffq-clear" aria-label="Clear search" hidden><span aria-hidden="true">&times;</span></button>
               </div>
               <div class="ff-suggest ffq-pop" id="ffq-box" hidden>
                 <p class="ff-suggest-status" id="ffq-status" role="status"></p>
-                <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" hidden></ul>
+                <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" tabindex="-1" hidden></ul>
                 <div class="ffq-more" id="ffq-more" role="group" aria-label="More ways to find the item">
                   <button class="btn btn-secondary ffq-shops" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
                   <button class="link-btn ffq-anyway" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button>

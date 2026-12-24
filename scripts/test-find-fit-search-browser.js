@@ -292,15 +292,26 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
     const { approvals } = require('../api/_sizing/approvals.json');
     /* a list's rows: each one's name, its kind (the type pill) and any Different type note, its
-       brand · category · line, and every part it holds (what it reads as, whole) */
+       brand · category · line, and every part it holds (what it reads as, whole). Step 2's rows
+       (is-rich) hold a photo or outline, then the name and meta, then a chevron: there the meta is
+       its brand · category · line, and its style code is read apart (style) */
     const rowsIn = (page, list) => page.$$eval(`${list} .ff-suggest-option`, (ns) => ns.map((n) => {
       const pill = n.querySelector('.ff-suggest-head .ff-type-pill');
       const differs = n.querySelector('.ff-suggest-head .ff-suggest-differs');
+      const rich = n.classList.contains('is-rich');
+      const said = n.querySelector('.ff-suggest-meta .ff-suggest-said');
+      const style = n.querySelector('.ff-suggest-meta .ff-suggest-code');
+      const media = n.querySelector('.ff-suggest-media');
+      const img = media && media.querySelector('img');
       return {
         code: n.dataset.code || null, from: n.dataset.from,
-        name: n.querySelector('.ff-suggest-name').textContent, meta: n.querySelector('.ff-suggest-meta').textContent,
+        name: n.querySelector('.ff-suggest-name').textContent,
+        meta: rich ? (said ? said.textContent : '') : n.querySelector('.ff-suggest-meta').textContent,
+        style: style ? style.textContent : null,
+        shell: rich ? [...n.children].map((c) => c.className) : null,
+        media: media ? media.dataset.media : null, image: img ? img.getAttribute('src') : null,
         type: pill ? pill.textContent : null, typeId: n.dataset.type || null, differs: differs ? differs.textContent : null,
-        readiness: n.dataset.readiness, parts: [...n.children].map((c) => c.className),
+        readiness: n.dataset.readiness, parts: [...(rich ? n.querySelector('.ff-suggest-body') : n).children].map((c) => c.className),
         head: [...n.querySelector('.ff-suggest-head').children].map((c) => c.className), text: n.textContent,
         kind: n.querySelector('.ff-suggest-kind') ? [...n.querySelector('.ff-suggest-kind').children].map((c) => c.className) : null,
         /* nothing inside an option can take focus or be pressed on its own */
@@ -312,10 +323,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
        then the brand · category · line, nothing else — no chart kind, no review status */
     const ROW_LABELS = /verified|published|measurement|body-size|size chart|chart only|measure your|checked/i;
     const cleanRow = (o) => {
+      /* step 2: its photo or outline first and a chevron last, and its own code said as its style, never another */
+      if (o.shell) {
+        assert.deepStrictEqual(o.shell, ['ff-suggest-media', 'ff-suggest-body', 'ff-suggest-chevron'], JSON.stringify(o));
+        assert.ok(['photo', 'outline'].includes(o.media), JSON.stringify(o));
+        assert.strictEqual(o.style, o.code ? `Style ${o.code}` : null, JSON.stringify(o));
+      }
       assert.deepStrictEqual(o.parts, ['ff-suggest-head', 'ff-suggest-meta'], JSON.stringify(o));
       assert.deepStrictEqual(o.head, ['ff-suggest-name'].concat(o.type ? ['ff-suggest-kind'] : []), JSON.stringify(o));
       if (o.type) assert.deepStrictEqual(o.kind, ['ff-type-pill'].concat(o.differs ? ['ff-suggest-differs'] : []), JSON.stringify(o));
-      assert.strictEqual(o.text, o.name + (o.type ? ` ${o.type}` : '') + (o.differs ? ` ${o.differs}` : '') + o.meta, JSON.stringify(o));
+      assert.strictEqual(o.text, o.name + (o.type ? ` ${o.type}` : '') + (o.differs ? ` ${o.differs}` : '') + o.meta + (o.style ? `${o.meta ? ' ' : ''}${o.style}` : ''), JSON.stringify(o));
       assert.strictEqual(o.controls, 0, `no control inside the option: ${o.text}`);
       assert.ok(!ROW_LABELS.test(o.text), `no chart or review label in the row: ${o.text}`);
     };
@@ -383,9 +400,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       got.forEach(cleanRow);
       /* typing never spends a live product search, and the list says how far it reaches */
       assert.deepStrictEqual(hits.filter((h) => h === '/api/search' || h === '/api/interpret'), []);
-      assert.match(await page.textContent('#ffq-status'), /^\d+ match(es)? from Fynd’s list — not every store yet$/);
+      assert.match(await page.textContent('#ffq-status'), /^Fynd catalog · \d+ match(es)?$/);
       await typeQuery(page, 'patagonia fleece');
-      assert.strictEqual(await page.textContent('#ffq-status'), 'Not in Fynd’s list yet');
+      assert.strictEqual(await page.textContent('#ffq-status'), 'No match in Fynd’s catalog');
       assert.deepStrictEqual(hits.filter((h) => h === '/api/search' || h === '/api/interpret'), [], 'nor does a search with no match');
       await typeQuery(page, 'uniqlo hoodie');
       /* keyboard: down, down, up lands on the first; Escape closes; Enter picks */
@@ -3529,7 +3546,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await typeQuery(page, 'uniqlo hoodie');
       assert.deepStrictEqual([await page.isVisible('#ffq-live-go'), await page.isVisible('#ffq-anyway')], [true, true], 'a match on Fynd’s list: Search shops and Use … anyway still offered');
       await typeQuery(page, 'patagonia hoodie');
-      assert.strictEqual(await page.textContent('#ffq-status'), 'Not in Fynd’s list yet');
+      assert.strictEqual(await page.textContent('#ffq-status'), 'No match in Fynd’s catalog');
       assert.deepStrictEqual([await page.isVisible('#ffq-live-go'), await page.isVisible('#ffq-anyway'), await page.isHidden('#ffq-live')], [true, true, true]);
       /* away and back, and a pause well past the list's debounce: nothing spent */
       await page.evaluate(() => document.activeElement.blur());
@@ -3796,13 +3813,13 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffq-input', { state: 'visible' });
     };
 
-    await test('step 2, open search: words with matches show Fynd’s matches and, apart from them, Search shops for “…” and Use “…” anyway; words with none say “Not in Fynd’s list yet” over the same two; typing, focus and a pause spend no live search', async () => {
+    await test('step 2, open search: words with matches show Fynd’s matches and, apart from them, Search shops for “…” and Use “…” anyway; words with none say “No match in Fynd’s catalog” over the same two; typing, focus and a pause spend no live search', async () => {
       const page = await openPage();
       await typeQuery(page, 'uniqlo hoodie');
       let got = await popupNow(page);
       assert.ok(got.open && got.state === 'ready' && got.options >= 2 && got.listShown, JSON.stringify(got));
       assert.deepStrictEqual([got.shops, got.anyway, got.expanded], ['Search shops for “uniqlo hoodie”', 'Use “uniqlo hoodie” anyway', 'true'], JSON.stringify(got));
-      assert.match(got.status, /^\d+ match(es)? from Fynd’s list — not every store yet$/);
+      assert.match(got.status, /^Fynd catalog · \d+ match(es)?$/);
       (await options(page)).forEach(cleanRow);
       /* one match: still both */
       await typeQuery(page, '471808');
@@ -3811,7 +3828,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* none: the empty line, the list hidden (nothing to choose from), the same two directly under it */
       await typeQuery(page, 'patagonia fleece');
       got = await popupNow(page);
-      assert.deepStrictEqual([got.open, got.state, got.status, got.options, got.listShown, got.expanded], [true, 'empty', 'Not in Fynd’s list yet', 0, false, 'false'], JSON.stringify(got));
+      assert.deepStrictEqual([got.open, got.state, got.status, got.options, got.listShown, got.expanded], [true, 'empty', 'No match in Fynd’s catalog', 0, false, 'false'], JSON.stringify(got));
       assert.deepStrictEqual([got.shops, got.anyway], ['Search shops for “patagonia fleece”', 'Use “patagonia fleece” anyway']);
       const order = await page.evaluate(() => { const s = document.getElementById('ffq-status').getBoundingClientRect(); const m = document.getElementById('ffq-more').getBoundingClientRect(); return [m.top >= s.bottom - 0.5, m.top - s.bottom < 24]; });
       assert.deepStrictEqual(order, [true, true], 'the two actions directly under the empty line');
@@ -4119,89 +4136,299 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('step 2, open search, placed by the room in view: below the field when the popup fits there, above it when only above has room (never under the sticky header), else the roomier side with its height held to that room — its actions always in view and its list still scrolling; placed again on scroll and on resize, with no jump of the page; on a phone it stays in the page’s flow', async () => {
+    await test('step 2, open search, always under the field: never above it, never over the field or step 1, its edges the field’s; opened with too little room below, the page scrolls just enough to show it whole (the field never under the sticky header); still short, its list is held and scrolls with its actions in view; held again on scroll and on resize without moving the page; a link’s popup the same; on a phone (320, 375 and 560px) it stays in the page’s flow and, drawn past the screen, the page scrolls just enough to show it — never under the header, never back and forth, not at all when it is already in view', async () => {
       const page = await openPage({ width: 1280, height: 800 });
       await instantScroll(page);
-      /* room to put the field anywhere in view: space above the step and below the page (a stand-in for a longer page) */
-      await page.evaluate(() => { document.getElementById('ff-step-target').style.marginTop = '700px'; document.body.style.paddingBottom = '1400px'; });
-      /* the field's bottom edge put `fromBottom` px above the viewport's foot — and checked to be there before anything is measured */
-      const fieldAt = async (fromBottom) => {
-        const off = await page.evaluate((g) => {
-          const bottom = () => document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
-          window.scrollBy(0, bottom() - (window.innerHeight - g));
-          return Math.round(bottom() - (window.innerHeight - g));
-        }, fromBottom);
-        assert.ok(Math.abs(off) <= 1, `the field reached ${fromBottom}px above the viewport's foot (off by ${off}px)`);
-      };
+      /* where everything is, in view: the popup, the field, step 1's card and header, the actions */
       const geometry = () => page.evaluate(() => {
-        const r = (n) => { const b = n.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+        const r = (n) => { const b = n.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
         const pop = document.getElementById('ffq-box');
         const list = document.getElementById('ffq-list');
         return {
-          place: pop.dataset.place || null, pop: r(pop), field: r(document.querySelector('#ffq .ffq-control')), header: Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom),
+          pop: r(pop), field: r(document.querySelector('#ffq .ffq-control')), input: r(document.getElementById('ffq-input')), header: Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom),
+          step1: r(document.getElementById('ff-step-reference')), step2Title: r(document.getElementById('ff-step-target-title')),
           shops: r(document.getElementById('ffq-live-go')), anyway: r(document.getElementById('ffq-anyway')), vh: window.innerHeight, scrollY: Math.round(window.scrollY),
-          scrolls: list.hidden ? null : list.scrollHeight > list.clientHeight + 1, options: list.querySelectorAll('[role="option"]').length
+          scrolls: list.hidden ? null : list.scrollHeight > list.clientHeight + 1, options: list.querySelectorAll('[role="option"]').length,
+          held: pop.style.maxHeight, place: pop.dataset.place || null
         };
       });
-      const inView = (g, label) => {
+      /* under the field, clear of it, of step 1 and of step 2's own title, lined up with the field — and with its actions in view */
+      const under = (g, label) => {
         const where = `${label}: ${JSON.stringify(g)}`;
-        assert.ok(g.pop.top >= g.header && g.pop.bottom <= g.vh, `the popup in view, clear of the header — ${where}`);
-        [g.shops, g.anyway].forEach((b) => assert.ok(b.top >= g.pop.top && b.bottom <= g.pop.bottom && b.bottom <= g.vh && b.top >= g.header, `both actions in view, inside the popup — ${where}`));
-        if (g.place === 'below') assert.ok(g.pop.top >= g.field.bottom, `below the field — ${where}`);
-        if (g.place === 'above') assert.ok(g.pop.bottom <= g.field.top, `above the field — ${where}`);
+        assert.ok(g.pop.top >= g.field.bottom - 1, `below the field — ${where}`);
+        assert.ok(g.pop.top >= g.input.bottom - 1, `never over the search input — ${where}`);
+        assert.ok(g.pop.top >= g.step1.bottom && g.pop.top >= g.step2Title.bottom, `never over step 1 or step 2’s title — ${where}`);
+        assert.ok(Math.abs(g.pop.left - g.field.left) <= 1 && Math.abs(g.pop.right - g.field.right) <= 1, `its edges the field’s — ${where}`);
+        assert.strictEqual(g.place, null, `no side chosen — ${where}`);
+        assert.ok(g.field.top >= g.header, `the field clear of the sticky header — ${where}`);
+        [g.shops, g.anyway].forEach((b) => assert.ok(b.top >= g.pop.top && b.bottom <= g.pop.bottom && b.bottom <= g.vh, `both actions in view, inside the popup — ${where}`));
       };
-      /* room below: below */
-      await fieldAt(600);
+      /* the page as it is, nothing added: step 2's field sits low, with little page under it — the popup
+         used to open above, over step 1. Now under the field, the page scrolled to show it */
+      await page.evaluate(() => document.querySelector('#ffq .ffq-control').scrollIntoView({ block: 'end' }));
+      const low = await geometry();
+      assert.ok(low.vh - low.field.bottom < 440, `the field starts low in view: ${JSON.stringify(low)}`);
       await typeQuery(page, 'hoodie');
       let g = await geometry();
-      assert.strictEqual(g.place, 'below', JSON.stringify(g));
-      inView(g, 'room below');
-      /* little room below, plenty above: above, without the page moving */
+      if (process.env.FYND_SHOTS) await page.screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step2-popup-low-1280.png') });
+      under(g, 'the page as it is');
+      assert.ok(g.scrollY > low.scrollY, `the page scrolled to show it — ${JSON.stringify(g)}`);
+      assert.ok(g.pop.bottom <= g.vh, `shown whole — ${JSON.stringify(g)}`);
+
+      /* room to put the field anywhere in view: space above the step and below the page (a stand-in for a longer page) */
       await page.keyboard.press('Escape');
-      await fieldAt(120);
-      const still = (await geometry()).scrollY;
+      await page.evaluate(() => { document.getElementById('ff-step-target').style.marginTop = '700px'; document.body.style.paddingBottom = '1400px'; });
+      /* the field's bottom edge put `fromBottom` px above the viewport's foot — and checked to be there before anything is measured */
+      const fieldAt = async (fromBottom) => {
+        const off = await page.evaluate((gap) => {
+          const bottom = () => document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
+          window.scrollBy(0, bottom() - (window.innerHeight - gap));
+          return Math.round(bottom() - (window.innerHeight - gap));
+        }, fromBottom);
+        assert.ok(Math.abs(off) <= 1, `the field reached ${fromBottom}px above the viewport's foot (off by ${off}px)`);
+      };
+      /* room below: below, the page left where it was, nothing held */
+      await fieldAt(600);
+      let still = (await geometry()).scrollY;
       await page.click('#ffq-input');
       await popupOpen(page);
       g = await geometry();
-      assert.deepStrictEqual([g.place, g.scrollY], ['above', still], JSON.stringify(g));
-      if (process.env.FYND_SHOTS) await page.screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step2-popup-above-1280.png') });
-      inView(g, 'room above');
-      assert.ok(g.scrolls, `the list still scrolls — ${JSON.stringify(g)}`);
-      /* the page scrolled (the wheel over the page, not the popup's own list) with it open, the field near the top: placed below again */
-      await page.mouse.move(40, 500);
-      await page.mouse.wheel(0, g.field.top - 160);
-      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'below');
-      inView(await geometry(), 'after scrolling');
-      /* a short window, the field in the middle: neither side fits, so the roomier side, held to its room */
+      under(g, 'room below');
+      assert.deepStrictEqual([g.scrollY, g.held], [still, ''], JSON.stringify(g));
+      /* little room below: still below — the page scrolled by just what was missing */
+      await page.keyboard.press('Escape');
+      await fieldAt(120);
+      still = (await geometry()).scrollY;
+      await page.click('#ffq-input');
+      await popupOpen(page);
+      g = await geometry();
+      if (process.env.FYND_SHOTS) await page.screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step2-popup-near-foot-1280.png') });
+      under(g, 'little room below');
+      assert.ok(g.scrollY > still && g.pop.bottom <= g.vh && g.vh - g.pop.bottom <= 12, `scrolled just enough to show it whole — ${JSON.stringify(g)}`);
+      assert.strictEqual(g.held, '', 'shown whole, nothing held');
+      /* the shopper scrolls the page up (the wheel over the page, not the popup's own list), the field low again:
+         the page stays where they put it; the popup stays under the field, its list held and scrolling */
+      await page.mouse.move(40, 120);
+      const before = g.scrollY;
+      await page.mouse.wheel(0, -200);
+      await page.waitForFunction((y) => Math.round(window.scrollY) <= y - 190 && document.getElementById('ffq-box').style.maxHeight !== '', before);
+      g = await geometry();
+      under(g, 'scrolled up');
+      assert.ok(g.scrollY <= before - 190 && g.scrolls && g.options > 0, `the page where the shopper put it, the list held and scrolling — ${JSON.stringify(g)}`);
+      /* a short window, the field in the middle: opened, the page scrolls only until the field meets the header,
+         and what's still short is held */
+      await page.keyboard.press('Escape');
       await page.setViewportSize({ width: 1280, height: 420 });
       await fieldAt(150);
-      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'above');
+      await page.click('#ffq-input');
+      await popupOpen(page);
       g = await geometry();
-      inView(g, 'short window');
-      assert.ok(g.pop.bottom - g.pop.top < 440 && g.scrolls && g.options > 0, `held to the room above, the list scrolling — ${JSON.stringify(g)}`);
-      /* resized taller: placed again, with no reopening */
+      under(g, 'short window');
+      assert.ok(g.field.top - g.header <= 10, `scrolled until the field met the header, no further — ${JSON.stringify(g)}`);
+      assert.ok(g.held !== '' && g.pop.bottom - g.pop.top < 440 && g.scrolls && g.options > 0, `held to the room below, the list scrolling — ${JSON.stringify(g)}`);
+      /* resized taller: held again with no reopening, and nothing held once it fits */
       await page.setViewportSize({ width: 1280, height: 900 });
-      await fieldAt(650);
-      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'below');
-      g = await geometry();
-      inView(g, 'resized');
-      assert.strictEqual(await page.evaluate(() => document.getElementById('ffq-box').style.maxHeight), '', 'with room, no held height');
-      /* a link's popup is placed the same way */
+      await page.waitForFunction(() => document.getElementById('ffq-box').style.maxHeight === '');
+      under(await geometry(), 'resized');
+      /* a link's popup: under the field the same way, shown whole */
       await page.keyboard.press('Escape');
-      await fieldAt(60);
+      await fieldAt(30);
       await page.fill('#ffq-input', 'https://shop.example.com/products/plain-hoodie');
-      const url = await page.evaluate(() => { const b = document.getElementById('ffq-url').getBoundingClientRect(); return [document.getElementById('ffq-url').dataset.place, b.top >= 0, b.bottom <= window.innerHeight]; });
-      assert.deepStrictEqual(url, ['above', true, true]);
+      const url = await page.evaluate(() => {
+        const b = document.getElementById('ffq-url').getBoundingClientRect();
+        const f = document.querySelector('#ffq .ffq-control').getBoundingClientRect();
+        return [b.top >= f.bottom - 1, b.top >= 0, b.bottom <= window.innerHeight];
+      });
+      assert.deepStrictEqual(url, [true, true, true]);
       assert.deepStrictEqual(searched(), []);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
-      /* a phone: the popup in the page's flow, pushing what follows down — never placed or held */
-      const phone = await openPage({ width: 375, height: 812 });
-      await instantScroll(phone);
-      await typeQuery(phone, 'hoodie');
-      assert.deepStrictEqual(await phone.evaluate(() => { const p = document.getElementById('ffq-box'); return [getComputedStyle(p).position, p.dataset.place || null, p.style.maxHeight]; }), ['static', null, '']);
-      assert.deepStrictEqual(phone.errors, []);
-      await phone.context().close();
+      /* a phone (375, 560 — the widest still laid out as one — and 320px): the popup in the page's flow under the
+         field, never held. Drawn with its foot past the screen, the page scrolls by just what's missing, the
+         field never under the sticky header and focus kept in it; already in view, nothing moves; and the
+         page only ever moves down while the shopper types — never back and forth */
+      for (const vp of [{ width: 375, height: 812 }, { width: 560, height: 800 }, { width: 320, height: 568 }]) {
+        const phone = await openPage(vp);
+        await instantScroll(phone);
+        /* every position the page takes, as it happens */
+        await phone.evaluate(() => { window.__ys = []; window.addEventListener('scroll', () => window.__ys.push(Math.round(window.scrollY)), { passive: true }); });
+        const look = () => phone.evaluate(() => {
+          const r = (n) => { const b = n.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
+          const pop = document.getElementById('ffq-box');
+          const list = document.getElementById('ffq-list');
+          const head = document.querySelector('.site-header');
+          return {
+            pop: r(pop), field: r(document.querySelector('#ffq .ffq-control')), header: Math.round(head.getBoundingClientRect().bottom), sticky: getComputedStyle(head).position,
+            step1: r(document.getElementById('ff-step-reference')), shops: r(document.getElementById('ffq-live-go')), anyway: r(document.getElementById('ffq-anyway')),
+            vh: window.innerHeight, scrollY: Math.round(window.scrollY), ys: window.__ys.slice(), position: getComputedStyle(pop).position, held: pop.style.maxHeight,
+            focus: document.activeElement && document.activeElement.id, sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth,
+            options: list.querySelectorAll('[role="option"]').length, list: list.hidden ? null : [getComputedStyle(list).overflowY, list.scrollHeight > list.clientHeight + 1]
+          };
+        });
+        /* under the field, clear of step 1 and of the header, whole in view with both actions, focus in the field, no sideways scroll, no jitter */
+        const shown = (g, label, whole = true) => {
+          const where = `${vp.width}x${vp.height} ${label}: ${JSON.stringify(g)}`;
+          assert.deepStrictEqual([g.position, g.held, g.sticky], ['static', '', 'sticky'], `in the page's flow, never held, under a sticky header — ${where}`);
+          assert.ok(g.pop.top >= g.field.bottom - 1, `below the field — ${where}`);
+          assert.ok(g.pop.top >= g.step1.bottom, `never over step 1 — ${where}`);
+          assert.ok(g.field.top >= g.header, `the field clear of the sticky header — ${where}`);
+          if (whole) {
+            assert.ok(g.pop.top >= g.header && g.pop.bottom <= g.vh, `the popup whole in view — ${where}`);
+            [g.shops, g.anyway].forEach((b) => assert.ok(b.top >= g.pop.top && b.bottom <= g.pop.bottom && b.bottom <= g.vh, `both actions in view, inside the popup — ${where}`));
+          }
+          assert.strictEqual(g.focus, 'ffq-input', `focus kept in the field — ${where}`);
+          assert.ok(g.sw <= g.vw && g.pop.left >= 0 && g.pop.right <= g.vw, `no sideways scroll, the popup fits across — ${where}`);
+          g.ys.forEach((y, i) => assert.ok(i === 0 || y >= g.ys[i - 1], `no jitter: the page only ever moved down — ${where}`));
+        };
+        /* the field's foot put 60px above the screen's foot, the scroll log emptied. Not one move trusted to land:
+           the page is scrolled down by whole pixels (never past the spot) and a gap added above step 2 for the
+           rest, and the offset left is measured again a frame later and put right, until it reads 0 for three
+           frames running — whatever the page's layout does after a move (a reflow, a snapped scroll), the field
+           ends where the test means it to be. The page's own scroll anchoring is off meanwhile, as it would undo
+           a gap added above what's on the screen */
+        const fieldLow = async () => {
+          const fix = await phone.evaluate(async () => {
+            const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+            const field = () => document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
+            const step = document.getElementById('ff-step-target');
+            const root = document.documentElement;
+            const anchoring = root.style.overflowAnchor;
+            root.style.overflowAnchor = 'none';
+            step.style.marginTop = '';
+            const base = parseFloat(getComputedStyle(step).marginTop) || 0;
+            let added = 0;
+            window.scrollTo(0, 0);
+            const offs = [];
+            const until = performance.now() + 3000;
+            for (let still = 0; still < 3 && performance.now() < until;) {
+              await frame();
+              /* > 0: the field above the spot; < 0: below it */
+              const off = window.innerHeight - 60 - field();
+              offs.push(Math.round(off * 100) / 100);
+              if (Math.abs(off) <= 0.1) { still += 1; continue; }
+              still = 0;
+              if (off > 0) added += off;
+              else {
+                const less = Math.min(added, -off);
+                added -= less;
+                if (-off - less > 0.1) window.scrollBy(0, Math.ceil(-off - less));
+              }
+              step.style.marginTop = added ? `${base + added}px` : '';
+            }
+            root.style.overflowAnchor = anchoring;
+            return { off: window.innerHeight - 60 - field(), offs, added, y: window.scrollY };
+          });
+          /* the scroll's own event lands a frame later: the log emptied after it */
+          await phone.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.__ys = []; done(); }))));
+          const g = await look();
+          assert.ok(Math.abs(fix.off) <= 0.1 && Math.abs(g.vh - 60 - g.field.bottom) <= 1, `the field near the screen's foot: ${JSON.stringify({ fix, g })}`);
+          return g.scrollY;
+        };
+        /* opened low with its first answer: scrolled by just what's missing, the list still scrolling inside it */
+        let from = await fieldLow();
+        await typeQuery(phone, 'hoodie');
+        let g = await look();
+        if (process.env.FYND_SHOTS) await phone.screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-step2-popup-phone-low-${vp.width}.png`) });
+        shown(g, 'opened low');
+        assert.ok(g.scrollY > from && g.vh - g.pop.bottom <= 12, `scrolled by just what was missing — ${JSON.stringify(g)}`);
+        assert.ok(g.options > 0 && g.list && g.list[0] === 'auto' && g.list[1], `the list scrolls inside the popup — ${JSON.stringify(g)}`);
+        /* typing on with the same answer: nothing moves */
+        let at = g.scrollY;
+        await phone.evaluate(() => { window.__ys = []; });
+        await phone.type('#ffq-input', ' ', { delay: 15 });
+        await popupOpen(phone);
+        g = await look();
+        shown(g, 'typing on');
+        assert.deepStrictEqual([g.scrollY, g.ys.filter((y) => y !== at)], [at, []], `nothing moved — ${JSON.stringify(g)}`);
+        /* an answer that grows as the shopper types: one row ("nike club hoodie"), then two ("nike club"): scrolled again, by the new row only */
+        await phone.keyboard.press('Escape');
+        from = await fieldLow();
+        await typeQuery(phone, 'nike club hoodie');
+        g = await look();
+        shown(g, 'one row');
+        const one = { y: g.scrollY, h: g.pop.bottom - g.pop.top, options: g.options };
+        for (let n = 0; n < ' hoodie'.length; n += 1) await phone.press('#ffq-input', 'Backspace', { delay: 15 });
+        await popupOpen(phone);
+        await phone.waitForFunction((n) => document.querySelectorAll('#ffq-list [role="option"]').length > n, one.options);
+        g = await look();
+        shown(g, 'grown');
+        assert.ok(g.pop.bottom - g.pop.top > one.h && g.scrollY > one.y && g.vh - g.pop.bottom <= 12, `scrolled again as it grew, just enough — ${JSON.stringify({ one, g })}`);
+        /* already whole in view (the field high on the screen): opened, the page never moves */
+        await phone.keyboard.press('Escape');
+        await phone.evaluate(() => {
+          const top = document.querySelector('#ffq .ffq-control').getBoundingClientRect().top;
+          window.scrollBy(0, top - (document.querySelector('.site-header').getBoundingClientRect().bottom + 24));
+        });
+        await phone.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.__ys = []; done(); }))));
+        at = (await look()).scrollY;
+        await phone.click('#ffq-input');
+        await popupOpen(phone);
+        g = await look();
+        shown(g, 'already in view');
+        assert.deepStrictEqual([g.scrollY, g.ys], [at, []], `nothing moved — ${JSON.stringify(g)}`);
+        assert.deepStrictEqual(phone.errors, []);
+        await phone.context().close();
+      }
+      /* a phone screen too short for the field and the popup together: scrolled until the field meets the header, no further */
+      const short = await openPage({ width: 375, height: 460 });
+      await instantScroll(short);
+      await short.evaluate(() => { const f = document.querySelector('#ffq .ffq-control').getBoundingClientRect(); window.scrollBy(0, f.bottom - (window.innerHeight - 30)); });
+      await typeQuery(short, 'hoodie');
+      const s = await short.evaluate(() => {
+        const head = document.querySelector('.site-header').getBoundingClientRect().bottom;
+        const f = document.querySelector('#ffq .ffq-control').getBoundingClientRect();
+        const p = document.getElementById('ffq-box').getBoundingClientRect();
+        return { header: Math.round(head), field: [Math.round(f.top), Math.round(f.bottom)], pop: Math.round(p.top), focus: document.activeElement.id, vh: window.innerHeight };
+      });
+      assert.ok(s.field[0] >= s.header && s.field[0] - s.header <= 10 && s.pop >= s.field[1] - 1 && s.focus === 'ffq-input', `the field just under the header, the popup under it — ${JSON.stringify(s)}`);
+      assert.deepStrictEqual(short.errors, []);
+      await short.context().close();
+    });
+
+    await test('step 2’s rows tell alike names apart: “nike club” lists FN3859 (a hoodie) and FN3886 (a sweatshirt), each its record’s own photo or the outline when that photo fails, its kind and its own style code — never a record id; a long name shortens and its style code stays whole; at 1280px and 375px, nothing wider than the popup', async () => {
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
+        /* Nike's own photos (nike-photos.json): the hoodie's answers, the crew's fails to load */
+        const page = await openPage(viewport, null, (c) => c.route(/^https:\/\/static\.nike\.com\//, (route) => (/CREW/.test(route.request().url())
+          ? route.abort() : route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))));
+        await instantScroll(page);
+        await typeQuery(page, 'nike club');
+        await page.waitForFunction(() => [...document.querySelectorAll('#ffq-list .ff-suggest-media')].every((m) => m.dataset.media === 'outline' || (m.querySelector('img') && m.querySelector('img').complete)));
+        const rows = (await options(page)).filter((o) => o.name === 'Nike Club');
+        rows.forEach(cleanRow);
+        const by = Object.fromEntries(rows.map((o) => [o.code, o]));
+        assert.deepStrictEqual(Object.keys(by).sort(), ['FN3859', 'FN3886'], JSON.stringify(rows));
+        assert.deepStrictEqual([by.FN3859.type, by.FN3859.meta, by.FN3859.style, by.FN3859.media], ['Hoodie', 'Men', 'Style FN3859', 'photo'], JSON.stringify(by.FN3859));
+        assert.match(by.FN3859.image, /^https:\/\/static\.nike\.com\/.+HOODIE\.png$/);
+        assert.deepStrictEqual([by.FN3886.type, by.FN3886.meta, by.FN3886.style, by.FN3886.media, by.FN3886.image], ['Sweatshirt', 'Men', 'Style FN3886', 'outline', null], JSON.stringify(by.FN3886));
+        rows.forEach((o) => assert.ok(!/nike-fn|-us\b/i.test(o.text), `never a record id: ${o.text}`));
+        /* each row laid out: a 40px tile, the code whole, a chevron, nothing past the popup — then with a name far too long for it */
+        const laid = () => page.evaluate(() => {
+          const pop = document.getElementById('ffq-box').getBoundingClientRect();
+          return [...document.querySelectorAll('#ffq-list .ff-suggest-option')].map((li) => {
+            const r = (s) => { const n = li.querySelector(s); const b = n.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), left: b.left, right: b.right, sw: n.scrollWidth, cw: n.clientWidth }; };
+            const row = li.getBoundingClientRect();
+            return { media: r('.ff-suggest-media'), name: r('.ff-suggest-name'), code: li.querySelector('.ff-suggest-code') ? r('.ff-suggest-code') : null, chevron: r('.ff-suggest-chevron'),
+              row: { h: Math.round(row.height), left: row.left, right: row.right }, pop: { left: pop.left, right: pop.right }, sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth };
+          });
+        });
+        const check = (all, label) => all.forEach((x) => {
+          const where = `${viewport.width}px ${label}: ${JSON.stringify(x)}`;
+          assert.deepStrictEqual([x.media.w, x.media.h], [40, 40], `a 40px tile — ${where}`);
+          assert.ok(x.row.left >= x.pop.left && x.row.right <= x.pop.right + 0.5 && x.chevron.right <= x.row.right, `inside the popup — ${where}`);
+          if (x.code) assert.ok(x.code.sw <= x.code.cw + 1 && x.code.right <= x.chevron.left, `the style code whole, before the chevron — ${where}`);
+          assert.ok(x.sw <= x.vw, `no sideways scroll — ${where}`);
+        });
+        const before = await laid();
+        check(before, 'as listed');
+        await page.evaluate(() => { document.querySelector('#ffq-list .ff-suggest-option .ff-suggest-name').textContent = 'Club Fleece Oversized Heavyweight Brushed-Back Pullover Hoodie in Washed Charcoal Grey Heather '.repeat(3).trim(); });
+        const after = await laid();
+        check(after, 'a long name');
+        assert.ok(after[0].name.sw > after[0].name.cw, `the long name shortens — ${JSON.stringify(after[0])}`);
+        assert.strictEqual(after[0].row.h, before[0].row.h, 'the row keeps its height');
+        if (process.env.FYND_SHOTS) await page.screenshot({ path: path.join(process.env.FYND_SHOTS, `find-fit-step2-rows-nike-${viewport.width}.png`) });
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
     });
 
     await test('step 2, open search, laid out at 1280px and 375px: the popup is opaque and on top of everything under it (the page’s footer included), its list bounded and scrolling, its two actions pinned at its foot in view, each at least 40px tall, and nothing scrolls sideways', async () => {
@@ -4449,7 +4676,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         await page.mouse.move(0, 0);
         const nike = await options(page);
         nike.forEach(cleanRow);
-        assert.deepStrictEqual(nike.map((o) => [o.name, o.meta]), [['Nike Club', 'Nike · Men']]);
+        /* the brand once: not beside a name that starts with it; its own style code after its line */
+        assert.deepStrictEqual(nike.map((o) => [o.name, o.meta, o.style]), [['Nike Club', 'Men', 'Style FN3859']]);
         const nikeLooks = await looks(page, '#ffq-list');
         allAlike(nike, nikeLooks, viewport);
         assert.deepStrictEqual(strip(nikeLooks[0]), strip(uqLooks[0]), 'a body-chart row is drawn like a garment-chart row');
@@ -4580,8 +4808,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       rows.forEach(cleanRow);
       const at = rows.findIndex((o) => o.code === 'E471808-000');
       assert.ok(at >= 0 && rows[at].differs === 'Different type', JSON.stringify(rows));
-      /* its accessible name: the product's name, its kind and the note, then brand and line */
-      assert.strictEqual(rows[at].text, 'Sweat Oversized Pullover Hoodie Hoodie Different typeUNIQLO · Men');
+      /* its accessible name: the product's name, its kind and the note, then brand and line, then its style code */
+      assert.strictEqual(rows[at].text, 'Sweat Oversized Pullover Hoodie Hoodie Different typeUNIQLO · Men Style E471808-000');
       for (let n = 0; n <= at; n += 1) await page.press('#ffq-input', 'ArrowDown');
       const a = await aria(page, 'ffq-input', 'ffq-list');
       assert.deepStrictEqual([a.combobox, a.active, a.listbox], [['combobox', 'ffq-list', 'true'], `ffq-opt-${at}`, 'listbox']);

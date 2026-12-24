@@ -577,6 +577,9 @@
      Each row is the product's name with its kind ("Hoodie") when the product
      says it, then its brand, category (when no kind is shown) and line — no
      chart kind or review status: those are said after the pick.
+     `rich` (step 2): each row also its photo (or a garment outline) and its
+     own style code, the brand said once, and a short heading over the list
+     (say.ready) — see richRow.
      The box is a combobox (role, aria-expanded, aria-activedescendant);
      the host calls soon(text) as the words change and key(event) on
      keydown, which returns true when it used the key. A match is
@@ -684,7 +687,8 @@
           }
           head.append(doc.createTextNode(' '), kind);
         }
-        li.append(head,
+        if (o.rich) richRow(li, head, f, type);
+        else li.append(head,
           el('span', 'ff-suggest-meta', [f.brand.name, type ? null : f.product.categoryLabel, LINE_WORDS[f.product.line]].filter(Boolean).join(' · ')));
         /* pressed, not clicked: the box keeps focus, so nothing closes first */
         li.addEventListener('mousedown', (event) => event.preventDefault());
@@ -698,9 +702,63 @@
       const covers = got.coverage.length && (!o.casual || o.owned) ? ` Fynd’s list: ${got.coverage.join(' ')}` : '';
       if (got.failed) state(o.say.unavailable, 'error');
       else if (!shown.length) state(`${o.say.empty(q.words)}${size}${covers}`, 'empty');
-      else state(`${o.say.ready(shown.length)}${size}${covers}`, 'ready');
+      else if (o.rich) {
+        /* step 2: a short heading over the list, any size read apart said after it in plain words */
+        state('', 'ready');
+        o.status.replaceChildren(el('span', 'ff-suggest-heading', o.say.ready(shown.length)), ...(size ? [doc.createTextNode(' '), el('span', 'ff-suggest-note', size.trim())] : []));
+      } else state(`${o.say.ready(shown.length)}${size}${covers}`, 'ready');
       /* the host told what was drawn, and for which words (step 2: its Search shops) */
       if (typeof o.drawn === 'function') o.drawn(o.box.dataset.state, q, got);
+    }
+    /* step 2's row (o.rich): its photo or a garment outline, then its name and kind, then what
+       tells alike names apart — its brand (once: not when the name starts with it), its line, its
+       category when no kind is shown, and its style code (the product's own code, as its
+       catalogue or record holds it: never made from a name, a link or a record id) — and a
+       chevron. The code is never shortened away: the name and the words before it shorten first */
+    const SVG = 'http://www.w3.org/2000/svg';
+    function outline() {
+      const svg = doc.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 48 48');
+      svg.setAttribute('class', 'ff-suggest-outline');
+      svg.setAttribute('focusable', 'false');
+      const path = doc.createElementNS(SVG, 'path');
+      path.setAttribute('d', 'M17 6 L10 9 L3 20 L9 24 L12 20 L12 42 L36 42 L36 20 L39 24 L45 20 L38 9 L31 6 Q24 12 17 6 Z');
+      svg.append(path);
+      return svg;
+    }
+    function richRow(li, head, f, type) {
+      const p = f.product;
+      /* the brand once: not beside a name that already starts with it ("Nike Club") */
+      const brandName = f.brand && f.brand.name ? String(f.brand.name) : '';
+      const brand = brandName && !String(p.name).toLowerCase().startsWith(brandName.toLowerCase()) ? brandName : null;
+      const media = el('span', 'ff-suggest-media');
+      media.setAttribute('aria-hidden', 'true');
+      const empty = () => { media.replaceChildren(outline()); media.dataset.media = 'outline'; };
+      const src = typeof p.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(p.imageUrl) ? p.imageUrl : null;
+      if (src) {
+        const img = el('img');
+        img.alt = '';
+        img.decoding = 'async';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', empty);
+        img.src = src;
+        media.append(img);
+        media.dataset.media = 'photo';
+      } else empty();
+      const meta = el('span', 'ff-suggest-meta');
+      const said = [brand, LINE_WORDS[p.line], type ? null : p.categoryLabel].filter(Boolean).join(' · ');
+      if (said) meta.append(el('span', 'ff-suggest-said', said));
+      const code = typeof p.code === 'string' ? p.code.trim() : '';
+      /* a dot between them is drawn (styles.css), the words read with a space */
+      if (code) meta.append(...(said ? [doc.createTextNode(' ')] : []), el('span', 'ff-suggest-code', `Style ${code}`));
+      const body = el('span', 'ff-suggest-body');
+      body.append(head);
+      if (meta.childNodes.length) body.append(meta);
+      const chevron = el('span', 'ff-suggest-chevron');
+      chevron.setAttribute('aria-hidden', 'true');
+      li.classList.add('is-rich');
+      li.append(media, body, chevron);
     }
     function highlight(i) {
       active = i;
