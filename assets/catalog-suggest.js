@@ -600,6 +600,20 @@
     return C.typeOf(p.category, p.name);
   }
   const typeLabel = (type) => global.FitCandidate.TYPE_LABELS[type];
+  /* a neutral garment outline, for a row with no photo (or one that fails to load): step 2's
+     catalog rows here, and its web listings (assets/find-fit-search.js) */
+  const SVG = 'http://www.w3.org/2000/svg';
+  function outline() {
+    const doc = global.document;
+    const svg = doc.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('class', 'ff-suggest-outline');
+    svg.setAttribute('focusable', 'false');
+    const path = doc.createElementNS(SVG, 'path');
+    path.setAttribute('d', 'M17 6 L10 9 L3 20 L9 24 L12 20 L12 42 L36 42 L36 20 L39 24 L45 20 L38 9 L31 6 Q24 12 17 6 Z');
+    svg.append(path);
+    return svg;
+  }
   function attach(o) {
     const doc = global.document;
     const el = global.SizeChart.el;
@@ -715,17 +729,6 @@
        category when no kind is shown, and its style code (the product's own code, as its
        catalogue or record holds it: never made from a name, a link or a record id) — and a
        chevron. The code is never shortened away: the name and the words before it shorten first */
-    const SVG = 'http://www.w3.org/2000/svg';
-    function outline() {
-      const svg = doc.createElementNS(SVG, 'svg');
-      svg.setAttribute('viewBox', '0 0 48 48');
-      svg.setAttribute('class', 'ff-suggest-outline');
-      svg.setAttribute('focusable', 'false');
-      const path = doc.createElementNS(SVG, 'path');
-      path.setAttribute('d', 'M17 6 L10 9 L3 20 L9 24 L12 20 L12 42 L36 42 L36 20 L39 24 L45 20 L38 9 L31 6 Q24 12 17 6 Z');
-      svg.append(path);
-      return svg;
-    }
     function richRow(li, head, f, type) {
       const p = f.product;
       /* the brand once: not beside a name that already starts with it ("Nike Club") */
@@ -800,6 +803,6 @@
   const heldChecked = (check) => Boolean(check && check.target && check.target.status === 'record' && check.validation
     && typeof check.validation.code !== 'undefined' && !ITEM_GAPS.includes(check.validation.code));
 
-  global.FyndSuggest = { parseQuery, sizeWords, attach, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, parseDiscovery, discoverMatch, rankDiscover };
+  global.FyndSuggest = { parseQuery, sizeWords, attach, outline, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, parseDiscovery, discoverMatch, rankDiscover };
   if (typeof module !== 'undefined' && module.exports) module.exports = { parseQuery, sizeWords, ITEM_GAPS, heldChecked, readinessOf, casualMatch, guideOf, typeOf, rank, relevance, sameProduct, search, parseDiscovery, discoverMatch, rankDiscover, distance };
 })(typeof window !== 'undefined' ? window : globalThis);

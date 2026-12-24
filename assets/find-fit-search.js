@@ -74,17 +74,33 @@
 
   const SOURCE_NAMES = { openwebninja: 'OpenWeb Ninja (Google Shopping listings)', serper: 'Serper (Google Shopping and web results)', serpapi: 'SerpApi (Google Shopping listings)', etsy: 'Etsy' };
 
+  /* the retailer's own domain, as its validated product link names it ("uniqlo.com"), or null:
+     never read from a product's name */
+  const siteOf = (url) => {
+    if (!isWebLink(url)) return null;
+    try { return new URL(url).hostname.toLowerCase().replace(/^www\d*\./, '') || null; } catch (err) { return null; }
+  };
+
   /* ---------- one search box and its results ----------
      create({ input, go, list, status, more, note, box, onPick,
-              pickLabel, fallback, coverageTail, enterSearches })
+              pickLabel, fallback, coverageTail, enterSearches,
+              rows, drawn, refocus })
      onPick({ from: 'live' | 'catalogue', product, url }, card) is the
-     caller's: this module never decides what a pick means. */
+     caller's: this module never decides what a pick means.
+     rows (step 2's popup): each listing is one row — a button that is the
+     pick — under the caller's own catalog section, so Fynd's own matches are
+     not drawn again here (they are still remembered, so the same product link
+     is never listed twice). drawn(): called once results are drawn (a search,
+     a page); refocus(): focus put back where the caller keeps it, when the
+     control that held it goes. */
   function create(o) {
     const { input, go, list, status, more, note, box, onPick } = o;
+    const rows = Boolean(o.rows);
     const pickLabel = o.pickLabel || 'Choose';
     const fallback = o.fallback || 'Paste the product’s link';
     const fallbackLower = fallback.replace(/^./, (c) => c.toLowerCase());
     const coverageTail = o.coverageTail || '';
+    const drawnNow = () => { if (typeof o.drawn === 'function') o.drawn(); };
     /* one search, start to end */
     let run = 0;
     let cursor = null;
@@ -99,7 +115,10 @@
     }
     function setMore(show, busy) {
       more.hidden = !show;
-      more.disabled = Boolean(busy);
+      /* in a popup (rows), busy is said, never disabled: a disabled button drops the focus it holds,
+         and the popup would close under the shopper (a press while busy is ignored by loadMore) */
+      if (rows) { if (busy) more.setAttribute('aria-disabled', 'true'); else more.removeAttribute('aria-disabled'); }
+      else more.disabled = Boolean(busy);
       more.setAttribute('aria-busy', busy ? 'true' : 'false');
       more.textContent = busy ? 'Loading more…' : 'Load more';
     }
@@ -160,6 +179,56 @@
       return li;
     }
 
+    /* ---------- a row (step 2's popup): one web listing, the row itself the pick ----------
+       Drawn as Fynd's catalog rows are (catalog-suggest.js richRow): its photo or the garment
+       outline, then the provider's own title (its brand before it, when the provider names one the
+       title doesn't start with), then the retailer's domain from the listing's own link and "Web
+       listing", then a chevron. No style code, kind or status: a listing carries none Fynd has
+       checked — what can be compared is said by the lookup once it is picked. A listing with no
+       product link it can be checked by is not drawn. */
+    function row(p) {
+      const url = p.productUrl;
+      const site = siteOf(url);
+      if (!site) return null;
+      const li = el('li', 'ffq-row-item');
+      li.dataset.from = 'live';
+      /* the listing's own link, for scripts only (a catalog row carries its code the same way) */
+      li.dataset.url = url;
+      const b = el('button', 'ffq-row');
+      b.type = 'button';
+      const media = el('span', 'ff-suggest-media');
+      media.setAttribute('aria-hidden', 'true');
+      const empty = () => { media.replaceChildren(global.FyndSuggest && global.FyndSuggest.outline ? global.FyndSuggest.outline() : ''); media.dataset.media = 'outline'; };
+      if (isWebLink(p.imageUrl)) {
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', empty);
+        img.src = p.imageUrl;
+        media.append(img);
+        media.dataset.media = 'photo';
+      } else empty();
+      const name = String(p.name || '').trim();
+      const brandName = typeof p.brand === 'string' ? p.brand.trim() : '';
+      const brand = brandName && !name.toLowerCase().startsWith(brandName.toLowerCase()) ? brandName : null;
+      const head = el('span', 'ff-suggest-head');
+      if (brand) head.append(el('span', 'ffq-row-brand', brand), doc.createTextNode(' '));
+      head.append(el('span', 'ff-suggest-name', name));
+      const meta = el('span', 'ff-suggest-meta');
+      meta.append(el('span', 'ffq-row-site', site), doc.createTextNode(' '), el('span', 'ffq-row-src', 'Web listing'));
+      const body = el('span', 'ff-suggest-body');
+      body.append(head, meta);
+      const chevron = el('span', 'ff-suggest-chevron');
+      chevron.setAttribute('aria-hidden', 'true');
+      b.append(media, body, chevron);
+      b.setAttribute('aria-label', `${pickLabel}: ${brand ? `${brand} ` : ''}${name} — ${site}, web listing`);
+      b.addEventListener('click', () => onPick({ from: 'live', product: p, url }, li));
+      li.append(b);
+      return li;
+    }
+
     /* ---------- Fynd's own list: matches for every word, free ---------- */
     async function catalogueMatches(words) {
       const sizing = global.Account && global.Account.sizing;
@@ -191,6 +260,8 @@
 
     function coverage(source) {
       const live = source ? `listings from ${SOURCE_NAMES[source] || 'Fynd’s connected product source'}` : null;
+      /* in rows, Fynd's own list is the caller's section above, never these results */
+      if (rows) return live ? `Web listings are ${live}. That covers many shops, not every retailer. ${coverageTail}` : coverageTail;
       const parts = [live, 'Fynd’s own product list'].filter(Boolean).join(' and ');
       return `Results are ${parts}. That covers many shops, not every retailer. ${coverageTail}`;
     }
@@ -226,9 +297,10 @@
       loading = false;
 
       const cards = [];
-      catalogue.forEach((p) => { if (remember({ url: p.url, name: p.name })) cards.push(card(p, 'catalogue')); });
+      /* rows: Fynd's own matches are the caller's catalog section — remembered here, not drawn again */
+      catalogue.forEach((p) => { if (remember({ url: p.url, name: p.name }) && !rows) cards.push(card(p, 'catalogue')); });
       const products = Array.isArray(live.products) ? live.products : [];
-      products.forEach((p) => { if (remember(p)) cards.push(card(p, 'live')); });
+      products.forEach((p) => { if (remember(p)) { const n = rows ? row(p) : card(p, 'live'); if (n) cards.push(n); } });
       shownCount = cards.length;
       list.replaceChildren(...cards);
       cursor = live.hasMore ? live.nextCursor : null;
@@ -242,6 +314,7 @@
       else if (live.state === 'not-configured') say(n ? `${found} Live product search isn’t connected here, so only Fynd’s own list was searched.` : `Live product search isn’t connected here, and Fynd’s own list has no match. ${fallback} instead.`, n ? 'ready' : 'empty');
       else if (live.state === 'empty') say(n ? found : `No products found for “${text}”. Try other words, or ${fallbackLower}.`, n ? 'ready' : 'empty');
       else say(`${n ? found + ' ' : ''}${live.notice || 'The product search failed.'} You can search again, or ${fallbackLower}.`, n ? 'ready' : 'error');
+      drawnNow();
     }
 
     /* ---------- the next page, from the server ---------- */
@@ -249,6 +322,8 @@
       if (loading || !cursor) return;
       const mine = run;
       const asked = cursor;
+      /* a keyboard press on Load more: focus follows the list as it grows */
+      const keyed = doc.activeElement === more;
       loading = true;
       setMore(true, true);
       say('Loading more…', 'loading-more');
@@ -256,7 +331,7 @@
       if (mine !== run) return;
       loading = false;
       const added = [];
-      (Array.isArray(got.products) ? got.products : []).forEach((p) => { if (remember(p)) added.push(card(p, 'live')); });
+      (Array.isArray(got.products) ? got.products : []).forEach((p) => { if (remember(p)) { const n = rows ? row(p) : card(p, 'live'); if (n) added.push(n); } });
       list.append(...added);
       shownCount += added.length;
       const total = `${shownCount} products for “${lastQuery}”.`;
@@ -265,9 +340,10 @@
         setMore(Boolean(cursor));
         const end = cursor ? '' : ' That’s everything this search returned.';
         say(added.length ? `${added.length} more. ${total}${end}` : `No new products on that page. ${total}${end}`, 'ready');
-        /* the first new card takes focus, so a keyboard shopper is where the list grew */
-        const first = added[0] && added[0].querySelector('.ffs-pick');
-        if (first) first.focus({ preventScroll: false });
+        /* the first new card takes focus, so a keyboard shopper is where the list grew (in rows, only
+           when Load more was pressed by keyboard: a click leaves focus in the search field) */
+        const first = added[0] && added[0].querySelector(rows ? '.ffq-row' : '.ffs-pick');
+        if (first && (!rows || keyed)) first.focus({ preventScroll: false });
       } else if (got.state === 'busy') {
         /* the same cursor is kept: nothing was shown */
         setMore(true);
@@ -281,6 +357,9 @@
         setMore(true);
         say(`${total} ${got.notice || 'More results could not be loaded.'} Try Load more again.`, 'ready');
       }
+      /* Load more pressed by keyboard and gone with the last page: focus back where the caller keeps it */
+      if (rows && keyed && more.hidden && [more, doc.body, null].includes(doc.activeElement) && typeof o.refocus === 'function') o.refocus();
+      drawnNow();
     }
 
     function submit(given) {
@@ -342,7 +421,10 @@
      typed, whether Fynd's list has matches or none: Search shops for the
      words (one live search, only when pressed) and Use the words anyway
      (the item as named, for its pasted chart). Fynd's list is never the
-     whole choice. A product link typed or pasted gets its own popup
+     whole choice. Search shops' listings join the same popup, under Fynd's
+     catalog as their own section (Online stores), drawn as rows like
+     Fynd's: one surface scrolls both, the two buttons pinned under it. A
+     product link typed or pasted gets its own popup
      (#ffq-url) with Check product link, looked up only when pressed or on
      Enter. Clear (×) empties the words and the popups, nothing else. */
   const qInput = $('ffq-input');
@@ -450,21 +532,21 @@
        ProductSearch.find → /api/search), only when asked — never as the shopper types, focuses
        or pauses: it is one of the plan's live product searches, said under its results, and Load
        more is not. Words already searched (compared without case or extra spaces) are not searched
-       again: the button says so and shows the results. Its results are listings only: a pick goes
-       to the same lookup as any link (choose), carrying the listing's own name and brand, so they
-       stay on the card if the page can't be read. Use the words anyway: the item exactly as the
-       shopper named it, kept for the chart they paste (FindFitItem.useCustom) — no product is made
-       up for it, and nothing is kept past this page. */
+       again: the button says so and shows the results. Its results are listings only, drawn in the
+       same popup under Online stores, below Fynd's catalog (kept as it was): a pick goes to the
+       same lookup as any link (choose), carrying the listing's own name and brand, so they stay on
+       the card if the page can't be read. Use the words anyway: the item exactly as the shopper
+       named it, kept for the chart they paste (FindFitItem.useCustom) — no product is made up for
+       it, and nothing is kept past this page. */
     const liveGo = $('ffq-live-go');
     const anyway = $('ffq-anyway');
     const liveBox = $('ffq-live');
-    const liveFoot = $('ffq-live-foot');
-    const liveAnyway = $('ffq-live-anyway');
+    const scroller = $('ffq-scroll');
+    const beyond = $('ffq-beyond');
     let local = { state: null, text: null, parsed: null };
     let enterWaits = null;
     /* the words the shops were last searched for: compared (norm), and as shown */
     let liveText = null;
-    let liveSaid = null;
     /* the words whose shop search the results box holds, answered or still on its way — kept past an
        edit or Clear, which only hide it: the same words asked again are shown that answer, never a
        second search (unless it was an error) */
@@ -485,14 +567,12 @@
         liveGo.dataset.searched = String(Boolean(mine && state !== 'error' && state !== 'loading'));
       }
       quoted(anyway, 'Use ', text, ' anyway');
-      /* under the shops' results: the words as typed now (the same words, perhaps in other case) */
-      if (mine) quoted(liveAnyway, 'Use ', text, ' anyway');
+      /* nothing on Fynd's catalog for the words, and the shops not yet asked: where Search shops looks, and what it costs */
+      if (beyond) beyond.hidden = !((local.state === 'empty' || local.state === 'error') && !mine);
     }
     function clearLive() {
       liveText = null;
-      liveSaid = null;
       if (liveBox) liveBox.hidden = true;
-      if (liveFoot) liveFoot.hidden = true;
     }
     function drawn(s, q, got) {
       const text = q && typeof q.text === 'string' ? q.text.trim() : null;
@@ -510,9 +590,14 @@
       live = Live.create({
         input: qInput, go: null, list: $('ffq-live-results'), status: $('ffq-live-status'), more: $('ffq-live-more'), note: $('ffq-live-note'), box: liveBox,
         enterSearches: false,
-        pickLabel: 'Check its fit',
+        /* rows in the popup, under Fynd's catalog: the row is the pick */
+        rows: true,
+        pickLabel: 'Check its size chart',
         fallback: 'Paste the product’s link',
         coverageTail: 'A listing is only the product: what Fynd can compare is said once you pick one.',
+        /* each answer drawn (a search, a page): the popup shown whole as it grew, or held to the room in view */
+        drawn: () => { if (!qBox.hidden) place(qBox, true); },
+        refocus: focusField,
         onPick: (picked) => pickListing(picked)
       });
       return live;
@@ -525,14 +610,22 @@
       suggest.close();
       closeUrl();
     }
+    /* the popup open for the words (Fynd's catalog asked again: free), and its Online stores section
+       scrolled into view inside it — the page itself is moved only by place(), as for any answer */
+    function showLive() {
+      if (qBox.hidden) suggest.soon(qInput.value);
+      if (!scroller || !liveBox || liveBox.hidden) return;
+      const by = liveBox.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (by > 0) scroller.scrollTop += by;
+    }
     /* Search shops, or Enter (now or once Fynd's list has answered): once per words — each new
        search is one of the plan's — unless the shops' answer for them was an error, which may be
        tried again. Words already searched: their results shown, nothing spent */
     function enterSearch() {
       if (liveText === norm(qInput.value) && liveState() !== 'error') {
         enterWaits = null;
-        shutPopup();
-        if (liveBox && !liveBox.hidden && liveBox.scrollIntoView) liveBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
+        showLive();
         return;
       }
       liveSearch();
@@ -543,40 +636,40 @@
       /* one search at a time: a second press while one is on its way would be metered too */
       if (liveState() === 'loading') return;
       enterWaits = null;
-      shutPopup();
+      /* focus back in the field (the arrows and Enter work from there), the popup kept open */
+      if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
+      closeUrl();
       /* these words already searched (their answer hidden by an edit or Clear, or still on its way): shown again, not asked again */
       if (heldFor !== null && heldFor === norm(said) && liveBox.dataset.state !== 'error') {
         liveText = heldFor;
-        liveSaid = collapse(said);
         liveBox.hidden = false;
-        if (liveFoot && liveBox.dataset.state !== 'loading') liveFoot.hidden = false;
         label();
+        showLive();
+        place(qBox, true);
         return;
       }
       liveText = norm(said);
-      liveSaid = collapse(said);
       liveBox.hidden = false;
-      if (liveFoot) liveFoot.hidden = true;
       const mine = liveText;
       heldFor = mine;
       if (liveGo) liveGo.setAttribute('aria-disabled', 'true');
       const settled = () => {
         if (liveGo) liveGo.removeAttribute('aria-disabled');
-        if (liveText === mine && liveFoot) {
-          quoted(liveAnyway, 'Use ', liveSaid, ' anyway');
-          liveFoot.hidden = false;
-        }
         label();
       };
       /* the shopper's own words, the size read apart as Fynd's list reads it: nothing corrected */
       const asked = live.submit(global.FyndSuggest.parseQuery(said).words);
       label();
+      showLive();
+      place(qBox, true);
       Promise.resolve(asked).then(settled, settled);
     }
-    /* a listing picked: the existing lookup, by its link, with what the listing itself names */
+    /* a listing picked: the popup closes, and the existing lookup runs by its link, with what the
+       listing itself names (kept on the card whatever the lookup finds) */
     function pickListing(picked) {
       const p = picked.product || {};
       const brand = picked.from === 'catalogue' ? p.brandName : p.brand;
+      shutPopup();
       if (global.FindFitItem && typeof global.FindFitItem.hint === 'function') {
         global.FindFitItem.hint({ url: picked.url, imageUrl: p.imageUrl, code: picked.from === 'catalogue' ? p.code : null, category: picked.from === 'catalogue' ? p.kindLabel : null, name: p.name, brand: brand || null, from: picked.from === 'catalogue' ? 'list' : 'listing' });
       }
@@ -599,7 +692,6 @@
     }
     if (liveGo) liveGo.addEventListener('click', enterSearch);
     if (anyway) anyway.addEventListener('click', useAnyway);
-    if (liveAnyway) liveAnyway.addEventListener('click', useAnyway);
 
     /* ---------- a product link in the search: Check product link ----------
        A link that reads as a page under a shop (never its home page alone, as
@@ -680,12 +772,48 @@
        or resizes, it is held again and the page is never moved. On a phone (styles.css, max-width
        560px) the popup is in the page's flow, never held: drawn with its foot past the visible
        screen (the visual viewport, so not under an on-screen keyboard), the page scrolls by just
-       what's missing, under the same header rule — and not at all when it is already in view */
+       what's missing, under the same header rule — and not at all when it is already in view.
+       Held, it is its one scrolling surface (Fynd's catalog, then Online stores) that gives.
+       Laid over the page (not on a phone), a popup taller than what's under the field in step 2's
+       card makes the card itself that much taller while it is open, so the card's edge goes round
+       it and the page's footer moves down below it — never the footer's words or the card's
+       corners showing beside its edges. That room follows the popup's own drawn height (its whole
+       height, as when nothing holds it) each time it is placed: drawn, answered (Fynd's catalog,
+       the shops, Load more), scrolled or resized. It grows at once; it is given back once nothing
+       is still on its way (while the catalog or the shops are loading the popup is briefly shorter,
+       and typing would make the page under it jump), and no faster than the page under the screen
+       allows, so the page never shortens under the shopper's view — what is left goes as they
+       scroll, or at the next answer. It goes whole once both popups are closed */
+    const stepCard = qField ? qField.closest('.ff-step') : null;
+    let roomPx = 0;
+    function setRoom(px) {
+      if (!stepCard || px === roomPx) return;
+      stepCard.style.paddingBottom = '';
+      if (px > 0) stepCard.style.paddingBottom = `${(parseFloat(global.getComputedStyle(stepCard).paddingBottom) || 0) + px}px`;
+      roomPx = px;
+    }
+    /* Fynd's catalog or the shops still on their way: the popup is shorter now than it is about to be */
+    const settling = () => [qBox.dataset.state, liveBox && !liveBox.hidden ? liveBox.dataset.state : null].some((st) => st === 'loading' || st === 'loading-more');
+    function reserve(box, height) {
+      if (!stepCard) return;
+      const card = stepCard.getBoundingClientRect();
+      const pad = (parseFloat(global.getComputedStyle(stepCard).paddingBottom) || 0) - roomPx;
+      /* the room the popup needs under the field, its foot as far above the card's edge as the card's own padding */
+      const need = Math.max(0, Math.ceil(box.getBoundingClientRect().top + height + pad - (card.bottom - roomPx)));
+      if (need >= roomPx) { if (need > roomPx) setRoom(need); return; }
+      if (box === qBox && settling()) return;
+      /* given back only as far as the page reaches below the screen: the page never shortens under the shopper's view */
+      const root = doc.documentElement;
+      const slack = Math.max(0, Math.floor(root.scrollHeight - (global.scrollY + global.innerHeight)));
+      const next = Math.max(need, roomPx - slack);
+      if (next < roomPx) setRoom(next);
+    }
     const control = qField ? qField.querySelector('.ffq-control') : null;
     const header = doc.querySelector('.site-header');
     const GAP = 6;
     const EDGE = 8;
     const ROW = 64;
+    const HEAD = 32;
     function topEdge() {
       if (!header) return 0;
       const how = global.getComputedStyle(header).position;
@@ -706,6 +834,7 @@
       box.style.maxHeight = '';
       if (global.getComputedStyle(box).position !== 'absolute') {
         /* a phone: in the page's flow, never held — only scrolled to, when drawn past the visible screen */
+        setRoom(0);
         if (!reveal) return;
         const vv = global.visualViewport;
         const foot = vv ? Math.min(global.innerHeight, vv.offsetTop + vv.height) : global.innerHeight;
@@ -714,14 +843,17 @@
         return;
       }
       const want = box.getBoundingClientRect().height;
+      /* the card's room for it first, so the page has the length to scroll it into view */
+      reserve(box, want);
       const roomBelow = () => Math.floor(global.innerHeight - control.getBoundingClientRect().bottom - GAP - EDGE);
       if (reveal && want > roomBelow()) scrollDown(want - roomBelow());
       const room = roomBelow();
       if (want <= room) return;
-      /* the least it is held to: the status and actions whole, and a row of the list (when it has one) */
-      const list = box.querySelector('.ff-suggest-list');
-      const listH = list && !list.hidden ? list.getBoundingClientRect().height : 0;
-      const least = Math.ceil(want - listH + Math.min(listH, ROW));
+      /* the least it is held to: the actions whole, and a heading and a row of its scrolling surface
+         (Fynd's catalog, then Online stores) when it has one */
+      const list = box.querySelector('.ffq-scroll');
+      const listH = list ? list.getBoundingClientRect().height : 0;
+      const least = Math.ceil(want - listH + Math.min(listH, ROW + HEAD));
       box.style.maxHeight = `${Math.min(want, Math.max(room, least))}px`;
     }
     let placing = 0;
@@ -731,6 +863,11 @@
     };
     global.addEventListener('scroll', placeSoon, { passive: true });
     global.addEventListener('resize', placeSoon);
+    /* both popups closed: the card's room for them goes */
+    if (typeof global.MutationObserver === 'function') {
+      const watch = new global.MutationObserver(() => { if ([qBox, urlBox].every((b) => !b || b.hidden)) setRoom(0); });
+      [qBox, urlBox].forEach((b) => { if (b) watch.observe(b, { attributes: true, attributeFilter: ['hidden'] }); });
+    }
 
     /* focus anywhere outside the field and its popups (a click away included) closes the link's popup;
        the words' popup closes the same way (FyndSuggest.attach, within) */
