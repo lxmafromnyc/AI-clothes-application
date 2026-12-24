@@ -3114,11 +3114,12 @@ the record's readiness and id, as before; a product listed from records alone
 (`status.catalogue: 'fynd-records'`) is its record's row, found by the record's
 own words, so "Nike Club hoodie" still offers only FN3859.
 
-**The search hint** under Step 2's box says what it takes: "Search by product
-name or style code, or paste a product link." (with a garment kept: "Best
-match: another hoodie or sweatshirt. You can still search any item by name or
-style code, or paste its link."). A link typed there goes to the link box's own
-lookup, as before; **Or paste a product link** stays beside it.
+**The search hint** under Step 2's box says what it takes: "Search by brand,
+product name, or style code — or paste a product link." (with a garment kept:
+"Best match: another hoodie or sweatshirt. Search by brand, product name, or
+style code — or paste a product link."). A link typed there is offered as
+**Check product link**, and goes to the link box's own lookup only when
+pressed; **Or paste a product link** stays beside it.
 
 ### Find Fit: two questions, Fynd does the measuring
 
@@ -3190,8 +3191,8 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
 One primary input: a casual search, "Type an item casually, e.g. uniqlo
 hoodie". One line beneath it holds the fallbacks: **Or paste a product link**,
 which swaps in the existing link box with **Check link**, and **Use the Fynd
-Chrome extension**. A link typed or pasted into the search box goes to the link
-box's own lookup.
+Chrome extension**. A link typed or pasted into the search box is offered as
+**Check product link**, and goes to the link box's own lookup when pressed.
 
 *Why it searches only Fynd's own list.* As the shopper types, matches come
 from Fynd's catalogue (`GET ?brand=&q=`, prefix matching, any word order,
@@ -3253,24 +3254,66 @@ remaining terms.
   attributes, the server's readiness, then a stable tie-break. Dedupe stays
   brand + market + canonical link (`sameProduct`).
 
-**Search shops (step 2).** When the list has nothing for the words ("Not in
-Fynd’s list yet. Search the shops, or paste its product link."), **Search
-shops** (`#ffq-live-go`) appears under it. It, or Enter with nothing listed,
-runs one live search with the shopper's words. This is the same
+**Step 2's search popup.** Fynd's list is never presented as the whole
+choice. For any words of two or more characters, the popup (`#ffq-box`)
+shows Fynd's matches, then, pinned at its foot on a quieter band and apart
+from the list, two real buttons: **Search shops for “…”** (`#ffq-live-go`)
+and **Use “…” anyway** (`#ffq-anyway`). They show with one match, several,
+or none; with none the list is hidden and the popup says only "Not in
+Fynd’s list yet" above them. The matches are a `role="listbox"` of
+`role="option"` rows only (`ffq-opt-N` ids, `aria-selected`), each a name
+with its kind and, on a second line, brand · line; nothing focusable sits in
+a row, and the buttons are outside the listbox. The field keeps
+`role="combobox"`, `aria-controls="ffq-list"`, `aria-expanded` (true only
+while the listbox has options) and `aria-activedescendant`. The arrows move
+through the matches with focus in the field; Enter picks the highlighted
+match, else the first; Escape closes the popup and keeps the words. Tab
+reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
+then the two buttons, with the popup still open (`FyndSuggest.attach`
+`within`, step 2 only); focus or a click anywhere else closes it. Escape on
+a button closes it and puts focus back in the field. On a phone the popup
+sits in the page's flow, its list short enough that both buttons show at
+once. Clear empties the words and the popups only: step 1's garment, an item
+already chosen and its sizing are untouched (the shops' answer and an item
+named from those words go, as on any edit). The hint reads "Search by
+brand, product name, or style code — or paste a product link."
+
+*Why the actions show over matches too.* A shopper typing "uniqlo hoodie"
+saw only Fynd's few local rows and read them as everything there is. The
+wider search and the shopper's own item are always one press away, and
+neither spends anything until pressed.
+
+**A product link in the search.** A link typed or pasted there never runs
+the name search or the shops. A link to a page under a shop gets its own
+popup (`#ffq-url`) with **Check product link: shop.example.com**
+(`#ffq-url-go`). Pressed, or Enter, it goes to the link box through
+`FindFitItem.takeLink` and the existing lookup, with its https, page-access
+and error handling. Nothing is looked up while the link is typed or
+edited. A shop's home page alone (no path, or only a market such as
+`/us/en`) is said to be one, with nothing to press.
+
+**Search shops (step 2).** **Search shops for “…”**, or Enter with nothing
+listed, runs one live search with the shopper's words. This is the same
 `FyndLiveSearch.create()` → `ProductSearch.find(..., { paginate: true })` →
 `/api/search` as step 1, with its quota, usage line and server-held **Load
 more** (by cursor, not metered). It never runs on a keystroke, on focus or
-after a pause. Enter with the list showing picks its suggestion, as before. A
-link typed in the box still goes to `FindFitItem.takeLink`. The results are
+after a pause. Enter with the list showing picks its suggestion, as before.
+After it, the popup closes, focus stays in the field, and the results show
+under it. The same words again (compared without case or extra spaces) are
+not searched again: back in the field, the button reads **Shops searched
+for “…” — see results** (`data-searched="true"`) and pressing it only shows
+them. The results are
 listings only. **Check its fit** sends the listing's link through the same
 item lookup as a pasted link, carrying the listing's own name and brand
 (`FindFitItem.hint`), so a page Fynd can't read still shows what was picked.
 The out-of-searches, shop-unavailable and nothing-found states each say so,
-and leave the product link and the next option usable.
+and leave the product link and Use “…” anyway usable.
 
-**Use this item anyway.** Once the shops have answered, `#ffq-anyway` keeps
-the item as the shopper named it, for this page only
-(`FindFitItem.useCustom`): their words as its name, a brand only when the
+**Use this item anyway.** **Use “…” anyway** (`#ffq-anyway` in the popup,
+and `#ffq-live-anyway` under the shops' results once they have answered)
+keeps the item as the shopper named it, for this page only
+(`FindFitItem.useCustom`): their words exactly (spaces collapsed, a size
+included) as its name, a brand only when the
 words named one of Fynd's brands exactly (a slip like "Nikee" gives none),
 and the kind, line, colours, years and size they said. It creates no
 product, record, link or id. It opens
@@ -3281,11 +3324,13 @@ you"). It is compared as the shopper's own numbers, never verified, by the
 existing engine, which matches no record by name (`engine.candidateRecord`).
 A body-only or unlabelled paste stays ineligible, as any paste does. Nothing
 about it is stored or sent except the comparison. A link looked up afterwards
-lets the named item go.
+lets the named item go. A reload brings none of it back.
 
 Search shops runs one search at a time: while one is on its way it says it is
 busy (`aria-disabled`), and Search shops or Enter again on words the shops
-already answered spends nothing (an answer that failed may be tried again). A new item looked up, or a new pick,
+already answered spends nothing (an answer that failed may be tried again).
+An edit or Clear only hides the shops' answer: the same words searched again,
+answered or still on their way, are shown that answer without a new search. A new item looked up, or a new pick,
 shuts and empties the paste box and lets the named item go, as do new words
 typed in the search: a chart pasted is always for the item it was opened for.
 
@@ -3485,9 +3530,9 @@ has nothing to read. A payload that fails any check is said once
 with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
 Club or Uniqlo hoodie"), then one quiet line,
 "Or paste a product link", and nothing else: no paste-a-chart or extension link,
-and no promotional row in their place. An item missing from Fynd's list says
-"Not in Fynd’s list yet. Search the shops, or paste its product link.", with
-**Search shops** and, after it, **Use this item anyway** (see
+and no promotional row in their place. Any words typed show Fynd's matches,
+or "Not in Fynd’s list yet", with **Search shops for “…”** and **Use “…”
+anyway** under them (see
 [Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
 any item" card, then a quiet line of two links (**Paste a size chart** and **Use
 the Fynd Chrome extension**, `#ffi-tools`); both were removed to keep the screen
@@ -3499,7 +3544,10 @@ anyway**, from the quiet paste line of an item card whose page couldn't be
 read, or from `FindFitItem.openChartPaste`. A chart pasted anywhere else on
 the page is not read. A held record's card (Fynd's own published numbers,
 not yet reviewed) and a body-size guide offer no paste: a paste there would
-bring Fynd's unreviewed numbers back as the shopper's own. The code that once referred to the toggle
+bring Fynd's unreviewed numbers back as the shopper's own. **Use “…” anyway**
+pressed while one is shown names another item, so that item gives way
+(cleared, as a new link would clear it) and the box opens empty for the item
+named. The code that once referred to the toggle
 checks for it first, so its absence raises no error. The extension, its
 `#fynd-chart=` hand-off and its install guide (`extension/README.md`) are
 unchanged. There is one chart textarea on the page, and no empty-state callout.
@@ -3759,7 +3807,7 @@ shown above it with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a
 muted hint names the best match for that kind ("Best match: another hoodie or
-sweatshirt. You can still search any item by name or style code, or paste its link." or "…another T-shirt…"), and the
+sweatshirt. Search by brand, product name, or style code — or paste a product link." or "…another T-shirt…"), and the
 page's lead follows it too ("Compare a new hoodie or sweatshirt with one you
 already own.", "Compare a new T-shirt with one you already own."). With no
 garment of a known kind, both stay neutral ("Compare an item with one you

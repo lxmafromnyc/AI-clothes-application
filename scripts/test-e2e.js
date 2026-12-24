@@ -1807,7 +1807,7 @@ const linkFromInbox = (pattern) => {
     /* no item yet: the saved T-shirt is the garment, named with its kind */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['T-shirt', 'tshirts']]);
     assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new T-shirt with one you already own.');
-    assert.strictEqual(await page.textContent('#ffq-hint'), 'Best match: another T-shirt. You can still search any item by name or style code, or paste its link.');
+    assert.strictEqual(await page.textContent('#ffq-hint'), 'Best match: another T-shirt. Search by brand, product name, or style code — or paste a product link.');
     /* a hoodie as the item: none of the saved garments is of its family — the existing mismatch, unchanged */
     await openLinkBox(page);
     await page.fill('#ffi-link', UQ_OVERSIZED);

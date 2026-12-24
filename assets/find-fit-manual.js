@@ -412,10 +412,10 @@
   const lead = $('ff-lead');
   const searchHint = $('ffq-hint');
   const TYPE_COPY = {
-    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.', hint: 'Best match: another hoodie or sweatshirt. You can still search any item by name or style code, or paste its link.' },
-    tees: { lead: 'Compare a new T-shirt with one you already own.', hint: 'Best match: another T-shirt. You can still search any item by name or style code, or paste its link.' }
+    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.', hint: 'Best match: another hoodie or sweatshirt. Search by brand, product name, or style code — or paste a product link.' },
+    tees: { lead: 'Compare a new T-shirt with one you already own.', hint: 'Best match: another T-shirt. Search by brand, product name, or style code — or paste a product link.' }
   };
-  const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.', hint: 'Search by product name or style code, or paste a product link.' };
+  const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.', hint: 'Search by brand, product name, or style code — or paste a product link.' };
   function drawTypeCopy() {
     const R = global.FindFitReference;
     const c = R && R.choice ? R.choice() : null;
