@@ -99,6 +99,20 @@ const { asChecked, UQ_PAIR } = require('./fixtures/as-checked');
 /* ---------- the server ---------- */
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const hits = [];
+/* what a request to the sizing endpoint is, from its URL (a full address or hits' path + query):
+   'telemetry' is FyndMetrics' anonymous aggregate counters (assets/fit-metrics.js →
+   Account.sizing.metrics: POST ?metrics=1 and nothing else), sent on its own timer whatever the
+   shopper does; 'compare' and 'estimate' ask the engine; any other is a lookup. Not the endpoint: null */
+function sizingCall(u) {
+  let url;
+  try { url = new URL(u, ORIGIN); } catch (err) { return null; }
+  if (url.pathname !== '/api/size-recommendation') return null;
+  const keys = [...url.searchParams.keys()];
+  if (keys.length === 1 && keys[0] === 'metrics' && url.searchParams.get('metrics') === '1') return 'telemetry';
+  if (url.searchParams.get('compare') === '1') return 'compare';
+  if (url.searchParams.get('estimate') === '1') return 'estimate';
+  return 'lookup';
+}
 const searchBodies = [];
 const quietly = async (fn) => {
   const saved = [console.warn, console.error];
@@ -3626,7 +3640,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         [true, 'For “nike wool hoodie”, as you named it — Fynd hasn’t identified this product. Copy the size chart from its product page and paste it here.']);
       assert.deepStrictEqual(await page.evaluate(() => { const c = window.FindFitItem.custom(); return [c.name, c.brand, c.url]; }), ['nike wool hoodie', 'Nike', null]);
       /* nothing is looked up for words alone: the one call is the comparison itself */
-      const lookups = () => hits.filter((h) => h.startsWith('/api/size-recommendation') && !/[?&]compare=1/.test(h)).length;
+      const lookups = () => hits.filter((h) => sizingCall(h) === 'lookup' || sizingCall(h) === 'estimate').length;
       const before = lookups();
       await pasteChart(page, PASTED_GARMENT);
       let got = await pastedNow(page);
@@ -5097,7 +5111,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         const pending = [];
         await page.route('**/api/size-recommendation?*estimate=1*', (r) => { pending.push(r); });
         const asked = [];
-        page.on('request', (r) => { if (/\/api\//.test(r.url())) asked.push(r.url()); });
+        /* every API request but FyndMetrics' counters: only the two body checks may be among them */
+        page.on('request', (r) => { if (/\/api\//.test(r.url()) && sizingCall(r.url()) !== 'telemetry') asked.push(r.url()); });
         for (const size of ['L', 'XXL']) {
           await page.click(`#fit-compare .ff-size-pill[data-size="${size}"]`);
           const now = await garmentNow(page);
@@ -5106,7 +5121,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
           if (size === 'L') assert.deepStrictEqual(await fits(), [0, 0, 0]);
           await shoot(size);
         }
-        assert.ok(asked.length === 2 && asked.every((u) => /estimate=1/.test(u)), `one body check for each new size, and nothing for the chart: ${asked}`);
+        assert.ok(asked.length === 2 && asked.every((u) => sizingCall(u) === 'estimate'), `one body check for each new size, and nothing for the chart: ${asked}`);
         /* L's answer comes last: XXL, the size chosen last, is what stands */
         assert.deepStrictEqual(await breakdownNow(page), { title: null, rows: [] }, 'nothing of M left while XXL is checked');
         await pending[1].continue();
