@@ -2270,7 +2270,9 @@ strong { font-weight: 600; }
 /* a grid item of the link box: never wider than it, however long a name in the list (names shorten instead) */
 .ff .ffq, .ff .ffq-field, .ff .ffq-pop { min-width: 0; }
 .ff .ffq-control { position: relative; }
-.ff .ffq-control .ff-smart-input { padding-right: 48px; }
+.ff .ffq-control .ff-smart-input { height: 48px; padding-left: 42px; padding-right: 48px; }
+/* the magnifier inside the field's left edge, as the shop search's (.ask-icon): drawn, never pressed */
+.ff .ffq-icon { position: absolute; top: 50%; left: 14px; width: 18px; height: 18px; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
 .ff .ffq-clear {
   position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
   display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
@@ -2284,9 +2286,12 @@ strong { font-weight: 600; }
   border-color: var(--color-border-strong); background: var(--color-surface);
 }
 .ff .ffq-pop [hidden] { display: none; }
-/* too little room in view below the field: above it (find-fit-search.js, place) */
-.ff .ffq-pop[data-place="above"] { top: auto; bottom: calc(100% + 6px); }
+/* always under the field, its edges the field's: never above it (find-fit-search.js, place, holds only its height) */
+.ff .ffq-pop { top: calc(100% + 6px); bottom: auto; left: 0; right: 0; }
 .ff .ffq-pop .ff-suggest-status { flex: none; padding: 10px 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--color-text-muted); }
+/* the list's heading ("Fynd catalog · 3 matches"), small capitals over the rows */
+.ff .ffq-pop .ff-suggest-heading { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.ff .ffq-pop .ff-suggest-note { font-weight: 400; }
 .ff .ffq-pop[data-state="empty"] .ff-suggest-status { padding: 14px 14px 12px; font-size: 14px; color: var(--color-text-2); }
 .ff .ffq-pop .ff-suggest-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; gap: 2px; }
 .ff .ffq-pop .ff-suggest-option { flex: none; gap: 2px; min-height: 56px; padding: 9px 10px; justify-content: center; }
@@ -2295,15 +2300,32 @@ strong { font-weight: 600; }
 .ff .ffq-pop .ff-suggest-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .ff .ffq-pop .ff-suggest-kind { flex: none; }
 .ff .ffq-pop .ff-suggest-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; color: var(--color-text-muted); }
+/* a row of step 2's list (catalog-suggest.js, richRow): photo, then name and kind over line and
+   style code, then a chevron. A long name shortens; the style code never does */
+.ff .ffq-pop .ff-suggest-option.is-rich { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; min-height: 60px; padding: 8px 10px; }
+.ff .ff-suggest-media {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden;
+  border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-surface-2);
+}
+.ff .ff-suggest-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ff .ff-suggest-outline { width: 24px; height: 24px; fill: var(--color-surface-3); stroke: var(--color-text-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.ff .ff-suggest-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ff .ffq-pop .is-rich .ff-suggest-meta { display: flex; gap: 6px; min-width: 0; font-size: 13px; }
+.ff .ff-suggest-said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ff .ff-suggest-code { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: .01em; color: var(--color-text-2); }
+.ff .ff-suggest-said + .ff-suggest-code::before { content: '·'; content: '·' / ''; margin-right: 6px; font-weight: 400; color: var(--color-text-muted); }
+.ff .ff-suggest-chevron { flex: none; width: 7px; height: 7px; margin: 0 6px 0 2px; border-right: 1.5px solid var(--color-border-strong); border-bottom: 1.5px solid var(--color-border-strong); transform: rotate(-45deg); }
+.ff .ff-suggest-option:hover .ff-suggest-chevron, .ff .ff-suggest-option[aria-selected="true"] .ff-suggest-chevron { border-color: var(--color-text-muted); }
 .ff .ffq-more {
-  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 10px 12px; border-top: 1px solid var(--color-border); background: var(--color-bg-subtle);
 }
 .ff .ffq-pop .ff-suggest-status:empty + .ff-suggest-list[hidden] + .ffq-more,
 .ff .ffq-url .ffq-url-note.sr-only + .ffq-more { border-top: none; }
 .ff .ffq-more .ffq-shops { min-height: 40px; height: auto; max-width: 100%; padding: 8px 16px; font-size: 14px; }
-.ff .ffq-more .ffq-anyway { min-height: 40px; max-width: 100%; padding: 8px 4px; font-size: 14px; font-weight: 600; color: var(--color-text-2); text-decoration: underline; text-underline-offset: 3px; }
-.ff .ffq-more .ffq-anyway:hover { color: var(--color-text); }
+/* the quieter of the two: a text button the same height as Search shops, its hover a soft tile */
+.ff .ffq-more .ffq-anyway { min-height: 40px; max-width: 100%; padding: 8px 12px; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; color: var(--color-text-2); text-decoration: none; }
+.ff .ffq-more .ffq-anyway:hover { background: var(--color-surface-2); color: var(--color-text); }
 /* a label with the shopper's words in it: one line, shortened at its end to fit (its accessible name stays whole) */
 .ff .ffq-say { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ff .ffq-more .ffq-shops, .ff .ffq-more .ffq-anyway { min-width: 0; }

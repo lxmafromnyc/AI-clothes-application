@@ -3259,11 +3259,21 @@ choice. For any words of two or more characters, the popup (`#ffq-box`)
 shows Fynd's matches, then, pinned at its foot on a quieter band and apart
 from the list, two real buttons: **Search shops for “…”** (`#ffq-live-go`)
 and **Use “…” anyway** (`#ffq-anyway`). They show with one match, several,
-or none; with none the list is hidden and the popup says only "Not in
-Fynd’s list yet" above them. The matches are a `role="listbox"` of
-`role="option"` rows only (`ffq-opt-N` ids, `aria-selected`), each a name
-with its kind and, on a second line, brand · line; nothing focusable sits in
-a row, and the buttons are outside the listbox. The field keeps
+or none; with none the list is hidden and the popup says only "No match
+in Fynd’s catalog" above them. Over matches, a short heading reads "Fynd
+catalog · N matches" (no apology: Search shops, just below, is the way past
+Fynd's list). The matches are a `role="listbox"` of `role="option"` rows
+only (`ffq-opt-N` ids, `aria-selected`). Each row (`FyndSuggest.attach`
+`rich`, `richRow` in `assets/catalog-suggest.js`) is a 40px photo, a name
+with its kind, and a second line of brand (left out when the name starts
+with it, as "Nike Club"), line and **Style CODE**, then a quiet chevron. The
+photo is the product's own `imageUrl` (https only, the same one the item
+card shows); with none, or one that fails to load, a garment outline. The
+code is the product's own `code` from its catalogue or record (Nike
+FN3886 and FN3859, both "Nike Club", are told apart by it and by their
+kind): never a record id, nor read from a name or link. A long name
+shortens first; the code never does. Step 1's list keeps its plainer rows.
+Nothing focusable sits in a row, and the buttons are outside the listbox. The field keeps
 `role="combobox"`, `aria-controls="ffq-list"`, `aria-expanded` (true only
 while the listbox has options) and `aria-activedescendant`. The arrows move
 through the matches with focus in the field; Enter picks the highlighted
@@ -3271,15 +3281,22 @@ match, else the first; Escape closes the popup and keeps the words. Tab
 reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
 then the two buttons, with the popup still open (`FyndSuggest.attach`
 `within`, step 2 only); focus or a click anywhere else closes it. Escape on
-a button closes it and puts focus back in the field. The popup opens by the
-room in view (`place` in `assets/find-fit-search.js`): below the field when
-it fits there, else above it when it fits there (never under the sticky
-site header), else on the roomier side with its height held to that room.
-The list is what gives way, scrolling, while the status and both buttons
-stay whole at its foot. It is placed again on each draw, on scroll and on
-resize; the page never moves and focus stays put. On a phone the popup
-sits in the page's flow, its list short enough that both buttons show at
-once, and is never placed or held. Clear empties the words and the popups only: step 1's garment, an item
+a button closes it and puts focus back in the field. The popup always
+opens below the field, its edges the field's (`top: calc(100% + 6px)`,
+`bottom: auto`): never above it, where it covered step 1 and the field
+itself. When it is drawn with too little room in view below (`place` in
+`assets/find-fit-search.js`), the page scrolls just enough to show it whole,
+but never so far that the field goes under the sticky site header. Room
+still short (a short window), its height is held to the room below, never
+less than its status, its buttons and one row, and the list scrolls inside
+it while the status and both buttons stay whole at its foot. As the shopper
+scrolls or resizes, it is held again; the page is moved only when it is
+drawn, and focus stays put. On a phone (560px and narrower) the popup sits
+in the page's flow, its list short enough that both buttons show at once,
+and is never held; drawn with its foot past the visible screen (the visual
+viewport, so not under an on-screen keyboard), the page scrolls by just
+what is missing under the same header rule, and not at all when it is
+already in view. While the shopper types, the page only ever moves down. Clear empties the words and the popups only: step 1's garment, an item
 already chosen and its sizing are untouched (the shops' answer and an item
 named from those words go, as on any edit). The hint reads "Search by
 brand, product name, or style code — or paste a product link."
@@ -3288,6 +3305,13 @@ brand, product name, or style code — or paste a product link."
 saw only Fynd's few local rows and read them as everything there is. The
 wider search and the shopper's own item are always one press away, and
 neither spends anything until pressed.
+
+*Why always below.* Step 2's field sits low on the page with little under
+it, so the popup used to open above it, over step 1 and the garment the
+shopper had just chosen. Scrolling the page by what is missing keeps it
+where a shopper looks for it. Two products of one name (Nike Club, a hoodie
+and a crew) read alike in the list until their photo, kind and style code
+are shown.
 
 **A product link in the search.** A link typed or pasted there never runs
 the name search or the shops. A link to a page under a shop gets its own
@@ -3537,7 +3561,7 @@ with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
 Club or Uniqlo hoodie"), then one quiet line,
 "Or paste a product link", and nothing else: no paste-a-chart or extension link,
 and no promotional row in their place. Any words typed show Fynd's matches,
-or "Not in Fynd’s list yet", with **Search shops for “…”** and **Use “…”
+or "No match in Fynd’s catalog", with **Search shops for “…”** and **Use “…”
 anyway** under them (see
 [Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
 any item" card, then a quiet line of two links (**Paste a size chart** and **Use
