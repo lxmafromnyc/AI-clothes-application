@@ -3785,6 +3785,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     });
     const popupOpen = (page) => page.waitForSelector('#ffq-box:not([hidden]):not([data-state="loading"])[data-state]');
     const chartLookups = (u) => hits.filter((h) => h === `/api/size-recommendation?chart=${encodeURIComponent(u)}`).length;
+    /* the page's own smooth scrolling (styles.css: html { scroll-behavior: smooth }) turned off for a test
+       that scrolls by script and then measures where things are: a scroll lands at once, so nothing is
+       measured mid-way (on a slower machine, the smooth scroll was still under way when measured) */
+    const instantScroll = (page) => page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
     /* the search shown again after a link was checked (the link box takes the search's place) */
     const backToSearch = async (page) => {
       await reopenSearch(page);
@@ -4117,10 +4121,18 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
     await test('step 2, open search, placed by the room in view: below the field when the popup fits there, above it when only above has room (never under the sticky header), else the roomier side with its height held to that room — its actions always in view and its list still scrolling; placed again on scroll and on resize, with no jump of the page; on a phone it stays in the page’s flow', async () => {
       const page = await openPage({ width: 1280, height: 800 });
+      await instantScroll(page);
       /* room to put the field anywhere in view: space above the step and below the page (a stand-in for a longer page) */
       await page.evaluate(() => { document.getElementById('ff-step-target').style.marginTop = '700px'; document.body.style.paddingBottom = '1400px'; });
-      /* the field's bottom edge put `fromBottom` px above the viewport's foot */
-      const fieldAt = (fromBottom) => page.evaluate((g) => { const c = document.querySelector('#ffq .ffq-control').getBoundingClientRect(); window.scrollBy(0, c.bottom - (window.innerHeight - g)); }, fromBottom);
+      /* the field's bottom edge put `fromBottom` px above the viewport's foot — and checked to be there before anything is measured */
+      const fieldAt = async (fromBottom) => {
+        const off = await page.evaluate((g) => {
+          const bottom = () => document.querySelector('#ffq .ffq-control').getBoundingClientRect().bottom;
+          window.scrollBy(0, bottom() - (window.innerHeight - g));
+          return Math.round(bottom() - (window.innerHeight - g));
+        }, fromBottom);
+        assert.ok(Math.abs(off) <= 1, `the field reached ${fromBottom}px above the viewport's foot (off by ${off}px)`);
+      };
       const geometry = () => page.evaluate(() => {
         const r = (n) => { const b = n.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
         const pop = document.getElementById('ffq-box');
@@ -4185,6 +4197,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
       /* a phone: the popup in the page's flow, pushing what follows down — never placed or held */
       const phone = await openPage({ width: 375, height: 812 });
+      await instantScroll(phone);
       await typeQuery(phone, 'hoodie');
       assert.deepStrictEqual(await phone.evaluate(() => { const p = document.getElementById('ffq-box'); return [getComputedStyle(p).position, p.dataset.place || null, p.style.maxHeight]; }), ['static', null, '']);
       assert.deepStrictEqual(phone.errors, []);
@@ -4194,6 +4207,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     await test('step 2, open search, laid out at 1280px and 375px: the popup is opaque and on top of everything under it (the page’s footer included), its list bounded and scrolling, its two actions pinned at its foot in view, each at least 40px tall, and nothing scrolls sideways', async () => {
       for (const [w, h] of [[1280, 800], [375, 812]]) {
         const page = await openPage({ width: w, height: h });
+        await instantScroll(page);
         for (const q of ['hoodie', 'patagonia fleece', 'oversized heavyweight brushed fleece pullover hoodie in washed charcoal grey']) {
           await typeQuery(page, q);
           await page.evaluate(() => document.getElementById('ffq-box').scrollIntoView({ block: 'nearest' }));
