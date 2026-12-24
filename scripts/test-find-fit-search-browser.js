@@ -4115,6 +4115,82 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    await test('step 2, open search, placed by the room in view: below the field when the popup fits there, above it when only above has room (never under the sticky header), else the roomier side with its height held to that room — its actions always in view and its list still scrolling; placed again on scroll and on resize, with no jump of the page; on a phone it stays in the page’s flow', async () => {
+      const page = await openPage({ width: 1280, height: 800 });
+      /* room to put the field anywhere in view: space above the step and below the page (a stand-in for a longer page) */
+      await page.evaluate(() => { document.getElementById('ff-step-target').style.marginTop = '700px'; document.body.style.paddingBottom = '1400px'; });
+      /* the field's bottom edge put `fromBottom` px above the viewport's foot */
+      const fieldAt = (fromBottom) => page.evaluate((g) => { const c = document.querySelector('#ffq .ffq-control').getBoundingClientRect(); window.scrollBy(0, c.bottom - (window.innerHeight - g)); }, fromBottom);
+      const geometry = () => page.evaluate(() => {
+        const r = (n) => { const b = n.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+        const pop = document.getElementById('ffq-box');
+        const list = document.getElementById('ffq-list');
+        return {
+          place: pop.dataset.place || null, pop: r(pop), field: r(document.querySelector('#ffq .ffq-control')), header: Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom),
+          shops: r(document.getElementById('ffq-live-go')), anyway: r(document.getElementById('ffq-anyway')), vh: window.innerHeight, scrollY: Math.round(window.scrollY),
+          scrolls: list.hidden ? null : list.scrollHeight > list.clientHeight + 1, options: list.querySelectorAll('[role="option"]').length
+        };
+      });
+      const inView = (g, label) => {
+        const where = `${label}: ${JSON.stringify(g)}`;
+        assert.ok(g.pop.top >= g.header && g.pop.bottom <= g.vh, `the popup in view, clear of the header — ${where}`);
+        [g.shops, g.anyway].forEach((b) => assert.ok(b.top >= g.pop.top && b.bottom <= g.pop.bottom && b.bottom <= g.vh && b.top >= g.header, `both actions in view, inside the popup — ${where}`));
+        if (g.place === 'below') assert.ok(g.pop.top >= g.field.bottom, `below the field — ${where}`);
+        if (g.place === 'above') assert.ok(g.pop.bottom <= g.field.top, `above the field — ${where}`);
+      };
+      /* room below: below */
+      await fieldAt(600);
+      await typeQuery(page, 'hoodie');
+      let g = await geometry();
+      assert.strictEqual(g.place, 'below', JSON.stringify(g));
+      inView(g, 'room below');
+      /* little room below, plenty above: above, without the page moving */
+      await page.keyboard.press('Escape');
+      await fieldAt(120);
+      const still = (await geometry()).scrollY;
+      await page.click('#ffq-input');
+      await popupOpen(page);
+      g = await geometry();
+      assert.deepStrictEqual([g.place, g.scrollY], ['above', still], JSON.stringify(g));
+      if (process.env.FYND_SHOTS) await page.screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step2-popup-above-1280.png') });
+      inView(g, 'room above');
+      assert.ok(g.scrolls, `the list still scrolls — ${JSON.stringify(g)}`);
+      /* the page scrolled (the wheel over the page, not the popup's own list) with it open, the field near the top: placed below again */
+      await page.mouse.move(40, 500);
+      await page.mouse.wheel(0, g.field.top - 160);
+      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'below');
+      inView(await geometry(), 'after scrolling');
+      /* a short window, the field in the middle: neither side fits, so the roomier side, held to its room */
+      await page.setViewportSize({ width: 1280, height: 420 });
+      await fieldAt(150);
+      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'above');
+      g = await geometry();
+      inView(g, 'short window');
+      assert.ok(g.pop.bottom - g.pop.top < 440 && g.scrolls && g.options > 0, `held to the room above, the list scrolling — ${JSON.stringify(g)}`);
+      /* resized taller: placed again, with no reopening */
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await fieldAt(650);
+      await page.waitForFunction(() => document.getElementById('ffq-box').dataset.place === 'below');
+      g = await geometry();
+      inView(g, 'resized');
+      assert.strictEqual(await page.evaluate(() => document.getElementById('ffq-box').style.maxHeight), '', 'with room, no held height');
+      /* a link's popup is placed the same way */
+      await page.keyboard.press('Escape');
+      await fieldAt(60);
+      await page.fill('#ffq-input', 'https://shop.example.com/products/plain-hoodie');
+      const url = await page.evaluate(() => { const b = document.getElementById('ffq-url').getBoundingClientRect(); return [document.getElementById('ffq-url').dataset.place, b.top >= 0, b.bottom <= window.innerHeight]; });
+      assert.deepStrictEqual(url, ['above', true, true]);
+      assert.deepStrictEqual(searched(), []);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* a phone: the popup in the page's flow, pushing what follows down — never placed or held */
+      const phone = await openPage({ width: 375, height: 812 });
+      await typeQuery(phone, 'hoodie');
+      assert.deepStrictEqual(await phone.evaluate(() => { const p = document.getElementById('ffq-box'); return [getComputedStyle(p).position, p.dataset.place || null, p.style.maxHeight]; }), ['static', null, '']);
+      assert.deepStrictEqual(phone.errors, []);
+      await phone.context().close();
+    });
+
     await test('step 2, open search, laid out at 1280px and 375px: the popup is opaque and on top of everything under it (the page’s footer included), its list bounded and scrolling, its two actions pinned at its foot in view, each at least 40px tall, and nothing scrolls sideways', async () => {
       for (const [w, h] of [[1280, 800], [375, 812]]) {
         const page = await openPage({ width: w, height: h });
@@ -4529,7 +4605,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual(unknown.slice(0, 3), [true, '', null]);
       assert.match(unknown[3], /^Comparing against: Your garment · Size M/);
       assert.deepStrictEqual(await againstType(page), ['Hoodie', 'hoodies'], 'and back again');
-      /* Change: back to step 1 as before */
+      /* Change: back to step 1 as before — the list closed first, as a shopper would (with the field low
+         in the window the popup opens above it, over the bar's Change) */
+      await page.keyboard.press('Escape');
+      assert.strictEqual(await page.isHidden('#ffq-box'), true);
       await page.click('#ff-against-change');
       await page.waitForSelector('#ff-step-target', { state: 'hidden' });
       /* the garment let go: nothing kept, so no kind anywhere — and the list, drawn again, notes nothing */

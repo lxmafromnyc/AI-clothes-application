@@ -3271,9 +3271,15 @@ match, else the first; Escape closes the popup and keeps the words. Tab
 reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
 then the two buttons, with the popup still open (`FyndSuggest.attach`
 `within`, step 2 only); focus or a click anywhere else closes it. Escape on
-a button closes it and puts focus back in the field. On a phone the popup
+a button closes it and puts focus back in the field. The popup opens by the
+room in view (`place` in `assets/find-fit-search.js`): below the field when
+it fits there, else above it when it fits there (never under the sticky
+site header), else on the roomier side with its height held to that room.
+The list is what gives way, scrolling, while the status and both buttons
+stay whole at its foot. It is placed again on each draw, on scroll and on
+resize; the page never moves and focus stays put. On a phone the popup
 sits in the page's flow, its list short enough that both buttons show at
-once. Clear empties the words and the popups only: step 1's garment, an item
+once, and is never placed or held. Clear empties the words and the popups only: step 1's garment, an item
 already chosen and its sizing are untouched (the shops' answer and an item
 named from those words go, as on any edit). The hint reads "Search by
 brand, product name, or style code — or paste a product link."

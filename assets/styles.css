@@ -2284,6 +2284,8 @@ strong { font-weight: 600; }
   border-color: var(--color-border-strong); background: var(--color-surface);
 }
 .ff .ffq-pop [hidden] { display: none; }
+/* too little room in view below the field: above it (find-fit-search.js, place) */
+.ff .ffq-pop[data-place="above"] { top: auto; bottom: calc(100% + 6px); }
 .ff .ffq-pop .ff-suggest-status { flex: none; padding: 10px 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--color-text-muted); }
 .ff .ffq-pop[data-state="empty"] .ff-suggest-status { padding: 14px 14px 12px; font-size: 14px; color: var(--color-text-2); }
 .ff .ffq-pop .ff-suggest-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; gap: 2px; }

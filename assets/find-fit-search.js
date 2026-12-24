@@ -494,7 +494,7 @@
       local = { state: s, text, parsed: got && got.parsed ? got.parsed : local.text === text ? local.parsed : null };
       const none = s === 'empty' || s === 'error';
       if (s === null || (s === 'ready' && liveText !== norm(text))) clearLive();
-      if (s !== null) label();
+      if (s !== null) { label(); place(qBox); }
       if (none && enterWaits === text) enterSearch();
       if (s !== 'loading') enterWaits = null;
     }
@@ -630,6 +630,7 @@
         urlNote.classList.toggle('sr-only', !link.home);
       }
       urlBox.hidden = false;
+      place(urlBox);
     }
     function closeUrl() {
       if (urlBox) urlBox.hidden = true;
@@ -664,6 +665,45 @@
     [qBox, urlBox, clear].forEach((n) => {
       if (n) n.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); shutPopup(); focusField(); } });
     });
+    /* ---------- where a popup opens: by the room in view ----------
+       Below the field when it fits there; else above it when it fits there (never under the sticky
+       site header); else on the roomier side, its height held to that room. Its list is what gives:
+       the status and the two actions stay whole, pinned at its foot, and the list scrolls. Placed
+       again on each draw, and as the page scrolls or the window changes size — the page itself never
+       moves, and focus stays where it is. On a phone the popup is in the page's flow (styles.css,
+       max-width 560px), so it is neither placed nor held */
+    const control = qField ? qField.querySelector('.ffq-control') : null;
+    const header = doc.querySelector('.site-header');
+    const GAP = 6;
+    const EDGE = 8;
+    function topEdge() {
+      if (!header) return 0;
+      const how = global.getComputedStyle(header).position;
+      return how === 'sticky' || how === 'fixed' ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    }
+    function place(box) {
+      if (!box || box.hidden || !control) return;
+      /* its own height first, as the stylesheet caps it */
+      box.style.maxHeight = '';
+      delete box.dataset.place;
+      if (global.getComputedStyle(box).position !== 'absolute') return;
+      const want = box.getBoundingClientRect().height;
+      const c = control.getBoundingClientRect();
+      const below = Math.floor(global.innerHeight - c.bottom - GAP - EDGE);
+      const above = Math.floor(c.top - topEdge() - GAP - EDGE);
+      const side = want <= below ? 'below' : want <= above ? 'above' : above > below ? 'above' : 'below';
+      box.dataset.place = side;
+      const room = side === 'above' ? above : below;
+      if (want > room) box.style.maxHeight = `${Math.max(0, room)}px`;
+    }
+    let placing = 0;
+    const placeSoon = () => {
+      if (placing) return;
+      placing = global.requestAnimationFrame(() => { placing = 0; place(qBox); place(urlBox); });
+    };
+    global.addEventListener('scroll', placeSoon, { passive: true });
+    global.addEventListener('resize', placeSoon);
+
     /* focus anywhere outside the field and its popups (a click away included) closes the link's popup;
        the words' popup closes the same way (FyndSuggest.attach, within) */
     if (qField) qField.addEventListener('focusout', () => { global.setTimeout(() => { if (!qField.contains(doc.activeElement)) closeUrl(); }, 0); });
