@@ -520,13 +520,15 @@
      box and the extension stay one click away.
 
      The popup (#ffq-box) is Fynd's matches — a listbox of options only —
-     and under them, apart from the listbox, for words naming one brand Fynd
-     knows (assets/brand-stores.js), that brand's own site as a link (Online
-     stores): its site search for the words as typed, or its home page as a
-     visit. Then, for any words, Use the words anyway (the item as named,
-     for its pasted chart), pinned at its foot. Step 02 never asks a paid
-     product search: no words typed, pressed or reopened here reach
-     /api/search. A product link typed or pasted gets its own popup
+     and under them, apart from the listbox, Find & grab link: for words
+     naming one brand Fynd knows (assets/brand-stores.js), that brand's own
+     site search for the words as typed (or its home page, as a visit), and
+     for any words, Google Shopping's search for them — links that open in a
+     new tab. Back from one, a Paste copied link pill reads the clipboard
+     only when pressed. Then, for any words, Use the words without a link
+     (the item as named, for its pasted chart), pinned at its foot. Step 02
+     never asks a paid product search: no words typed, pressed or reopened
+     here reach /api/search. A product link typed or pasted gets its own popup
      (#ffq-url) with Check product link, looked up only when pressed or on
      Enter. Clear (×) empties the words and the popups, nothing else. */
   const qInput = $('ffq-input');
@@ -589,6 +591,8 @@
     qInput.addEventListener('input', () => {
       syncClear();
       if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
+      /* the words emptied: no launchers for them, and no copied link offered for the item they named */
+      if (!qInput.value.trim()) { drawBrand(); hideClip(); }
       /* other words: the item named before (Use this item anyway) is let go */
       const named = global.FindFitItem && typeof global.FindFitItem.custom === 'function' ? global.FindFitItem.custom() : null;
       if (named && named.query !== qInput.value.trim() && typeof global.FindFitItem.forgetCustom === 'function') global.FindFitItem.forgetCustom();
@@ -600,7 +604,7 @@
     });
     /* back in the field (focus or a click), the words' popup again — never when the page itself put focus there */
     const reopen = () => {
-      if (quiet) return;
+      if (quiet || returning) return;
       if (linkish(qInput.value)) { drawUrl(); return; }
       if (pickedName === null && qInput.value.trim() && qBox.hidden) suggest.soon(qInput.value);
     };
@@ -620,20 +624,21 @@
       if (qBox.hidden) suggest.soon(qInput.value);
     });
 
-    /* ---------- Online stores: the brand's own site, and Use … anyway ----------
+    /* ---------- Find & grab link: the brand's own site and Google Shopping; Use … without a link ----------
        Words naming exactly one brand Fynd knows (FyndBrandStores.recognize: never two, never an everyday
-       word taken for a brand) get one link row under Fynd's catalog: that brand's own site search for
-       the words exactly as typed, or its home page where no search address was confirmed (said as a
-       visit, not a search). Opened in a new tab; nothing is fetched by Fynd, and nothing of the plan is
-       spent. Words with no match on Fynd's catalog get the line under the popup naming the ways on: the
-       product's link, or Use the words anyway — the item exactly as the shopper named it, kept for the
-       chart they paste (FindFitItem.useCustom); no product is made up for it, and nothing is kept past
-       this page. */
+       word taken for a brand) get that brand's own site search for the words exactly as typed, or its
+       home page where no search address was confirmed (said as a visit, not a search). Any words that
+       aren't a link get Google Shopping's search for them (FyndBrandStores.shoppingSearch). Both open in a
+       new tab; nothing is fetched by Fynd, and nothing of the plan is spent. Words with no match on Fynd's
+       catalog get the line under the popup naming the ways on. Use the words without a link: the item
+       exactly as the shopper named it, kept for the chart they paste (FindFitItem.useCustom); no product
+       is made up for it, and nothing is kept past this page. */
     const anyway = $('ffq-anyway');
     const liveBox = $('ffq-live');
     const beyond = $('ffq-beyond');
     const brandList = $('ffq-brand');
-    const brandNote = $('ffq-brand-note');
+    const shopList = $('ffq-shop');
+    const launchNote = $('ffq-brand-note');
     const Brands = global.FyndBrandStores || null;
     const HINT_IDS = qInput.getAttribute('aria-describedby') || '';
     let local = { state: null, text: null, parsed: null };
@@ -655,64 +660,147 @@
       const seen = Brands.recognize(text);
       return seen.state === 'one' ? seen.brand : null;
     };
-    /* the brand's own store, as a link row: its site search for the words exactly as typed, or its home
-       page where no search address was confirmed */
-    function drawBrand() {
-      if (!brandList) return;
-      const text = collapse(qInput.value);
-      const brand = pickedName === null ? recognized(text) : null;
-      const cut = brand ? Brands.shortcut(brand, text) : null;
+    /* one launcher row: a link drawn like a catalog row, its ↗ where a row's chevron is */
+    function launcher(cut, from, src) {
+      const li = el('li', 'ffq-row-item');
+      li.dataset.from = from;
+      const a = el('a', `ffq-row ffq-store${from === 'shopping' ? ' ffq-shopping' : ''}`);
+      a.href = cut.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.dataset.kind = cut.kind;
+      const media = el('span', 'ff-suggest-media');
+      media.setAttribute('aria-hidden', 'true');
+      media.replaceChildren(global.FyndSuggest && global.FyndSuggest.outline ? global.FyndSuggest.outline() : '');
+      media.dataset.media = 'outline';
+      const head = el('span', 'ff-suggest-head');
+      head.append(el('span', 'ff-suggest-name', cut.label));
+      const meta = el('span', 'ff-suggest-meta');
+      meta.append(el('span', 'ffq-row-site', cut.site || ''), doc.createTextNode(' '), el('span', 'ffq-row-src', src));
+      const body = el('span', 'ff-suggest-body');
+      body.append(head, meta);
+      const out = el('span', 'ffq-store-out', '↗');
+      out.setAttribute('aria-hidden', 'true');
+      a.append(media, body, out);
+      a.setAttribute('aria-label', `${cut.label} — ${cut.site}, ${src.toLowerCase()} (opens in a new tab)`);
+      /* opened: the shopper is off to find the product — back here, the copied link can be pasted. The popup
+         has done its part and closes (after the link has been followed), so the pill under the field is in
+         view on the way back; focus stays in the field */
+      const launched = () => { armClip(); global.setTimeout(shutPopup, 0); };
+      a.addEventListener('click', launched);
+      a.addEventListener('auxclick', (e) => { if (e.button === 1) launched(); });
+      li.append(a);
+      return li;
+    }
+    /* a list shown with one row for this link, or emptied and hidden */
+    function setRow(list, cut, from, src) {
+      if (!list) return;
       if (!cut) {
-        if (!brandList.hidden && brandList.contains(doc.activeElement)) focusField();
-        brandList.replaceChildren();
-        delete brandList.dataset.url;
-        brandList.hidden = true;
-        if (brandNote) brandNote.hidden = true;
-        if (liveBox) liveBox.hidden = true;
+        if (!list.hidden && list.contains(doc.activeElement)) focusField();
+        list.replaceChildren();
+        delete list.dataset.url;
+        list.hidden = true;
         return;
       }
-      if (brandList.dataset.url !== cut.url) {
-        const li = el('li', 'ffq-row-item');
-        li.dataset.from = 'brand';
-        const a = el('a', 'ffq-row ffq-store');
-        a.href = cut.url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.dataset.kind = cut.kind;
-        const media = el('span', 'ff-suggest-media');
-        media.setAttribute('aria-hidden', 'true');
-        media.replaceChildren(global.FyndSuggest && global.FyndSuggest.outline ? global.FyndSuggest.outline() : '');
-        media.dataset.media = 'outline';
-        const head = el('span', 'ff-suggest-head');
-        head.append(el('span', 'ff-suggest-name', cut.label));
-        const meta = el('span', 'ff-suggest-meta');
-        meta.append(el('span', 'ffq-row-site', cut.site || ''), doc.createTextNode(' '), el('span', 'ffq-row-src', 'Official store'));
-        const body = el('span', 'ff-suggest-body');
-        body.append(head, meta);
-        const out = el('span', 'ffq-store-out', '↗');
-        out.setAttribute('aria-hidden', 'true');
-        a.append(media, body, out);
-        a.setAttribute('aria-label', `${cut.label} — ${cut.site}, official store (opens in a new tab)`);
-        li.append(a);
-        brandList.replaceChildren(li);
-        brandList.dataset.url = cut.url;
-        if (brandNote) {
-          brandNote.textContent = cut.kind === 'search'
-            ? `Opens ${brand.name}’s own site search in a new tab, and doesn’t use your plan’s live product searches. Found it there? Paste its link here to check its size chart.`
-            : `Opens ${brand.name}’s own site in a new tab: a store visit, not a product search. It doesn’t use your plan’s live product searches.`;
-        }
+      if (list.dataset.url !== cut.url) {
+        list.replaceChildren(launcher(cut, from, src));
+        list.dataset.url = cut.url;
       }
-      brandList.hidden = false;
-      if (brandNote) brandNote.hidden = false;
-      if (liveBox) liveBox.hidden = false;
+      list.hidden = false;
     }
+    /* Find & grab link for the words in the field: the brand's own site (one brand named) and Google
+       Shopping (any words that aren't a link) — or nothing, for no words, a link or a name the page put there */
+    function drawBrand() {
+      const text = collapse(qInput.value);
+      const usable = pickedName === null && Brands && text.length >= 2 && !linkish(text);
+      const brand = usable ? recognized(text) : null;
+      setRow(brandList, brand ? Brands.shortcut(brand, text) : null, 'brand', 'Official store');
+      setRow(shopList, usable ? Brands.shoppingSearch(text) : null, 'shopping', 'Google Shopping');
+      const shown = Boolean(usable);
+      if (launchNote) launchNote.hidden = !shown;
+      if (liveBox) liveBox.hidden = !shown;
+    }
+
+    /* ---------- Paste copied link: back from a search opened here ----------
+       A launcher pressed arms it; once the page has been left (another tab, another window) and comes back,
+       a small pill under the field offers to paste the link the shopper copied there. Nothing reads the
+       clipboard until the pill is pressed — never on focus, a tab coming back, a timer or the page opening —
+       and then once (navigator.clipboard.readText, in a secure context, as the browser permits). The text is
+       taken only as a product link (readLink, as Check product link reads one) and goes to the same lookup
+       (takeLinkText → FindFitItem.takeLink). Nothing of it is kept or logged. Shown once per launch and
+       return; closed by ×, by Clear, or once a link is taken. Access refused: said once, and the pill is not
+       offered again on this page. */
+    const clip = $('ffq-clip');
+    const clipGo = $('ffq-clip-go');
+    const clipClose = $('ffq-clip-close');
+    const clipSay = $('ffq-clip-status');
+    let clipArmed = false;
+    let clipAway = false;
+    let clipRefused = false;
+    /* the page was left: its focus coming back is the return, never a reason to reopen the popup */
+    let returning = false;
+    const CLIP_UNAVAILABLE = 'Clipboard unavailable — paste the product link into the field instead.';
+    function armClip() {
+      if (!clip || clipRefused) return;
+      clipArmed = true;
+      clipAway = false;
+    }
+    function hideClip() {
+      clipArmed = false;
+      clipAway = false;
+      if (!clip) return;
+      if (clip.contains(doc.activeElement)) focusField();
+      clip.hidden = true;
+      if (clipSay) clipSay.textContent = '';
+    }
+    function left() {
+      returning = true;
+      if (clipArmed) clipAway = true;
+    }
+    function back() {
+      global.setTimeout(() => { returning = false; }, 0);
+      if (!clip || !clipArmed || !clipAway || clipRefused) return;
+      /* this launch's return: shown once; another launch arms it again */
+      clipArmed = false;
+      clipAway = false;
+      if (clipSay) clipSay.textContent = '';
+      clip.hidden = false;
+    }
+    global.addEventListener('blur', left);
+    doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') left(); else back(); });
+    global.addEventListener('focus', back);
+    async function pasteCopied() {
+      const say = (t) => { if (clipSay) clipSay.textContent = t; };
+      const board = global.navigator && global.navigator.clipboard;
+      if (!global.isSecureContext || !board || typeof board.readText !== 'function') { say(CLIP_UNAVAILABLE); return; }
+      let text;
+      try {
+        text = await board.readText();
+      } catch (err) {
+        /* refused (or not allowed here): said once, never asked again on this page */
+        clipRefused = true;
+        say(CLIP_UNAVAILABLE);
+        if (clipGo) clipGo.hidden = true;
+        return;
+      }
+      text = String(text || '').trim();
+      if (!text) { say('Nothing copied yet — copy the product page’s link, then press Paste copied link.'); return; }
+      const link = readLink(text);
+      if (!link) { say('That isn’t a product link — copy the product page’s address, or paste it into the field.'); return; }
+      if (link.home) { say('That’s a shop’s home page — copy the link of the product’s own page.'); return; }
+      hideClip();
+      takeLinkText(text);
+    }
+    if (clipGo) clipGo.addEventListener('click', pasteCopied);
+    if (clipClose) clipClose.addEventListener('click', hideClip);
+
     function label() {
       const text = collapse(qInput.value);
-      /* the brand the words name, if one: its own site's link, whatever else is said */
+      /* Find & grab link for these words: the brand's own site, Google Shopping */
       drawBrand();
       /* no words (cleared, too short, a link): nothing to say */
       if (!text || linkish(text) || text.length < 2) { costLine(false); return; }
-      quoted(anyway, 'Use ', text, ' anyway');
+      quoted(anyway, 'Use ', text, ' without a link');
       /* nothing on Fynd's catalog for these words: the ways on, said under the popup */
       costLine(local.state === 'empty' || local.state === 'error');
     }
@@ -784,15 +872,19 @@
     function closeUrl() {
       if (urlBox) urlBox.hidden = true;
     }
-    function checkLink() {
-      const link = readLink(qInput.value);
-      if (!link || link.home || !global.FindFitItem || typeof global.FindFitItem.takeLink !== 'function') return;
+    /* a product link (typed, pasted, or from the clipboard by Paste copied link) to the link box and its
+       existing lookup, once */
+    function takeLinkText(text) {
+      const link = readLink(text);
+      if (!link || link.home || !global.FindFitItem || typeof global.FindFitItem.takeLink !== 'function') return false;
       closeUrl();
       qInput.value = '';
       syncClear();
       setPaste(true);
       global.FindFitItem.takeLink(link.url);
+      return true;
     }
+    function checkLink() { takeLinkText(qInput.value); }
     if (urlGo) urlGo.addEventListener('click', checkLink);
 
     /* ---------- Clear: the words and the popups only ----------
@@ -802,6 +894,8 @@
     function syncClear() { if (clear) clear.hidden = !qInput.value; }
     if (clear) {
       clear.addEventListener('click', () => {
+        /* the item cleared: no copied link is offered for it any more */
+        hideClip();
         qInput.value = '';
         qInput.dispatchEvent(new global.Event('input', { bubbles: true }));
         focusField();

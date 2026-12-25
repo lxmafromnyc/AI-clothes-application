@@ -1027,8 +1027,11 @@ server-side as before.
 
 #### Step 02: no paid search, a brand's own site instead
 
-**What step 02 offers.** Fynd's own list (free, as you type), and for words
-naming one brand Fynd knows, a link to that brand's own site. Step 02 never
+**What step 02 offers.** Fynd's own list (free, as you type), then **Find &
+grab link**: for words naming one brand Fynd knows, a link to that brand's own
+site search, and for any words, Google Shopping's search for them (see
+[Find & grab link](#find--grab-link-google-shopping-and-paste-copied-link)).
+Then **Use “…” without a link**. Step 02 never
 asks `/api/search`, so it calls no paid product source (OpenWeb Ninja, Serper,
 SerpApi) and spends none of the plan's live product searches. The typing
 pause, Enter, reopening the popup, focus away and back, and Clear all ask
@@ -1074,13 +1077,67 @@ opened in a new tab (`noopener noreferrer`):
   check's browser), ThredUp (its own search address only searches women's).
 - Revolve couldn't be reached at all, so it isn't listed.
 
-The row's note says that opening it doesn't use the plan's live product
-searches, and that a product found there can be pasted back to check its size
-chart. Nothing is fetched by Fynd for a link.
+The section's note says that opening a link doesn't use the plan's live product
+searches, and that a product found there can be copied and pasted back. Nothing
+is fetched by Fynd for a link.
 
 **Words with no match.** The line under the popup (`#ffq-beyond`) reads "Not in
 Fynd's catalog? Paste the product's link, or use these words as its name and
-paste its size chart." Use “…” anyway is always there for words typed.
+paste its size chart." Use “…” without a link is always there for words typed.
+
+#### Find & grab link: Google Shopping, and Paste copied link
+
+**Why.** A brand link helps only when the words name a brand Fynd lists. For
+any words (a brand Fynd doesn't list, or none), the shopper still needs a way
+to find the product's page. They also need an easy way back with its link,
+without retyping anything.
+
+**Google Shopping.** For any words that aren't a link, a row reads "Find “…”
+across stores ↗" (`#ffq-shop`, **Google Shopping**). It opens
+`https://www.google.com/search?udm=28&q=…`, built by
+`FyndBrandStores.shoppingSearch` from that fixed address with `URLSearchParams`:
+the words whole, encoded, never able to add a parameter or change the host.
+`udm=28` is what Google Shopping's own search box sends: the form at
+`www.google.com/shopping` is a GET to `/search` with a hidden `udm=28`, as read
+on 2026-12-25. Opening it from this check's browser met Google's bot check, so
+its results page itself wasn't seen from here. No Google API is called and
+nothing of Google's is fetched or scraped. Two brands, none, or everyday words
+taken for none ("thigh gap jeans") get Google Shopping alone. A recognised
+brand gets its own site's row first. Pressing a link closes the popup (after
+the link is followed), and focus stays in the field.
+
+**Paste copied link.** A launcher pressed (click, or middle-click) arms it.
+Once the page has been left (the window's `blur`, the tab hidden) and comes
+back (`focus`, the tab shown), a small pill under the field offers **Paste copied
+link** (`#ffq-clip`, with × to dismiss it and a `role="status"` line).
+
+- **When the clipboard is read.** Nothing reads it until the pill is pressed:
+  never on focus, a tab coming back, a timer or the page opening, so no
+  permission prompt appears by itself. Pressed, it calls
+  `navigator.clipboard.readText()` once, in a secure context, as the browser
+  permits.
+- **What it accepts.** The text, trimmed, is taken only as a product link, as
+  Check product link reads one (`readLink`: http(s), a dotted host, not a
+  shop's home page). `javascript:`, `data:`, `file:`, plain text and malformed
+  addresses are refused. A link goes through the same lookup as one typed into
+  the field (`takeLinkText` → `FindFitItem.takeLink`), once, with its usual
+  answer and fallback (Paste Size Chart when the page can't be read).
+- **Fallbacks.** Nothing copied, not a link, or a home page: said, and the
+  pill stays. Access refused, or no clipboard in this browser: "Clipboard
+  unavailable — paste the product link into the field instead.", and the pill
+  isn't offered again on that page. Pasting or typing a link into the field
+  works as before.
+- **When it goes.** It's shown once per launch and return. ×, Clear, emptying
+  the field, or a link taken dismisses it; only another launch offers it again.
+  Coming back never reopens the popup or moves focus. Nothing copied is stored,
+  logged or sent before the press, and only the link itself is passed on.
+
+**No product listings in Fynd.** These are links to search pages outside Fynd:
+Fynd lists no Google Shopping or retailer products itself, and no in-app product
+source qualifies (see the Shopify check above). A chart image or screenshot
+isn't read anywhere in Fynd, so none is offered: the chart's text pasted
+(Paste Size Chart) and the Fynd extension stay the ways in without a product's
+page.
 
 **No product search of brands' own stores.** Fynd lists no products from
 these sites. Each Shopify candidate's public predictive search
@@ -3333,9 +3390,9 @@ remaining terms.
 **Step 2's search popup.** Fynd's list is never presented as the whole
 choice. For any words of two or more characters, the popup (`#ffq-box`)
 shows Fynd's matches (the **Fynd catalog** section) and, for words naming one
-brand, that brand's own site under them (**Online stores**), both in
+brand, that brand's own site and, for any words, Google Shopping under them (**Find & grab link**), both in
 one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
-and apart from the list is one real button: **Use “…” anyway** (`#ffq-anyway`).
+and apart from the list is one real button: **Use “…” without a link** (`#ffq-anyway`).
 It shows with one match, several, or none; with none the list is hidden and
 the popup says only "No match in Fynd’s catalog" above it. With none, one line
 over the button (`#ffq-beyond`) names the ways on: "Not in Fynd’s catalog? Paste
@@ -3361,7 +3418,7 @@ while the listbox has options) and `aria-activedescendant`. The arrows move
 through the matches with focus in the field; Enter picks the highlighted
 match, else the first; Escape closes the popup and keeps the words. Tab
 reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
-then the brand's own site when shown, then Use “…” anyway, with the popup still open (`FyndSuggest.attach`
+then the brand's own site when shown, Google Shopping, then Use “…” without a link, with the popup still open (`FyndSuggest.attach`
 `within`, step 2 only); focus or a click anywhere else closes it. Escape on
 a button or the brand's link closes it and puts focus back in the field. The popup always
 opens below the field, its edges the field's (`top: calc(100% + 6px)`,
@@ -3422,17 +3479,19 @@ and error handling. Nothing is looked up while the link is typed or
 edited. A shop's home page alone (no path, or only a market such as
 `/us/en`) is said to be one, with nothing to press.
 
-**Online stores (step 2).** For words naming exactly one brand Fynd knows, one
-row (`#ffq-brand`, inside `#ffq-live`, `role="group"`): a link, not a button,
-drawn like a catalog row (the garment outline, its label, the site's domain and
-**Official store**, a ↗ where a row's chevron is), named "Search “…” on Brand —
-domain, official store (opens in a new tab)". Under it, a note says it doesn't
-use the plan's live product searches. Nothing is searched in the shops from
+**Find & grab link (step 2).** Under the heading **Find & grab link**
+(`#ffq-live`, `role="group"`): for words naming exactly one brand Fynd knows, one
+row (`#ffq-brand`), and for any words that aren't a link, Google Shopping's row
+(`#ffq-shop`). Each is a link, not a button, drawn like a catalog row (the
+garment outline, its label, the site's domain and **Official store** or
+**Google Shopping**, a ↗ where a row's chevron is), named "Search “…” on Brand —
+domain, official store (opens in a new tab)". Under them, a note says opening
+one doesn't use the plan's live product searches. Nothing is searched in the shops from
 step 2: PR #174's automatic search, Search shops, its listings and Load more
 were removed from step 2 (see
 [Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)).
 
-**Use this item anyway.** **Use “…” anyway** (`#ffq-anyway`, pinned in the popup
+**Use this item without a link.** **Use “…” without a link** (`#ffq-anyway`, pinned in the popup
 under its sections) keeps the item as the shopper named it, for this page only
 (`FindFitItem.useCustom`): their words exactly (spaces collapsed, a size
 included) as its name, a brand only when the
@@ -3653,7 +3712,7 @@ Club or Uniqlo hoodie"), then one quiet line,
 "Or paste a product link", and nothing else: no paste-a-chart or extension link,
 and no promotional row in their place. Any words typed show Fynd's matches,
 or "No match in Fynd’s catalog", with the brand's own site (when the words name
-one) and **Use “…” anyway** under them (see
+one), Google Shopping and **Use “…” without a link** under them (see
 [Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
 any item" card, then a quiet line of two links (**Paste a size chart** and **Use
 the Fynd Chrome extension**, `#ffi-tools`); both were removed to keep the screen
@@ -3665,7 +3724,7 @@ anyway**, from the quiet paste line of an item card whose page couldn't be
 read, or from `FindFitItem.openChartPaste`. A chart pasted anywhere else on
 the page is not read. A held record's card (Fynd's own published numbers,
 not yet reviewed) and a body-size guide offer no paste: a paste there would
-bring Fynd's unreviewed numbers back as the shopper's own. **Use “…” anyway**
+bring Fynd's unreviewed numbers back as the shopper's own. **Use “…” without a link**
 pressed while one is shown names another item, so that item gives way
 (cleared, as a new link would clear it) and the box opens empty for the item
 named. The code that once referred to the toggle

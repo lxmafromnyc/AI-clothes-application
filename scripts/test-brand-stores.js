@@ -14,6 +14,8 @@
      * links: only the search addresses confirmed in a browser, with the
        words encoded exactly as typed; every other brand a home page, said
        as a visit
+     * Google Shopping: its own product search for any words, built from
+       a fixed address
      * no Shopify storefront is searched: the candidates' outcomes are a
        record only
 
@@ -148,11 +150,27 @@ test('a home page: said as a visit to the official store, never as a search', ()
   assert.strictEqual(Brands.shortcut(null, 'x'), null);
 });
 
+test('Google Shopping: for any words, branded or not, its own product search (udm=28) for the whole of them, from the fixed address — never a home page', () => {
+  for (const q of ['nike tech fleece', 'black leggings', 'revolve slip dress', 'nike vs adidas', 'super puff']) {
+    const cut = Brands.shoppingSearch(q);
+    const u = new URL(cut.url);
+    assert.deepStrictEqual([cut.kind, u.protocol, u.host, u.pathname, u.searchParams.get('udm'), u.searchParams.get('q'), [...u.searchParams.keys()], u.hash, cut.site, cut.label],
+      ['shopping', 'https:', 'www.google.com', '/search', '28', q, ['udm', 'q'], '', 'google.com', `Find “${q}” across stores`], q);
+  }
+  assert.strictEqual(Brands.shoppingSearch('nike tech fleece').url, 'https://www.google.com/search?udm=28&q=nike+tech+fleece');
+  /* special characters and a long query: kept whole, encoded, the address unchanged */
+  const odd = `Levi’s 501 & co #1 / 100% "cotton" ?q=x&udm=2 ${'washed '.repeat(40).trim()}`;
+  const u = new URL(Brands.shoppingSearch(`  ${odd}  `).url);
+  assert.deepStrictEqual([u.origin, u.pathname, u.searchParams.get('q'), u.searchParams.getAll('udm'), u.hash], ['https://www.google.com', '/search', odd, ['28'], '']);
+  assert.strictEqual(Brands.shoppingSearch('   '), null);
+  assert.strictEqual(Brands.shoppingSearch(''), null);
+});
+
 test('no Shopify storefront is searched: the candidates checked are a record, and the registry offers no product search', () => {
   for (const id of ['gymshark', 'vuori', 'quince', 'alo', 'allbirds', 'bombas', 'fashion-nova', 'stussy', 'kith', 'skims', 'faherty', 'buck-mason', 'marine-layer']) {
     assert.ok(['robots-disallowed', 'robots-unreadable', 'not-shopify'].includes(Brands.STOREFRONT_CHECKS[id]), id);
   }
-  assert.deepStrictEqual(Object.keys(Brands).sort(), ['BRANDS', 'CHECKED', 'STOREFRONT_CHECKS', 'byId', 'fold', 'recognize', 'shortcut']);
+  assert.deepStrictEqual(Object.keys(Brands).sort(), ['BRANDS', 'CHECKED', 'STOREFRONT_CHECKS', 'byId', 'fold', 'recognize', 'shoppingSearch', 'shortcut']);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
