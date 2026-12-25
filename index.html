@@ -135,12 +135,11 @@
             <!-- the best match for the garment kept in step 1; any item can still be searched (assets/find-fit-manual.js, drawTypeCopy) -->
             <p class="ffq-hint" id="ffq-hint">Search by brand, product name, or style code &mdash; or paste a product link.</p>
             <!-- the field, its Clear, and its popup (assets/find-fit-search.js). The popup holds Fynd's
-                 matches as a listbox of options only, and under them, apart from the listbox, two real
-                 buttons shown for any words typed, matches or none: Search shops (one of the plan's live
-                 product searches, FyndLiveSearch — run by itself once the shopper pauses typing, and
-                 at once when pressed; its listings join the same popup under Online stores) and Use this item anyway (the item as
-                 the shopper named it, with its chart pasted: FindFitItem.useCustom). A product link typed
-                 or pasted gets its own popup, with Check product link: never looked up until asked -->
+                 matches as a listbox of options only; under them, apart from the listbox, the brand's own
+                 site as a link when the words name one (Online stores); and for any words typed, Use this
+                 item anyway (the item as the shopper named it, with its chart pasted: FindFitItem.useCustom).
+                 Step 2 asks no paid product search. A product link typed or pasted gets its own popup, with
+                 Check product link: never looked up until asked -->
             <div class="ffq-field" id="ffq-field">
               <div class="ffq-control">
                 <svg class="ffq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -148,23 +147,21 @@
                 <button class="ffq-clear" type="button" id="ffq-clear" aria-label="Clear search" hidden><span aria-hidden="true">&times;</span></button>
               </div>
               <div class="ff-suggest ffq-pop" id="ffq-box" hidden>
-                <!-- one scrolling surface, two sections: Fynd's catalog (the listbox), then Online stores —
-                     the shops' listings once the shopper pauses typing (or presses Search shops), each a button that checks its size
-                     chart through the existing link lookup. The two actions stay pinned under both -->
+                <!-- one scrolling surface, two sections: Fynd's catalog (the listbox), then Online stores — the
+                     brand's own site, a link that opens it in a new tab. Use this item anyway stays pinned under both -->
                 <div class="ffq-scroll" id="ffq-scroll">
                   <p class="ff-suggest-status" id="ffq-status" role="status"></p>
                   <ul class="ff-suggest-list" id="ffq-list" role="listbox" aria-label="Matching items" tabindex="-1" hidden></ul>
                   <div class="ffs ffq-live" id="ffq-live" role="group" aria-labelledby="ffq-live-title" hidden>
                     <p class="ffq-live-title" id="ffq-live-title"><span class="ff-suggest-heading">Online stores</span></p>
-                    <p class="ffs-status" id="ffq-live-status" role="status" aria-live="polite"></p>
-                    <ul class="ffs-results ffq-rows" id="ffq-live-results" aria-label="Web listings from online stores"></ul>
-                    <button class="btn btn-secondary ffs-more" type="button" id="ffq-live-more" hidden>Load more</button>
-                    <p class="ffr-hint ffs-note" id="ffq-live-note"></p>
+                    <!-- the brand the words name, when they name exactly one Fynd knows: a link to its own site's
+                         search, or its home page (assets/brand-stores.js). Free: no live product search -->
+                    <ul class="ffq-rows ffq-brand" id="ffq-brand" aria-label="The brand’s own store" hidden></ul>
+                    <p class="ffr-hint ffq-brand-note" id="ffq-brand-note" hidden></p>
                   </div>
                 </div>
                 <div class="ffq-more" id="ffq-more" role="group" aria-label="More ways to find the item">
-                  <p class="ffq-beyond" id="ffq-beyond" hidden>Search shops looks for it in online stores &mdash; one live product search.</p>
-                  <button class="btn btn-secondary ffq-shops" type="button" id="ffq-live-go" aria-controls="ffq-live">Search shops</button>
+                  <p class="ffq-beyond" id="ffq-beyond" hidden>Not in Fynd&rsquo;s catalog? Paste the product&rsquo;s link, or use these words as its name and paste its size chart.</p>
                   <button class="link-btn ffq-anyway" type="button" id="ffq-anyway" aria-controls="ffi-chart-paste">Use this item anyway</button>
                 </div>
               </div>
@@ -291,6 +288,7 @@
 <script src="assets/find-fit-item.js"></script>
 <script src="assets/interpret.js"></script>
 <script src="assets/search.js"></script>
+<script src="assets/brand-stores.js"></script>
 <script src="assets/find-fit-search.js"></script>
 <script src="assets/find-fit-quick-picks.js"></script>
 <script src="assets/find-fit-manual.js"></script>
