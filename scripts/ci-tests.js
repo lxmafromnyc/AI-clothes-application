@@ -71,6 +71,7 @@ const GROUPS = {
     ['test-bench-messy-live', "the benchmark's requests and grading, through the real handlers on stand-ins"],
     ['test-cache', 'the search and offer caches, and what they may not change'],
     ['test-search-pages', "product discovery past Fynd's own five products: different requests reach the source, Load more fetches the source's next page through a server-held cursor (single use, tied to who paid, five pages at most), nothing repeats across pages, endings and failures, a new search metered once and Load more not, no fit-analysis or AI allowance touched; a listing kept as the garment owned brings no measurements — only the exact checked product, or the shopper's own"],
+    ['test-brand-stores', "Find Fit step 2's brand links: one brand recognised or none chosen (two brands, everyday words, misspellings), links only to confirmed search addresses with the words encoded as typed, home pages said as visits"],
     ['test-serper', 'the Serper fallback and its links'],
     ['test-serpapi', 'the SerpApi adapter, its links and its costs'],
     ['test-live-organic', "the Serper fallback end to end: organic results, read off the retailers' own pages"],

@@ -951,18 +951,18 @@ five were the whole inventory, at most six suggestions, with no paging. The
 live product search (`/api/search`) existed only on the Search page
 (`find-clothes.html`), 12 results, one page.
 
-**What it searches now.** Step 02 of Find Fit has its own search box, which
-asks two sources at once:
+**What it searches now.** Step 01's **Search shops** asks two sources at
+once; step 02 asks only the free one, and never the paid search (see
+[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)):
 
-| Source | What it holds | Cost |
-|---|---|---|
-| `/api/search`, with `paginate: true` | live listings from the connected product source (`PRODUCT_SOURCE`: OpenWeb Ninja, Serper or SerpApi — Google Shopping and, for Serper, retailers' own pages), through the same verification gate, garment filter and caches as the Search page | one of the plan's **live product searches** per new search (3 a day on Free, as on the Search page); Load more is not one |
-| Fynd's own list (`?brand=&q=`) | the catalogue Find Fit already browses — today five UNIQLO products, and the products of every other brand Fynd holds a sizing record of (Nike, Carhartt, H&M, Zara: see [Brands listed from Fynd's records](#brands-listed-from-fynds-records)); any merchant or authorized feed once connected. Only products matching every word | free, unmetered |
+| Source | What it holds | Cost | Asked by |
+|---|---|---|---|
+| `/api/search`, with `paginate: true` | live listings from the connected product source (`PRODUCT_SOURCE`: OpenWeb Ninja, Serper or SerpApi — Google Shopping and, for Serper, retailers' own pages), through the same verification gate, garment filter and caches as the Search page | one of the plan's **live product searches** per new search (3 a day on Free, as on the Search page); Load more is not one | step 01 and the Search page |
+| Fynd's own list (`?brand=&q=`) | the catalogue Find Fit already browses — today five UNIQLO products, and the products of every other brand Fynd holds a sizing record of (Nike, Carhartt, H&M, Zara: see [Brands listed from Fynd's records](#brands-listed-from-fynds-records)); any merchant or authorized feed once connected. Only products matching every word | free, unmetered | both steps |
 
 It is **not** every retailer on the internet: it is what the connected source
 indexes and what Fynd's own list holds, and the page says so under the results.
-With no product source connected, only Fynd's own list is searched, and the
-page says that too.
+With no product source connected, only Fynd's own list is searched.
 
 The words are read by the page's own reader (`Interpreter.localInterpret`,
 `assets/interpret.js`), so a Find Fit search never calls the AI interpreter and
@@ -1025,14 +1025,90 @@ Load more that lands on another instance answers 410 and the page says to
 search again. No new environment variable or key: provider keys stay
 server-side as before.
 
+#### Step 02: no paid search, a brand's own site instead
+
+**What step 02 offers.** Fynd's own list (free, as you type), and for words
+naming one brand Fynd knows, a link to that brand's own site. Step 02 never
+asks `/api/search`, so it calls no paid product source (OpenWeb Ninja, Serper,
+SerpApi) and spends none of the plan's live product searches. The typing
+pause, Enter, reopening the popup, focus away and back, and Clear all ask
+nothing. Step 01's Search shops and the Search page still use the paid search,
+metered as before.
+
+**Why.** PR #174 searched the shops automatically from step 02 once the shopper
+paused typing, spending one of the plan's searches per new set of words, and
+with no source connected it said "Live product search isn't connected here".
+Step 02 now finds the item without spending anything: Fynd's catalog first, the
+brand's own site, a product link, or the item as named with its pasted chart.
+
+**Which brand.** `assets/brand-stores.js` is a short, curated list of 39
+clothing brands: their names, common misspellings (`lululemmon`, `abercrombe`,
+`aritza`, `patgonia`) and one signature product (`super puff` → Aritzia).
+`recognize(words)` names a brand only when the words name **exactly one**:
+"black leggings" names none, and "nike vs adidas" or any two brands name none.
+Fynd never guesses which shop was meant. Two brands' names are also everyday
+words (Gap, Supreme). These are named only when the word opens the words,
+alone or before a garment word: "Gap jeans" and "Supreme hoodie" do, "thigh
+gap jeans" and "supreme comfort hoodie" don't. H&M is named by "H&M" or "h and
+m", never "h m". The shopper's words are never rewritten.
+
+**The link.** Under Online stores, words naming one brand get one row,
+opened in a new tab (`noopener noreferrer`):
+
+- **Search "…" on Brand ↗**: the brand's own site search for the words exactly
+  as typed (spaces collapsed, encoded with `encodeURIComponent`). Listed only
+  where that search address was opened in a browser on 2026-12-25 and showed
+  the site's results for a test term: Everlane, Reformation, Gymshark,
+  Allbirds, Quince, ASOS, Fashion Nova, boohoo, PrettyLittleThing, Zara, H&M,
+  UNIQLO, Gap, Old Navy, Banana Republic, Abercrombie & Fitch, Nike, adidas,
+  lululemon, Alo Yoga, Vuori, The North Face, Aritzia, Ralph Lauren, Louis
+  Vuitton, Stüssy, Nordstrom, Depop, Poshmark, StockX, Grailed. Seen in that
+  check: lululemon's first cold load went to its home page (the second showed
+  results), Zara opens on women's results, and a North Face keyword with its
+  own landing page ("nuptse") reached an error page.
+- **Visit Brand's official store ↗**: the home page, said as a store visit,
+  where no search address could be confirmed: Bombas (its search page came
+  up blank), SHEIN (a bot challenge), Patagonia (its site was down for
+  maintenance), Gucci and Prada (their guessed search addresses answered "not
+  found"), Supreme (no site search), Amazon (couldn't be opened from the
+  check's browser), ThredUp (its own search address only searches women's).
+- Revolve couldn't be reached at all, so it isn't listed.
+
+The row's note says that opening it doesn't use the plan's live product
+searches, and that a product found there can be pasted back to check its size
+chart. Nothing is fetched by Fynd for a link.
+
+**Words with no match.** The line under the popup (`#ffq-beyond`) reads "Not in
+Fynd's catalog? Paste the product's link, or use these words as its name and
+paste its size chart." Use “…” anyway is always there for words typed.
+
+**No product search of brands' own stores.** Fynd lists no products from
+these sites. Each Shopify candidate's public predictive search
+(`/search/suggest.json`) was checked once on 2026-12-25 (robots.txt first;
+the endpoint only where robots.txt allowed it), and none could be used.
+`STOREFRONT_CHECKS` in `assets/brand-stores.js` records why:
+
+| Outcome | Stores |
+|---|---|
+| robots.txt disallows `/search` (or every address with a query) for all agents | Gymshark, Vuori, Skims, Buck Mason |
+| robots.txt itself answered a bot challenge or 429: no rules could be read | Alo Yoga, Allbirds, Bombas, Fashion Nova, Stüssy, Kith, Faherty, Marine Layer |
+| not on Shopify (the endpoint answered 404) | Quince |
+
+**Not built yet.** A product search of a brand's own store: it needs a store
+whose endpoint, robots.txt and terms all pass. There's no per-region store
+choice: the links are the US sites. Marketplace and resale links (Depop,
+Poshmark, StockX, Grailed, Nordstrom) search that site, not the brand.
+`FyndLiveSearch.create`'s `rows`, `keep` and `phrase` options (and
+`want`/`forget`) were step 02's and are now unused.
+
 #### Step 01: searching for the garment you own
 
 Step 01's box ("Find your garment") used to search only Fynd's own list —
 the five UNIQLO products in `api/_sizing/brands/uniqlo.js` and the checked
 records (`assets/catalog-suggest.js`) — so "Nike" answered "No products
-match". It now also has **Search shops**: the same live search as step 02
-(`FyndLiveSearch.create` in `assets/find-fit-search.js`, one module for
-both), with the same `/api/search` request, 20 a page, server-held Load
+match". It now also has **Search shops**: the live search
+(`FyndLiveSearch.create` in `assets/find-fit-search.js`; step 02 no longer
+uses it), with the same `/api/search` request, 20 a page, server-held Load
 more, metering (one live product search per new search, none per page) and
 no AI. Typing still shows Fynd's own list as before, free and labelled; Enter
 with nothing from it offered searches the shops. A size typed with the words
@@ -3194,18 +3270,15 @@ which swaps in the existing link box with **Check link**, and **Use the Fynd
 Chrome extension**. A link typed or pasted into the search box is offered as
 **Check product link**, and goes to the link box's own lookup when pressed.
 
-*Why Fynd's own list answers on every keystroke and the shops only on a pause.*
+*Why step 2 searches only Fynd's own list.*
 As the shopper types, matches come
 from Fynd's catalogue (`GET ?brand=&q=`, prefix matching, any word order,
 product codes such as `471808`) and every sizing record (`GET ?records=1`,
 matched the same way in `FyndSuggest` casual mode, `assets/catalog-suggest.js`).
-Both are free and unmetered. The live product search (`/api/search`) is
-metered, at three searches a day on Free, so a search that ran on every
-keystroke would use up a day's searches in a few words. Step 2 searches the
-shops automatically, but only once the shopper pauses typing (400ms), once per
-set of words on the page, and one search at a time (**Online stores**, below).
-**Search shops** runs the same search at once. Any brand named,
-even partly ("uniq"), narrows the catalogue to that brand.
+Both are free and unmetered. Step 2 asks no paid product search at all:
+beyond Fynd's list it offers the brand's own site (see
+[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)).
+Any brand named, even partly ("uniq"), narrows the catalogue to that brand.
 
 Each match shows the product's name with its kind beside it as a small pill
 (**Hoodie**, **Sweatshirt**, **T-shirt**), then its brand, category and line
@@ -3259,23 +3332,17 @@ remaining terms.
 
 **Step 2's search popup.** Fynd's list is never presented as the whole
 choice. For any words of two or more characters, the popup (`#ffq-box`)
-shows Fynd's matches (the **Fynd catalog** section) and, once the shopper pauses
-typing (or presses Search shops), the shops' listings under them (**Online stores**, below), both in
+shows Fynd's matches (the **Fynd catalog** section) and, for words naming one
+brand, that brand's own site under them (**Online stores**), both in
 one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
-and apart from the list are two real buttons: **Search shops for “…”** (`#ffq-live-go`)
-and **Use “…” anyway** (`#ffq-anyway`). They show with one match, several,
-or none; with none the list is hidden and the popup says only "No match
-in Fynd’s catalog" above them, and Search shops is drawn as the primary
-button. One line over the two buttons (`#ffq-beyond`) says what a search
-costs: for any words the pause will search, matches or none, before the
-first search and after it, "Online stores are searched when you pause
-typing. Each new search uses one of your plan’s live product searches."; with
-no pause (the plan's searches used up, no source connected), and nothing on
-Fynd's catalog, "Search shops looks for it in online stores — one live product
-search". While it shows, the field's `aria-describedby` names it beside the
+and apart from the list is one real button: **Use “…” anyway** (`#ffq-anyway`).
+It shows with one match, several, or none; with none the list is hidden and
+the popup says only "No match in Fynd’s catalog" above it. With none, one line
+over the button (`#ffq-beyond`) names the ways on: "Not in Fynd’s catalog? Paste
+the product’s link, or use these words as its name and paste its size chart."
+While it shows, the field's `aria-describedby` names it beside the
 hint, so a screen reader hears it with the field. Over matches, a short heading reads "Fynd
-catalog · N matches" (no apology: Search shops, just below, is the way past
-Fynd's list). The matches are a `role="listbox"` of `role="option"` rows
+catalog · N matches". The matches are a `role="listbox"` of `role="option"` rows
 only (`ffq-opt-N` ids, `aria-selected`). Each row (`FyndSuggest.attach`
 `rich`, `richRow` in `assets/catalog-suggest.js`) is a 40px photo, a name
 with its kind, and a second line of brand (left out when the name starts
@@ -3294,9 +3361,9 @@ while the listbox has options) and `aria-activedescendant`. The arrows move
 through the matches with focus in the field; Enter picks the highlighted
 match, else the first; Escape closes the popup and keeps the words. Tab
 reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
-then any Online stores rows and Load more, then the two buttons, with the popup still open (`FyndSuggest.attach`
+then the brand's own site when shown, then Use “…” anyway, with the popup still open (`FyndSuggest.attach`
 `within`, step 2 only); focus or a click anywhere else closes it. Escape on
-a button closes it and puts focus back in the field. The popup always
+a button or the brand's link closes it and puts focus back in the field. The popup always
 opens below the field, its edges the field's (`top: calc(100% + 6px)`,
 `bottom: auto`): never above it, where it covered step 1 and the field
 itself. When it is drawn with too little room in view below (`place` in
@@ -3310,8 +3377,7 @@ taller than what is under the field in step 2's card makes the card itself
 that much taller while it is open (`reserve`, padding on `#ff-step-target`):
 the card's edge goes round the popup and the page's footer moves below it.
 That room follows the popup's own drawn height each time it is placed
-(opened, Fynd's matches or the shops' answer drawn, Load more, scroll,
-resize): it grows at once, and is given back once nothing is still loading
+(opened, Fynd's matches or the brand's link drawn, scroll, resize): it grows at once, and is given back once nothing is still loading
 (so typing never makes the page under it jump) and only as far as the page
 reaches below the screen, so the page never shortens under the shopper's view;
 the rest goes as they scroll or at the next answer. It goes whole once both
@@ -3356,97 +3422,18 @@ and error handling. Nothing is looked up while the link is typed or
 edited. A shop's home page alone (no path, or only a market such as
 `/us/en`) is said to be one, with nothing to press.
 
-**Online stores (step 2).** Words of three or more characters that aren't a
-link are searched in the online stores once the shopper stops typing for
-400ms (`AUTO_WAIT` in `assets/find-fit-search.js`). Fynd's catalog is drawn
-first, as the words change, and stays where it is while the shops load,
-answer, fail or run out of searches. **Search shops for “…”**, or Enter with
-nothing listed, runs the same search at once. This is the same
-`FyndLiveSearch.create()` → `ProductSearch.find(..., { paginate: true })` →
-`/api/search` as step 1, with its quota, usage line and server-held **Load
-more** (by cursor, not metered). Enter with the list showing picks its
-suggestion, as before.
-
-The words are also sent as `intent.phrase`, and the provider is asked that
-phrase as typed (`queryFrom` in `api/_providers/query.js`): never reordered
-("Nike Tech Fleece", not "fleece nike tech"), never widened with the
-catalogue's filing ("trousers lululemon abc pants"), never losing a line
-letter or a style code, and nothing appended ("clothing", operators). The
-page's own reading still travels with it, so the garment filter still holds
-"Lululemon ABC pants" to pants. The phrase is part of the search cache key
-(`api/_cache.js`) and is held under the cursor, so Load more asks the same
-phrase. Any other caller sends no phrase and is asked exactly as before.
-
-*What an automatic search costs.* Each new set of words is one of the plan's
-live product searches, as a press of Search shops was. That is said before
-the first one is spent: the cost line over the popup's buttons
-(`#ffq-beyond`, above) shows as soon as the popup opens for words the pause
-will search. The usage line under the results then gives the count left.
-Only answers the server sent with a 200 are charged (a cache hit on the
-server included); a refused (429) or failed (502/500) search is not. Words
-kept in the page are free only on that page: a reload or another tab asks
-again. What keeps that from being every keystroke:
-
-- the 400ms pause, restarted by every keystroke, so words typed on the way
-  ("cha", "champ") are never searched;
-- `FyndLiveSearch.want` (`keep: true`), which keeps each set of words'
-  answer for the page (30 minutes, 20 sets of words) and draws it again with
-  nothing asked when the same words come back, in any case or spacing or with
-  a size read apart. A Load more page joins its kept answer;
-- one search on its way at a time: words paused on while one is out wait for
-  it, and only the words still in the field are searched next. An older
-  answer is kept but never drawn over newer words. Nothing is aborted: the
-  server charges a search once the provider has answered, so an abort would
-  throw away an answer already paid for;
-- nothing is searched for words the page put in the field (a pick), a link,
-  under three characters, with the popup closed (Escape, a click away) or with
-  focus gone. Focus, a click or reopening the popup on words already searched
-  asks nothing;
-- a failed search is not tried again by the pause (Search shops tries it
-  again), and once the plan's searches are used up, or no product source is
-  connected here, nothing more is searched automatically on that page.
-
-A search the pause starts leaves the shopper where they are: focus stays
-where it is (on Clear, a listing or an action they tabbed to), and the popup
-is not scrolled to Online stores, so Fynd's catalog stays in view at its top
-with any highlighted match. A press of Search shops, or Enter, brings its
-results into view and puts focus back in the field, as before.
-After it, the popup stays open, focus stays in the field, and the results
-come into the same popup as the **Online stores** section (`#ffq-live`,
-`role="group"`), under Fynd's matches, which stay as they were while it
-loads, fails, finds nothing or is out of searches. Its section scrolls into
-view inside the popup. The same words again (compared without case or extra spaces) are
-not searched again: back in the field, the button reads **Shops searched
-for “…” — see results** (`data-searched="true"`) and pressing it only shows
-them. The results are
-listings only, and each is one row drawn like Fynd's own (`row` in
-`FyndLiveSearch.create`, `rows: true`; step 1 keeps its cards): a 40px photo
-(https only; none, an http one or one that fails to load gives the garment
-outline), the provider's own title (its brand before it only when the
-provider names one the title doesn't start with), then the retailer's domain
-read from the listing's own validated link (`www.` dropped, never from a
-name) and **Web listing**, then a chevron. No style code, kind or status: a
-listing carries none Fynd has checked, and a kind read from a listing's title
-alone ("Hooded Jacket") would be a guess. On a phone a domain that needs the
-room puts "Web listing" on the next line rather than being shortened. A
-listing with no https product link is not drawn. The row is a real button
-(not a listbox option, nothing else pressable inside it) named
-"Check its size chart: … — domain, web listing". Pressing it closes the popup
-and sends the listing's link through the same item lookup as a pasted link
-(`choose` → `FindFitItem.lookUp`), carrying the listing's own name and brand
-(`FindFitItem.hint`, from `listing`), so a page Fynd can't read still shows
-what was picked, with Paste Size Chart. While it runs, the item says
-"Checking the size chart from shop.example…". Fynd's own matches are not
-listed again among the listings (they are remembered, so the same product
-link is never shown twice). Load more sits inside the section, appends under
-the rows already shown, and is said busy (`aria-disabled`) rather than
-disabled, so a keyboard press keeps focus (on the first new row) and the
-popup open.
-The out-of-searches, shop-unavailable and nothing-found states each say so,
-and leave the product link and Use “…” anyway usable.
+**Online stores (step 2).** For words naming exactly one brand Fynd knows, one
+row (`#ffq-brand`, inside `#ffq-live`, `role="group"`): a link, not a button,
+drawn like a catalog row (the garment outline, its label, the site's domain and
+**Official store**, a ↗ where a row's chevron is), named "Search “…” on Brand —
+domain, official store (opens in a new tab)". Under it, a note says it doesn't
+use the plan's live product searches. Nothing is searched in the shops from
+step 2: PR #174's automatic search, Search shops, its listings and Load more
+were removed from step 2 (see
+[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)).
 
 **Use this item anyway.** **Use “…” anyway** (`#ffq-anyway`, pinned in the popup
-under both sections) keeps the item as the shopper named it, for this page only
+under its sections) keeps the item as the shopper named it, for this page only
 (`FindFitItem.useCustom`): their words exactly (spaces collapsed, a size
 included) as its name, a brand only when the
 words named one of Fynd's brands exactly (a slip like "Nikee" gives none),
@@ -3461,11 +3448,7 @@ A body-only or unlabelled paste stays ineligible, as any paste does. Nothing
 about it is stored or sent except the comparison. A link looked up afterwards
 lets the named item go. A reload brings none of it back.
 
-Online stores runs one search at a time: while one is on its way Search shops
-says it is busy (`aria-disabled`), and Search shops or Enter again on words the shops
-already answered spends nothing (an answer that failed may be tried again).
-An edit or Clear only hides the shops' answer: the same words searched again,
-answered or still on their way, are shown that answer without a new search. A new item looked up, or a new pick,
+A new item looked up, or a new pick,
 shuts and empties the paste box and lets the named item go, as do new words
 typed in the search: a chart pasted is always for the item it was opened for.
 
@@ -3669,8 +3652,8 @@ with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
 Club or Uniqlo hoodie"), then one quiet line,
 "Or paste a product link", and nothing else: no paste-a-chart or extension link,
 and no promotional row in their place. Any words typed show Fynd's matches,
-or "No match in Fynd’s catalog", with **Search shops for “…”** and **Use “…”
-anyway** under them (see
+or "No match in Fynd’s catalog", with the brand's own site (when the words name
+one) and **Use “…” anyway** under them (see
 [Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
 any item" card, then a quiet line of two links (**Paste a size chart** and **Use
 the Fynd Chrome extension**, `#ffi-tools`); both were removed to keep the screen
