@@ -2401,6 +2401,8 @@ strong { font-weight: 600; }
   /* step 2 on a phone: the popup in the page's flow, its scrolling surface short enough that its two actions show at once */
   .ff .ffq-pop { max-height: none; box-shadow: none; }
   .ff .ffq-pop .ffq-scroll { flex: none; max-height: min(340px, 50vh); }
+  /* the cost line over the actions shown: on a short screen the list gives it its room, so the popup still shows whole */
+  .ff .ffq-pop[data-cost] .ffq-scroll { max-height: min(340px, calc(50vh - 64px)); }
   /* a listing's domain is never shortened on a phone: with too little room, "Web listing" goes under it */
   .ff .ffq-row .ff-suggest-meta { flex-wrap: wrap; column-gap: 8px; row-gap: 0; white-space: nowrap; }
   .ff .ffq-row-site { flex: 0 1 auto; max-width: 100%; }

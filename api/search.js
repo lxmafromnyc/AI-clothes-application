@@ -88,7 +88,7 @@ const GARMENT_CONTRADICTION = 'contradicts-the-requested-garment';
 /* ...and when it is a garment the request said it did not want */
 const RULED_OUT = 'ruled-out-by-the-request';
 const { readListings } = require('./_providers/retailer-page');
-const { queryFrom, shapeConcepts } = require('./_providers/query');
+const { queryFrom, shapeConcepts, shapePhrase } = require('./_providers/query');
 const { rankByIntent } = require('./_providers/relevance');
 const { timedOut } = require('./_providers/deadline');
 const { handledPreflight } = require('./_cors');
@@ -125,7 +125,7 @@ function asNumber(v) {
    cannot smuggle arbitrary parameters through to a provider. */
 function shapeIntent(raw) {
   const i = raw && typeof raw === 'object' ? raw : {};
-  return {
+  const shaped = {
     categories: asArray(i.categories),
     colors: asArray(i.colors),
     occasions: asArray(i.occasions),
@@ -146,6 +146,12 @@ function shapeIntent(raw) {
        then searched exactly as it always was */
     concepts: shapeConcepts(i.concepts)
   };
+  /* a product name as the shopper typed it, searched in their own words
+     and order (Find Fit step 2; see api/_providers/query.js). Only when
+     sent: any other request is shaped exactly as it always was */
+  const phrase = shapePhrase(i.phrase);
+  if (phrase) shaped.phrase = phrase;
+  return shaped;
 }
 
 /* The attachment manifest the browser sends: name, type and size only.

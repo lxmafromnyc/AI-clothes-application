@@ -32,7 +32,9 @@
    — never sent to the AI interpreter, so searching spends no AI tokens.
    A NEW search is one of the plan's live product searches (as on the
    search page); Load more, opening a listing and picking one are not.
-   Comparing is still only what Compare fit does.
+   Comparing is still only what Compare fit does. Step 02 searches the
+   online stores once the shopper pauses typing, one search at a time,
+   and never twice for the same words on one page (want, below).
 
    A pick is only a product's identity. What Fynd may compare it with is
    decided after it, by the existing checks: the item's chart lookup
@@ -84,7 +86,7 @@
   /* ---------- one search box and its results ----------
      create({ input, go, list, status, more, note, box, onPick,
               pickLabel, fallback, coverageTail, enterSearches,
-              rows, drawn, refocus })
+              rows, drawn, refocus, phrase, keep })
      onPick({ from: 'live' | 'catalogue', product, url }, card) is the
      caller's: this module never decides what a pick means.
      rows (step 2's popup): each listing is one row — a button that is the
@@ -92,7 +94,9 @@
      not drawn again here (they are still remembered, so the same product link
      is never listed twice). drawn(): called once results are drawn (a search,
      a page); refocus(): focus put back where the caller keeps it, when the
-     control that held it goes. */
+     control that held it goes. phrase (step 2): the words are also sent as the product
+     name the provider is asked, as typed (api/_providers/query.js). keep (step 2): want(words)
+     in place of search — each set of words' answer kept for this page, one search at a time. */
   function create(o) {
     const { input, go, list, status, more, note, box, onPick } = o;
     const rows = Boolean(o.rows);
@@ -108,6 +112,11 @@
     let shownKeys = new Set();
     let shownCount = 0;
     let lastQuery = '';
+    /* step 2 (o.keep): each set of words' answer, kept for this page (want, below) */
+    const keep = o.keep ? new Map() : null;
+    let current = null;
+    let lastUsage = null;
+    let paging = false;
 
     function say(text, state) {
       status.textContent = text || '';
@@ -269,33 +278,116 @@
     function usageLine(usage) {
       if (!usage || typeof usage.remaining !== 'number') return '';
       const left = usage.remaining === 1 ? '1 live search' : `${usage.remaining} live searches`;
-      return ` Each new search uses one of your plan’s live product searches (${left} left${usage.period === 'day' ? ' today' : ''}); Load more and picking a product don’t.`;
+      const today = usage.period === 'day' ? ' today' : '';
+      /* step 2 searches as the shopper pauses: what that costs, said where its results are */
+      if (keep) return ` Online stores are searched once you pause typing. Each new set of words uses one of your plan’s live product searches (${left} left${today}); the same words again, Load more and picking a product don’t.`;
+      return ` Each new search uses one of your plan’s live product searches (${left} left${today}); Load more and picking a product don’t.`;
     }
 
-    /* ---------- a search ---------- */
-    async function search(text) {
-      const mine = ++run;
-      cursor = null;
-      loading = true;
-      shownKeys = new Set();
-      shownCount = 0;
-      lastQuery = text;
-      list.replaceChildren();
-      setMore(false);
-      if (note) note.textContent = '';
-      say('Searching…', 'loading');
-
+    /* ---------- a search: asked, then drawn ---------- */
+    /* the words read by the page's own reader (never the AI interpreter); with o.phrase (step 2), the
+       words themselves go with that reading, so the provider is asked the product name as typed */
+    async function ask(text) {
       const reader = global.Interpreter && global.Interpreter.localInterpret;
       const read = reader ? reader(text) : null;
-      const intent = read && read.preferences ? read.preferences : read || { keywords: text.split(/\s+/) };
+      let intent = read && read.preferences ? read.preferences : read || { keywords: text.split(/\s+/) };
+      if (o.phrase) intent = Object.assign({}, intent, { phrase: text });
       const find = global.ProductSearch && global.ProductSearch.find;
       const [catalogue, live] = await Promise.all([
         catalogueMatches(text),
         find ? find(intent, PAGE_SIZE, [], { paginate: true }) : Promise.resolve({ state: 'unavailable', products: [] })
       ]);
+      if (live && live.usage) lastUsage = live.usage;
+      return { catalogue, live };
+    }
+    function reset(text, saying) {
+      cursor = null;
+      loading = true;
+      shownKeys = new Set();
+      shownCount = 0;
+      lastQuery = text;
+      current = null;
+      list.replaceChildren();
+      setMore(false);
+      if (note) note.textContent = '';
+      say(saying, 'loading');
+    }
+    async function search(text) {
+      const mine = ++run;
+      reset(text, 'Searching…');
+      const got = await ask(text);
       if (mine !== run) return;
       loading = false;
+      draw(text, got.catalogue, got.live, got.live.usage);
+    }
 
+    /* ---------- step 2 (o.keep): the box is for one set of words at a time ----------
+       want(words): what the box shows is these words' answer. Words already answered on this page
+       (in the last KEEP_MS) are drawn from what was kept — nothing asked, nothing spent. Otherwise
+       one new search, and only one at a time: words wanted while another search is on its way wait
+       for it, and are searched after it only if they are still the words wanted then — so typing
+       quickly never puts two searches in flight, and an answer for older words is kept (it was
+       paid for) but never drawn over newer ones. An answer that failed, or ran out of allowance,
+       is never kept: the same words asked again are asked again. forget(): no words wanted now.
+       Resolves with the answer's state
+       ('ok', 'empty', 'limit', 'not-configured', 'unavailable'), or 'replaced' when other words
+       were wanted before these were asked. */
+    const KEEP_MS = 30 * 60 * 1000;
+    const KEEP_MAX = 20;
+    const keepKey = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    let wanted = null;
+    let flying = null;
+    function kept(k) {
+      const entry = keep ? keep.get(k) : null;
+      if (entry && Date.now() - entry.at < KEEP_MS) return entry;
+      if (entry) keep.delete(k);
+      return null;
+    }
+    function keepAnswer(k, text, got) {
+      const live = got.live || {};
+      if (!keep || !(live.state === 'ok' || live.state === 'empty')) return null;
+      /* text: the words as they were searched, which its results are said to be for */
+      const entry = { at: Date.now(), text, state: live.state, notice: live.notice || null, source: live.source || null, catalogue: got.catalogue, products: Array.isArray(live.products) ? live.products.slice() : [], cursor: live.hasMore ? live.nextCursor : null };
+      keep.delete(k);
+      keep.set(k, entry);
+      while (keep.size > KEEP_MAX) keep.delete(keep.keys().next().value);
+      return entry;
+    }
+    function restore(entry) {
+      reset(entry.text, '');
+      loading = false;
+      current = entry;
+      draw(entry.text, entry.catalogue, { state: entry.products.length ? 'ok' : entry.state, notice: entry.notice, source: entry.source, products: entry.products, hasMore: Boolean(entry.cursor), nextCursor: entry.cursor }, lastUsage);
+    }
+    function want(text) {
+      const k = keepKey(text);
+      wanted = k;
+      /* whatever the list held, and whatever page it was loading, is not these words' answer */
+      run += 1;
+      const entry = kept(k);
+      if (entry) { restore(entry); return Promise.resolve(entry.state); }
+      reset(text, 'Searching online stores…');
+      if (flying && flying.key === k) return flying.done;
+      if (flying) return flying.done.then(() => (wanted === k ? want(text) : 'replaced'), () => (wanted === k ? want(text) : 'replaced'));
+      const done = (async () => {
+        let got;
+        try { got = await ask(text); } finally { flying = null; }
+        const saved = keepAnswer(k, text, got);
+        if (wanted === k) {
+          loading = false;
+          current = saved;
+          draw(text, got.catalogue, got.live, lastUsage);
+        }
+        return got.live.state;
+      })();
+      flying = { key: k, done };
+      return done;
+    }
+    /* the words wanted are gone from the field (edited, cleared, a pick): words waiting for the search
+       on its way are not asked after it. Its own answer is still kept for when its words come back */
+    function forget() { wanted = null; }
+
+    function draw(text, catalogue, live, usage) {
       const cards = [];
       /* rows: Fynd's own matches are the caller's catalog section — remembered here, not drawn again */
       catalogue.forEach((p) => { if (remember({ url: p.url, name: p.name }) && !rows) cards.push(card(p, 'catalogue')); });
@@ -305,7 +397,7 @@
       list.replaceChildren(...cards);
       cursor = live.hasMore ? live.nextCursor : null;
       setMore(Boolean(cursor));
-      if (note) note.textContent = coverage(products.length ? live.source : null) + usageLine(live.usage);
+      if (note) note.textContent = coverage(products.length ? live.source : null) + usageLine(usage);
 
       const n = shownCount;
       const found = `${n} ${n === 1 ? 'product' : 'products'} for “${text}”.`;
@@ -319,15 +411,27 @@
 
     /* ---------- the next page, from the server ---------- */
     async function loadMore() {
-      if (loading || !cursor) return;
+      /* one page at a time, and none while a new search is on its way */
+      if (loading || paging || flying || !cursor) return;
       const mine = run;
       const asked = cursor;
+      /* step 2: the words' kept answer grows with the page, even when other words are shown by the
+         time it comes (the cursor is spent either way) */
+      const entry = current;
       /* a keyboard press on Load more: focus follows the list as it grows */
       const keyed = doc.activeElement === more;
       loading = true;
+      paging = true;
       setMore(true, true);
       say('Loading more…', 'loading-more');
-      const got = await global.ProductSearch.find(null, null, null, { cursor: asked });
+      let got;
+      try { got = await global.ProductSearch.find(null, null, null, { cursor: asked }); } finally { paging = false; }
+      if (entry) {
+        if (got.state === 'ok' || got.state === 'empty') {
+          (Array.isArray(got.products) ? got.products : []).forEach((p) => entry.products.push(p));
+          entry.cursor = got.hasMore ? got.nextCursor : null;
+        } else if (got.state === 'expired') entry.cursor = null;
+      }
       if (mine !== run) return;
       loading = false;
       const added = [];
@@ -378,7 +482,7 @@
     if (o.enterSearches !== false) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
     more.addEventListener('click', loadMore);
 
-    return { search, submit, loadMore, state: () => ({ loading, hasMore: Boolean(cursor), shown: shownCount, query: lastQuery }) };
+    return { search, submit, want, forget, loadMore, state: () => ({ loading, hasMore: Boolean(cursor), shown: shownCount, query: lastQuery, searching: flying ? flying.key : null }) };
   }
 
   /* ---------- step 02: the item — a pick goes to the existing link lookup ---------- */
@@ -475,6 +579,8 @@
       const brandName = f.brand && f.brand.name;
       pickedName = brandName && !String(f.product.name).toLowerCase().startsWith(brandName.toLowerCase()) ? `${brandName} ${f.product.name}` : f.product.name;
       qInput.value = pickedName;
+      /* set by the page, not typed: no search follows it */
+      stopAuto();
       syncClear();
       closeUrl();
       /* the shops' answer was for other words */
@@ -489,21 +595,23 @@
       syncClear();
       if (pickedName !== null && qInput.value !== pickedName) pickedName = null;
       /* other words: the shops' last answer was for the old ones */
-      if (liveText !== null && norm(qInput.value) !== liveText) clearLive();
+      if (liveText !== null && key(qInput.value) !== liveText) clearLive();
       /* other words: the item named before (Use this item anyway) is let go */
       const named = global.FindFitItem && typeof global.FindFitItem.custom === 'function' ? global.FindFitItem.custom() : null;
       if (named && named.query !== qInput.value.trim() && typeof global.FindFitItem.forgetCustom === 'function') global.FindFitItem.forgetCustom();
       /* a product link typed or pasted here: its own popup, Check product link — nothing is looked
          up while it is edited, only when the shopper asks (checkLink) */
-      if (linkish(qInput.value)) { suggest.close(); drawUrl(); return; }
+      if (linkish(qInput.value)) { stopAuto(); costLine(false); suggest.close(); drawUrl(); return; }
       closeUrl();
       suggest.soon(qInput.value);
+      /* and once the shopper pauses, the online stores too (autoSoon) */
+      autoSoon();
     });
     /* back in the field (focus or a click), the words' popup again — never when the page itself put focus there */
     const reopen = () => {
       if (quiet) return;
       if (linkish(qInput.value)) { drawUrl(); return; }
-      if (pickedName === null && qInput.value.trim() && qBox.hidden) suggest.soon(qInput.value);
+      if (pickedName === null && qInput.value.trim() && qBox.hidden) { suggest.soon(qInput.value); autoSoon(); }
     };
     qInput.addEventListener('focus', reopen);
     qInput.addEventListener('click', reopen);
@@ -527,59 +635,100 @@
       else suggest.soon(qInput.value);
     });
 
-    /* ---------- the popup's two actions, for any words, matches or none ----------
-       Search shops: one new search through the existing live product search (FyndLiveSearch →
-       ProductSearch.find → /api/search), only when asked — never as the shopper types, focuses
-       or pauses: it is one of the plan's live product searches, said under its results, and Load
-       more is not. Words already searched (compared without case or extra spaces) are not searched
-       again: the button says so and shows the results. Its results are listings only, drawn in the
-       same popup under Online stores, below Fynd's catalog (kept as it was): a pick goes to the
-       same lookup as any link (choose), carrying the listing's own name and brand, so they stay on
-       the card if the page can't be read. Use the words anyway: the item exactly as the shopper
-       named it, kept for the chart they paste (FindFitItem.useCustom) — no product is made up for
-       it, and nothing is kept past this page. */
+    /* ---------- Online stores, and the popup's two actions, for any words, matches or none ----------
+       Online stores: once the shopper pauses typing (AUTO_WAIT), words of at least AUTO_MIN
+       characters that aren't a link are searched in the existing live product search
+       (FyndLiveSearch → ProductSearch.find → /api/search), with the words themselves as the
+       product name the provider is asked (o.phrase). Fynd's catalog is drawn first, as the words
+       change, and stays where it is above them. Each new set of words is one of the plan's live
+       product searches, said under its results; Load more is not. Only one search is ever on its
+       way (FyndLiveSearch want): typing on while one is out waits for it, and then only the words
+       still in the field are searched. Words already searched on this page (compared without case,
+       extra spaces or a size read apart) are drawn from what was kept, never asked again — when
+       typed again, refocused or asked again by Search shops or Enter. Nothing is searched for words
+       the page itself put in the field (a pick), for a link, with the popup closed (Escape, a click
+       away) or focus gone from the field. A search whose words failed is not tried again as the
+       shopper types (Search shops tries it again); once the plan's searches are used up, or no
+       product source is connected here, none is started automatically again on this page.
+       Search shops: the same search for the words now, at once (and Enter, with no match on Fynd's
+       catalog to pick) — never a second one for words already searched or on their way: the
+       button says so and shows the results. Its results are listings only, drawn in the same popup
+       under Online stores, below Fynd's catalog: a pick goes to the same lookup as any link
+       (choose), carrying the listing's own name and brand, so they stay on the card if the page
+       can't be read. Use the words anyway: the item exactly as the shopper named it, kept for the
+       chart they paste (FindFitItem.useCustom) — no product is made up for it, and nothing is kept
+       past this page. */
+    const AUTO_WAIT = 400;
+    const AUTO_MIN = 3;
     const liveGo = $('ffq-live-go');
     const anyway = $('ffq-anyway');
     const liveBox = $('ffq-live');
     const scroller = $('ffq-scroll');
     const beyond = $('ffq-beyond');
+    /* the line's two wordings: before a search by the pause (said as soon as the popup opens for such
+       words, so the cost is read before the first one is spent), and for Search shops alone */
+    const BEYOND_PRESSED = beyond ? beyond.textContent : '';
+    const BEYOND_PAUSE = 'Online stores are searched when you pause typing. Each new search uses one of your plan’s live product searches.';
+    const HINT_IDS = qInput.getAttribute('aria-describedby') || '';
     let local = { state: null, text: null, parsed: null };
     let enterWaits = null;
-    /* the words the shops were last searched for: compared (norm), and as shown */
+    /* the words the Online stores section is for, compared (key: the words the shops are asked) */
     let liveText = null;
-    /* the words whose shop search the results box holds, answered or still on its way — kept past an
-       edit or Clear, which only hide it: the same words asked again are shown that answer, never a
-       second search (unless it was an error) */
-    let heldFor = null;
     let live = null;
+    let autoTimer = null;
+    /* no automatic search for the rest of the page: the plan's searches are used up, or no source is connected */
+    let autoOff = false;
+    /* words whose search failed: tried again only when asked (Search shops) */
+    const autoFailed = new Set();
+    /* the words the shops are asked: the shopper's own, the size read apart as Fynd's list reads it */
+    const asking = (t) => global.FyndSuggest.parseQuery(collapse(t)).words;
+    const key = (t) => norm(asking(t));
     /* a label with the shopper's words in it, quoted: one line, shortened at its end to fit (the
        button's name stays whole) */
     const quoted = (btn, before, text, after) => { if (btn) btn.replaceChildren(el('span', 'ffq-say', `${before}“${text}”${after}`)); };
+    /* words that are searched as the shopper pauses: long enough, not a link, not put there by a pick */
+    const autoFor = (text) => !autoOff && pickedName === null && collapse(text).length >= AUTO_MIN && !linkish(text) && key(text).length >= AUTO_MIN;
+    /* the cost line shown (with its wording) or gone, and the field's description with it */
+    function costLine(show, wording) {
+      if (!beyond) return;
+      if (wording) beyond.textContent = wording;
+      beyond.hidden = !show;
+      /* on a phone the popup's list gives the line its room (styles.css) */
+      if (show) qBox.dataset.cost = 'said'; else delete qBox.dataset.cost;
+      qInput.setAttribute('aria-describedby', show ? `${HINT_IDS} ffq-beyond`.trim() : HINT_IDS);
+    }
     function label() {
       const text = collapse(qInput.value);
-      if (!text || linkish(text)) return;
+      /* no words to search (cleared, too short, a link): no cost to say */
+      if (!text || linkish(text) || key(text).length < 2) { costLine(false); return; }
       const state = liveState();
-      const mine = liveText !== null && liveText === norm(text);
+      const mine = liveText !== null && liveText === key(text);
       if (liveGo) {
         if (mine && state === 'loading') quoted(liveGo, 'Searching shops for ', text, '…');
         else if (mine && state !== 'error') quoted(liveGo, 'Shops searched for ', text, ' — see results');
         else quoted(liveGo, 'Search shops for ', text, '');
         liveGo.dataset.searched = String(Boolean(mine && state !== 'error' && state !== 'loading'));
+        /* busy while its search is on its way: said, never disabled (a disabled button drops focus) */
+        if (mine && state === 'loading') liveGo.setAttribute('aria-disabled', 'true'); else liveGo.removeAttribute('aria-disabled');
       }
       quoted(anyway, 'Use ', text, ' anyway');
-      /* nothing on Fynd's catalog for the words, and the shops not yet asked: where Search shops looks, and what it costs */
-      if (beyond) beyond.hidden = !((local.state === 'empty' || local.state === 'error') && !mine);
+      /* what a search costs, under any words the pause will search (matches on Fynd's catalog or none, before
+         the first search and after it); else, with nothing on Fynd's catalog and the shops not yet asked,
+         where Search shops looks and what it costs. Read with the field while it shows */
+      const pause = autoFor(text);
+      costLine(pause || ((local.state === 'empty' || local.state === 'error') && !mine), pause ? BEYOND_PAUSE : BEYOND_PRESSED);
     }
     function clearLive() {
       liveText = null;
+      if (live) live.forget();
       if (liveBox) liveBox.hidden = true;
     }
     function drawn(s, q, got) {
       const text = q && typeof q.text === 'string' ? q.text.trim() : null;
       local = { state: s, text, parsed: got && got.parsed ? got.parsed : local.text === text ? local.parsed : null };
       const none = s === 'empty' || s === 'error';
-      if (s === null || (s === 'ready' && liveText !== norm(text))) clearLive();
-      if (s !== null) { label(); place(qBox, true); }
+      if (s === null || (s === 'ready' && liveText !== key(text))) clearLive();
+      if (s !== null) { label(); place(qBox, true); } else costLine(false);
       if (none && enterWaits === text) enterSearch();
       if (s !== 'loading') enterWaits = null;
     }
@@ -592,11 +741,14 @@
         enterSearches: false,
         /* rows in the popup, under Fynd's catalog: the row is the pick */
         rows: true,
+        /* the words asked as the product name they are, and each set of words' answer kept for this page */
+        phrase: true,
+        keep: true,
         pickLabel: 'Check its size chart',
         fallback: 'Paste the product’s link',
         coverageTail: 'A listing is only the product: what Fynd can compare is said once you pick one.',
         /* each answer drawn (a search, a page): the popup shown whole as it grew, or held to the room in view */
-        drawn: () => { if (!qBox.hidden) place(qBox, true); },
+        drawn: () => { if (!qBox.hidden) { label(); place(qBox, true); } },
         refocus: focusField,
         onPick: (picked) => pickListing(picked)
       });
@@ -606,6 +758,7 @@
     /* the popup shut by one of its own buttons: focus back in the field (a button pressed by
        keyboard is about to be hidden), without opening the popup again */
     function shutPopup() {
+      stopAuto();
       if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
       suggest.close();
       closeUrl();
@@ -618,11 +771,31 @@
       const by = liveBox.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       if (by > 0) scroller.scrollTop += by;
     }
-    /* Search shops, or Enter (now or once Fynd's list has answered): once per words — each new
-       search is one of the plan's — unless the shops' answer for them was an error, which may be
-       tried again. Words already searched: their results shown, nothing spent */
+    /* ---------- the pause: Online stores searched without a press ---------- */
+    function stopAuto() {
+      if (autoTimer !== null) global.clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    function autoSoon() {
+      stopAuto();
+      if (!autoFor(qInput.value)) return;
+      autoTimer = global.setTimeout(autoRun, AUTO_WAIT);
+    }
+    function autoRun() {
+      autoTimer = null;
+      const text = qInput.value;
+      /* still wanted: the same kind of words, the popup open, and the shopper in the field */
+      if (!autoFor(text) || qBox.hidden || !(qField ? qField.contains(doc.activeElement) : doc.activeElement === qInput)) return;
+      const k = key(text);
+      if (liveText === k || autoFailed.has(k)) return;
+      liveSearch(true);
+    }
+    /* Search shops, or Enter (now or once Fynd's list has answered): the words' search at once. Words
+       already searched, or on their way: their results shown, nothing spent — unless the shops'
+       answer for them was an error, which may be tried again */
     function enterSearch() {
-      if (liveText === norm(qInput.value) && liveState() !== 'error') {
+      stopAuto();
+      if (liveText === key(qInput.value) && liveState() !== 'error') {
         enterWaits = null;
         if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
         showLive();
@@ -630,39 +803,34 @@
       }
       liveSearch();
     }
-    function liveSearch() {
+    /* byPause: started by the pause, not by a press — the shopper is left where they are: focus stays where it is (on
+       Clear, a listing or an action they tabbed to), and the popup is not scrolled to Online stores, so Fynd's catalog
+       stays in view above them. A press (Search shops, Enter) brings its results into view, focus back in the field */
+    function liveSearch(byPause) {
       const said = qInput.value.trim();
       if (said.length < 2 || linkish(said) || !liveNow()) return;
-      /* one search at a time: a second press while one is on its way would be metered too */
-      if (liveState() === 'loading') return;
+      const words = asking(said);
+      const k = norm(words);
+      if (k.length < 2) return;
+      stopAuto();
       enterWaits = null;
       /* focus back in the field (the arrows and Enter work from there), the popup kept open */
-      if (qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
+      if (!byPause && qField && qField.contains(doc.activeElement) && doc.activeElement !== qInput) focusField();
       closeUrl();
-      /* these words already searched (their answer hidden by an edit or Clear, or still on its way): shown again, not asked again */
-      if (heldFor !== null && heldFor === norm(said) && liveBox.dataset.state !== 'error') {
-        liveText = heldFor;
-        liveBox.hidden = false;
-        label();
-        showLive();
-        place(qBox, true);
-        return;
-      }
-      liveText = norm(said);
+      liveText = k;
       liveBox.hidden = false;
-      const mine = liveText;
-      heldFor = mine;
-      if (liveGo) liveGo.setAttribute('aria-disabled', 'true');
-      const settled = () => {
-        if (liveGo) liveGo.removeAttribute('aria-disabled');
+      /* drawn from what was kept, waiting for the search on its way, or one new search (FyndLiveSearch want) */
+      const asked = live.want(words);
+      label();
+      if (!byPause) showLive();
+      place(qBox, true);
+      const settled = (state) => {
+        if (state === 'limit' || state === 'not-configured') { autoOff = true; stopAuto(); }
+        if (state === 'unavailable') autoFailed.add(k);
+        else if (state === 'ok' || state === 'empty') autoFailed.delete(k);
         label();
       };
-      /* the shopper's own words, the size read apart as Fynd's list reads it: nothing corrected */
-      const asked = live.submit(global.FyndSuggest.parseQuery(said).words);
-      label();
-      showLive();
-      place(qBox, true);
-      Promise.resolve(asked).then(settled, settled);
+      Promise.resolve(asked).then(settled, () => label());
     }
     /* a listing picked: the popup closes, and the existing lookup runs by its link, with what the
        listing itself names (kept on the card whatever the lookup finds) */
@@ -679,6 +847,7 @@
        page only; a brand only when the words name one of Fynd's brands exactly. A chart pasted for it
        stays the shopper's own (FindFitItem.takePaste): the name is display, never its identity */
     function useAnyway() {
+      stopAuto();
       const said = qInput.value.trim();
       if (said.length < 2 || linkish(said) || !global.FindFitItem || typeof global.FindFitItem.useCustom !== 'function') return;
       const d = local.text === said && local.parsed ? local.parsed : global.FyndSuggest.parseDiscovery(said, []);
@@ -735,6 +904,7 @@
     function checkLink() {
       const link = readLink(qInput.value);
       if (!link || link.home || !global.FindFitItem || typeof global.FindFitItem.takeLink !== 'function') return;
+      stopAuto();
       closeUrl();
       qInput.value = '';
       syncClear();
@@ -879,7 +1049,7 @@
       if (!paste || !toggle) return;
       paste.hidden = !open;
       if (qWrap) qWrap.hidden = open;
-      if (open) { suggest.close(); closeUrl(); }
+      if (open) { stopAuto(); suggest.close(); closeUrl(); }
       toggle.setAttribute('aria-expanded', String(open));
       toggle.textContent = open ? 'Or search by name' : 'Or paste a product link';
       const f = open ? $('ffi-link') : qInput;

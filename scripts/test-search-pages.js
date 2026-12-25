@@ -29,6 +29,11 @@
                  pages; no fit-analysis or AI allowance is touched
      unchanged   a request without `paginate` is answered exactly as it
                  was, with no page fields
+     a name      a product name sent as typed (`phrase`, Find Fit step 2)
+                 is the phrase the provider is asked — not reordered, not
+                 widened, a style code kept — on page 1 and through the
+                 cursor; it forks the cache key; the garment it names
+                 still holds results to that garment; nothing invented
      step 01     a listing kept as the garment owned brings no
                  measurements: only the exact, checked product in the
                  label's size, or the shopper's own, stand in
@@ -102,7 +107,7 @@ const standin = {
     const limit = options && options.limit ? options.limit : 12;
     const words = [].concat(intent.keywords || [], intent.brands || [], intent.colors || [], intent.fits || [], intent.categories || [])
       .map((w) => String(w).toLowerCase().replace(/'/g, '')).filter(Boolean);
-    calls.push({ page, limit, words: words.join(' ') });
+    calls.push({ page, limit, words: words.join(' '), phrase: intent.phrase || null });
     if (this.failNext > 0) { this.failNext -= 1; throw Object.assign(new Error('Standin responded 500 on search'), { status: 500 }); }
     if (page >= this.emptyFrom) return [];
     const matching = INVENTORY.filter((p) => words.every((w) => p.title.toLowerCase().replace(/'/g, '').includes(w)));
@@ -450,6 +455,94 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
   await test('SerpApi says it does not page, so no Load more is ever offered over it', async () => {
     assert.strictEqual(require('../api/_providers/serpapi').paginates, false);
     assert.strictEqual(pages.supports(require('../api/_providers/serpapi')), false);
+  });
+
+  console.log('\na product name as typed (Find Fit step 2)');
+
+  const { queryFrom, shapePhrase, MAX_PHRASE } = require('../api/_providers/query');
+  global.window = global;
+  require('../assets/interpret.js');
+  const readOf = (text) => { const r = global.Interpreter.localInterpret(text); return r && r.preferences ? r.preferences : r; };
+  const read = (text) => handler.shapeIntent(Object.assign({}, readOf(text), { phrase: text }));
+
+  await test('the phrase the provider is asked is the shopper’s own words, in their order: not reordered, not widened, a line letter and a style code kept', async () => {
+    const asked = {
+      'Nike': 'nike',
+      'Nike Tech Fleece': 'nike tech fleece',
+      'Lululemon ABC pants': 'lululemon abc pants',
+      'Abercrombie boxy tee': 'abercrombie boxy tee',
+      'Zara wool coat': 'zara wool coat',
+      'Carhartt': 'carhartt',
+      '471808': '471808',
+      'Uniqlo U crew neck t-shirt 465751': 'uniqlo u crew neck t-shirt 465751'
+    };
+    for (const [typed, phrase] of Object.entries(asked)) assert.strictEqual(queryFrom(read(typed)), phrase, typed);
+    /* nothing added: no "clothing", no operator, no catalogue filing */
+    assert.ok(!/clothing|apparel|fashion|trousers|site:|"/.test(Object.keys(asked).map((t) => queryFrom(read(t))).join(' ')));
+    /* the same words without a phrase are read as they always were (here, reordered) */
+    const plain = Object.assign({}, read('Nike Tech Fleece'));
+    delete plain.phrase;
+    assert.strictEqual(queryFrom(plain), 'fleece nike tech');
+  });
+
+  await test('a phrase is held to one line of words: spaces collapsed, control characters gone, cut at a word past the limit; sent only when it holds a name', async () => {
+    assert.strictEqual(shapePhrase('  Nike \n Tech\tFleece  '), 'Nike Tech Fleece');
+    assert.strictEqual(shapePhrase('a\u0000b c'), 'a b c');
+    const long = Array(40).fill('fleece').join(' ');
+    const cut = shapePhrase(long);
+    assert.ok(cut.length <= MAX_PHRASE && /fleece$/.test(cut) && long.startsWith(cut), cut);
+    [null, undefined, 7, ['nike'], { q: 'nike' }, '', ' ', 'x', '--', '…'].forEach((raw) => assert.strictEqual(shapePhrase(raw), null, String(raw)));
+    /* a request without one is shaped exactly as before: no phrase field at all */
+    assert.ok(!('phrase' in handler.shapeIntent({ keywords: ['nike'] })));
+    assert.ok(!('phrase' in handler.shapeIntent({ keywords: ['nike'], phrase: '  ' })));
+    assert.strictEqual(handler.shapeIntent({ keywords: ['nike'], phrase: 'Nike  Club' }).phrase, 'Nike Club');
+  });
+
+  await test('OpenWeb Ninja is asked the phrase itself, with the request otherwise as it always was', async () => {
+    const own = require('../api/_providers/openwebninja');
+    const base = { keywords: ['fleece', 'nike', 'tech'] };
+    const plain = own.searchRequest(base, { limit: 20 });
+    const named = own.searchRequest(Object.assign({}, base, { phrase: 'Nike Tech Fleece' }), { limit: 20 });
+    const later = own.searchRequest(Object.assign({}, base, { phrase: 'Nike Tech Fleece' }), { limit: 20, page: 2 });
+    assert.strictEqual(plain.params.get('q'), 'fleece nike tech');
+    assert.strictEqual(named.params.get('q'), 'nike tech fleece');
+    assert.strictEqual(later.params.get('q'), 'nike tech fleece');
+    assert.strictEqual(later.params.get('page'), '2');
+    const rest = (p) => [...p.entries()].filter(([k]) => k !== 'q');
+    assert.deepStrictEqual(rest(named.params), rest(plain.params), 'only the phrase changed');
+  });
+
+  await test('a phrase reaches the source on page 1 and through the cursor; two phrases are two searches, never one cached answer', async () => {
+    const one = await post({ intent: Object.assign(intentOf('hoodie'), { phrase: 'Hoodie' }), limit: 20, paginate: true });
+    assert.strictEqual(one.statusCode, 200);
+    assert.strictEqual(one.body.hasMore, true);
+    const two = await post({ cursor: one.body.nextCursor });
+    assert.strictEqual(two.statusCode, 200);
+    assert.deepStrictEqual(calls.map((c) => [c.page, c.phrase]), [[1, 'Hoodie'], [2, 'Hoodie']]);
+    /* the same reading, another phrase: its own search at the source, not the first one's cache entry */
+    const other = await post({ intent: Object.assign(intentOf('hoodie'), { phrase: 'hoodies' }), limit: 20, paginate: true }, '203.0.113.9');
+    assert.strictEqual(other.statusCode, 200);
+    assert.strictEqual(other.body.diagnostics.cache.servedFromCache, false);
+    assert.strictEqual(calls.length, 3);
+    /* the same phrase in other case or spacing is the same search */
+    const again = await post({ intent: Object.assign(intentOf('hoodie'), { phrase: '  HOODIE ' }), limit: 20, paginate: true }, '203.0.113.10');
+    assert.strictEqual(again.body.diagnostics.cache.servedFromCache, true, JSON.stringify(again.body.diagnostics.cache));
+    assert.strictEqual(calls.length, 3);
+  });
+
+  await test('a phrase naming a garment still holds results to it; every product is the source’s own, none invented, none twice', async () => {
+    const res = await post({ intent: { keywords: ['nike'], garments: ['jeans'], phrase: 'nike jeans' }, limit: 20, paginate: true });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(calls[0].phrase, 'nike jeans');
+    assert.ok(res.body.products.length > 0);
+    assert.ok(res.body.products.every((p) => /jeans/i.test(p.name)), res.body.products.map((p) => p.name).join(' | '));
+    assert.ok(res.body.diagnostics.removedAsAnotherGarment > 0, 'the other Nike garments were removed');
+    for (const p of res.body.products) {
+      const raw = INVENTORY.find((r) => r.link === p.productUrl);
+      assert.ok(raw, p.productUrl);
+      assert.deepStrictEqual([p.name, p.brand, p.price, p.imageUrl], [raw.title, raw.brand, raw.price, raw.image]);
+    }
+    assert.strictEqual(new Set(keysOf(res.body.products).map(pages.urlKey)).size, res.body.products.length, 'no product twice');
   });
 
   console.log('\na listing as the garment you own (step 01)');

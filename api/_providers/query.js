@@ -42,6 +42,18 @@
    — one readable phrase, for one search. Never every synonym: a search
    engine asked for twelve garments at once answers with none of them.
    An intent without concepts gets exactly the phrase it always got.
+
+   A PRODUCT NAME is asked as it was typed. Find Fit's step 2 looks up the
+   item the shopper means to buy, by name — "Nike Tech Fleece", "Lululemon
+   ABC pants", "Uniqlo U crew neck 465751" — and sends it as `phrase`
+   beside the page's own reading. That reading is still what the garment
+   filter holds results to (pants stay pants), but the phrase the
+   provider is asked is the shopper's own words in their own order: never
+   reordered ("fleece nike tech"), never the catalogue's filing added
+   ("trousers lululemon abc pants"), never a line letter or a style code
+   dropped. Nothing is appended to it — no "clothing", no operator — and
+   it is held only to one line of at most MAX_PHRASE characters. An
+   intent without `phrase` gets exactly the phrase it always got.
    ========================================================= */
 
 'use strict';
@@ -54,8 +66,25 @@ const text = (value) => (value === undefined || value === null ? '' : String(val
 const listOf = (value) => (typeof value === 'string' ? [value] : Array.isArray(value) ? value : []);
 const said = (value) => listOf(value).some((one) => text(one));
 
+/* a product name as typed: one line, spaces collapsed, at most
+   MAX_PHRASE characters (cut at a word, never mid-word); null when there
+   is no name in it to search */
+const MAX_PHRASE = 100;
+function shapePhrase(raw) {
+  if (typeof raw !== 'string') return null;
+  let one = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (one.length > MAX_PHRASE) {
+    const cut = one.slice(0, MAX_PHRASE + 1);
+    const at = cut.lastIndexOf(' ');
+    one = (at > 0 ? cut.slice(0, at) : cut.slice(0, MAX_PHRASE)).trim();
+  }
+  return /[\p{L}\p{N}]/u.test(one) && one.length >= 2 ? one : null;
+}
+
 function queryFrom(intent) {
   const i = intent && typeof intent === 'object' ? intent : {};
+  const phrase = shapePhrase(i.phrase);
+  if (phrase) return phrase.toLowerCase();
   const concepts = shapeConcepts(i.concepts);
   if (concepts) return conceptQuery(i, concepts);
   const named = said(i.garments);
@@ -211,4 +240,4 @@ function dedupe(parts, concepts) {
   return terms.join(' ');
 }
 
-module.exports = { queryFrom, shapeConcepts, conceptQuery, describesSetting, TERM_ORDER, MAX_TERMS, COLOUR_FAMILIES, QUERY_CONCEPTS };
+module.exports = { queryFrom, shapeConcepts, shapePhrase, MAX_PHRASE, conceptQuery, describesSetting, TERM_ORDER, MAX_TERMS, COLOUR_FAMILIES, QUERY_CONCEPTS };
