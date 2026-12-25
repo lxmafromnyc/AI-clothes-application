@@ -25,6 +25,12 @@
               could not be confirmed. Said as a store visit, never as a
               product search.
 
+   shoppingSearch(words) is the one link for any words, brand or none:
+   Google Shopping's own product search for them, as Google Shopping's
+   search box sends it (GET www.google.com/search with udm=28 and q,
+   read from www.google.com/shopping on 2026-12-25). Built from that
+   fixed address with URLSearchParams; nothing of Google's is fetched.
+
    Fynd lists no products from these stores: a link only opens the
    brand's own site. STOREFRONT_CHECKS records why no candidate's public
    Shopify predictive search (/search/suggest.json) could be used as of
@@ -165,5 +171,16 @@
     return { kind: 'visit', url: b.home, site: siteOf(b.home), label: `Visit ${b.name}’s official store` };
   }
 
-  return { CHECKED, BRANDS, STOREFRONT_CHECKS, fold, recognize, shortcut, byId: (id) => byId.get(id) || null };
+  /* Google Shopping's product search for the words exactly as typed (spaces collapsed): { kind: 'shopping',
+     url, site, label }, or null for no words */
+  const SHOPPING = 'https://www.google.com/search';
+  function shoppingSearch(words) {
+    const text = collapse(words);
+    if (!text) return null;
+    const u = new URL(SHOPPING);
+    u.search = new URLSearchParams([['udm', '28'], ['q', text]]).toString();
+    return { kind: 'shopping', url: u.toString(), site: 'google.com', label: `Find “${text}” across stores` };
+  }
+
+  return { CHECKED, BRANDS, STOREFRONT_CHECKS, fold, recognize, shortcut, shoppingSearch, byId: (id) => byId.get(id) || null };
 });
