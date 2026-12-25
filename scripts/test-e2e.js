@@ -1636,7 +1636,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.textContent('#ff-next-note'), 'Choose a garment you own and the size on its label.');
     assert.strictEqual(await page.getAttribute('#ffr-search', 'placeholder'), 'e.g. Uniqlo hoodie or Nike Club fleece');
     assert.strictEqual(await page.textContent('label[for="ffr-search"]'), 'Search a garment you own');
-    assert.strictEqual(await page.$('#ffs, #ffs-q'), null, 'no live search box of its own: step 2 searches the shops only from Search shops (#ffq-live-go)');
+    assert.strictEqual(await page.$('#ffs, #ffs-q'), null, 'no live search box of its own: step 2 searches the shops in its own popup, under Online stores (#ffq-live)');
     assert.strictEqual(await page.textContent('label[for="ffi-link"]'), 'Paste a product link');
     assert.strictEqual((await page.textContent('#ffi-link-go')).trim(), 'Check link');
     /* step 1: no measurement form — no hand-entry link or area, no unit choice, no field, no cue, no measuring words */

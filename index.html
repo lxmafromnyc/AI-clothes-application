@@ -137,8 +137,8 @@
             <!-- the field, its Clear, and its popup (assets/find-fit-search.js). The popup holds Fynd's
                  matches as a listbox of options only, and under them, apart from the listbox, two real
                  buttons shown for any words typed, matches or none: Search shops (one of the plan's live
-                 product searches, FyndLiveSearch — only when pressed; its listings join the same popup
-                 under Online stores) and Use this item anyway (the item as
+                 product searches, FyndLiveSearch — run by itself once the shopper pauses typing, and
+                 at once when pressed; its listings join the same popup under Online stores) and Use this item anyway (the item as
                  the shopper named it, with its chart pasted: FindFitItem.useCustom). A product link typed
                  or pasted gets its own popup, with Check product link: never looked up until asked -->
             <div class="ffq-field" id="ffq-field">
@@ -149,7 +149,7 @@
               </div>
               <div class="ff-suggest ffq-pop" id="ffq-box" hidden>
                 <!-- one scrolling surface, two sections: Fynd's catalog (the listbox), then Online stores —
-                     the shops' listings once Search shops is pressed, each a button that checks its size
+                     the shops' listings once the shopper pauses typing (or presses Search shops), each a button that checks its size
                      chart through the existing link lookup. The two actions stay pinned under both -->
                 <div class="ffq-scroll" id="ffq-scroll">
                   <p class="ff-suggest-status" id="ffq-status" role="status"></p>

@@ -3194,14 +3194,17 @@ which swaps in the existing link box with **Check link**, and **Use the Fynd
 Chrome extension**. A link typed or pasted into the search box is offered as
 **Check product link**, and goes to the link box's own lookup when pressed.
 
-*Why it searches only Fynd's own list.* As the shopper types, matches come
+*Why Fynd's own list answers on every keystroke and the shops only on a pause.*
+As the shopper types, matches come
 from Fynd's catalogue (`GET ?brand=&q=`, prefix matching, any word order,
 product codes such as `471808`) and every sizing record (`GET ?records=1`,
 matched the same way in `FyndSuggest` casual mode, `assets/catalog-suggest.js`).
 Both are free and unmetered. The live product search (`/api/search`) is
 metered, at three searches a day on Free, so a search that ran on every
-keystroke would use up a day's searches in a few words. Step 2 spends one
-only when the shopper asks, with **Search shops** (below). Any brand named,
+keystroke would use up a day's searches in a few words. Step 2 searches the
+shops automatically, but only once the shopper pauses typing (400ms), once per
+set of words on the page, and one search at a time (**Online stores**, below).
+**Search shops** runs the same search at once. Any brand named,
 even partly ("uniq"), narrows the catalogue to that brand.
 
 Each match shows the product's name with its kind beside it as a small pill
@@ -3256,15 +3259,21 @@ remaining terms.
 
 **Step 2's search popup.** Fynd's list is never presented as the whole
 choice. For any words of two or more characters, the popup (`#ffq-box`)
-shows Fynd's matches (the **Fynd catalog** section) and, once Search shops
-is pressed, the shops' listings under them (**Online stores**, below), both in
+shows Fynd's matches (the **Fynd catalog** section) and, once the shopper pauses
+typing (or presses Search shops), the shops' listings under them (**Online stores**, below), both in
 one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
 and apart from the list are two real buttons: **Search shops for “…”** (`#ffq-live-go`)
 and **Use “…” anyway** (`#ffq-anyway`). They show with one match, several,
 or none; with none the list is hidden and the popup says only "No match
 in Fynd’s catalog" above them, and Search shops is drawn as the primary
-button with one line saying where it looks ("Search shops looks for it in
-online stores — one live product search", `#ffq-beyond`). Over matches, a short heading reads "Fynd
+button. One line over the two buttons (`#ffq-beyond`) says what a search
+costs: for any words the pause will search, matches or none, before the
+first search and after it, "Online stores are searched when you pause
+typing. Each new search uses one of your plan’s live product searches."; with
+no pause (the plan's searches used up, no source connected), and nothing on
+Fynd's catalog, "Search shops looks for it in online stores — one live product
+search". While it shows, the field's `aria-describedby` names it beside the
+hint, so a screen reader hears it with the field. Over matches, a short heading reads "Fynd
 catalog · N matches" (no apology: Search shops, just below, is the way past
 Fynd's list). The matches are a `role="listbox"` of `role="option"` rows
 only (`ffq-opt-N` ids, `aria-selected`). Each row (`FyndSuggest.attach`
@@ -3347,12 +3356,61 @@ and error handling. Nothing is looked up while the link is typed or
 edited. A shop's home page alone (no path, or only a market such as
 `/us/en`) is said to be one, with nothing to press.
 
-**Search shops (step 2).** **Search shops for “…”**, or Enter with nothing
-listed, runs one live search with the shopper's words. This is the same
+**Online stores (step 2).** Words of three or more characters that aren't a
+link are searched in the online stores once the shopper stops typing for
+400ms (`AUTO_WAIT` in `assets/find-fit-search.js`). Fynd's catalog is drawn
+first, as the words change, and stays where it is while the shops load,
+answer, fail or run out of searches. **Search shops for “…”**, or Enter with
+nothing listed, runs the same search at once. This is the same
 `FyndLiveSearch.create()` → `ProductSearch.find(..., { paginate: true })` →
 `/api/search` as step 1, with its quota, usage line and server-held **Load
-more** (by cursor, not metered). It never runs on a keystroke, on focus or
-after a pause. Enter with the list showing picks its suggestion, as before.
+more** (by cursor, not metered). Enter with the list showing picks its
+suggestion, as before.
+
+The words are also sent as `intent.phrase`, and the provider is asked that
+phrase as typed (`queryFrom` in `api/_providers/query.js`): never reordered
+("Nike Tech Fleece", not "fleece nike tech"), never widened with the
+catalogue's filing ("trousers lululemon abc pants"), never losing a line
+letter or a style code, and nothing appended ("clothing", operators). The
+page's own reading still travels with it, so the garment filter still holds
+"Lululemon ABC pants" to pants. The phrase is part of the search cache key
+(`api/_cache.js`) and is held under the cursor, so Load more asks the same
+phrase. Any other caller sends no phrase and is asked exactly as before.
+
+*What an automatic search costs.* Each new set of words is one of the plan's
+live product searches, as a press of Search shops was. That is said before
+the first one is spent: the cost line over the popup's buttons
+(`#ffq-beyond`, above) shows as soon as the popup opens for words the pause
+will search. The usage line under the results then gives the count left.
+Only answers the server sent with a 200 are charged (a cache hit on the
+server included); a refused (429) or failed (502/500) search is not. Words
+kept in the page are free only on that page: a reload or another tab asks
+again. What keeps that from being every keystroke:
+
+- the 400ms pause, restarted by every keystroke, so words typed on the way
+  ("cha", "champ") are never searched;
+- `FyndLiveSearch.want` (`keep: true`), which keeps each set of words'
+  answer for the page (30 minutes, 20 sets of words) and draws it again with
+  nothing asked when the same words come back, in any case or spacing or with
+  a size read apart. A Load more page joins its kept answer;
+- one search on its way at a time: words paused on while one is out wait for
+  it, and only the words still in the field are searched next. An older
+  answer is kept but never drawn over newer words. Nothing is aborted: the
+  server charges a search once the provider has answered, so an abort would
+  throw away an answer already paid for;
+- nothing is searched for words the page put in the field (a pick), a link,
+  under three characters, with the popup closed (Escape, a click away) or with
+  focus gone. Focus, a click or reopening the popup on words already searched
+  asks nothing;
+- a failed search is not tried again by the pause (Search shops tries it
+  again), and once the plan's searches are used up, or no product source is
+  connected here, nothing more is searched automatically on that page.
+
+A search the pause starts leaves the shopper where they are: focus stays
+where it is (on Clear, a listing or an action they tabbed to), and the popup
+is not scrolled to Online stores, so Fynd's catalog stays in view at its top
+with any highlighted match. A press of Search shops, or Enter, brings its
+results into view and puts focus back in the field, as before.
 After it, the popup stays open, focus stays in the field, and the results
 come into the same popup as the **Online stores** section (`#ffq-live`,
 `role="group"`), under Fynd's matches, which stay as they were while it
@@ -3403,15 +3461,18 @@ A body-only or unlabelled paste stays ineligible, as any paste does. Nothing
 about it is stored or sent except the comparison. A link looked up afterwards
 lets the named item go. A reload brings none of it back.
 
-Search shops runs one search at a time: while one is on its way it says it is
-busy (`aria-disabled`), and Search shops or Enter again on words the shops
+Online stores runs one search at a time: while one is on its way Search shops
+says it is busy (`aria-disabled`), and Search shops or Enter again on words the shops
 already answered spends nothing (an answer that failed may be tried again).
 An edit or Clear only hides the shops' answer: the same words searched again,
 answered or still on their way, are shown that answer without a new search. A new item looked up, or a new pick,
 shuts and empties the paste box and lets the named item go, as do new words
 typed in the search: a chart pasted is always for the item it was opened for.
 
-Not built yet: tolerance for typos in kinds or other words (only brands);
+Not built yet: an apparel-only filter on the provider's side (OpenWeb Ninja's
+search has no category parameter this adapter uses, so a brand alone, such as
+"Nike", can also list shoes or bags; picking one says what can be compared);
+tolerance for typos in kinds or other words (only brands);
 fuzzy matching across merchant feeds beyond the brands listed; keeping a
 named item past a reload. Two known limits of the brand rule, latent with
 today's five US brands: a brand listed in two markets counts as two names, so

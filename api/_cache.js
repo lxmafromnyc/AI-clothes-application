@@ -174,6 +174,11 @@ function normalizeIntent(intent) {
      with none keys exactly as it always did, so no entry already stored
      is orphaned by their arriving. */
   if (i.concepts && typeof i.concepts === 'object') out.concepts = i.concepts;
+  /* So does a product name searched as the shopper typed it (Find Fit
+     step 2: api/_providers/query.js, `phrase`). Spacing and case are
+     noise, word order is not. Only when present, as above. */
+  const phrase = text(i.phrase).replace(/\s+/g, ' ').toLowerCase();
+  if (phrase) out.phrase = phrase;
 
   return out;
 }
