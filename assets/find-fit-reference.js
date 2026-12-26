@@ -530,6 +530,11 @@
      product's link — { url, status, text } — apart from its size list and from what the card shows.
      A new pick clears it; it is only ever read back for the same link */
   let pickHeld = null;
+  /* the product preview of the link pasted last (assets/product-preview.js, shared with step 2):
+     { url, preview } — its card at once from the link, filled in when the server's metadata
+     comes. Identity only: never a size, a measurement or a check */
+  const Preview = global.FyndProductPreview || null;
+  let linkPreview = null;
   const heldFor = (url) => (pickHeld && url && sameUrl(pickHeld.url, url) ? { status: pickHeld.status, text: pickHeld.text, record: Boolean(pickHeld.record) } : null);
   /* whether the server's check answered for one of Fynd's own records (target.status 'record') */
   const isRecord = (check) => Boolean(check && check.target && check.target.status === 'record');
@@ -540,9 +545,13 @@
     const guide = global.FyndSuggest && global.FyndSuggest.guideOf ? global.FyndSuggest.guideOf(product.guide) : null;
     /* its photo only as Fynd's list or records gave it (an https address), else its kind's outline */
     const imageUrl = typeof product.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(product.imageUrl) ? product.imageUrl : null;
-    pick = { url: product.url, name: product.name || null, brand: brandName || null, brandId: brandId || null, code: product.code || null,
+    /* a link pasted (useLink): its preview card goes on with the pick — identity only */
+    const preview = linkPreview && product.previewFor && linkPreview.url === product.previewFor ? linkPreview.preview : null;
+    /* the preview's brand is shown on the card only: the brand kept with the garment (keepLabel) is the server's */
+    pick = { url: product.url, name: product.name || (preview && preview.title) || null, brand: brandName || null, brandId: brandId || null, code: product.code || null,
       recordId: recordIdOf(product.recordId), line: LINES.includes(product.line) ? product.line : null,
-      category: KINDS.includes(product.category) ? product.category : null, imageUrl, sizes: null, guide, chosen: null, status: 'loading' };
+      category: KINDS.includes(product.category) ? product.category : null, imageUrl: imageUrl || (preview && preview.image) || null, sizes: null, guide, chosen: null, status: 'loading',
+      preview, previewFor: preview ? product.previewFor : null, nameFrom: product.name ? 'check' : preview ? 'preview' : null };
     drawPick();
     let list = null;
     /* the sizes the record of this exact product lists, else Fynd's other data */
@@ -605,8 +614,24 @@
     } else fallback();
     const text = el('div', 'ffr-product-text');
     text.append(el('p', 'ffr-product-name', p.name || 'Product'));
-    const meta = [p.brand, p.code ? `Style ${p.code}` : null].filter(Boolean).join(' · ');
+    const meta = [p.brand || (p.preview && p.preview.brand), p.code ? `Style ${p.code}` : null].filter(Boolean).join(' · ');
     if (meta) text.append(el('p', 'ffr-product-meta', meta));
+    /* a link pasted: where it is sold and its site, its page, and that Fynd hasn't verified it —
+       the same fields and words as step 2's card for a link (FyndProductPreview) */
+    if (p.preview && Preview) {
+      head.dataset.preview = p.preview.previewSource;
+      text.append(el('p', 'ffr-product-where', `at ${Preview.where(p.preview)}`));
+      const line = el('p', 'ffr-product-trust');
+      line.append(el('span', 'ffi-provenance', Preview.TRUST));
+      if (/^https:\/\/[^\s"'<>]+$/i.test(p.preview.url)) {
+        const a = el('a', 'guide-link ffr-product-store', 'View on store');
+        a.href = p.preview.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        line.append(doc.createTextNode(' · '), a);
+      }
+      text.append(line);
+    }
     const change = el('button', 'link-btn ffr-product-change', 'Change');
     change.type = 'button';
     change.id = 'ffr-change';
@@ -1051,10 +1076,33 @@
     held.replaceChildren(el('p', null, 'Looking up that link…'));
     held.hidden = false;
     const sizing = global.Account && global.Account.sizing;
+    /* the product's card at once, from the link alone (FyndProductPreview.fromUrl, as step 2's):
+       its name from the address, its retailer and site, no brand unless one is established — and
+       its metadata asked for once (?preview=, read only where page-access.js permits), filled in
+       when it comes unless another link or pick came since. Nothing here is compared */
+    const pv = Preview ? Preview.fromUrl(url) : null;
+    linkPreview = pv ? { url, preview: pv } : null;
+    if (pv) {
+      pick = { url, name: pv.title, brand: null, brandId: null, code: null, recordId: null, line: null, category: null, imageUrl: null,
+        sizes: null, guide: null, chosen: null, status: 'loading', preview: pv, previewFor: url, nameFrom: 'preview' };
+      drawPick();
+      Preview.request(url, sizing && sizing.preview).then((more) => {
+        if (!more || !linkPreview || linkPreview.url !== url) return;
+        linkPreview = { url, preview: Preview.merge(linkPreview.preview, more) };
+        if (!pick || pick.previewFor !== url) return;
+        const p = linkPreview.preview;
+        pick.preview = p;
+        if (pick.nameFrom === 'preview') pick.name = p.title;
+        if (!pick.imageUrl && p.image) pick.imageUrl = p.image;
+        drawPick();
+      });
+    }
     const got = sizing && sizing.check ? await sizing.check({ url }, null) : null;
     if (mine !== pickAsk) return;
     const t = got && got.ok && got.data && got.data.check && got.data.check.target;
     if (!t || t.status === 'invalid-url' || t.status === 'blocked-address') {
+      /* not a page Fynd takes: no card for it */
+      if (pick && pick.previewFor === url) { pick = null; linkPreview = null; drawPick(); }
       held.dataset.status = 'none';
       held.replaceChildren(el('p', null, 'That doesn’t look like a product page’s address.'));
       return;
@@ -1067,7 +1115,7 @@
     /* not a product Fynd knows: picked as the exact product all the same, its size the shopper's
        to choose from the label sizes — kept by its label alone (keepLabel), never measured */
     pickedHow = 'link';
-    await pickUnknown({ url: t.url || url, name: t.name || null, brand: t.brand || null, category: t.category || null, line: t.line || null },
+    await pickUnknown({ url: t.url || url, name: t.name || null, brand: t.brand || null, category: t.category || null, line: t.line || null, previewFor: url },
       `Fynd holds no sizing record for this product${t.brand ? ` from ${t.brand}` : ''} yet.`, 'none', search, held);
   }
   /* A product Fynd holds no record of (a link or a listing): the same pick as any — its header,
@@ -1080,12 +1128,13 @@
     set('ffr-brand', p.brand);
     set('ffr-size', '');
     if (KINDS.includes(kind)) set('ffr-type', kind);
-    search.value = [p.brand, p.name].filter(Boolean).join(' · ') || p.url;
+    const shown = p.previewFor && linkPreview && linkPreview.url === p.previewFor ? linkPreview.preview : null;
+    search.value = [p.brand, p.name || (shown && shown.title)].filter(Boolean).join(' · ') || p.url;
     held.dataset.status = status;
     held.replaceChildren(el('p', null, said));
     held.hidden = false;
     pickHeld = { url: p.url, status, text: said, record: false };
-    pickDone = startPick({ url: p.url, name: p.name || null, category: kind, line: p.line, imageUrl: p.imageUrl, sizes: null, guide: null }, p.brand || null, null);
+    pickDone = startPick({ url: p.url, name: p.name || null, category: kind, line: p.line, imageUrl: p.imageUrl, sizes: null, guide: null, previewFor: p.previewFor || null }, p.brand || null, null);
     await pickDone;
   }
 

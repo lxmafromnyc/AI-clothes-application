@@ -2954,3 +2954,20 @@ strong { font-weight: 600; }
 /* the whole chart, behind one control under a comparison: no second box around it */
 .ff .ffi-found .ffi-card[data-folded="true"] { justify-items: start; padding: 0; border: 0; background: none; }
 .ff .ffi-card[data-folded="true"] > [role="region"] { width: 100%; min-width: 0; }
+
+/* A link's product card (assets/product-preview.js), the same in both steps: a compact photo
+   (or the garment's outline) about 48px square, its name, brand when known, where it is sold
+   and its site, and "From external link · Not verified" — never wider than the screen */
+.ff .ffi-id[data-preview="link"] .ffi-media { width: 48px; height: 48px; margin-right: 0; border-radius: var(--r-sm); }
+.ff .ffi-id[data-preview="link"] .ffi-media img { padding: 2px; }
+.ff .ffi-id[data-preview="link"] .ffi-media-type { display: none; }
+.ff .ffi-id[data-preview="link"] .ffi-silhouette { width: 28px; height: 28px; }
+.ff .ffi-id[data-preview="link"] { gap: 12px; min-width: 0; }
+.ff .ffi-id[data-preview="link"] .ffi-id-text { min-width: 0; }
+.ff .ffi-id[data-preview="link"] .ffi-name, .ff .ffi-id[data-preview="link"] .ffi-meta { overflow-wrap: anywhere; }
+.ff .ffr-product[data-preview] { grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; }
+.ff .ffr-product[data-preview] .ffr-product-media { width: 48px; height: 48px; border-radius: var(--r-sm); }
+.ff .ffr-product[data-preview] .ffr-product-outline { width: 28px; height: 28px; }
+.ff .ffr-product-where { margin-top: 2px; font-size: 13.5px; color: var(--color-text-2); overflow-wrap: anywhere; }
+.ff .ffr-product-trust { margin-top: 6px; font-size: 0; line-height: 0; }
+.ff .ffr-product-trust > * { display: inline-block; margin: 2px 12px 2px 0; font-size: 13.5px; line-height: 1.5; vertical-align: middle; }

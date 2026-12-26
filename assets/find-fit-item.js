@@ -72,6 +72,8 @@
   const go = doc && doc.getElementById('ffi-link-go');
   const Candidate = global.FitCandidate;
   const Reading = global.FyndChartReading;
+  /* a link's product card, shared with step 1 (assets/product-preview.js): identity only */
+  const Preview = global.FyndProductPreview || null;
   if (!box || !linkInput || !go || !Candidate || !Reading || !global.SizeChart) return;
   const { el } = global.SizeChart;
   const $ = (id) => doc.getElementById(id);
@@ -131,6 +133,9 @@
 
   /* the kind of garment, only from the product's own name (as the extension reads it) */
   const guessType = (name) => Candidate.typeFromName(name);
+  /* never from a name only a link's preview gave (its address or its page's metadata): a preview is
+     identity, never sizing evidence, so the kind is then the shopper's to say */
+  const kindOf = (product) => (product && product.nameFrom === 'preview' ? null : guessType(product && product.name));
 
   function changed(by) {
     try { doc.dispatchEvent(new global.CustomEvent('fynd:item-change', { detail: { type: item ? item.type : null, state, by: by || 'page' } })); } catch (err) { /* no events here */ }
@@ -158,22 +163,31 @@
        item's identity when Fynd holds no product id for it */
     const canonical = c.source && typeof c.source.url === 'string' && /^https?:/.test(c.source.url) ? c.source.url : url;
     const h = hint && hint.url === url ? hint : null;
+    /* the product's preview (assets/product-preview.js): what the lookup's own response read of the
+       page, else what the link itself says — its name, photo, brand and retailer, used only where
+       nothing better names them, and never as anything to compare */
+    const pv = Preview ? (Preview.normalise(c.preview, url) || Preview.fromUrl(url)) : null;
     const product = {
-      brand: (c.product && c.product.brand) || c.retailer || (h && h.brand) || null,
+      /* the product's brand only: never the shop that sells it (that is `retailer`) */
+      brand: (c.product && c.product.brand) || (h && h.brand) || (pv && pv.brand) || null,
       /* the brand only as the product (or the list) named it: never the shop or host name */
       brandSaid: (c.product && c.product.brand) || (h && h.brand) || null,
       /* a pick from Fynd's list that the answer ties to the same record: the list's title (the record's own page title) */
-      name: (h && h.recordId && h.recordId === c.productId && h.name) || (c.product && c.product.name) || (h && h.name) || null,
+      name: (h && h.recordId && h.recordId === c.productId && h.name) || (c.product && c.product.name) || (h && h.name) || (pv && pv.title) || null,
+      /* whether that name is only the preview's (kindOf reads no kind from it) */
+      nameFrom: (c.product && c.product.name) || (h && h.name) ? null : pv && pv.title ? 'preview' : null,
       url,
       canonical,
       /* the store page to open: never a shop's home page (productPageOf) */
       store: productPageOf(canonical) || productPageOf(url),
       /* what is shown of the product, each part only where the answer or Fynd's list gives it */
-      retailer: words(c.retailer, 80),
+      /* a plain link the server previewed: its retailer (og:site_name, Fynd's store list, then the host); otherwise the answer's */
+      retailer: (c.from !== 'fynd-record' && !h && c.preview && pv && pv.retailer) || words(c.retailer, 80) || (pv && pv.retailer) || null,
+      host: pv ? pv.sourceDomain : null,
       code: words(c.product && c.product.code, 40) || (h && h.code) || null,
       color: words(c.product && c.product.color, 40),
       /* the photo of the record the lookup matched (the server's, https only), else the list's for this link */
-      imageUrl: webLink(c.imageUrl) || (h ? h.imageUrl : null),
+      imageUrl: webLink(c.imageUrl) || (h ? h.imageUrl : null) || (pv && pv.image) || null,
       category: h ? h.category : null,
       /* where the item came from: a Fynd record (approved or not), Fynd's list, a shop's listing, or a link */
       provenance: c.from === 'fynd-record' ? (c.verification === 'verified' ? 'approved-record' : 'record') : h ? h.from : 'link',
@@ -189,7 +203,7 @@
     const product = productOf(c, url);
     const charts = Array.isArray(c.charts) ? c.charts : [];
     const garment = charts.find((x) => x.measures === 'finished-garment');
-    const type = TYPES.includes(c.category) ? c.category : guessType(product.name);
+    const type = TYPES.includes(c.category) ? c.category : kindOf(product);
     /* Fynd's record of the item, as the server's answer names it (whatever it holds of the garment):
        what a body-size estimate is asked for (find-fit-manual.js) — never a source to compare */
     const recordId = c.from === 'fynd-record' && typeof c.productId === 'string' && /^[a-z0-9-]{1,120}$/.test(c.productId) ? c.productId : null;
@@ -1026,7 +1040,8 @@
     record: 'Published size information',
     list: 'From Fynd’s list — not verified',
     listing: 'From a shop listing — not verified',
-    link: 'From the link you gave — not verified',
+    /* the same words on step 1's card for a link (assets/product-preview.js TRUST) */
+    link: Preview ? Preview.TRUST : 'From external link · Not verified',
     /* a chart the shopper brought: read by the extension from the page open in their browser, or pasted */
     extension: 'Shopper-imported chart — not verified by Fynd',
     paste: 'Shopper-imported chart — pasted by you, not verified by Fynd'
@@ -1074,14 +1089,17 @@
     a.rel = 'noopener noreferrer';
     return a;
   }
-  function identityOf() {
-    const p = item.product;
+  function identityOf(given) {
+    /* the item shown, or the provisional one drawn from a link while its lookup is on its way */
+    const it = given || item;
+    const p = it.product;
     const wrap = el('div', 'ffi-id');
+    if (p.provenance === 'link') wrap.dataset.preview = 'link';
     const media = el('div', 'ffi-media');
     /* no photo: a garment's outline, with its kind when known — the kind of the item this card
        was drawn for: a photo can fail after the shopper has moved on (item is null while the
        next link loads, or another item) */
-    const kind = item.type;
+    const kind = it.type;
     const fallback = () => {
       media.replaceChildren(silhouette());
       if (kind) media.append(el('span', 'ffi-media-type', TYPE_WORDS[kind]));
@@ -1102,8 +1120,10 @@
     if (p.brand && !(p.name && p.name.toLowerCase().startsWith(p.brand.toLowerCase()))) text.append(el('p', 'ffi-brand', p.brand));
     text.append(el('p', 'ffi-name', p.name || 'Product name not found'));
     const meta = [];
-    if (p.retailer && (!p.brand || p.retailer.toLowerCase() !== p.brand.toLowerCase())) meta.push(`at ${p.retailer}`);
-    const category = item.type ? TYPE_WORDS[item.type] : p.category;
+    /* a link's card names where it is sold and its site, as step 1's does (FyndProductPreview.where) */
+    if (p.provenance === 'link' && Preview && (p.retailer || p.host)) meta.push(`at ${Preview.where({ retailer: p.retailer, sourceDomain: p.host })}`);
+    else if (p.retailer && (!p.brand || p.retailer.toLowerCase() !== p.brand.toLowerCase())) meta.push(`at ${p.retailer}`);
+    const category = it.type ? TYPE_WORDS[it.type] : p.category;
     if (category) meta.push(category);
     if (p.code) meta.push(`Style ${p.code}`);
     if (p.color) meta.push(p.color);
@@ -1352,10 +1372,17 @@
       /* a web listing picked (Search shops): the retailer named by its own link's domain while its chart is checked */
       let site = null;
       if (hint && hint.from === 'listing' && hint.url === askedUrl) { try { site = new URL(hint.url).hostname.toLowerCase().replace(/^www\d*\./, ''); } catch (e) { site = null; } }
-      const p = el('p', 'ffi-status ffi-loading', site ? `Checking the size chart from ${site}…` : 'Looking up the product…');
+      const p = el('p', 'ffi-status ffi-loading', site ? `Checking the size chart from ${site}…` : 'Checking its size chart…');
       p.setAttribute('role', 'status');
       box.replaceChildren(p);
-      putHead(null);
+      /* the product's card at once, from the link alone (and Fynd's list, for a pick from it): the
+         same card the answer fills in, so nothing jumps when it comes — never anything to compare */
+      const provisional = askedUrl ? productOf({}, askedUrl) : null;
+      if (!provisional) { putHead(null); return; }
+      const head = el('div', 'ffi-head');
+      head.dataset.provisional = 'true';
+      head.append(identityOf({ product: provisional, type: kindOf(provisional) }));
+      putHead(head);
       return;
     }
     const card = [];
@@ -1536,7 +1563,7 @@
     if (!c || typeof c !== 'object') {
       /* the lookup itself failed: the card shows only what the link and Fynd's list say */
       const product = productOf({}, url);
-      const type = guessType(product.name);
+      const type = kindOf(product);
       item = { state: 'error', product, sizes: [], type, typeFrom: type ? 'name' : null, checked: false };
       set('error', 'shopper'); metrics.event('extraction_unavailable'); return; }
     item = fromAnswer(c, url);
@@ -1857,8 +1884,8 @@
        never a held record's or a body-size guide's */
     const shown = item && item.product && (['error', 'unavailable'].includes(state) || (state === 'incomplete' && !item.held) || item.importedFrom === 'paste') ? item.product : null;
     const ctx = custom ? { name: custom.name, brand: custom.brand, url: custom.url, type: custom.type, named: 'shopper' }
-      : shown && (shown.name || shown.url) ? { name: shown.name, brand: shown.brandSaid, url: shown.url, type: item.type, named: shown.provenance === 'paste' ? shown.named : 'link' } : null;
-    const answer = Paste.toAnswer(Paste.read(grid || { text }), Object.assign({ unit: chartUnit ? chartUnit.value : null }, ctx && ctx.name ? { name: ctx.name } : {}, ctx && ctx.brand ? { brand: ctx.brand } : {}));
+      : shown && (shown.name || shown.url) ? { name: shown.name, brand: shown.brandSaid, url: shown.url, type: item.type, named: shown.provenance === 'paste' ? shown.named : 'link', preview: shown.nameFrom === 'preview' } : null;
+    const answer = Paste.toAnswer(Paste.read(grid || { text }), Object.assign({ unit: chartUnit ? chartUnit.value : null }, ctx && ctx.name && !ctx.preview ? { name: ctx.name } : {}, ctx && ctx.brand ? { brand: ctx.brand } : {}));
     if (answer.error) { sayPaste(PASTE_SAYS[answer.error] || PASTE_SAYS['no-table']); return; }
     sayPaste('');
     /* any lookup still on its way is for another item */
@@ -1866,7 +1893,8 @@
     askedUrl = null;
     if (manual && manual.open) manual.open = false;
     item = fromAnswer(answer, null);
-    Object.assign(item.product, { name: (ctx && ctx.name) || 'Your pasted size chart', provenance: 'paste', named: ctx ? ctx.named : null },
+    /* a name only the link's preview gave is shown, never read for a kind (kindOf) */
+    Object.assign(item.product, { name: (ctx && ctx.name) || 'Your pasted size chart', provenance: 'paste', named: ctx ? ctx.named : null, nameFrom: ctx && ctx.preview ? 'preview' : null },
       ctx && webLink(ctx.url) ? { url: ctx.url, store: productPageOf(ctx.url) } : {});
     /* the kind the shopper said, where the chart's name gives none */
     if (!item.type && ctx && TYPES.includes(ctx.type)) { item.type = ctx.type; item.typeFrom = 'shopper'; }
@@ -1927,12 +1955,13 @@
       item = fromAnswer(P.toChart(p), url);
       /* what the page itself said of the product, and where it came from */
       Object.assign(item.product, {
-        name: item.product.name || p.page.title || null,
+        name: (item.product.nameFrom !== 'preview' && item.product.name) || p.page.title || item.product.name || null,
+        nameFrom: (item.product.nameFrom !== 'preview' && item.product.name) || p.page.title ? null : item.product.nameFrom || null,
         code: item.product.code || p.product.sku || null,
         imageUrl: p.product.imageUrl || null,
         provenance: 'extension'
       });
-      if (!item.type) { item.type = guessType(item.product.name); item.typeFrom = item.type ? 'name' : null; }
+      if (!item.type) { item.type = kindOf(item.product); item.typeFrom = item.type ? 'name' : null; }
       /* a garment chart only as the chart itself says it: whatever rests on text near
          the table alone (FyndPayload.nearbyOnly) leaves it to be entered, not confirmed */
       const nearby = item.state === 'assisted' && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart) : [];

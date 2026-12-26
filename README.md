@@ -4349,6 +4349,61 @@ comparison criteria (never "the closest"); and for `INSUFFICIENT_DATA` why,
 measurement by measurement. Nothing is saved unless the shopper chooses to save
 their garment afterwards.
 
+### Find Fit: a link's product preview, the same in both steps
+
+**Product identity and sizing evidence are separate.** A product link pasted in
+step 1 (the garment owned) or step 2 (the item) shows a product card at once,
+whatever its chart turns out to be. One module, `assets/product-preview.js`
+(UMD, also required by `api/_sizing/chart.js`), builds it the same way for both:
+
+- **At once, from the address alone** (`fromUrl`): a title read from the path
+  (numeric ids, long letter-and-digit codes, file extensions, markets, query and
+  fragment dropped; `Product from <host>` when the path names nothing), the
+  retailer from Fynd's store list (`assets/brand-stores.js`) else the host, and
+  **no brand** — a retailer is not the product's brand. Server-side, the only
+  brand a bare address gets is from the explicit single-brand host mapping the
+  sizing records already trust (`schema.js` `OFFICIAL_HOSTS`, e.g.
+  `www.nike.com` → Nike).
+- **Enriched only where page-access.js permits reading the page**
+  (`fromHtml`): JSON-LD `Product` (single, arrays, `@graph`, several blocks,
+  malformed skipped), Open Graph, `product:brand`, `twitter:*`, `<title>` and the
+  canonical link. Title: Product name → `og:title` → `twitter:title` →
+  `<title>` → path. Brand: Product brand → `product:brand` → host mapping →
+  `null`, never `og:site_name`. Retailer: `og:site_name` → store list → host.
+  Image: Product image → `og:image` → `twitter:image`, https only; `data:`,
+  `javascript:`, http and tracking pixels refused. Canonical: the page's own site
+  only.
+- **Step 2** reads the preview from the chart lookup's own response
+  (`chart.preview` on every `GET ?chart=` answer): the page is fetched once, for
+  both. **Step 1** asks `GET /api/size-recommendation?preview=<link>`
+  (`chart.js previewFor`, rate-limited as `sizing:preview`), which never looks
+  for a chart. It reuses `fetchPage`, so it gets the same permission, robots.txt,
+  SSRF and redirect checks, and it answers from a chart lookup already cached for
+  the address. Not permitted (every domain, as deployed: `DOMAINS` is empty),
+  refused (403, 429), an error or unreachable: the address's preview, with
+  nothing else tried. Response: `{ ok: true, preview: { title, brand|null,
+  retailer, image|null, url, canonicalUrl|null, sourceDomain, previewSource:
+  'og_jsonld'|'url_slug', sku|null, category|null, verified: false } }`, or
+  `400 { ok: false }` for an address Fynd won't take. It is a mode of the
+  existing function, not a new one (the 12-function cap).
+- **On the page**, `FyndProductPreview.request` asks once per link for the life
+  of the page. A failed request answers null and is not retried. An answer for
+  another link is never merged into a card (Step 1 checks the link, Step 2's
+  lookup its `ask` counter). The card says `From external link · Not verified`
+  in both steps, with the title, the brand when known, `at <retailer> · <site>`,
+  View on store, and a 48px photo or the garment's outline. It stays when the
+  chart can't be read, beside Paste size chart and the extension.
+
+A preview is never sizing evidence. Nothing in it is compared, it never
+creates or approves a record, and step 1 keeps the brand with the garment
+only as the server's check gives it. The preview's brand is display only.
+No garment kind is read from a name only the preview gave. In step 2 the
+kind is then the shopper's to choose (`kindOf` in `assets/find-fit-item.js`).
+In step 1 it is chosen as for any link Fynd holds no record of.
+
+Not built yet: real-retailer enrichment, because no domain is permitted, so
+production previews are URL-derived. Previews in the extension.
+
 ### Sizing charts from a product link
 
 A product's sizing chart is drawn by `assets/size-chart.js` (the Search page's

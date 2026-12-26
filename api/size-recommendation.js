@@ -43,7 +43,14 @@
                                                        chart.imageUrl, only when the lookup
                                                        matched a record, or the link is exactly
                                                        a record's stored product link: that
-                                                       record's photo (recordPhoto) or null
+                                                       record's photo (recordPhoto) or null;
+                                                       chart.preview, the product's identity
+                                                       (title, brand, retailer, image) from
+                                                       the same response
+   GET ?preview=<product link> -> { ok, preview }     the product's identity alone, never a
+                                                       chart (chart.js previewFor): the page
+                                                       read only where page-access.js permits,
+                                                       else from the address; verified: false
    POST ?metrics=1 { events }  -> { ok }             anonymous daily counters of how much
                                                        work a comparison took (api/_metrics.js)
    POST ?submit=1 { payload, review } -> 201/200/4xx/503  a shopper sharing a chart read by
@@ -695,6 +702,25 @@ async function handler(req, res) {
     } catch (err) {
       console.error('Sizing chart failed', err && err.message);
       return res.status(500).json({ error: 'Could not read the sizing chart. Try again in a moment.' });
+    }
+  }
+
+  /* a product's identity from its link, for either Find Fit step: metadata only, no chart */
+  if (early.preview !== undefined) {
+    const address = auth.addressSubject(req);
+    const gate = await limits.check('sizing:preview', address);
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(gate.retryAfter || 60));
+      return res.status(429).json({ ok: false, error: 'Too many product previews at once. Try again in a few minutes.', reason: 'rate-limited' });
+    }
+    await limits.note('sizing:preview', address);
+    try {
+      const got = await charts.previewFor(typeof early.preview === 'string' ? early.preview : '');
+      if (!got.ok) return res.status(400).json({ ok: false, error: 'That isn’t a product page’s address.', reason: got.reason === 'blocked-address' ? 'blocked-address' : 'invalid-url' });
+      return res.status(200).json({ ok: true, preview: got.preview });
+    } catch (err) {
+      console.error('Product preview failed', err && err.message);
+      return res.status(500).json({ ok: false, error: 'Could not preview that product just now.' });
     }
   }
 

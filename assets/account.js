@@ -282,6 +282,9 @@
        listing's link travels (with the id of Fynd's own record, for a pick
        from Fynd's list), and no account is needed */
     chart: (url, record) => call(`size-recommendation?chart=${encodeURIComponent(url)}${typeof record === 'string' && record ? `&record=${encodeURIComponent(record)}` : ''}`),
+    /* a product's identity alone (title, photo, brand, retailer) from its link: no chart, no
+       account; only the link travels (assets/product-preview.js asks once per link) */
+    preview: (url) => call(`size-recommendation?preview=${encodeURIComponent(url)}`),
     /* the brands Find Fit browses, one brand's products, and a chosen
        product's chart — only the brand and the product's code travel */
     brands: () => call('size-recommendation?brands=1'),
