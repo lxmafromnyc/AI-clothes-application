@@ -3517,6 +3517,8 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-save[data-state="saved"]:not([hidden])');
     assert.match(await page.textContent('#ff-save'), /Saved your .+ to your fit profile\. View your fit profile/);
     const stored = (await savedProfile('vera@e2e.test')).garments.sweatshirts;
+    /* saved as the visit held it: this garment was kept by describe() (a stored fixture with its own answer), and
+       Find Fit's save passes that answer on unchanged — it neither adds one nor takes one away */
     assert.deepStrictEqual([stored.favorite, stored.anchor.brand, stored.anchor.size, stored.anchor.product.url], ['perfect', 'UNIQLO', 'M', 'https://www.uniqlo.com/us/en/products/E475377-000/00']);
     /* now the saved one is the reference, and the visit's is cleared */
     await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref[data-kind="sweatshirts"]', { state: 'attached' });
@@ -3729,7 +3731,7 @@ const linkFromInbox = (pattern) => {
     await refSettled(page);
     assert.strictEqual(await page.getAttribute('#ffr-suggest-box', 'data-state'), 'empty');
     assert.deepStrictEqual(await refOptions(page), []);
-    assert.match(await page.textContent('#ffr-suggest-status'), /^Nothing on Fynd’s list matches “Levi’s 511”\. Press Search shops \(or Enter\) to look across retailers\. Waist and inseam 32x32 read apart from the product’s name\. Fynd’s list: .*not UNIQLO’s full range\.( \d+ [^.]+ in Fynd’s saved sizing records — not [^.]+’s full range\.)*$/);
+    assert.match(await page.textContent('#ffr-suggest-status'), /^No match in Fynd’s catalog\. Waist and inseam 32x32 read apart from the product’s name\. Fynd’s list: .*not UNIQLO’s full range\.( \d+ [^.]+ in Fynd’s saved sizing records — not [^.]+’s full range\.)*$/);
     assert.strictEqual(await page.getAttribute('#ffr-suggest-box', 'data-size'), '32x32');
     /* a number after "size" is a size; a size the form doesn't take is said, never chosen */
     await refSearchFor(page, 'supima tee size 10');
@@ -3763,7 +3765,7 @@ const linkFromInbox = (pattern) => {
     await page.route('**/api/size-recommendation?brand=*&q=*', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'down' }) }));
     await refSearchFor(page, 'hoodie');
     await page.waitForSelector('#ffr-suggest-box[data-state="error"]');
-    assert.strictEqual(await page.textContent('#ffr-suggest-status'), 'Fynd’s list isn’t available right now. Press Search shops, or paste the product’s link.');
+    assert.strictEqual(await page.textContent('#ffr-suggest-status'), 'Fynd’s catalog isn’t available right now.');
     assert.deepStrictEqual(await refOptions(page), []);
     /* the catalogue alone down: Fynd's own records still answer, each as a record */
     await page.unroute(/\/api\/size-recommendation\?records=1$/, recordsDown);
@@ -3803,7 +3805,7 @@ const linkFromInbox = (pattern) => {
     await fresh.waitForSelector('#ffr-search');
     await refSearchFor(fresh, 'hoodie');
     await fresh.waitForSelector('#ffr-suggest-box[data-state="error"]');
-    assert.strictEqual(await fresh.textContent('#ffr-suggest-status'), 'Fynd’s list isn’t available right now. Press Search shops, or paste the product’s link.');
+    assert.strictEqual(await fresh.textContent('#ffr-suggest-status'), 'Fynd’s catalog isn’t available right now.');
     assert.ok(await fresh.isEditable('#ffr-search'), 'the search still there');
     assert.strictEqual(await formCount(fresh), 0, 'no form to fall back on');
     await context2.close();
@@ -3842,7 +3844,8 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#fit-compare[data-verdict="recommended"]');
     assert.strictEqual(compares.length, 1);
     /* the garment sent as the shopper's fields — brand, size, product — with no verdict of its own */
-    assert.deepStrictEqual(compares[0].reference, { type: 'sweatshirts', garment: { favorite: 'perfect', line: 'men', anchor: { brand: 'UNIQLO', size: 'M', product: { name: null, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' } } } });
+    /* no favorite answer: Find Fit never asks it, so none is sent */
+    assert.deepStrictEqual(compares[0].reference, { type: 'sweatshirts', garment: { line: 'men', anchor: { brand: 'UNIQLO', size: 'M', product: { name: null, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' } } } });
     assert.deepStrictEqual([expected.decision.outcome, expected.resultType], ['OK', 'garment-comparison']);
     const engine85 = require('../api/_sizing/engine').compare(Object.assign(Schema.empty(), { garments: { sweatshirts: Object.assign(Schema.emptyGarment('sweatshirts'), compares[0].reference.garment) } }), require('../api/_sizing/records').byId(UQ_HOODIE_ID));
     assert.deepStrictEqual([engine85.status, engine85.recommended], ['ok', expected.decision.size], 'the engine, called here, gives the same size');

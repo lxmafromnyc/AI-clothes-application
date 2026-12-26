@@ -1,12 +1,12 @@
 /* =========================================================
    Fynd — Find Fit: searching real listings, for either half
 
-   The live search (FyndLiveSearch.create) is step 01's (the garment
-   they already own, assets/find-fit-reference.js): step 02 asks no paid
-   product search. Its rows, keep and phrase options were step 02's and
-   are no longer used by any caller. Step 02 (below) is Fynd's own list,
-   the brand's own site as a link (assets/brand-stores.js), a product
-   link, or the item as named.
+   The live search (FyndLiveSearch.create) is kept, but neither step of
+   Find Fit asks it any more: no paid product search is asked from this
+   page. Step 02 (below) and step 01 (assets/find-fit-reference.js) are
+   Fynd's own list, the brand's own site and Google Shopping as links
+   (assets/brand-stores.js), Paste copied link (FyndClipReturn, below),
+   a product link, or the words as named.
 
    A listing picked: the shopper types what they're thinking of buying —
    "Levi's 501 jeans", "black oversized hoodie" — and picks it from real listings.
@@ -531,6 +531,98 @@
      here reach /api/search. A product link typed or pasted gets its own popup
      (#ffq-url) with Check product link, looked up only when pressed or on
      Enter. Clear (×) empties the words and the popups, nothing else. */
+  /* ---------- a product link, as Check product link and Paste copied link read one ----------
+     { url, site, home } — home: the address is a shop's home page (or a country's), not a product's —
+     or null for anything that isn't an http(s) address with a host. Shared by both steps */
+  function readLink(text) {
+    const t = String(text || '').trim();
+    if (!/^https?:\/\/[^\s]+\.[^\s]+$/i.test(t)) return null;
+    let u;
+    try { u = new URL(t); } catch (err) { return null; }
+    if (!/^https?:$/.test(u.protocol) || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    const parts = u.pathname.split('/').filter(Boolean);
+    const home = !parts.length || parts.every((x) => /^[a-z]{2}(?:[_-][a-z]{2})?$/i.test(x));
+    return { url: t, site: u.hostname.replace(/^www\./i, ''), home };
+  }
+
+  /* ---------- Paste copied link: back from a search opened in a new tab ----------
+     One per search box (step 2's, and step 1's: find-fit-reference.js). A launcher pressed arms it
+     (arm); once the page has been left (another tab, another window) and comes back, the pill
+     (nodes().pill) is shown, offering to paste the link the shopper copied there. Nothing reads the
+     clipboard until its button is pressed (paste) — never on focus, a tab coming back, a timer or the
+     page opening — and then once (navigator.clipboard.readText, in a secure context, as the browser
+     permits). The text is taken only as a product link (readLink) and handed to the box's own
+     lookup (take). Nothing of it is kept or logged. Shown once per launch and return; hide() closes
+     it. Access refused: said once, and the pill is not offered again on this page.
+       nodes()       { pill, go, status }: read each time (step 1's are drawn again with its form)
+       take(text)    the product link's text, for the box's own lookup
+       focusBack()   focus back in the box's field when the pill closes with focus inside it */
+  const CLIP_UNAVAILABLE = 'Clipboard unavailable — paste the product link into the field instead.';
+  function clipReturn(o) {
+    const nodes = () => (o.nodes && o.nodes()) || {};
+    let armed = false;
+    let away = false;
+    let refused = false;
+    /* the page was left: its focus coming back is the return, never a reason to reopen a popup */
+    let returning = false;
+    const say = (t) => { const s = nodes().status; if (s) s.textContent = t; };
+    function arm() {
+      if (!nodes().pill || refused) return;
+      armed = true;
+      away = false;
+    }
+    function hide() {
+      armed = false;
+      away = false;
+      const { pill } = nodes();
+      if (!pill) return;
+      if (pill.contains(doc.activeElement) && o.focusBack) o.focusBack();
+      pill.hidden = true;
+      say('');
+    }
+    function left() {
+      returning = true;
+      if (armed) away = true;
+    }
+    function back() {
+      global.setTimeout(() => { returning = false; }, 0);
+      const { pill } = nodes();
+      if (!pill || !armed || !away || refused) return;
+      /* this launch's return: shown once; another launch arms it again */
+      armed = false;
+      away = false;
+      say('');
+      pill.hidden = false;
+    }
+    global.addEventListener('blur', left);
+    doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') left(); else back(); });
+    global.addEventListener('focus', back);
+    async function paste() {
+      const board = global.navigator && global.navigator.clipboard;
+      if (!global.isSecureContext || !board || typeof board.readText !== 'function') { say(CLIP_UNAVAILABLE); return; }
+      let text;
+      try {
+        text = await board.readText();
+      } catch (err) {
+        /* refused (or not allowed here): said once, never asked again on this page */
+        refused = true;
+        say(CLIP_UNAVAILABLE);
+        const { go } = nodes();
+        if (go) go.hidden = true;
+        return;
+      }
+      text = String(text || '').trim();
+      if (!text) { say('Nothing copied yet — copy the product page’s link, then press Paste copied link.'); return; }
+      const link = readLink(text);
+      if (!link) { say('That isn’t a product link — copy the product page’s address, or paste it into the field.'); return; }
+      if (link.home) { say('That’s a shop’s home page — copy the link of the product’s own page.'); return; }
+      hide();
+      o.take(text);
+    }
+    return { arm, hide, paste, returning: () => returning };
+  }
+  global.FyndClipReturn = { create: clipReturn, readLink };
+
   const qInput = $('ffq-input');
   const qBox = $('ffq-box');
   const qWrap = $('ffq');
@@ -604,7 +696,7 @@
     });
     /* back in the field (focus or a click), the words' popup again — never when the page itself put focus there */
     const reopen = () => {
-      if (quiet || returning) return;
+      if (quiet || clipR.returning()) return;
       if (linkish(qInput.value)) { drawUrl(); return; }
       if (pickedName === null && qInput.value.trim() && qBox.hidden) suggest.soon(qInput.value);
     };
@@ -734,64 +826,12 @@
     const clipGo = $('ffq-clip-go');
     const clipClose = $('ffq-clip-close');
     const clipSay = $('ffq-clip-status');
-    let clipArmed = false;
-    let clipAway = false;
-    let clipRefused = false;
-    /* the page was left: its focus coming back is the return, never a reason to reopen the popup */
-    let returning = false;
-    const CLIP_UNAVAILABLE = 'Clipboard unavailable — paste the product link into the field instead.';
-    function armClip() {
-      if (!clip || clipRefused) return;
-      clipArmed = true;
-      clipAway = false;
-    }
-    function hideClip() {
-      clipArmed = false;
-      clipAway = false;
-      if (!clip) return;
-      if (clip.contains(doc.activeElement)) focusField();
-      clip.hidden = true;
-      if (clipSay) clipSay.textContent = '';
-    }
-    function left() {
-      returning = true;
-      if (clipArmed) clipAway = true;
-    }
-    function back() {
-      global.setTimeout(() => { returning = false; }, 0);
-      if (!clip || !clipArmed || !clipAway || clipRefused) return;
-      /* this launch's return: shown once; another launch arms it again */
-      clipArmed = false;
-      clipAway = false;
-      if (clipSay) clipSay.textContent = '';
-      clip.hidden = false;
-    }
-    global.addEventListener('blur', left);
-    doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') left(); else back(); });
-    global.addEventListener('focus', back);
-    async function pasteCopied() {
-      const say = (t) => { if (clipSay) clipSay.textContent = t; };
-      const board = global.navigator && global.navigator.clipboard;
-      if (!global.isSecureContext || !board || typeof board.readText !== 'function') { say(CLIP_UNAVAILABLE); return; }
-      let text;
-      try {
-        text = await board.readText();
-      } catch (err) {
-        /* refused (or not allowed here): said once, never asked again on this page */
-        clipRefused = true;
-        say(CLIP_UNAVAILABLE);
-        if (clipGo) clipGo.hidden = true;
-        return;
-      }
-      text = String(text || '').trim();
-      if (!text) { say('Nothing copied yet — copy the product page’s link, then press Paste copied link.'); return; }
-      const link = readLink(text);
-      if (!link) { say('That isn’t a product link — copy the product page’s address, or paste it into the field.'); return; }
-      if (link.home) { say('That’s a shop’s home page — copy the link of the product’s own page.'); return; }
-      hideClip();
-      takeLinkText(text);
-    }
-    if (clipGo) clipGo.addEventListener('click', pasteCopied);
+    /* the pill's own behaviour is shared with step 1 (FyndClipReturn, above): a product link read from
+       the clipboard goes to the same lookup as one typed (takeLinkText → FindFitItem.takeLink) */
+    const clipR = clipReturn({ nodes: () => ({ pill: clip, go: clipGo, status: clipSay }), take: (text) => takeLinkText(text), focusBack: focusField });
+    const armClip = clipR.arm;
+    const hideClip = clipR.hide;
+    if (clipGo) clipGo.addEventListener('click', clipR.paste);
     if (clipClose) clipClose.addEventListener('click', hideClip);
 
     function label() {
@@ -842,16 +882,6 @@
     const urlBox = $('ffq-url');
     const urlGo = $('ffq-url-go');
     const urlNote = $('ffq-url-note');
-    function readLink(text) {
-      const t = String(text || '').trim();
-      if (!/^https?:\/\/[^\s]+\.[^\s]+$/i.test(t)) return null;
-      let u;
-      try { u = new URL(t); } catch (err) { return null; }
-      if (!/^https?:$/.test(u.protocol) || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
-      const parts = u.pathname.split('/').filter(Boolean);
-      const home = !parts.length || parts.every((x) => /^[a-z]{2}(?:[_-][a-z]{2})?$/i.test(x));
-      return { url: t, site: u.hostname.replace(/^www\./i, ''), home };
-    }
     function drawUrl() {
       if (!urlBox) return;
       const link = readLink(qInput.value);

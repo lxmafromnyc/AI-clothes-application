@@ -214,6 +214,9 @@
     }
     const ref = global.FindFitReference && global.FindFitReference.current();
     if (!ref || declined(ref)) { hide(); return; }
+    /* a garment named without a link (Use … without a link) is never saved to the fit profile: there
+       the engine may match a product's name against Fynd's records, and a name is never sizing evidence */
+    if (typeof global.FindFitReference.namedOnly === 'function' && global.FindFitReference.namedOnly()) { hide(); return; }
     const profile = global.FindFitReference.savedProfile();
     const same = profile && profile.garments && profile.garments[ref.type];
     if (same && JSON.stringify(same.anchor) === JSON.stringify(ref.garment.anchor)) { hide(); return; }
