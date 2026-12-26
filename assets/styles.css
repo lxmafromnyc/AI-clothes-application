@@ -2261,8 +2261,13 @@ strong { font-weight: 600; }
 /* Find Fit: the item found by searching (assets/find-fit-search.js) */
 .ff .ffr-find-row { display: flex; gap: 8px; align-items: flex-start; }
 .ff .ffr-find-row .ff-smart { flex: 1; min-width: 0; }
-.ff .ffr-live { margin-top: 8px; }
-.ff .ffr-live .ffs-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+/* step 1's box (find-fit-reference.js): Fynd's catalog, then Find & grab link and Use … without a link — step 2's
+   rows and band, in the box step 1 already had */
+.ff #ffr-suggest-box { max-height: min(520px, 72vh); }
+.ff .ffr-grab { display: flex; flex-direction: column; margin: 6px -6px 0; border-top: 1px solid var(--color-border); }
+.ff .ffr-grab[hidden], .ff .ffr-more[hidden], .ff .ffr-grab .ffq-rows[hidden], .ff .ffr-grab .ffq-brand-note[hidden] { display: none; }
+.ff .ffr-more { margin: 6px -6px -6px; }
+.ff .ffr-more .ffr-more-title { flex: 1 1 100%; padding: 0 2px; }
 /* step 2's search: the field with its Clear, and under it one popup — one bounded, scrolling
    surface holding Fynd's catalog (its listbox) and, once Search shops is pressed, Online stores
    (web listings drawn as the same rows), then, pinned at its foot on a quieter band, the two ways
@@ -2292,7 +2297,7 @@ strong { font-weight: 600; }
 .ff .ffq-pop { top: calc(100% + 6px); bottom: auto; left: 0; right: 0; }
 .ff .ffq-pop .ff-suggest-status { flex: none; padding: 10px 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--color-text-muted); }
 /* the list's heading ("Fynd catalog · 3 matches"), small capitals over the rows */
-.ff .ffq-pop .ff-suggest-heading { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.ff .ffq-pop .ff-suggest-heading, .ff .ffr-grab .ff-suggest-heading, .ff .ffr-more .ff-suggest-heading { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .ff .ffq-pop .ff-suggest-note { font-weight: 400; }
 .ff .ffq-pop[data-state="empty"] .ff-suggest-status { padding: 14px 14px 12px; font-size: 14px; color: var(--color-text-2); }
 /* the one scrolling surface: both sections scroll together, the actions stay pinned under them */
@@ -2329,7 +2334,7 @@ strong { font-weight: 600; }
 .ff .ffq-live-title { margin: 0; padding: 10px 14px 2px; font-size: 12.5px; color: var(--color-text-muted); }
 .ff .ffq-pop .ffq-live .ffs-status { padding: 0 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--color-text-muted); }
 .ff .ffq-pop .ffq-live[data-state="error"] .ffs-status { color: var(--color-warning-ink); }
-.ff .ffq-pop .ffq-rows { display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }
+.ff .ffq-pop .ffq-rows, .ff .ffr-grab .ffq-rows { list-style: none; display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }
 .ff .ffq-row-item { min-width: 0; }
 .ff .ffq-row {
   display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 60px; padding: 8px 10px;
@@ -2354,9 +2359,9 @@ strong { font-weight: 600; }
 .ff .ffq-row:hover .ffq-store-out, .ff .ffq-row:focus-visible .ffq-store-out { color: var(--color-text-2); }
 /* a launcher's label says where it goes (“… on Nike”, “… across stores”): wrapped rather than cut short (up to three
    lines, so only a very long query shortens), and so is Use “…” without a link (up to two) */
-.ff .ffq-pop .ffq-store .ff-suggest-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.ff .ffq-pop .ffq-store .ff-suggest-name, .ff .ffr-grab .ffq-store .ff-suggest-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .ff .ffq-more .ffq-anyway .ffq-say { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.ff .ffq-pop .ffq-live .ffq-brand-note { margin: 0; padding: 0 14px 8px; font-size: 12.5px; }
+.ff .ffq-pop .ffq-live .ffq-brand-note, .ff .ffr-grab .ffq-brand-note { margin: 0; padding: 0 14px 8px; font-size: 12.5px; }
 /* Paste copied link: under the field, back from a search opened in Find & grab link */
 .ff .ffq-clip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
 .ff .ffq-clip[hidden] { display: none; }
@@ -2417,7 +2422,7 @@ strong { font-weight: 600; }
 .ff .ffs-note:empty { display: none; }
 @media (max-width: 560px) {
   .ff .ffr-find-row { flex-direction: column; align-items: stretch; }
-  /* stacked, the suggestions push Search shops down rather than cover it */
+  /* stacked, the suggestions push what follows down rather than cover it */
   .ff .ff-suggest { position: static; margin-top: 6px; }
   /* step 2 on a phone: the popup in the page's flow, its scrolling surface short enough that its two actions show at once */
   .ff .ffq-pop { max-height: none; box-shadow: none; }
@@ -2431,7 +2436,7 @@ strong { font-weight: 600; }
   .ff .ffq-more { flex-direction: column; align-items: stretch; }
   .ff .ffq-more .ffq-shops, .ff .ffq-more .ffq-anyway { width: 100%; }
   .ff .ffq-more .ffq-anyway { text-align: center; }
-  .ff .ffs-results, .ff .ffr-live .ffs-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ff .ffs-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ff .ffs-more { justify-self: stretch; }
 }
 .ff .ffi-type { display: grid; gap: 6px; max-width: 260px; }

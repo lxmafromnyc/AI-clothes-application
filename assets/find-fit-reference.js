@@ -14,8 +14,8 @@
                 (assets/find-fit-save.js)
 
    The form asks only for what the fit profile itself holds, in its own
-   shape — one type's answers, { favorite, line, anchor: { brand, size,
-   product, measurements } } — and checks it with the profile's own
+   shape — one type's answers, { line, anchor: { brand, size, product,
+   measurements } }, never a favorite answer (Step 1 never asks it) — and checks it with the profile's own
    validator (FitProfileSchema.normaliseGuide), so there is one
    reference format. The four measurements are optional, each said how
    to take, and never asked for when the shopper can't take them; no
@@ -51,20 +51,24 @@
    whether a product's measurements stand in for theirs is the size
    engine's to decide when it compares (engine.js referenceEntry).
 
-   Search shops: the same box, with Search shops (or Enter when nothing
-   on Fynd's list is offered), searches real listings across retailers
-   through the item's own search (assets/find-fit-search.js:
-   /api/search, 20 a page, Load more from the server, one live product
-   search per new search and none per page; no AI). A listing is only a
-   product's identity — never measurements. Picking one asks the server
-   what it holds for that exact product (POST ?check=1 by its link):
-   a checked record of it is used as any found product is; anything else
-   is kept as the exact product by the size on its label alone (keepLabel)
-   — no brand chart, no other model's measurements, nothing guessed. The
-   engine's own rule (engine.js prepare: an exact, verified record in the
-   label's size, or the shopper's own measurements) is what any comparison
-   then uses; for a label, only the server's body-size estimate can say a
-   size (assets/find-fit-manual.js).
+   Find & grab link: under Fynd's own matches, in the same box, step 2's
+   zero-cost discovery (assets/brand-stores.js) — for words naming exactly
+   one brand Fynd knows, that brand's own site (its search for the words as
+   typed, or its home page, said as a visit), and for any words Google
+   Shopping's search for them, each in a new tab. Nothing is fetched by
+   Fynd: no words typed, pressed or Entered here reach /api/search, and no
+   live product search is spent. Back from one, Paste copied link
+   (FyndClipReturn, shared with step 2) reads the clipboard only when
+   pressed, and a product link from it goes to this step's own useLink —
+   the same lookup and preview as a link pasted into the field.
+
+   Use … without a link: the garment exactly as the shopper named it
+   (useNamed), picked with the label sizes and its kind to choose — no
+   link, no brand read from the words, no record, no measurement. Kept by
+   its label alone (keepNamed), in the fit profile's own shape for its type
+   (anchor.product.name only where the type keeps a product). Never a
+   reference garment: step 2 opens for it, where the server's estimate can
+   only say it has no product link.
 
    Popular Wardrobe Anchors: products a shopper may own, offered as the
    garment in one click — only those Fynd's records hold checked
@@ -233,8 +237,10 @@
        only while a product is picked that doesn't say what it is. */
     const hidden = (id, value) => input(id, 'hidden', value === undefined || value === null ? '' : value);
     const product = a.product ? (a.product.url || a.product.name || '') : '';
+    /* no favorite: that is the shopper's answer to "Do you own a … that fits you exactly how you like?",
+       asked only on the fit profile page — Step 1 never asks it, so it never sets one */
     box.append(hidden('ffr-size', a.size || ''), hidden('ffr-brand', a.brand || ''), hidden('ffr-product', product),
-      hidden('ffr-line', (g && g.line) || ''), hidden('ffr-favorite', (g && g.favorite) || 'perfect'));
+      hidden('ffr-line', (g && g.line) || ''));
     /* the kind: from the garment kept, the item's own kind — otherwise the shopper's to choose, never assumed */
     const typeField = field('Is it a hoodie or a sweatshirt?', select('ffr-type', [['', 'Choose…']].concat(FIND_FIT_KINDS.concat(from && from.type && !FIND_FIT_KINDS.includes(from.type) ? [from.type] : []).map((k) => [k, cap(Schema.garmentOf(k).one)])),
       from ? from.type : (itemKind() && FIND_FIT_KINDS.includes(itemKind()) ? itemKind() : '')));
@@ -292,7 +298,7 @@
   let pick = null;
   const PICK_KEY = 'fynd:find-fit:reference-pick';
   /* the pick behind this visit's garment, for its card and for Edit: kept beside it, never in it */
-  let visitPick = (() => { try { const v = JSON.parse(global.sessionStorage.getItem(PICK_KEY) || 'null'); return v && typeof v.url === 'string' ? v : null; } catch (err) { return null; } })();
+  let visitPick = (() => { try { const v = JSON.parse(global.sessionStorage.getItem(PICK_KEY) || 'null'); return v && (typeof v.url === 'string' || (v.named === true && typeof v.name === 'string')) ? v : null; } catch (err) { return null; } })();
   function keepPick(value) {
     visitPick = value;
     try { if (value) global.sessionStorage.setItem(PICK_KEY, JSON.stringify(value)); else global.sessionStorage.removeItem(PICK_KEY); } catch (err) { /* this page only */ }
@@ -616,6 +622,8 @@
     text.append(el('p', 'ffr-product-name', p.name || 'Product'));
     const meta = [p.brand || (p.preview && p.preview.brand), p.code ? `Style ${p.code}` : null].filter(Boolean).join(' · ');
     if (meta) text.append(el('p', 'ffr-product-meta', meta));
+    /* named without a link: said so, as step 2 says it of an item named */
+    if (p.named) text.append(el('p', 'ffr-product-where ffr-product-named', 'Named by you — no product link'));
     /* a link pasted: where it is sold and its site, its page, and that Fynd hasn't verified it —
        the same fields and words as step 2's card for a link (FyndProductPreview) */
     if (p.preview && Preview) {
@@ -899,6 +907,13 @@
   let opening = false;
   function useGarment() {
     if (!pick) return;
+    /* named without a link (useNamed): nothing for Fynd to check — kept by its label alone */
+    if (pick.named) {
+      useSay('');
+      opening = true;
+      try { keepNamed(); } finally { opening = false; }
+      return;
+    }
     const held = heldFor(pick.url);
     if (!held) {
       useSay('Fynd is still checking this product. Try again in a moment.');
@@ -930,7 +945,7 @@
     if (!type) { showErrors([{ id: 'ffr-type', message: 'Choose whether it’s a hoodie or a sweatshirt.' }]); return; }
     const lineNow = (doc.getElementById('ffr-line') || {}).value || '';
     const line = pick.line || (['men', 'women', 'unisex'].includes(lineNow) ? lineNow : null);
-    const said = { type, garment: { favorite: 'perfect', line, anchor: { brand: pick.brand || null, size, product: { url: pick.url } } } };
+    const said = { type, garment: { line, anchor: { brand: pick.brand || null, size, product: { url: pick.url } } } };
     if (!checked(said)) { showErrors([{ id: 'ffr-size', message: 'This garment can’t be kept as it is. Choose it again.' }]); return; }
     keepSaid(said, false, held);
   }
@@ -960,79 +975,105 @@
     status.id = 'ffr-suggest-status';
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    box.append(list, status);
+    /* Find & grab link, under Fynd's own matches in the same box: for words naming exactly one brand
+       Fynd knows, that brand's own site (FyndBrandStores.shortcut — its search for the words as typed,
+       or its home page, said as a visit); for any words, Google Shopping's search for them
+       (FyndBrandStores.shoppingSearch). Links that open in a new tab: nothing is fetched by Fynd,
+       nothing of the plan is spent, and no words typed here ever reach /api/search */
+    const grab = el('div', 'ffq-live ffr-grab');
+    grab.id = 'ffr-grab';
+    grab.setAttribute('role', 'group');
+    grab.setAttribute('aria-labelledby', 'ffr-grab-title');
+    grab.hidden = true;
+    const grabTitle = el('p', 'ffq-live-title');
+    grabTitle.id = 'ffr-grab-title';
+    grabTitle.append(el('span', 'ff-suggest-heading', 'Find & grab link'));
+    const storeList = el('ul', 'ffq-rows ffq-brand');
+    storeList.id = 'ffr-store';
+    storeList.setAttribute('aria-label', 'The brand’s own store');
+    storeList.hidden = true;
+    const shopList = el('ul', 'ffq-rows ffq-shop');
+    shopList.id = 'ffr-shop';
+    shopList.setAttribute('aria-label', 'Search across stores');
+    shopList.hidden = true;
+    const grabNote = el('p', 'ffr-hint ffq-brand-note', 'Opens in a new tab and doesn’t use your plan’s live product searches. Copy the product’s link there, then come back to paste it.');
+    grabNote.id = 'ffr-grab-note';
+    grab.append(grabTitle, storeList, shopList, grabNote);
+    /* Use the words without a link: the garment as the shopper named it, kept by the size on its label (useNamed) */
+    const more = el('div', 'ffq-more ffr-more');
+    more.id = 'ffr-more';
+    more.setAttribute('role', 'group');
+    more.setAttribute('aria-labelledby', 'ffr-more-title');
+    more.hidden = true;
+    const moreTitle = el('p', 'ffq-live-title ffr-more-title');
+    moreTitle.id = 'ffr-more-title';
+    moreTitle.append(el('span', 'ff-suggest-heading', 'Use without a link'));
+    const anyway = el('button', 'link-btn ffq-anyway ffr-anyway');
+    anyway.type = 'button';
+    anyway.id = 'ffr-anyway';
+    more.append(moreTitle, anyway);
+    box.append(list, status, grab, more);
     smart.append(search, box);
-    /* the live search across shops: the item's own search, used for this garment */
     const row = el('div', 'ffr-find-row');
-    const go = el('button', 'btn btn-secondary ffr-live-go', 'Search shops');
-    go.type = 'button';
-    go.id = 'ffr-live-go';
-    row.append(smart, go);
-    const hint = el('p', 'ffr-hint', 'Pick it from Fynd’s list as you type, or press Search shops.');
+    row.append(smart);
+    const hint = el('p', 'ffr-hint', 'Pick it from Fynd’s list as you type, or paste the product’s link.');
     hint.id = 'ffr-search-hint';
+    /* Paste copied link: back from a launcher above (FyndClipReturn, shared with step 2) */
+    const clip = el('div', 'ffq-clip ffr-clip');
+    clip.id = 'ffr-clip';
+    clip.setAttribute('role', 'group');
+    clip.setAttribute('aria-label', 'The link you copied');
+    clip.hidden = true;
+    const clipGo = el('button', 'btn btn-secondary btn-sm ffq-clip-go', 'Paste copied link');
+    clipGo.type = 'button';
+    clipGo.id = 'ffr-clip-go';
+    const clipClose = el('button', 'ffq-clip-close');
+    clipClose.type = 'button';
+    clipClose.id = 'ffr-clip-close';
+    clipClose.setAttribute('aria-label', 'Dismiss Paste copied link');
+    const x = el('span', null, '×');
+    x.setAttribute('aria-hidden', 'true');
+    clipClose.append(x);
+    const clipSay = el('p', 'ffr-hint ffq-clip-status');
+    clipSay.id = 'ffr-clip-status';
+    clipSay.setAttribute('role', 'status');
+    clipSay.setAttribute('aria-live', 'polite');
+    clip.append(clipGo, clipClose, clipSay);
     const held = el('div', 'ffr-held');
     held.id = 'ffr-held';
     held.setAttribute('role', 'status');
     held.setAttribute('aria-live', 'polite');
     held.hidden = true;
-    const liveBox = el('div', 'ffs ffr-live');
-    liveBox.id = 'ffr-live';
-    const liveStatus = el('p', 'ffs-status');
-    liveStatus.id = 'ffr-live-status';
-    liveStatus.setAttribute('role', 'status');
-    liveStatus.setAttribute('aria-live', 'polite');
-    const liveList = el('ul', 'ffs-results');
-    liveList.id = 'ffr-live-results';
-    liveList.setAttribute('aria-label', 'Products found across shops');
-    const liveMore = el('button', 'btn btn-secondary ffs-more', 'Load more');
-    liveMore.type = 'button';
-    liveMore.id = 'ffr-live-more';
-    liveMore.hidden = true;
-    const liveNote = el('p', 'ffr-hint ffs-note');
-    liveNote.id = 'ffr-live-note';
-    liveBox.append(liveStatus, liveList, liveMore, liveNote);
-    wrap.append(label, row, hint, held, liveBox);
+    wrap.append(label, row, hint, clip, held);
     if (!global.FyndSuggest) { wrap.hidden = true; return wrap; }
-    /* made on first use: the search module loads after this one */
-    let live = null;
-    let liveSize = null;
-    const liveSearch = () => {
-      const Live = global.FyndLiveSearch;
-      if (!Live) return;
-      if (!live) {
-        live = Live.create({
-          input: search, go: null, list: liveList, status: liveStatus, more: liveMore, note: liveNote, box: liveBox,
-          enterSearches: false,
-          pickLabel: 'This is mine',
-          fallback: 'Paste the product’s link',
-          coverageTail: 'A listing is only the product: Fynd uses measurements for your garment only when it holds verified ones for that exact product.',
-          onPick: (picked) => {
-            if (picked.from === 'catalogue') {
-              const p = picked.product;
-              pickedHow = 'search';
-              usePicked({ brand: { id: p.brandId || null, name: p.brandName }, product: p }, liveSize, search, held, null, true);
-            } else useListing(picked.product, liveSize, search, held);
-          }
-        });
-      }
-      suggest.close();
-      /* a size typed with the words is read apart, as Fynd's list reads it */
-      const parsed = global.FyndSuggest.parseQuery(search.value);
-      liveSize = parsed.size;
-      live.submit(parsed.words);
-    };
-    go.addEventListener('click', liveSearch);
+    clipGo.addEventListener('click', () => { const r = clipFor(); if (r) r.paste(); });
+    clipClose.addEventListener('click', hideClip);
     const suggest = global.FyndSuggest.attach({
       /* every product Fynd holds a record of, as well as its list and the checked records: each
          row its name, brand, category and line; what Fynd holds of it is said after the pick */
       input: search, box, list, status, idPrefix: 'ffr-suggest', anchors: true, casual: true, owned: true,
+      /* Tab from the field to the box's own links and button keeps it open */
+      within: smart,
       onPick: (f, size) => usePicked(f, size, search, held),
+      drawn: () => drawGrab(search),
       say: {
-        unavailable: 'Fynd’s list isn’t available right now. Press Search shops, or paste the product’s link.',
-        empty: (words) => `Nothing on Fynd’s list matches “${words}”. Press Search shops (or Enter) to look across retailers.`,
-        ready: (n) => `${n} on Fynd’s list. Not listed? Press Search shops.`
+        unavailable: 'Fynd’s catalog isn’t available right now.',
+        empty: () => 'No match in Fynd’s catalog.',
+        ready: (n) => `Fynd catalog · ${n} ${n === 1 ? 'match' : 'matches'}.`
       }
     });
+    /* pressed, not clicked: focus stays in the field, so the box doesn't close before the press lands */
+    [grab, more].forEach((n) => n.addEventListener('mousedown', (e) => e.preventDefault()));
+    /* Escape on one of the box's own links or its button: the box closes, the words stay, focus back in the field */
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); suggest.close(); search.focus(); } });
+    /* a launcher opened: the box has done its part and closes (after the link is followed), so the pill
+       under the field is in view on the way back */
+    const launched = () => { const r = clipFor(); if (r) r.arm(); global.setTimeout(() => { suggest.close(); search.focus({ preventScroll: true }); }, 0); };
+    [storeList, shopList].forEach((n) => {
+      n.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) launched(); });
+      n.addEventListener('auxclick', (e) => { if (e.button === 1 && e.target.closest && e.target.closest('a')) launched(); });
+    });
+    anyway.addEventListener('click', () => { suggest.close(); useNamed(search, held); });
     search.addEventListener('input', () => {
       pickAsk += 1;
       needsMeasures = false;
@@ -1043,18 +1084,164 @@
       pick = null;
       drawPick();
       pickedHow = null;
-      if (/^https?:\/\//i.test(search.value.trim())) { suggest.soon(''); return; }
+      /* the words emptied: no copied link offered for them */
+      if (!search.value.trim()) hideClip();
+      if (/^https?:\/\//i.test(search.value.trim())) { suggest.soon(''); drawGrab(search); return; }
       suggest.soon(search.value);
+      drawGrab(search);
     });
     search.addEventListener('keydown', (e) => {
       /* a link: Fynd looks the product up itself */
       if (e.key === 'Enter' && /^https?:\/\//i.test(search.value.trim())) { e.preventDefault(); useLink(search.value.trim(), search, held); return; }
       if (suggest.key(e)) return;
-      /* Enter with nothing on Fynd's list offered: search the shops */
-      if (e.key === 'Enter' && search.value.trim().length >= 2) { e.preventDefault(); liveSearch(); }
+      /* Enter with nothing on Fynd's list offered searches nothing: the box shows the ways on */
+      if (e.key === 'Enter') e.preventDefault();
     });
     search.addEventListener('paste', () => global.setTimeout(() => { if (/^https?:\/\/\S+\.\S+/i.test(search.value.trim())) useLink(search.value.trim(), search, held); }, 0));
     return wrap;
+  }
+
+  /* ---------- Find & grab link, Paste copied link, Use … without a link ----------
+     Step 2's zero-cost discovery for the garment owned, through the same builders
+     (assets/brand-stores.js) and the same clipboard return (FyndClipReturn,
+     assets/find-fit-search.js): a link the shopper copies on the store's site comes
+     back through this step's own useLink, never step 2's item lookup. Both modules
+     load after this one, so they are read when used. */
+  const collapse = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const linkish = (t) => /^https?:\/\//i.test(String(t || '').trim());
+  let clipR = null;
+  function clipFor() {
+    if (clipR || !global.FyndClipReturn) return clipR;
+    const search = () => doc.getElementById('ffr-search');
+    clipR = global.FyndClipReturn.create({
+      nodes: () => ({ pill: doc.getElementById('ffr-clip'), go: doc.getElementById('ffr-clip-go'), status: doc.getElementById('ffr-clip-status') }),
+      /* the clipboard's product link (already read as one), into this step's own link lookup and preview */
+      take: (text) => {
+        const link = global.FyndClipReturn.readLink(text);
+        const s = search();
+        const held = doc.getElementById('ffr-held');
+        if (!link || link.home || !s || !held) return;
+        s.value = link.url;
+        useLink(link.url, s, held);
+      },
+      focusBack: () => { const s = search(); if (s) s.focus({ preventScroll: true }); }
+    });
+    return clipR;
+  }
+  function hideClip() { if (clipR) clipR.hide(); else { const c = doc.getElementById('ffr-clip'); if (c) c.hidden = true; } }
+  /* one launcher row: a link drawn like a catalog row, its ↗ where a row's chevron is */
+  function launcherRow(cut, label, from, src) {
+    const li = el('li', 'ffq-row-item');
+    li.dataset.from = from;
+    const a = el('a', `ffq-row ffq-store${from === 'shopping' ? ' ffq-shopping' : ''}`);
+    a.href = cut.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.dataset.kind = cut.kind;
+    const media = el('span', 'ff-suggest-media');
+    media.setAttribute('aria-hidden', 'true');
+    media.dataset.media = 'outline';
+    if (global.FyndSuggest && global.FyndSuggest.outline) media.append(global.FyndSuggest.outline());
+    const head = el('span', 'ff-suggest-head');
+    head.append(el('span', 'ff-suggest-name', label));
+    const meta = el('span', 'ff-suggest-meta');
+    meta.append(el('span', 'ffq-row-site', cut.site || ''), doc.createTextNode(' '), el('span', 'ffq-row-src', src));
+    const body = el('span', 'ff-suggest-body');
+    body.append(head, meta);
+    const out = el('span', 'ffq-store-out', '↗');
+    out.setAttribute('aria-hidden', 'true');
+    a.append(media, body, out);
+    a.setAttribute('aria-label', `${label} — ${cut.site}, ${src.toLowerCase()} (opens in a new tab)`);
+    li.append(a);
+    return li;
+  }
+  function setRow(list, cut, label, from, src) {
+    if (!list) return;
+    if (!cut) { list.replaceChildren(); delete list.dataset.url; list.hidden = true; return; }
+    if (list.dataset.url !== cut.url) {
+      list.replaceChildren(launcherRow(cut, label, from, src));
+      list.dataset.url = cut.url;
+    }
+    list.hidden = false;
+  }
+  /* Find & grab link and Use … without a link for the words in the field: for two characters or more
+     that aren't a link, with no garment picked. One brand recognized (never two, never an everyday word
+     taken for a brand: FyndBrandStores.recognize) gets its own site; any words get Google Shopping */
+  function drawGrab(search) {
+    const grab = doc.getElementById('ffr-grab');
+    const more = doc.getElementById('ffr-more');
+    if (!grab || !more) return;
+    const B = global.FyndBrandStores || null;
+    const text = collapse(search.value);
+    const usable = !pick && text.length >= 2 && !linkish(text);
+    const seen = usable && B ? B.recognize(text) : null;
+    const cut = seen && seen.state === 'one' ? B.shortcut(seen.brand, text) : null;
+    const storeLabel = cut ? (cut.kind === 'search' ? `Find “${text}” on ${seen.brand.name}` : cut.label) : '';
+    setRow(doc.getElementById('ffr-store'), cut, storeLabel, 'brand', 'Official store');
+    const shop = usable && B ? B.shoppingSearch(text) : null;
+    setRow(doc.getElementById('ffr-shop'), shop, `Find “${text}” across all stores`, 'shopping', 'Google Shopping');
+    grab.hidden = !shop;
+    more.hidden = !usable;
+    const anyway = doc.getElementById('ffr-anyway');
+    if (anyway && usable) anyway.replaceChildren(el('span', 'ffq-say', `Use “${text}” without a link`));
+  }
+
+  /* Use … without a link: the garment exactly as the shopper named it (spaces collapsed), picked like
+     any product with the label sizes to choose from and its kind asked — no link, no brand (never read
+     from the words), no record and no measurement. Kept by the size on its label alone (keepNamed);
+     its name is what the shopper called it, never evidence of a size: the server's estimate for it can
+     only say it has no product link, and it is never a reference garment */
+  const NAMED_SAID = 'Named by you — Fynd hasn’t identified this product. It’s kept by the size on its label; Fynd holds no measurements for it.';
+  function useNamed(search, held) {
+    const said = collapse(search.value);
+    if (said.length < 2 || linkish(said)) return;
+    pickAsk += 1;
+    needsMeasures = false;
+    linkPreview = null;
+    hideClip();
+    ['ffr-product', 'ffr-brand', 'ffr-size'].forEach((id) => { const n = doc.getElementById(id); if (n) n.value = ''; });
+    /* the kind is the shopper's to choose (its question is shown): only offered from their own words */
+    const typeField = doc.getElementById('ffr-type');
+    const guess = kindFromName(said);
+    if (typeField && guess && [...typeField.options].some((o) => o.value === guess)) typeField.value = guess;
+    pickedHow = 'search';
+    pick = { url: null, name: said, named: true, brand: null, brandId: null, code: null, recordId: null, line: null, category: null, imageUrl: null,
+      sizes: null, guide: null, chosen: null, status: 'none', preview: null, previewFor: null, nameFrom: 'shopper' };
+    pickHeld = { url: null, status: 'named', text: NAMED_SAID, record: false };
+    held.dataset.status = 'named';
+    held.replaceChildren(el('p', null, NAMED_SAID));
+    held.hidden = false;
+    drawPick();
+  }
+  /* The garment named without a link, in the fit profile's own shape for its type: where the type keeps
+     a product (GARMENTS' `favorite`), the shopper's words as anchor.product.name and nothing else of a
+     product; where the type is a named one (`named`: Other), the words as its name; any other type keeps
+     only its label's size. Brand null (never inferred), no measurements. `favorite` — the shopper's answer
+     to "Do you own a … that fits you exactly how you like?" (perfect, close or none), which the engine
+     reads (its wording, and "close" lowers its reliability) — is never set: naming a garment answers
+     nothing, so it stays unanswered (null), as the schema allows. The schema's own validator (checked,
+     through normaliseGuide) decides whether it can be kept */
+  function namedGarment(type, said, size, line) {
+    const g = Schema.garmentOf(type);
+    const name = collapse(said);
+    if (!g || !name) return null;
+    const anchor = { brand: null, size: size || null };
+    if (g.favorite) anchor.product = { name };
+    const garment = { line: line || null, anchor };
+    if (g.named) garment.name = name;
+    return { type, garment };
+  }
+  function keepNamed() {
+    const size = chosenForm(pick);
+    if (!size) { showErrors([{ id: 'ffr-size', message: 'Choose the size on its label.' }]); return; }
+    const typeNow = (doc.getElementById('ffr-type') || {}).value || '';
+    const type = KINDS.includes(typeNow) ? typeNow : null;
+    if (!type) { showErrors([{ id: 'ffr-type', message: 'Choose whether it’s a hoodie or a sweatshirt.' }]); return; }
+    const lineNow = (doc.getElementById('ffr-line') || {}).value || '';
+    /* no favorite answer: the shopper gave none */
+    const said = namedGarment(type, pick.name, size, ['men', 'women', 'unisex'].includes(lineNow) ? lineNow : null);
+    if (!said || !checked(said)) { showErrors([{ id: 'ffr-size', message: 'This garment can’t be kept as it is. Choose it again.' }]); return; }
+    keepSaid(said, false, { status: 'named', text: NAMED_SAID, record: false });
   }
 
   /* what the server holds for a product, said from its answer alone */
@@ -1139,7 +1326,7 @@
   }
 
   /* a match picked: the fields filled from what the server listed, then the server asked what it holds */
-  async function usePicked(f, size, search, held, already, fromLive) {
+  async function usePicked(f, size, search, held, already) {
     if (!already) pickedHow = 'search';
     pickHeld = null;
     needsMeasures = false;
@@ -1200,34 +1387,6 @@
     return null;
   }
 
-  /* A listing picked from the live search: who sells it and what it's
-     called — nothing about its measurements. Fynd asks its own records
-     about that exact product (POST ?check=1, by its link; nothing is
-     fetched). A record of it is used as any found product is. Anything
-     else is picked as the exact product, kept by its label alone: no
-     brand chart, no other model's numbers stand in for it. */
-  async function useListing(p, size, search, held) {
-    const mine = ++pickAsk;
-    pickHeld = null;
-    pickedHow = 'search';
-    needsMeasures = false;
-    held.dataset.status = 'checking';
-    held.replaceChildren(el('p', null, 'Checking what Fynd holds for this exact product…'));
-    held.hidden = false;
-    const sizing = global.Account && global.Account.sizing;
-    const got = sizing && sizing.check ? await sizing.check({ url: p.productUrl }, null) : null;
-    if (mine !== pickAsk) return;
-    const t = got && got.ok && got.data && got.data.check && got.data.check.target;
-    if (t && t.status === 'record') {
-      await usePicked({ brand: { id: null, name: t.brand }, product: { name: t.name, url: t.url, category: t.category, line: t.line, code: null } }, size, search, held, got, true);
-      return;
-    }
-    /* the brand only when the listing names one: a shop is not a brand */
-    await pickUnknown({ url: p.productUrl, name: p.name || null, brand: p.brand || null, category: null, line: null, imageUrl: p.imageUrl },
-      'Fynd doesn’t hold a sizing record for this exact product yet.', 'listing', search, held);
-    if (size && size.kind === 'letter' && Schema.LETTER_SIZES.includes(size.letter) && pick && sameUrl(pick.url, p.productUrl)) { const n = doc.getElementById('ffr-size'); if (n) n.value = size.letter; drawPick(); }
-  }
-
   /* what the form says, in the profile's own shape */
   function read() {
     const v = (id) => { const n = doc.getElementById(id); return n ? n.value.trim() : ''; };
@@ -1241,7 +1400,7 @@
     if (product) anchor.product = product;
     if (anyMeasure) anchor.measurements = Object.assign({ unit: v('ffr-unit') }, measurements);
     if (anyMeasure && v('ffr-construction')) anchor.construction = v('ffr-construction');
-    return { type, garment: { favorite: v('ffr-favorite') || 'perfect', line: v('ffr-line') || null, anchor } };
+    return { type, garment: { line: v('ffr-line') || null, anchor } };
   }
 
   const FIELD_IDS = { brand: 'ffr-brand', size: 'ffr-size', 'product.name': 'ffr-product', 'product.url': 'ffr-product', 'measurements.unit': 'ffr-unit', construction: 'ffr-construction' };
@@ -1323,7 +1482,9 @@
     const heldNow = heldNow0 || heldFor(kept && kept.url) || (same && heldBox && !heldBox.hidden && heldBox.dataset.status && heldBox.dataset.status !== 'checking'
       ? { status: heldBox.dataset.status, text: (heldBox.firstChild && heldBox.firstChild.textContent) || '' } : null);
     const pickValue = same ? { url: same.url, name: same.name, brand: same.brand, sizes: same.sizes, held: heldNow, recordId: same.recordId || null }
-      : heldNow ? { url: kept.url, name: kept.name || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow, recordId: null } : null;
+      : heldNow ? Object.assign({ url: (kept && kept.url) || null, name: (kept && kept.name) || null, brand: said.garment.anchor.brand || null, sizes: null, held: heldNow, recordId: null },
+        /* named without a link: the shopper's words, kept beside the garment for its card (never a product found) */
+        heldNow.status === 'named' ? { named: true } : {}) : null;
     const value = checked(said);
     const target = closetTarget;
     closetTarget = null;
@@ -1442,7 +1603,7 @@
     /* no size list at all is not the same as a list without this size: each is said as it is */
     if (!sizes) return { ok: false, reason: 'not-listed', text: 'Fynd holds no size list for this exact garment, so the size you saved can’t be checked. Update it or remove it.' };
     if (!sizes.some((l) => keepable(l) === item.size)) return { ok: false, reason: 'size-missing', text: `Size ${item.size} isn’t listed for this garment any more. Update it with the size you own, or remove it.` };
-    const value = checked({ type: item.type, garment: { favorite: 'perfect', line: item.line || null, anchor: { brand: item.brand || null, size: item.size, product: { url: item.url } } } });
+    const value = checked({ type: item.type, garment: { line: item.line || null, anchor: { brand: item.brand || null, size: item.size, product: { url: item.url } } } });
     if (!value) return { ok: false, reason: 'invalid', text: 'This garment can’t be used as it was saved. Update it or remove it.' };
     return { ok: true, value, sizes, held: { status: held[0], text: held[1], record: isRecord(check) } };
   }
@@ -1578,7 +1739,7 @@
     pendingFull = null;
     adding = false;
     editing = true;
-    prefill = { type: item.type, garment: { favorite: 'perfect', line: item.line || null, anchor: { brand: item.brand, size: null, product: { url: item.url } } } };
+    prefill = { type: item.type, garment: { line: item.line || null, anchor: { brand: item.brand, size: null, product: { url: item.url } } } };
     pick = null;
     redraw();
     closetTarget = replaceTarget(item);
@@ -1831,13 +1992,15 @@
     card.dataset.kind = value.type;
     /* found by search: the product's own name and the size picked */
     const named = visitPick && a.product && a.product.url && sameUrl(visitPick.url, a.product.url) && visitPick.name ? visitPick : null;
+    /* named without a link: the shopper's own words for it */
+    const typed = !named && namedVisit({ source: 'visit', garment: value.garment }) ? visitPick : null;
     const item = inUseItem();
     const remembered = Boolean(named && item);
     card.dataset.remembered = String(remembered);
     const top = el('div', 'ff-ref-top');
     const line = el('p', 'ff-ref-name');
     line.append(el('span', 'ff-ref-lead', 'Your garment: '));
-    const garmentName = named ? shortName(named.brand || a.brand, named.name) : (a.brand ? `${a.brand} ${g.one}` : `Your ${g.one}`);
+    const garmentName = named ? shortName(named.brand || a.brand, named.name) : typed ? typed.name : (a.brand ? `${a.brand} ${g.one}` : `Your ${g.one}`);
     line.append(el('strong', 'ff-ref-garment', garmentName));
     const sizeWords = [a.size ? `Size ${a.size}` : null, value.garment.line ? LINE_WORDS[value.garment.line] : null].filter(Boolean).join(' · ');
     if (sizeWords) line.append(el('span', 'ff-ref-size', ` · ${sizeWords}`));
@@ -1858,6 +2021,10 @@
         heldLine.dataset.status = named.held.status;
         panel.append(heldLine);
       } else panel.append(el('p', 'ff-ref-detail', missingDimensions(true)));
+    } else if (typed && typed.held && typed.held.text) {
+      const heldLine = el('p', 'ff-ref-detail ff-ref-held', typed.held.text);
+      heldLine.dataset.status = typed.held.status;
+      panel.append(heldLine);
     } else {
       if (said.product) panel.append(el('p', 'ff-ref-detail', said.product));
       panel.append(el('p', 'ff-ref-detail', said.measurements ? `Measured: ${said.measurements}` : missingDimensions(Boolean(said.product))));
@@ -2123,7 +2290,7 @@
      its label is the shopper's to choose */
   function useAnchor(a) {
     const line = ['men', 'women', 'unisex'].includes(a.line) ? a.line : null;
-    prefill = { type: a.category, garment: { favorite: 'perfect', line, anchor: { brand: a.brand, size: null, product: { url: a.url } } } };
+    prefill = { type: a.category, garment: { line, anchor: { brand: a.brand, size: null, product: { url: a.url } } } };
     editing = true;
     /* adding to the closet: the form is drawn from this anchor now */
     adding = false;
@@ -2262,6 +2429,11 @@
     const a = c.garment.anchor;
     if (measuredDims(a).length || !a.size) return null;
     const url = a.product && a.product.url;
+    /* named without a link this visit (Use … without a link): kept by its label, no record, no link —
+       step 2 opens, where the server's estimate can only say it has no product link */
+    if (!url && namedVisit(c)) {
+      return { type: c.type, source: c.source, url: null, record: false, recordId: null, brand: a.brand || null, name: a.product.name, size: a.size, line: c.garment.line || null, named: true };
+    }
     if (!url) return null;
     const kept = c.source === 'visit' && visitPick && sameUrl(visitPick.url, url) ? visitPick : null;
     let record = false;
@@ -2277,6 +2449,11 @@
       brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : null, size: a.size, line: c.garment.line || null
     };
   }
+  /* this visit's garment as the shopper named it without a link (useNamed → keepNamed), or false */
+  function namedVisit(c) {
+    const a = c && c.source === 'visit' && c.garment && c.garment.anchor;
+    return Boolean(a && a.product && !a.product.url && typeof a.product.name === 'string' && visitPick && visitPick.named && visitPick.name === a.product.name);
+  }
   /* the garment kept, in a few words for the item step: { brand, name, size } or null */
   function describeKept() {
     const c = global.FindFitReference && global.FindFitReference.choice();
@@ -2284,7 +2461,7 @@
     const a = c.garment.anchor;
     const url = a.product && a.product.url;
     const kept = c.source === 'visit' && url && visitPick && sameUrl(visitPick.url, url) ? visitPick : null;
-    return { brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : null, size: a.size || null, type: c.type, measured: measuredDims(a).length > 0 };
+    return { brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : namedVisit(c) ? a.product.name : null, size: a.size || null, type: c.type, measured: measuredDims(a).length > 0 };
   }
 
   /* the item's kind known or changed: the matching saved garment is chosen, unless the shopper chose */
@@ -2327,6 +2504,11 @@
     /* a garment kept by its label alone (labelReference): its own state, never usable() */
     labelReference,
     describe: describeKept,
+    /* the garment named without a link, in the profile's shape for a type (keepNamed's own builder): { type, garment } */
+    namedGarment,
+    /* this visit's garment is one named without a link (keepNamed): display and a label only, never
+       saved to an account (find-fit-save.js refuses it) — a name is never sizing evidence */
+    namedOnly: () => Boolean(visit && namedVisit({ source: 'visit', garment: visit.garment })),
     useAnchor,
     /* a garment found by search whose size is still to be picked: not yet a garment to compare */
     picking: () => Boolean(pick) && !((doc.getElementById('ffr-size') || {}).value),

@@ -951,13 +951,16 @@ five were the whole inventory, at most six suggestions, with no paging. The
 live product search (`/api/search`) existed only on the Search page
 (`find-clothes.html`), 12 results, one page.
 
-**What it searches now.** Step 01's **Search shops** asks two sources at
-once; step 02 asks only the free one, and never the paid search (see
-[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)):
+**What it searches now.** Neither step of Find Fit asks the paid search: both
+ask only Fynd's own list, and offer the brand's own site and Google Shopping as
+links (see
+[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead) and
+[Step 01](#step-01-searching-for-the-garment-you-own)). The Search page still
+asks both:
 
 | Source | What it holds | Cost | Asked by |
 |---|---|---|---|
-| `/api/search`, with `paginate: true` | live listings from the connected product source (`PRODUCT_SOURCE`: OpenWeb Ninja, Serper or SerpApi — Google Shopping and, for Serper, retailers' own pages), through the same verification gate, garment filter and caches as the Search page | one of the plan's **live product searches** per new search (3 a day on Free, as on the Search page); Load more is not one | step 01 and the Search page |
+| `/api/search`, with `paginate: true` | live listings from the connected product source (`PRODUCT_SOURCE`: OpenWeb Ninja, Serper or SerpApi — Google Shopping and, for Serper, retailers' own pages), through the same verification gate, garment filter and caches as the Search page | one of the plan's **live product searches** per new search (3 a day on Free, as on the Search page); Load more is not one | the Search page only |
 | Fynd's own list (`?brand=&q=`) | the catalogue Find Fit already browses — today five UNIQLO products, and the products of every other brand Fynd holds a sizing record of (Nike, Carhartt, H&M, Zara: see [Brands listed from Fynd's records](#brands-listed-from-fynds-records)); any merchant or authorized feed once connected. Only products matching every word | free, unmetered | both steps |
 
 It is **not** every retailer on the internet: it is what the connected source
@@ -1035,8 +1038,9 @@ Then **Use “…” without a link**. Step 02 never
 asks `/api/search`, so it calls no paid product source (OpenWeb Ninja, Serper,
 SerpApi) and spends none of the plan's live product searches. The typing
 pause, Enter, reopening the popup, focus away and back, and Clear all ask
-nothing. Step 01's Search shops and the Search page still use the paid search,
-metered as before.
+nothing. Step 01 does the same (see
+[Step 01](#step-01-searching-for-the-garment-you-own)); only the Search page
+still uses the paid search, metered as before.
 
 **Why.** PR #174 searched the shops automatically from step 02 once the shopper
 paused typing, spending one of the plan's searches per new set of words, and
@@ -1160,36 +1164,107 @@ Poshmark, StockX, Grailed, Nordstrom) search that site, not the brand.
 
 #### Step 01: searching for the garment you own
 
-Step 01's box ("Find your garment") used to search only Fynd's own list —
-the five UNIQLO products in `api/_sizing/brands/uniqlo.js` and the checked
-records (`assets/catalog-suggest.js`) — so "Nike" answered "No products
-match". It now also has **Search shops**: the live search
-(`FyndLiveSearch.create` in `assets/find-fit-search.js`; step 02 no longer
-uses it), with the same `/api/search` request, 20 a page, server-held Load
-more, metering (one live product search per new search, none per page) and
-no AI. Typing still shows Fynd's own list as before, free and labelled; Enter
-with nothing from it offered searches the shops. A size typed with the words
-("Nike hoodie M") is read apart and filled in as the label's size.
+Step 01's box ("Search a garment you own") offers what step 02 offers, for the
+garment the shopper already owns, and never asks the paid search:
 
-**A listing is a product's identity, never its measurements.** Picking one
-("This is mine") asks Fynd's own records about that exact product
-(`POST /api/size-recommendation?check=1` with its link; nothing is fetched):
+1. **Fynd catalog** — Fynd's own list as the shopper types (`FyndSuggest.attach`
+   with `casual` and `owned`): the catalogue and every record Fynd holds, free
+   and unmetered, first in the box. No match says "No match in Fynd's catalog."
+   with the ways on still under it.
+2. **Find & grab link** — for words naming exactly one brand Fynd knows
+   (`FyndBrandStores.recognize`: never two, never an everyday word taken for a
+   brand), **Find “…” on Brand ↗**: that brand's own site search for the words as
+   typed (`FyndBrandStores.shortcut`), or "Visit Brand's official store" where
+   only its home page was confirmed. For any words, **Find “…” across all
+   stores ↗**: Google Shopping's search for them
+   (`FyndBrandStores.shoppingSearch`). Both open in a new tab
+   (`noopener noreferrer`); nothing is fetched by Fynd.
+3. **Use without a link** — **Use “…” without a link**: the garment exactly as
+   the shopper named it (below).
+
+Fewer than two characters, or a link, shows none of it. Typing, Enter and the
+box's own buttons never reach `/api/search` and spend no live product search;
+Enter with nothing listed searches nothing. Step 01's old **Search shops**
+button, its listings and Load more (`FyndLiveSearch.create`) were removed; the
+module stays in `assets/find-fit-search.js` with no Find Fit caller.
+
+**Paste copied link.** Back from a launcher, the same pill as step 02's
+(`FyndClipReturn` in `assets/find-fit-search.js`, one per search box) offers
+**Paste copied link** under the field. The clipboard is read only when it is
+pressed, once, in a secure context; empty, not a link, a home page or access
+refused are each said, and refused is not asked again on the page. A product
+link from it goes to step 01's own `useLink` — the same lookup
+(`POST ?check=1`) and product preview (`?preview=`, "From external link · Not
+verified") as a link pasted into the field — never to step 02's item lookup.
+Nothing of the clipboard is kept or logged.
+
+**Use “…” without a link** (`useNamed`, `keepNamed`). The words become the
+picked garment's name, with "Named by you — no product link" on its card; the
+shopper chooses its kind and the size on its label from the label sizes. No
+link, no brand (never read from the words), no record, no measurement. It is
+kept in the fit profile's own shape for its type (`namedGarment`, held to
+`normaliseGuide` through `checked`): where the type keeps a product (GARMENTS'
+`favorite`: T-shirts, hoodies, sweatshirts) the words are
+`anchor.product.name` and the product holds nothing else; a `named` type
+(Other) keeps them as its `name`; any other type keeps only the size. Its
+`favorite` is left unanswered (`null`): that field is the shopper's answer to "Do
+you own a … that fits you exactly how you like?" (`perfect`, `close`, `none`),
+which the engine reads, and naming a garment answers nothing.
+It is never saved to the fit profile (`find-fit-save.js` refuses it through
+`FindFitReference.namedOnly()`): there the engine may match a product's name
+against Fynd's records, and a name is never sizing evidence.
+It is never a reference garment (`usable()` is never ok for it): it is kept
+by its label alone (`labelReference()`, `record: false`, `url: null`), so
+step 02 opens, and the server's estimate for it can only answer
+`no-product-link` (`api/_sizing/estimate.js`). It is not added to the closet
+on this device (that is keyed by a product's link).
+
+**No favorite answer from Step 1.** Step 1 never asks that question, so no garment
+it keeps carries one: a product found by search or link (checked, or kept by its
+label), a closet garment used again, and a wardrobe anchor are all kept with no
+`favorite` key at all (it used to fill in `perfect` by itself, from a hidden
+`ffr-favorite` field, now removed). The schema reads that as unanswered (`null`).
+Nothing else changes: the engine treats unanswered as it treated `perfect` (only
+`close` lowers its reliability, and only `none` drops the garment), so a
+product-linked garment is compared exactly as before. Because the key is left out,
+not sent as `null`, saving a Step 1 garment to the fit profile
+(`saveGuide`) keeps an answer the shopper gave there; a new one is stored
+unanswered. Answers the shopper gave on the fit profile page are read and used as
+saved. Garments saved earlier with Step 1's made-up `perfect` are not rewritten.
+
+**What a shopper is told about an unanswered garment.** The engine's `recommend()`
+(`api/_sizing/engine.js` `reasonsFor`, `fitScale.relativeTo`, protected) words a
+reference garment as one "you said fits" for any answer but `close`. No page shows
+that text: a profile with a reference garment is decided through `compare()`
+(`decision.js` `hasReference`), whose output never claims an answer (only `close`
+adds its own "You said your reference is close…" caveat); the search page's sizes
+(`?fit=`) take their summary from `compare()`, or from `recommend()` only for a body
+estimate; the server's estimate and preliminary read `recommend()` only for its
+numbers; and no page or the extension asks for `recommend()`'s answer itself
+(`?product=` without `compare`, `estimate` or `candidate`). The compare page lists
+"Exactly how I like it" or "Close to how I like it" only for an answer given.
+`scripts/test-find-fit-search-browser.js` ("favorite wording") checks Find Fit, the
+compare page and `?fit=` as drawn, unanswered against `perfect`, `close` and `none`.
+
+**A link's product.** A link pasted, typed or taken from the clipboard is
+checked against Fynd's own records (`POST /api/size-recommendation?check=1`;
+nothing is fetched to answer):
 
 | What Fynd holds for that exact product | What happens |
 |---|---|
 | A **checked** record (an exact link to the brand's own page for a record that is verified) | Said so; its published garment measurements in the label's size stand in for the shopper's, by the engine's existing rule |
-| A record not yet checked, a body-only chart, or **nothing** | Said plainly: "Fynd doesn't have verified measurements for this exact garment yet" — and that it won't use a general brand chart or another model's measurements. The listing is kept as the product (link and, only if the listing names one, brand); the hand measurements open; **"Use this garment" refuses until measurements are entered** |
+| A record not yet checked, a body-only chart, or **nothing** | Said plainly; the product is kept by the size on its label alone (`keepLabel`) — never a general brand chart or another model's measurements |
 
 What a comparison then uses is decided only by the engine
 (`api/_sizing/engine.js` `prepare`): an exact match (`matchProduct`, exact
 mode) to a **verified** record in the label's size, or the shopper's own
 measurements, held to the method rules — never a brand-level chart, never
 another model. A garment kept is saved with the existing save
-(`assets/find-fit-save.js`, the fit profile's own shape: brand, size, product
-link, measurements), and a saved garment is shown and used as before.
+(`assets/find-fit-save.js`, the fit profile's own shape), and a saved garment
+is shown and used as before.
 
-The extension reads charts for the item being considered; it has no way to
-set the garment you own, so for that the fallback is measuring it laid flat.
+**Not built yet.** No in-app product feed for either step: the launchers only
+open the brand's site or Google Shopping.
 
 **Tested by** `scripts/test-search-pages.js` (the handler on a stand-in source
 with a generated inventory: different queries, pages, cursors, endings,
@@ -3295,7 +3370,7 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
 - **A saved garment is the starting point:** its card shows its kind, brand,
   labelled size and measurements, with **Change**; nothing is asked again.
 - **None yet:** one action, **Add a garment you love** (`#ffr-add`), which
-  reveals the setup: Fynd's list and Search shops, the kind and labelled size,
+  reveals the setup: Fynd's list and Find & grab link, the kind and labelled size,
   the wardrobe anchors, optional details and hand measurements.
 - **Signed out:** one quiet line, "Saved a garment with Fynd before? Sign in to
   use it" (to the fit profile, which signs in and links back). Signed in with
@@ -3308,8 +3383,8 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
   - With several saved, the shopper can pick another.
 - **Find it by name or link** (`catalog-suggest.js`, `POST ?check=1`):
   - typing shows matches from Fynd's own list (free);
-  - **Search shops** (or Enter when the list offers nothing) searches real
-    listings across retailers with the item's own live search — see
+  - **Find & grab link** (the brand's own site, Google Shopping) and **Use “…”
+    without a link** under the list — see
     [Step 01: searching for the garment you own](#step-01-searching-for-the-garment-you-own);
   - a found product fills in its kind and brand, so the size on its label is
     the only question;

@@ -3616,19 +3616,6 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
     console.log('\nstep 01: the garment you own');
 
-    const refLive = (page) => page.$$eval('#ffr-live-results .ffs-card[data-from="live"] .ffs-name', (ns) => ns.map((n) => n.textContent));
-    const refSearch = async (page, text, how) => {
-      /* the garment's one search, at the top of its card */
-      await page.waitForSelector('#ffr-search');
-      await page.fill('#ffr-search', text);
-      if (how === 'enter') {
-        /* Fynd's list answers first; Enter with nothing of it offered searches the shops */
-        await page.waitForSelector('#ffr-suggest-box:is([data-state="empty"], [data-state="error"])');
-        page.listSaid = await page.textContent('#ffr-suggest-status');
-        await page.press('#ffr-search', 'Enter');
-      } else await page.click('#ffr-live-go');
-      await page.waitForSelector('#ffr-live:not([data-state="loading"])[data-state]');
-    };
     const heldStatus = async (page) => {
       await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
       return page.getAttribute('#ffr-held', 'data-status');
@@ -3644,40 +3631,513 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
     };
 
-    await test('“nike” finds Fynd’s own Nike records on its list, said apart as body-size charts; Search shops then searches the shops: live Nike listings, labelled, 20 to a page; a brand Fynd holds nothing of says so, and Enter searches the shops', async () => {
-      const page = await openPage(null, null, null, { step: 1 });
+    /* step 1's search for some words: typed, and Fynd's list answered */
+    const refType = async (page, text) => {
       await page.waitForSelector('#ffr-search');
-      await page.fill('#ffr-search', 'nike');
-      await page.waitForSelector('#ffr-suggest-box[data-state="ready"]');
-      const listed = await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => [n.dataset.code, n.dataset.readiness]));
-      assert.deepStrictEqual(listed.map((l) => l[0]).sort(), ['FN3859', 'FN3886', 'IH1121'], JSON.stringify(listed));
-      assert.ok(listed.every((l) => l[1] === 'body-only'), JSON.stringify(listed));
-      /* the shops, by their button: the list's box closes once they are searched */
-      await page.click('#ffr-live-go');
-      await page.waitForSelector('#ffr-live:not([data-state="loading"])[data-state]');
-      assert.strictEqual(await page.isHidden('#ffr-suggest-box'), true);
-      const shown = await refLive(page);
-      assert.strictEqual(shown.length, 20);
-      assert.ok(shown.every((n) => /^Nike /.test(n)), shown.join(', '));
-      assert.strictEqual(await page.isVisible('#ffr-live-more'), true);
-      assert.match(await page.textContent('#ffr-live-note'), /not every retailer/);
-      assert.match(await page.textContent('#ffr-live-note'), /only when it holds verified ones for that exact product\./);
-      assert.ok(!/enter your own|enter its measurements|measure it/i.test(await page.textContent('#ffr-live-note')), 'never asks for measurements');
-      const card = await page.$eval('#ffr-live-results .ffs-card[data-from="live"]', (c) => ({ brand: c.querySelector('.ffs-brand').textContent, pick: c.querySelector('.ffs-pick').textContent, href: c.querySelector('.ffs-open').href }));
-      assert.deepStrictEqual([card.brand, card.pick], ['Nike', 'This is mine']);
-      assert.match(card.href, /^https:\/\/www\.shop\.example\/p\//);
-      /* the shopper's own words, as a paginated search */
-      assert.strictEqual(searchBodies[0].paginate, true);
-      assert.strictEqual(searchBodies[0].limit, 20);
-      assert.deepStrictEqual(searchBodies[0].intent.keywords, ['nike']);
-      /* a brand Fynd holds nothing of: its list says so, still names what it is, and Enter searches the shops */
-      await refSearch(page, 'adidas', 'enter');
-      assert.match(page.listSaid, /Nothing on Fynd’s list matches “adidas”\. Press Search shops/);
-      assert.match(page.listSaid, /Fynd’s list: 5 UNIQLO US products/);
-      assert.ok((await refLive(page)).every((n) => /^Adidas /.test(n)));
-      assert.deepStrictEqual(searchBodies[searchBodies.length - 1].intent.keywords, ['adidas']);
+      await page.fill('#ffr-search', '');
+      await page.type('#ffr-search', text, { delay: 10 });
+      await page.waitForSelector('#ffr-suggest-box:not([hidden]):not([data-state="loading"])[data-state]');
+    };
+    /* step 1's box as drawn: Fynd's catalog, Find & grab link's rows and Use … without a link, top to bottom */
+    const refBox = (page) => page.evaluate(() => {
+      const $ = (id) => document.getElementById(id);
+      const seen = (n) => Boolean(n && n.checkVisibility());
+      const row = (id) => {
+        const a = document.querySelector(`#${id} a`);
+        return seen(a) ? { label: a.querySelector('.ff-suggest-name').textContent, href: a.href, target: a.target, rel: a.rel, kind: a.dataset.kind, src: a.querySelector('.ffq-row-src').textContent, aria: a.getAttribute('aria-label') } : null;
+      };
+      const first = document.querySelector('#ffr-suggest .ff-suggest-option');
+      const top = (n) => (seen(n) ? n.getBoundingClientRect().top : null);
+      return {
+        state: $('ffr-suggest-box').dataset.state || null, status: $('ffr-suggest-status').textContent,
+        options: document.querySelectorAll('#ffr-suggest .ff-suggest-option').length,
+        store: row('ffr-store'), shop: row('ffr-shop'), grab: seen($('ffr-grab')),
+        anyway: seen($('ffr-anyway')) ? $('ffr-anyway').textContent : null,
+        order: [top(first), top($('ffr-grab')), top($('ffr-more'))]
+      };
+    });
+    /* no paid product search asked: /api/search never requested, the source never asked */
+    const noPaidSearch = () => assert.deepStrictEqual([hits.filter((h) => h === '/api/search'), searchBodies, sourceCalls], [[], [], []], 'no paid search asked');
+    /* a launcher's own tab is not opened here: its click still reaches the page */
+    const NO_TABS = () => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a[target="_blank"]')) e.preventDefault(); }, true);
+
+    await test('step 1, Find & grab link: “zara puffer” shows Fynd’s catalog first (its matches when it has some, else “No match in Fynd’s catalog.”), then Zara’s own site search and Google Shopping — FyndBrandStores’ own links, in a new tab, noopener — then Use “…” without a link; two brands or none get Google Shopping alone, a home page is a visit; under two characters or a link shows none; no Search shops, and typing and Enter ask no paid search', async () => {
+      const page = await openPage(null, null, (context) => context.addInitScript(NO_TABS), { step: 1 });
+      await page.waitForSelector('#ffr-search');
+      assert.deepStrictEqual(await matched(page, '#ffr-live-go, #ffr-live, #ffr-live-results, #ffr-live-more, #ffr-live-note'), [], 'no Search shops, no live results');
+      assert.ok(!/Search shops/.test(await page.textContent('#ff-step-reference')), 'Search shops never said');
+      /* Fynd's catalog with matches: first, then Find & grab link, then Use … without a link */
+      await refType(page, 'zara hoodie');
+      let box = await refBox(page);
+      assert.strictEqual(box.state, 'ready', JSON.stringify(box));
+      assert.ok(box.options > 0, JSON.stringify(box));
+      assert.match(box.status, /^Fynd catalog · \d+ match(es)?\./);
+      assert.ok(box.order.every((t) => t !== null) && box.order[0] < box.order[1] && box.order[1] < box.order[2], JSON.stringify(box.order));
+      assert.strictEqual(box.store.label, 'Find “zara hoodie” on Zara');
+      /* “zara puffer”: the same order, and Zara's own search and Google Shopping for the words as typed */
+      await refType(page, 'zara puffer');
+      box = await refBox(page);
+      if (box.options) assert.ok(box.order[0] < box.order[1], JSON.stringify(box.order));
+      else assert.deepStrictEqual([box.state, box.status.startsWith('No match in Fynd’s catalog.')], ['empty', true], JSON.stringify(box));
+      assert.ok(box.order[1] < box.order[2], JSON.stringify(box.order));
+      const built = await page.evaluate(() => {
+        const B = window.FyndBrandStores;
+        const seen = B.recognize('zara puffer');
+        return { state: seen.state, store: B.shortcut(seen.brand, 'zara puffer').url, shop: B.shoppingSearch('zara puffer').url };
+      });
+      assert.deepStrictEqual(built, { state: 'one', store: 'https://www.zara.com/us/en/search?searchTerm=zara%20puffer', shop: 'https://www.google.com/search?udm=28&q=zara+puffer' });
+      assert.deepStrictEqual(box.store, { label: 'Find “zara puffer” on Zara', href: built.store, target: '_blank', rel: 'noopener noreferrer', kind: 'search', src: 'Official store',
+        aria: 'Find “zara puffer” on Zara — zara.com, official store (opens in a new tab)' });
+      assert.deepStrictEqual(box.shop, { label: 'Find “zara puffer” across all stores', href: built.shop, target: '_blank', rel: 'noopener noreferrer', kind: 'shopping', src: 'Google Shopping',
+        aria: 'Find “zara puffer” across all stores — google.com, google shopping (opens in a new tab)' });
+      assert.strictEqual(box.anyway, 'Use “zara puffer” without a link');
+      assert.match(await page.textContent('#ffr-grab-note'), /doesn’t use your plan’s live product searches/);
+      /* two brands, none, or an everyday word: never an arbitrary brand — Google Shopping alone */
+      for (const words of ['nike vs adidas hoodie', 'acme fleece', 'thigh gap jeans']) {
+        await refType(page, words);
+        box = await refBox(page);
+        assert.deepStrictEqual([box.store, box.shop && box.shop.label, box.anyway], [null, `Find “${words}” across all stores`, `Use “${words}” without a link`], words);
+      }
+      /* a brand whose search couldn't be confirmed: its home page, said as a visit */
+      await refType(page, 'patagonia fleece');
+      box = await refBox(page);
+      assert.deepStrictEqual([box.store.kind, box.store.label, box.store.href], ['visit', 'Visit Patagonia’s official store', 'https://www.patagonia.com/home/']);
+      /* Enter with nothing listed: nothing picked, nothing searched, the ways on still shown */
+      await refType(page, 'acme fleece');
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForTimeout(300);
+      assert.deepStrictEqual([await page.isHidden('#ffr-pick'), (await refBox(page)).shop !== null], [true, true]);
+      /* under two characters, or a link: none of it */
+      await page.fill('#ffr-search', 'z');
+      await page.waitForTimeout(300);
+      box = await refBox(page);
+      assert.deepStrictEqual([box.grab, box.store, box.shop, box.anyway], [false, null, null, null]);
+      await page.fill('#ffr-search', 'https://www.zara.com/us/en/puffer-jacket-p01234567.html');
+      await page.waitForTimeout(300);
+      box = await refBox(page);
+      assert.deepStrictEqual([box.grab, box.store, box.shop, box.anyway], [false, null, null, null]);
+      noPaidSearch();
+      assert.ok(!hits.includes('/api/interpret'), 'no AI asked');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
+    });
+
+    await test('step 1, Use “…” without a link: the words, as typed, kept as anchor.product.name and nothing else of a product — no link, no brand read from them, nothing measured; the kind and the size on its label the shopper’s; never a reference garment: kept by its label, step 2 opens, only an estimate is asked and no size is given; still so after a reload; a type that keeps no product never gets one', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const asked = [];
+      page.on('request', (r) => { const k = sizingCall(r.url()); if (k === 'compare' || k === 'estimate') asked.push(k); });
+      await refType(page, 'zara puffer');
+      await page.click('#ffr-anyway');
+      await page.waitForSelector('#ffr-pick:not([hidden]) #ffr-product-head');
+      assert.deepStrictEqual(await page.evaluate(() => [document.querySelector('#ffr-product-head .ffr-product-name').textContent,
+        document.querySelector('#ffr-product-head .ffr-product-named').textContent, document.getElementById('ffr-held').dataset.status,
+        document.getElementById('ffr-brand').value, document.getElementById('ffr-product').value, document.getElementById('ffr-suggest-box').hidden]),
+      ['zara puffer', 'Named by you — no product link', 'named', '', '', true]);
+      assert.match(await page.textContent('#ffr-held'), /^Named by you — Fynd hasn’t identified this product\./);
+      /* its kind is asked, and the label sizes offered */
+      assert.strictEqual(await page.isVisible('#ffr-type'), true);
+      await page.waitForSelector('#ffr-pick[data-status="none"] .ffr-size-pill[data-size="M"]');
+      /* Use with no size, then with no kind: asked for, nothing kept */
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-sizes-error.show');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await page.waitForSelector('#ffr-type[aria-invalid="true"]');
+      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'nothing kept yet');
+      await page.selectOption('#ffr-type', 'sweatshirts');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      /* in the fit profile's own shape: the words as the product's name, its link null, no brand, the size and kind chosen */
+      const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fynd:find-fit:reference')));
+      assert.strictEqual(kept.type, 'sweatshirts');
+      assert.deepStrictEqual(Object.keys(kept.garment.anchor).sort(), ['brand', 'product', 'size'], JSON.stringify(kept));
+      assert.deepStrictEqual([kept.garment.anchor.brand, kept.garment.anchor.size, kept.garment.anchor.product], [null, 'M', { name: 'zara puffer', url: null }]);
+      assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false, 'never a reference garment');
+      const label = await labelNow(page);
+      assert.deepStrictEqual([label.url, label.record, label.recordId, label.size, label.name, label.named, label.type], [null, false, null, 'M', 'zara puffer', true, 'sweatshirts']);
+      assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_LABEL_KEPT, step2: true });
+      assert.strictEqual(await againstNow(page), 'Comparing against: zara puffer · Size M');
+      assert.strictEqual(await page.textContent('.ff-ref--visit .ff-ref-garment'), 'zara puffer');
+      /* not added to the closet on this device: that is kept by a product's link */
+      assert.strictEqual(await page.evaluate(() => (window.FindFitReference.closet() || { items: [] }).items.length), 0);
+      /* an item of Fynd's set beside it: only the server's estimate is asked, and it gives no size */
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"])');
+      assert.ok(asked.length > 0 && asked.every((k) => k === 'estimate'), `never compared garment to garment: ${asked.join(' ')}`);
+      assert.notStrictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
+      assert.strictEqual(await page.$$eval('#fit-result .fit-compare-recommended', (ns) => ns.length), 0);
+      /* a reload: still kept by its label, as named */
+      await page.reload();
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      assert.deepStrictEqual(await labelNow(page).then((l) => [l.named, l.name, l.url]), [true, 'zara puffer', null]);
+      /* every type in the schema: a product only where the type keeps one, a name only where it is a named type */
+      const shapes = await page.evaluate(() => window.FitProfileSchema.GARMENTS.map((g) => {
+        const said = window.FindFitReference.namedGarment(g.id, 'zara  puffer', null, null);
+        const { answers, errors } = window.FitProfileSchema.normaliseGuide({ garments: { [g.id]: said.garment } });
+        const entry = answers.garments && answers.garments[g.id];
+        return { id: g.id, favorite: Boolean(g.favorite), named: Boolean(g.named), product: said.garment.anchor.product || null, name: said.garment.name || null,
+          errors: errors.map((e) => e.message), keptProduct: entry && entry.anchor && entry.anchor.product ? entry.anchor.product : null, measured: Boolean(said.garment.anchor.measurements) };
+      }));
+      assert.ok(shapes.some((s) => !s.favorite), 'the schema has types that keep no product');
+      for (const s of shapes) {
+        assert.deepStrictEqual(s.errors, [], JSON.stringify(s));
+        assert.strictEqual(s.measured, false, JSON.stringify(s));
+        if (s.favorite) assert.deepStrictEqual([s.product, s.keptProduct], [{ name: 'zara puffer' }, { name: 'zara puffer', url: null }], JSON.stringify(s));
+        else assert.deepStrictEqual([s.product, s.keptProduct], [null, null], JSON.stringify(s));
+        assert.strictEqual(s.name, s.named ? 'zara puffer' : null, JSON.stringify(s));
+      }
+      noPaidSearch();
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('step 1, Paste copied link: back from a launcher, the pill under the field — the clipboard read only when it is pressed, once each time; empty, not a link or a home page said; a product link goes to step 1’s own link lookup and preview (“From external link · Not verified”), never step 2’s; dismissed, it stays away; refused, said and never offered again; no clipboard at all, said', async () => {
+      const page = await openPage(null, null, (context) => context.addInitScript(() => {
+        window.__clip = { text: '', deny: false, reads: 0 };
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => { window.__clip.reads += 1; if (window.__clip.deny) throw new DOMException('Read permission denied.', 'NotAllowedError'); return window.__clip.text; } } });
+        document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a[target="_blank"]')) e.preventDefault(); }, true);
+      }), { step: 1 });
+      const reads = () => page.evaluate(() => window.__clip.reads);
+      const clipText = (t) => page.evaluate((v) => { window.__clip.text = v; }, t);
+      const awayAndBack = () => page.evaluate(() => {
+        let state = 'visible';
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+        window.dispatchEvent(new Event('blur'));
+        state = 'hidden';
+        document.dispatchEvent(new Event('visibilitychange'));
+        state = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      const pill = () => page.evaluate(() => ({ shown: !document.getElementById('ffr-clip').hidden, go: !document.getElementById('ffr-clip-go').hidden, said: document.getElementById('ffr-clip-status').textContent }));
+      const checks = () => hits.filter((h) => h === '/api/size-recommendation?check=1').length;
+      const LINK = 'https://shop.example.com/products/plain-hoodie';
+      await refType(page, 'acme fleece');
+      /* away and back with no launcher pressed: nothing offered, nothing read */
+      await awayAndBack();
+      assert.deepStrictEqual([(await pill()).shown, await reads()], [false, 0]);
+      /* Google Shopping pressed: the box has done its part and closes; then away and back: the pill, the clipboard unread */
+      await page.click('#ffr-shop a');
+      await page.waitForFunction(() => document.getElementById('ffr-suggest-box').hidden);
+      assert.strictEqual((await pill()).shown, false, 'not before the page is left');
+      await awayAndBack();
+      await page.waitForTimeout(100);
+      assert.deepStrictEqual([await pill(), await reads()], [{ shown: true, go: true, said: '' }, 0], 'shown, the clipboard unread');
+      await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
+      assert.strictEqual(await reads(), 0, 'never read by a tab coming back');
+      assert.deepStrictEqual(await page.$eval('#ffr-clip-go', (b) => [b.tagName, b.type, b.textContent]), ['BUTTON', 'button', 'Paste copied link']);
+      assert.strictEqual(await page.getAttribute('#ffr-clip-close', 'aria-label'), 'Dismiss Paste copied link');
+      /* pressed with nothing, text, a script, a home page: each read once, said, nothing looked up, the pill kept */
+      const before = checks();
+      for (const [text, said] of [['', /^Nothing copied yet/], ['a cosy hoodie', /^That isn’t a product link/], ['javascript:alert(1)', /^That isn’t a product link/], ['https://shop.example.com/', /^That’s a shop’s home page/]]) {
+        const n = await reads();
+        await clipText(text);
+        await page.click('#ffr-clip-go');
+        await page.waitForFunction(() => document.getElementById('ffr-clip-status').textContent !== '');
+        const p = await pill();
+        assert.ok(p.shown && said.test(p.said) && (await reads()) === n + 1, JSON.stringify([text, p]));
+        await page.evaluate(() => { document.getElementById('ffr-clip-status').textContent = ''; });
+      }
+      assert.strictEqual(checks(), before, 'nothing looked up for any of it');
+      /* a product link copied: read once, into step 1's own link lookup and its preview card — never step 2's item lookup */
+      await clipText(`  ${LINK}\n`);
+      const n = await reads();
+      await page.click('#ffr-clip-go');
+      await page.waitForSelector('#ffr-pick:not([hidden]) #ffr-product-head[data-preview]');
+      await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      assert.deepStrictEqual([await reads(), (await pill()).shown, await page.inputValue('#ffr-search') !== ''], [n + 1, false, true]);
+      assert.strictEqual(checks(), before + 1, 'step 1’s own check of the link');
+      assert.ok(hits.includes(`/api/size-recommendation?preview=${encodeURIComponent(LINK)}`), hits.join(' '));
+      assert.strictEqual(await page.textContent('#ffr-product-head .ffi-provenance'), 'From external link · Not verified');
+      assert.deepStrictEqual([hits.filter((h) => h.startsWith('/api/size-recommendation?chart=')).length, await page.evaluate(() => window.FindFitItem.product())], [0, null], 'never step 2’s item lookup');
+      /* dismissed: gone for that return; another launch and return offers it again */
+      await page.click('#ffr-change');
+      await refType(page, 'zara puffer');
+      await page.click('#ffr-store a');
+      await awayAndBack();
+      assert.strictEqual((await pill()).shown, true);
+      await page.click('#ffr-clip-close');
+      await awayAndBack();
+      assert.strictEqual((await pill()).shown, false, 'dismissed: not shown again for that return');
+      /* refused: said once, the button gone, and never offered again on this page */
+      await refType(page, 'zara puffer');
+      await page.click('#ffr-shop a');
+      await awayAndBack();
+      await page.evaluate(() => { window.__clip.deny = true; });
+      const m = await reads();
+      await page.click('#ffr-clip-go');
+      await page.waitForFunction(() => document.getElementById('ffr-clip-status').textContent !== '');
+      assert.deepStrictEqual([await pill(), await reads()], [{ shown: true, go: false, said: 'Clipboard unavailable — paste the product link into the field instead.' }, m + 1]);
+      await page.click('#ffr-clip-close');
+      await refType(page, 'zara puffer');
+      await page.click('#ffr-shop a');
+      await awayAndBack();
+      assert.deepStrictEqual([(await pill()).shown, await reads()], [false, m + 1], 'refused: not asked again');
+      noPaidSearch();
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* a browser that gives no clipboard: said, nothing else happens */
+      const bare = await openPage(null, null, (context) => context.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a[target="_blank"]')) e.preventDefault(); }, true);
+      }), { step: 1 });
+      await refType(bare, 'zara puffer');
+      await bare.click('#ffr-shop a');
+      await bare.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+      await bare.click('#ffr-clip-go');
+      assert.strictEqual(await bare.textContent('#ffr-clip-status'), 'Clipboard unavailable — paste the product link into the field instead.');
+      assert.strictEqual(await bare.isHidden('#ffr-pick'), true);
+      assert.deepStrictEqual(bare.errors, []);
+      await bare.context().close();
+    });
+
+    await test('step 1’s box laid out at 1280, 375 and 320px: Fynd’s catalog, both launchers and Use “…” without a link whole and inside the screen, never cut short, 40px targets; the pill and its line fit; nothing scrolls sideways', async () => {
+      for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }, { width: 320, height: 640 }]) {
+        const page = await openPage(viewport, null, (context) => context.addInitScript(NO_TABS), { step: 1 });
+        await refType(page, 'zara puffer hoodie');
+        const geo = await page.evaluate(() => {
+          const vw = document.documentElement.clientWidth;
+          const box = (n) => { const b = n.getBoundingClientRect(); return { left: b.left, right: b.right, height: b.height, width: b.width }; };
+          const targets = [...document.querySelectorAll('#ffr-store a, #ffr-shop a, #ffr-anyway')].map((n) => {
+            n.scrollIntoView({ block: 'nearest' });
+            const label = n.querySelector('.ff-suggest-name, .ffq-say');
+            return Object.assign(box(n), { cut: label.scrollHeight > label.clientHeight + 1 || label.scrollWidth > label.clientWidth + 1, text: label.textContent });
+          });
+          return { sideways: document.documentElement.scrollWidth - window.innerWidth, vw, targets };
+        });
+        const where = `${viewport.width}px`;
+        assert.strictEqual(geo.sideways, 0, `nothing sideways — ${where}`);
+        assert.deepStrictEqual(geo.targets.map((t) => t.text), ['Find “zara puffer hoodie” on Zara', 'Find “zara puffer hoodie” across all stores', 'Use “zara puffer hoodie” without a link'], where);
+        assert.ok(geo.targets.every((t) => !t.cut && t.height >= 40 && t.left >= 0 && t.right <= geo.vw + 0.5), `${where}: ${JSON.stringify(geo.targets)}`);
+        await page.click('#ffr-shop a');
+        await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+        await page.waitForSelector('#ffr-clip:not([hidden])');
+        const clip = await page.evaluate(() => {
+          const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { left: b.left, right: b.right, height: b.height, width: b.width }; };
+          return { go: r('ffr-clip-go'), close: r('ffr-clip-close'), field: r('ffr-search'), sideways: document.documentElement.scrollWidth - window.innerWidth };
+        });
+        assert.ok(clip.sideways === 0 && clip.go.height >= 40 && clip.close.height >= 40 && clip.close.width >= 40 && clip.go.left >= clip.field.left - 0.5 && clip.close.right <= clip.field.right + 0.5, `${where}: ${JSON.stringify(clip)}`);
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    console.log('\nstep 1: a garment named without a link — never a sizing reference (regression)');
+
+    /* Step 1's real Use “…” without a link flow: the words typed, the button, the size on its label and its kind
+       pressed, Use this garment — and step 2 open */
+    const nameOnly = async (page, words, type, size) => {
+      await refType(page, words);
+      await page.click('#ffr-anyway');
+      await page.waitForSelector(`#ffr-pick[data-status="none"] .ffr-size-pill[data-size="${size}"]`);
+      await page.click(`#ffr-pick .ffr-size-pill[data-size="${size}"]`);
+      await page.selectOption('#ffr-type', type);
+      await page.click('#ffr-use');
+      await step2Open(page);
+    };
+    /* every engine request the page makes, with its body and the server's answer */
+    const engineTraffic = (page) => {
+      const seen = [];
+      page.on('request', (r) => {
+        const k = /[?&]candidate=1/.test(r.url()) ? 'candidate' : sizingCall(r.url());
+        if (k === 'compare' || k === 'estimate' || k === 'candidate') seen.push({ k, url: r.url(), body: r.postDataJSON(), answer: null });
+      });
+      page.on('response', async (res) => {
+        const one = seen.find((s) => s.url === res.url() && s.answer === null);
+        if (one) { try { one.answer = await res.json(); } catch (err) { one.answer = {}; } }
+      });
+      return seen;
+    };
+    const visitKept = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('fynd:find-fit:reference')));
+    const UQ_HOODIE_LINK = 'https://www.uniqlo.com/us/en/products/E475378-000/00';
+
+    await test('regression 1 — no garment-to-garment comparison: named exactly as a verified record (UNIQLO Sweat Pullover Hoodie, approved in memory) and set beside an approved item, a garment named without a link is never usable(); no compare or candidate request is made, only the estimate, which the server refuses with no-product-link — the name never matched', () => asChecked(UQ_PAIR, async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await nameOnly(page, 'UNIQLO Sweat Pullover Hoodie', 'hoodies', 'M');
+      assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: false, why: 'label-only' });
+      const label = await labelNow(page);
+      assert.deepStrictEqual([label.url, label.record, label.recordId], [null, false, null], 'never one of Fynd’s records');
+      /* the approved UNIQLO Sweatshirt (E475377) as the item: a reference garment would be compared garment to garment here */
+      await typeQuery(page, 'uniqlo sweatshirt');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweatshirt');
+      assert.ok(i >= 0);
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"])');
+      await page.waitForTimeout(200);
+      assert.ok(traffic.length > 0, 'the engine was asked');
+      assert.deepStrictEqual([...new Set(traffic.map((t) => t.k))], ['estimate'], `only an estimate: ${traffic.map((t) => t.url).join(' ')}`);
+      for (const t of traffic) {
+        assert.deepStrictEqual(t.body.reference.garment.anchor, { brand: null, size: 'M', product: { name: 'UNIQLO Sweat Pullover Hoodie', url: null } }, JSON.stringify(t.body));
+        assert.ok(!('ownedRecordId' in t.body), 'no owned record named');
+        assert.strictEqual(t.answer.estimate.eligible, false, JSON.stringify(t.answer));
+        assert.deepStrictEqual(t.answer.estimate.reasons.map((r) => r.code), ['no-product-link'], JSON.stringify(t.answer.estimate));
+        assert.strictEqual(t.answer.estimate.owned, null, 'the name matched no record');
+        assert.ok(!t.answer.decision && !t.answer.recommendation, JSON.stringify(t.answer));
+      }
+      assert.notStrictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
+
+    await test('regression 2 — no unsupported size: a garment named without a link opens step 2, which stays usable; an item Fynd holds verified measurements for (approved in memory), set beside it, gets the neutral “no size” line with the server’s own reason (the link to the exact product is needed), no size, no closest size, no chart match', () => asChecked(UQ_PAIR, async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await nameOnly(page, 'zara puffer', 'sweatshirts', 'M');
+      assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_LABEL_KEPT, step2: true });
+      assert.deepStrictEqual([await page.isVisible('#ffq-input'), await page.isEnabled('#ffq-input')], [true, true], 'step 2 is there to use');
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      assert.deepStrictEqual(await noSize(page), [false, UNAVAILABLE_SAID, 0]);
+      assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'Fynd needs the link to the exact product you own to read its size chart.');
+      const result = await page.textContent('#fit-result');
+      assert.ok(!/Best Chart Match|Estimated size|Recommended|Size [SMLX]+ fits|closest/i.test(result), result);
+      assert.ok(traffic.every((t) => t.k === 'estimate' && t.answer && !t.answer.decision && !t.answer.recommendation && !t.answer.preliminary), JSON.stringify(traffic.map((t) => t.answer)));
+      /* step 2 still there: the item's card, and the search to choose another */
+      assert.strictEqual(await page.isVisible('#ffi-found'), true);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
+
+    await test('regression 3 — no reference after a reload or on a later visit: reloaded, the named garment is still kept by its label only, never usable(); without this visit’s own record of it the exception never applies (removed, or another name: no label, no step 2); a new tab holds nothing of it; it is never offered for saving to the fit profile (a measured garment still is); and a name-only garment restored from a saved fit profile is never a reference and opens nothing', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await nameOnly(page, 'zara puffer', 'sweatshirts', 'M');
+      /* reloaded in the same tab: kept by its label, as named — never more */
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.usable(), window.FindFitReference.namedOnly()]), [{ ok: false, why: 'label-only' }, true]);
+      assert.deepStrictEqual(await labelNow(page).then((l) => [l.named, l.url, l.record, l.recordId]), [true, null, false, null]);
+      /* never saved to the fit profile: the offer stays shut for it */
+      await page.evaluate(() => window.FindFitSave.offer());
+      assert.strictEqual(await page.isHidden('#ff-save'), true, 'a name-only garment is never offered for saving');
+      /* the exception needs this visit's own record of the named garment: without it, or for another name, nothing opens */
+      for (const tamper of [() => sessionStorage.removeItem('fynd:find-fit:reference-pick'),
+        () => sessionStorage.setItem('fynd:find-fit:reference-pick', JSON.stringify({ url: null, name: 'another name', named: true, held: null }))]) {
+        await page.evaluate(tamper);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+        assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.usable(), window.FindFitReference.labelReference(), window.FindFitReference.namedOnly()]),
+          [{ ok: false, why: 'label-only' }, null, false], String(tamper));
+        assert.deepStrictEqual(await nextNow(page).then((n) => [n.enabled, n.step2]), [false, false]);
+        /* not the named garment any more, but still a name only: never offered for saving either way */
+      }
+      /* a later visit (a new tab: this tab's sessionStorage is its own): nothing of it */
+      const later = await page.context().newPage();
+      await later.goto(`${ORIGIN}/index.html`, { waitUntil: 'domcontentloaded' });
+      await later.waitForSelector('#ff-reference .ffr-form', { state: 'attached' });
+      assert.deepStrictEqual(await later.evaluate(() => [window.FindFitReference.current(), window.FindFitReference.choice(), (window.FindFitReference.closet() || { items: [] }).items.length, window.FindFitReference.namedOnly()]), [null, null, 0, false]);
+      await later.close();
+      /* the offer itself still works for a garment that can be saved: a measured one */
+      await ownGarment(page);
+      await page.evaluate(() => window.FindFitSave.offer());
+      assert.deepStrictEqual([await page.isVisible('#ff-save'), await page.getAttribute('#ff-save', 'data-state')], [true, 'offer']);
+      assert.ok(traffic.every((t) => t.k === 'estimate'), traffic.map((t) => t.k).join(' '));
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* a name-only hoodie saved to the fit profile (as the fit profile page can keep one), restored on Find Fit: never a
+         reference — not usable, no label, Next shut, step 2 closed, nothing asked of the engine */
+      const saved = await openPage(null, null, null, { step: 1 });
+      const asked = engineTraffic(saved);
+      await saved.evaluate(async () => {
+        const password = 'synthetic-shopper-passphrase-1';
+        const up = await window.Account.signup({ name: 'Synthetic Shopper', email: `synthetic.named.${Date.now()}@example.com`, password, confirmPassword: password });
+        if (!up.ok) throw new Error(`signup: ${JSON.stringify(up.data || up)}`);
+        const kept = await window.Account.fitProfile.answerGuide({ garments: { hoodies: { line: null, anchor: { brand: null, size: 'M', product: { name: 'UNIQLO Sweat Pullover Hoodie' } } } } });
+        if (!kept.ok) throw new Error(`save: ${JSON.stringify(kept.data || kept)}`);
+      });
+      await saved.reload({ waitUntil: 'domcontentloaded' });
+      await saved.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+      const c = await saved.evaluate(() => window.FindFitReference.choice());
+      assert.deepStrictEqual([c.source, c.type, c.garment.anchor.product], ['saved', 'hoodies', { name: 'UNIQLO Sweat Pullover Hoodie', url: null }]);
+      assert.deepStrictEqual(await saved.evaluate(() => [window.FindFitReference.usable(), window.FindFitReference.labelReference(), window.FindFitReference.namedOnly()]), [{ ok: false, why: 'label-only' }, null, false]);
+      assert.deepStrictEqual(await nextNow(saved).then((n) => [n.enabled, n.step2]), [false, false]);
+      assert.deepStrictEqual(asked, [], 'nothing asked of the engine');
+      assert.deepStrictEqual(saved.errors, []);
+      await saved.context().close();
+    });
+
+    await test('regression 4 — no closet entry without a real link: a garment kept from its product link goes into the closet on this device as before; changing it to one named without a link leaves the closet exactly as it was — no item added or replaced, no empty, placeholder or invented address, the default unchanged', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      await page.waitForSelector('#ffr-search');
+      /* a product-linked garment: kept, and into the closet */
+      await page.fill('#ffr-search', UQ_HOODIE_LINK);
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      const before = await page.evaluate(() => localStorage.getItem('fynd_closet_v2'));
+      const items = JSON.parse(before).items;
+      assert.deepStrictEqual(items.map((x) => [x.url, x.type, x.size]), [[UQ_HOODIE_LINK, 'hoodies', 'M']], 'a linked garment saves as before');
+      /* the closet garment changed (step 2's Change opens its Change garment or size: the closet's replace flow) to one named without a link */
+      await page.click('#ff-against-change');
+      await page.waitForSelector('#ff-step-target', { state: 'hidden' });
+      await page.waitForSelector('#ffr-change');
+      await page.click('#ffr-change');
+      await nameOnly(page, 'zara puffer', 'sweatshirts', 'L');
+      assert.deepStrictEqual(await visitKept(page).then((v) => [v.type, v.garment.anchor.size, v.garment.anchor.product]), ['sweatshirts', 'L', { name: 'zara puffer', url: null }]);
+      const after = await page.evaluate(() => localStorage.getItem('fynd_closet_v2'));
+      assert.strictEqual(after, before, 'the closet exactly as it was');
+      const now = JSON.parse(after);
+      assert.ok(now.items.every((x) => /^https:\/\/\S+$/.test(x.url) && x.url !== '' && x.name !== 'zara puffer'), JSON.stringify(now));
+      assert.strictEqual(now.activeId, JSON.parse(before).activeId);
+      assert.ok(!/zara puffer/.test(after), 'nothing of the name in the closet');
+      /* the page's own closet, read field by field, the same */
+      assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.closet().items.map((x) => x.url)), [UQ_HOODIE_LINK]);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('regression 5 — no fabricated favorite: named without a link, with its kind and label size pressed, the garment’s favorite is never set — not by a Step 1 default, not by the builder, not after the schema normalises it, not in what the server is sent — and nothing on the page claims a fit answer; a garment kept from its link gets none either', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await refType(page, 'zara puffer');
+      await page.click('#ffr-anyway');
+      await page.waitForSelector('#ffr-pick[data-status="none"] .ffr-size-pill[data-size="M"]');
+      /* Step 1 has no favorite field of its own to default from */
+      assert.strictEqual(await page.$('#ffr-favorite'), null);
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.selectOption('#ffr-type', 'sweatshirts');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      const kept = await visitKept(page);
+      assert.strictEqual(kept.garment.favorite === undefined ? null : kept.garment.favorite, null, JSON.stringify(kept));
+      assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.favorite || null), null);
+      /* the builder and the schema, for every type that asks the question */
+      const shaped = await page.evaluate(() => window.FitProfileSchema.GARMENTS.filter((g) => g.favorite).map((g) => {
+        const said = window.FindFitReference.namedGarment(g.id, 'zara puffer', 'M', null);
+        const { answers, errors } = window.FitProfileSchema.normaliseGuide({ garments: { [g.id]: said.garment } });
+        return [g.id, 'favorite' in said.garment, errors.length, answers.garments[g.id].favorite === undefined ? null : answers.garments[g.id].favorite];
+      }));
+      assert.deepStrictEqual(shaped, [['tshirts', false, 0, null], ['hoodies', false, 0, null], ['sweatshirts', false, 0, null]]);
+      /* nothing on the page says the shopper answered how it fits */
+      assert.ok(!/perfect fit|Exactly how I like it|close to the fit|which you said fits/i.test(await page.textContent('#ff-reference')), await page.textContent('#ff-reference'));
+      /* what the server is sent: no favorite answer */
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await noSize(page);
+      assert.ok(traffic.length > 0 && traffic.every((t) => (t.body.reference.garment.favorite || null) === null), JSON.stringify(traffic.map((t) => t.body)));
+      await page.context().close();
+      /* Step 1's other garments: one kept from its link is not given an answer either */
+      const linked = await openPage(null, null, null, { step: 1 });
+      await linked.waitForSelector('#ffr-search');
+      await linked.fill('#ffr-search', UQ_HOODIE_LINK);
+      await linked.press('#ffr-search', 'Enter');
+      await linked.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      await linked.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await linked.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await linked.click('#ffr-use');
+      await step2Open(linked);
+      const own = await visitKept(linked);
+      assert.deepStrictEqual(['favorite' in own.garment, own.garment.anchor.product.url, await linked.evaluate(() => window.FindFitReference.namedOnly())], [false, UQ_HOODIE_LINK, false]);
+      assert.deepStrictEqual(linked.errors, []);
+      await linked.context().close();
     });
 
     console.log('\nstep 2: words Fynd’s list doesn’t hold — Use this item anyway');
@@ -5093,7 +5553,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(uq.every((o) => o.readiness !== 'verified' && o.readiness !== 'body-only'), JSON.stringify(uq));
       /* nothing close offered for words no record holds */
       assert.deepStrictEqual(await ownSearch(page, 'nike zzzz'), []);
-      assert.match(await page.textContent('#ffr-suggest-status'), /Nothing on Fynd’s list matches “nike zzzz”/);
+      assert.match(await page.textContent('#ffr-suggest-status'), /^No match in Fynd’s catalog\./);
       /* the list is Fynd's own: no live search spent */
       assert.strictEqual(searchBodies.length, searched, 'no live search');
       assert.deepStrictEqual(page.errors, []);
@@ -6827,88 +7287,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('different brands and requests find different garments; Fynd’s own list stays, labelled', async () => {
-      const page = await openPage(null, null, null, { step: 1 });
-      const seen = {};
-      /* three new searches, and Fynd's list below: inside a Free day's allowance */
-      for (const q of ['adidas sweatshirt', 'zara t-shirt', "levi's jeans"]) {
-        await refSearch(page, q);
-        seen[q] = await refLive(page);
-        assert.ok(seen[q].length > 0, `${q}: ${await page.textContent('#ffr-live-status')} / ${JSON.stringify(searchBodies[searchBodies.length - 1])}`);
-      }
-      assert.ok(seen['adidas sweatshirt'].every((n) => /^Adidas .*sweatshirt$/.test(n)), seen['adidas sweatshirt'].join(', '));
-      assert.ok(seen['zara t-shirt'].every((n) => /^Zara .*t-shirt$/.test(n)));
-      assert.ok(seen["levi's jeans"].every((n) => /^Levi's .*jeans$/.test(n)));
-      /* UNIQLO: Fynd's own products, labelled as its list */
-      await refSearch(page, 'uniqlo sweatshirt');
-      const fynd = await page.$$eval('#ffr-live-results .ffs-card[data-from="catalogue"] .ffs-meta', (ns) => ns.map((n) => n.textContent));
-      assert.ok(fynd.length >= 1 && fynd.every((m) => /Fynd’s list/.test(m)));
-      await page.context().close();
-    });
-
-    await test('Load more fetches the provider’s next page for step 01 too, with no repeats, and isn’t a new search', async () => {
-      const page = await openPage(null, null, null, { step: 1 });
-      await refSearch(page, 'hoodie');
-      const left = Number((/\((\d+) live (?:search|searches) left today\)/.exec(await page.textContent('#ffr-live-note')) || [])[1]);
-      const first = await page.$$eval('#ffr-live-results .ffs-open', (as) => as.map((a) => a.href));
-      await page.click('#ffr-live-more');
-      await page.waitForSelector('#ffr-live:not([data-state="loading-more"])');
-      const all = await page.$$eval('#ffr-live-results .ffs-open', (as) => as.map((a) => a.href));
-      assert.deepStrictEqual(all.slice(0, first.length), first);
-      assert.ok(all.length > first.length);
-      assert.strictEqual(new Set(all).size, all.length);
-      assert.deepStrictEqual(sourceCalls.map((c) => c.page), [1, 2]);
-      assert.deepStrictEqual(Object.keys(searchBodies[1]), ['cursor']);
-      assert.ok(Number.isFinite(left));
-      assert.ok(!hits.includes('/api/interpret'), 'the AI interpreter was asked');
-      await page.context().close();
-    });
-
-    await test('a listing Fynd holds no record of can be picked and used by its label — the exact listing and the size pressed, no brand chart, no measurement, never a reference garment; step 2 opens, and an item set beside it gets no size, only the neutral line', async () => {
-      const page = await openPage(null, null, null, { step: 1 });
-      const compares = [];
-      page.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
-      await refSearch(page, 'nike hoodie');
-      const href = await page.$eval('#ffr-live-results .ffs-card[data-from="live"] .ffs-open', (a) => a.href);
-      await page.click('#ffr-live-results .ffs-card[data-from="live"] .ffs-pick');
-      assert.strictEqual(await heldStatus(page), 'listing');
-      assert.match(await page.textContent('#ffr-held'), /doesn’t hold a sizing record for this exact product yet/);
-      assert.ok(!/measure|laid flat/i.test(await page.textContent('#ffr-held')), 'never asks for measurements');
-      /* Fynd asked its own records about that exact product, by its link */
-      assert.ok(hits.some((h) => h === '/api/size-recommendation?check=1'), hits.join(' '));
-      /* the listing is kept as the product, the brand from the listing, the kind from its name */
-      assert.strictEqual(await page.inputValue('#ffr-product'), href);
-      assert.strictEqual(await page.inputValue('#ffr-brand'), 'Nike');
-      assert.strictEqual(await page.inputValue('#ffr-type'), 'hoodies');
-      /* the picked card: its header, the label sizes, Use — and no measurement field */
-      await page.waitForSelector('#ffr-pick[data-status="none"] .ffr-size-pill[data-size="L"]');
-      assert.deepStrictEqual(await matched(page, '#ffr-manual, #ffr-manual-area, input[data-measure], input[name="ff-unit"]'), []);
-      if (process.env.FYND_SHOTS) await (await page.$('#ff-step-reference')).screenshot({ path: path.join(process.env.FYND_SHOTS, 'find-fit-step01-listing.png') });
-      /* Use with no size pressed: asked for, nothing kept */
-      await page.click('#ffr-use');
-      await page.waitForSelector('#ffr-sizes-error.show');
-      assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
-      /* a size pressed and Use: kept by its label, step 2 open */
-      await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
-      await page.click('#ffr-use');
-      await step2Open(page);
-      const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fynd:find-fit:reference')));
-      /* in the fit profile's own shape: the listing's identity and the label's size — nothing measured */
-      assert.deepStrictEqual([kept.garment.anchor.brand, kept.garment.anchor.size, kept.garment.anchor.product.url, kept.garment.anchor.measurements], ['Nike', 'L', href, undefined]);
-      assert.deepStrictEqual(await labelNow(page).then((l) => [l.record, l.recordId]), [false, null]);
-      assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false);
-      assert.ok(!/Measured:/.test(await page.textContent('.ff-ref--visit')));
-      /* an item of Fynd's set beside it: the server is asked (the exact listing, no record of it) and says no size */
-      await typeQuery(page, 'uniqlo hoodie');
-      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
-      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
-      assert.deepStrictEqual(await noSize(page), [false, UNAVAILABLE_SAID, 0]);
-      assert.ok(compares.every((u) => /[?&]estimate=1/.test(u)), `never compared garment to garment: ${compares.join(' ')}`);
-      assert.deepStrictEqual(page.errors, []);
-      await page.context().close();
-    });
-
-    await test('a listing Fynd holds a checked record of: its verified measurements are used, compared, saved — and the saved garment stays', () => asChecked(UQ_PAIR, async () => {
+    await test('a link pasted in step 1 for a product Fynd holds a checked record of: its verified measurements are used, compared, saved — and the saved garment stays', () => asChecked(UQ_PAIR, async () => {
       const page = await openPage(null, null, null, { step: 1 });
       /* signed in, nothing saved yet */
       await page.goto(`${ORIGIN}/account.html`);
@@ -6922,20 +7301,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.fill('#auth-confirm', 'find-fit-search-password');
       await page.click('#auth-submit');
       await page.waitForSelector('#panel-account:not([hidden])');
-      /* only the live listing, so the pick is the listing's own path */
-      await page.route('**/api/size-recommendation?brands=1', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ brands: [], planned: [] }) }));
       await page.goto(`${ORIGIN}/index.html`);
-      await refSearch(page, 'uniqlo sweatshirt M');
-      const listing = await page.$$eval('#ffr-live-results .ffs-card[data-from="live"] .ffs-open', (as) => as.map((a) => a.href));
-      assert.deepStrictEqual(listing, ['https://www.uniqlo.com/us/en/products/E475377-000/00']);
-      await page.click('#ffr-live-results .ffs-card[data-from="live"] .ffs-pick');
+      /* the product's own page, pasted into step 1's search: its own link lookup */
+      await page.waitForSelector('#ffr-search');
+      await page.fill('#ffr-search', 'https://www.uniqlo.com/us/en/products/E475377-000/00');
+      await page.press('#ffr-search', 'Enter');
       assert.strictEqual(await heldStatus(page), 'checked');
       assert.match(await page.textContent('#ffr-held'), /Fynd holds checked garment measurements for this product/);
-      /* the size read apart from the words, the product the record's own page */
-      assert.strictEqual(await page.inputValue('#ffr-size'), 'M');
       assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
-      /* its sizes, from the record, the size from the search already pressed; M picked, and Use keeps it */
-      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"][aria-pressed="true"]');
+      /* its sizes, from the record; M picked, and Use keeps it */
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
       await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
       assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty', 'the size alone keeps nothing');
       await page.click('#ffr-use');
@@ -6959,19 +7334,296 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     }));
 
-    await test('a phone-width screen: step 01’s listings in two columns, no sideways scroll, Load more works', async () => {
-      const page = await openPage({ width: 390, height: 844 }, null, null, { step: 1 });
-      await refSearch(page, 'hoodie');
-      const first = (await refLive(page)).length;
-      await page.click('#ffr-live-more');
-      await page.waitForSelector('#ffr-live:not([data-state="loading-more"])');
-      assert.ok((await refLive(page)).length > first);
-      const scroll = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      assert.ok(scroll <= 0, `sideways scroll of ${scroll}px`);
-      const cols = await page.$eval('#ffr-live-results', (l) => getComputedStyle(l).gridTemplateColumns.split(' ').length);
-      assert.strictEqual(cols, 2);
+    console.log('\nfavorite: Step 1 never answers the fit question for the shopper (regression)');
+
+    /* a garment as Step 1 keeps it, and as the schema reads it: whether a favorite key is there at all, and its value */
+    const favoriteOf = (page) => page.evaluate(() => {
+      const kept = JSON.parse(sessionStorage.getItem('fynd:find-fit:reference'));
+      const { answers, errors } = window.FitProfileSchema.normaliseGuide({ garments: { [kept.type]: kept.garment } });
+      return { type: kept.type, has: 'favorite' in kept.garment, value: kept.garment.favorite === undefined ? null : kept.garment.favorite,
+        normalised: 'favorite' in answers.garments[kept.type] ? answers.garments[kept.type].favorite : 'absent', errors: errors.length,
+        field: Boolean(document.getElementById('ffr-favorite')) };
+    });
+    const UQ_CREW_LINK = 'https://www.uniqlo.com/us/en/products/E475377-000/00';
+    const NO_ANSWER = { has: false, value: null, normalised: 'absent', errors: 0, field: false };
+    /* a fresh shopper with an account, signed in on this page */
+    const signUp = (page, tag) => page.evaluate(async (t) => {
+      const password = 'synthetic-shopper-passphrase-1';
+      const up = await window.Account.signup({ name: 'Synthetic Shopper', email: `synthetic.${t}.${Date.now()}@example.com`, password, confirmPassword: password });
+      if (!up.ok) throw new Error(`signup: ${JSON.stringify(up.data || up)}`);
+    }, tag);
+    const saveGuide = (page, garments) => page.evaluate(async (g) => {
+      const got = await window.Account.fitProfile.answerGuide({ garments: g });
+      if (!got.ok) throw new Error(`save: ${JSON.stringify(got.data || got)}`);
+      return got.data.profile.garments;
+    }, garments);
+
+    await test('favorite 1 — a link-based Step 1 garment gets no favorite: checked (approved in memory) and kept through Use, or unchecked and kept by its label — no key in the garment, none after the schema reads it, no hidden field; the checked one is still a reference garment and compared garment to garment, with a verified size; what the server is sent carries no answer', () => asChecked(UQ_PAIR, async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await page.waitForSelector('#ffr-search');
+      assert.strictEqual(await page.$('#ffr-favorite'), null, 'no favorite field in Step 1');
+      await page.fill('#ffr-search', UQ_CREW_LINK);
+      await page.press('#ffr-search', 'Enter');
+      assert.strictEqual(await heldStatus(page), 'checked');
+      await page.waitForSelector('#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      assert.deepStrictEqual(await favoriteOf(page), Object.assign({ type: 'sweatshirts' }, NO_ANSWER));
+      /* still a reference garment, compared garment to garment with a verified size */
+      assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'checked-product' });
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#fit-compare[data-verdict="recommended"]:not([hidden])');
+      const compare = traffic.find((t) => t.k === 'compare');
+      assert.ok(compare, traffic.map((t) => t.k).join(' '));
+      assert.ok(!('favorite' in compare.body.reference.garment), JSON.stringify(compare.body));
+      assert.deepStrictEqual([compare.answer.decision.outcome, compare.answer.resultType], ['OK', 'garment-comparison']);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* production, the same link unchecked: kept by its label (keepLabel), still no answer */
+      const label = await openPage(null, null, null, { step: 1 });
+      await label.waitForSelector('#ffr-search');
+      await label.fill('#ffr-search', UQ_CREW_LINK);
+      await label.press('#ffr-search', 'Enter');
+      await label.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      await label.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await label.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await label.click('#ffr-use');
+      await step2Open(label);
+      assert.deepStrictEqual(await favoriteOf(label), Object.assign({ type: 'sweatshirts' }, NO_ANSWER));
+      assert.deepStrictEqual(await label.evaluate(() => [window.FindFitReference.labelReference().url, window.FindFitReference.labelReference().size]), [UQ_CREW_LINK, 'M']);
+      await label.context().close();
+    }));
+
+    await test('favorite 2 — a closet garment gets no favorite: kept from its link it goes into the closet (which never stores an answer); restored as the default on a later visit and chosen again, the garment Step 1 builds from it has no favorite; saved to a new fit profile, the stored answer is unanswered (null), never “perfect”', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      await page.waitForSelector('#ffr-search');
+      await page.fill('#ffr-search', UQ_CREW_LINK);
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('fynd_closet_v2')).items);
+      assert.deepStrictEqual(stored.map((x) => [x.url, x.size, 'favorite' in x]), [[UQ_CREW_LINK, 'M', false]]);
+      /* a later visit: the closet's default is checked again and used (useItem) */
+      const later = await page.context().newPage();
+      later.errors = [];
+      later.on('pageerror', (err) => later.errors.push(err && err.message));
+      await later.goto(`${ORIGIN}/index.html`, { waitUntil: 'domcontentloaded' });
+      await later.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      assert.deepStrictEqual(await favoriteOf(later), Object.assign({ type: 'sweatshirts' }, NO_ANSWER));
+      assert.strictEqual((await later.evaluate(() => window.FindFitReference.current().garment.anchor.product.url)), UQ_CREW_LINK);
+      /* saved to a fit profile as Find Fit's save sends it (that type only, the garment as kept): stored unanswered */
+      await signUp(later, 'closet');
+      const garments = await later.evaluate(() => window.FindFitReference.current().garment).then((g) => saveGuide(later, { sweatshirts: g }));
+      assert.deepStrictEqual([garments.sweatshirts.favorite, garments.sweatshirts.anchor.product.url, garments.sweatshirts.anchor.size], [null, UQ_CREW_LINK, 'M']);
+      assert.deepStrictEqual(later.errors, []);
       await page.context().close();
     });
+
+    await test('favorite 3 — a wardrobe anchor gets no favorite: picked in one click (approved in memory), its size pressed and kept, the garment has no favorite key and passes the schema; it is a reference garment as before, compared garment to garment to a verified size', () => asChecked(UQ_PAIR, async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await page.waitForSelector('#ff-anchors:not([hidden]) .ff-anchor');
+      /* the one-click pick asks Fynd's check of the exact product (askPick): Use waits for it */
+      const checkedNow = page.waitForResponse((r) => /[?&]check=1/.test(r.url()));
+      await page.click('#ff-anchors .ff-anchor[data-id="uniqlo-e475377-sweatshirt-us"]');
+      await checkedNow;
+      await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-pick .ffr-size-pill[data-size="M"]');
+      await page.click('#ffr-use');
+      await step2Open(page);
+      assert.deepStrictEqual(await favoriteOf(page), Object.assign({ type: 'sweatshirts' }, NO_ANSWER));
+      assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'checked-product' });
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#fit-compare[data-verdict="recommended"]:not([hidden])');
+      const compare = traffic.find((t) => t.k === 'compare');
+      assert.ok(compare && !('favorite' in compare.body.reference.garment), JSON.stringify(compare && compare.body));
+      assert.strictEqual(compare.answer.decision.outcome, 'OK');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
+
+    await test('favorite 4 — the name-only protections hold: no favorite, display and label only, never usable(), never offered for saving, no size from the estimate, not in the closet', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      const traffic = engineTraffic(page);
+      await nameOnly(page, 'zara puffer', 'sweatshirts', 'M');
+      assert.deepStrictEqual(await favoriteOf(page), Object.assign({ type: 'sweatshirts' }, NO_ANSWER));
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.usable(), window.FindFitReference.namedOnly(), window.FindFitReference.closet()]), [{ ok: false, why: 'label-only' }, true, null]);
+      await page.evaluate(() => window.FindFitSave.offer());
+      assert.strictEqual(await page.isHidden('#ff-save'), true);
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await noSize(page);
+      assert.ok(traffic.length > 0 && traffic.every((t) => t.k === 'estimate' && t.answer && !t.answer.decision && !t.answer.recommendation), JSON.stringify(traffic.map((t) => t.answer)));
+      assert.strictEqual(await page.evaluate(() => localStorage.getItem('fynd_closet_v2')), null, 'no closet written');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('favorite 5 — the shopper’s own answers stay theirs: “perfect”, “close” and “none”, saved on the fit profile, are stored and read back exactly; Find Fit uses “perfect” and “close” as saved (the engine’s “close” caveat only for “close”) and never offers “none” as a garment; saving a Step 1 garment of the same kind over a genuine “close” keeps “close” — never overwritten by Step 1’s unanswered one', () => asChecked(UQ_PAIR, async () => {
+      for (const answer of ['perfect', 'close', 'none']) {
+        const page = await openPage(null, null, null, { step: 1 });
+        const traffic = engineTraffic(page);
+        await signUp(page, `answer-${answer}`);
+        const garments = await saveGuide(page, { sweatshirts: { favorite: answer, line: null, anchor: { brand: 'UNIQLO', size: 'M', product: { url: UQ_CREW_LINK } } } });
+        assert.strictEqual(garments.sweatshirts.favorite, answer, 'stored as answered');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#ff-reference[data-state]', { state: 'attached' });
+        const read = await page.evaluate(() => window.FindFitReference.savedProfile().garments.sweatshirts);
+        assert.strictEqual(read.favorite, answer, 'read back as answered');
+        if (answer === 'none') {
+          /* "Not really": no piece to describe — never chosen as the garment */
+          assert.strictEqual(read.anchor, null);
+          assert.strictEqual(await page.evaluate(() => window.FindFitReference.choice()), null);
+          await page.context().close();
+          continue;
+        }
+        await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+        assert.deepStrictEqual(await page.evaluate(() => { const c = window.FindFitReference.choice(); return [c.source, c.garment.favorite]; }), ['saved', answer]);
+        await toItem(page);
+        await typeQuery(page, 'uniqlo hoodie');
+        const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+        await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+        await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"])');
+        const compare = traffic.find((t) => t.k === 'compare');
+        assert.ok(compare && compare.answer && compare.answer.decision, traffic.map((t) => t.k).join(' '));
+        const said = JSON.stringify(compare.answer);
+        assert.strictEqual(/You said your reference is close to the fit you like/.test(said), answer === 'close', `${answer}: the engine read the saved answer`);
+        if (answer === 'close') {
+          /* a Step 1 garment of the same kind saved over it, as Find Fit's save sends one: no favorite key, so the answer stays */
+          const kept = await saveGuide(page, { sweatshirts: { line: null, anchor: { brand: 'UNIQLO', size: 'M', product: { url: UQ_CREW_LINK } } } });
+          assert.strictEqual(kept.sweatshirts.favorite, 'close', 'never overwritten by an unanswered Step 1 garment');
+        }
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    }));
+
+    await test('favorite 6 — unanswered is not “none”: with no favorite, a product-linked garment keeps its anchor through the schema, is ready to compare, and the engine (approved in memory) gives the same verified size as with “perfect”; only “none” clears the garment and gives no reference — and “close” alone lowers the reliability', () => asChecked(UQ_PAIR, async () => {
+      const engine = require('../api/_sizing/engine');
+      const recordsNow = require('../api/_sizing/records');
+      const Schema = require('../assets/fit-profile-schema');
+      const item = recordsNow.byId('uniqlo-e475378-sweat-pullover-hoodie-us');
+      const anchor = { brand: 'UNIQLO', size: 'M', product: { url: UQ_CREW_LINK } };
+      const run = (favorite) => {
+        const sent = Object.assign({ line: null, anchor }, favorite === undefined ? {} : { favorite });
+        const { answers, errors } = Schema.normaliseGuide({ garments: { sweatshirts: sent } });
+        assert.deepStrictEqual(errors, []);
+        const entry = answers.garments.sweatshirts;
+        const profile = Object.assign(Schema.empty(), { garments: { sweatshirts: Object.assign(Schema.emptyGarment('sweatshirts'), entry) } });
+        const result = engine.compare(profile, item);
+        return { anchor: entry.anchor, readiness: Schema.readiness(profile, 'sweatshirts').level, status: result.status, size: result.recommended || null,
+          close: /close to the fit you like/.test(JSON.stringify(result)) };
+      };
+      const unanswered = run(undefined);
+      const nulled = run(null);
+      const perfect = run('perfect');
+      const close = run('close');
+      const none = run('none');
+      assert.ok(unanswered.anchor && unanswered.anchor.product.url === UQ_CREW_LINK, 'the anchor kept');
+      assert.deepStrictEqual([unanswered.readiness, unanswered.status, unanswered.close], ['compare', 'ok', false], JSON.stringify(unanswered));
+      assert.ok(unanswered.size, 'a verified size');
+      assert.deepStrictEqual(nulled, unanswered, 'null is the same as no answer');
+      assert.deepStrictEqual([perfect.status, perfect.size, perfect.readiness], [unanswered.status, unanswered.size, unanswered.readiness], 'the same as “perfect”');
+      assert.deepStrictEqual([close.status, close.size, close.close], ['ok', unanswered.size, true], '“close” keeps its own caveat');
+      assert.strictEqual(none.anchor, null, '“none” clears the piece');
+      assert.notStrictEqual(none.status, 'ok', '“none” gives no reference to compare with');
+      assert.notStrictEqual(none.readiness, 'compare');
+    }));
+
+    await test('favorite wording — what a shopper is shown never claims an answer they didn’t give: with the fit question unanswered, Find Fit’s result, the compare page and the search page’s sizes carry no “you said … fits” and no “Exactly how I like it”, and give the same verified size as “perfect”; “perfect” is shown as “Exactly how I like it” where the profile is listed; “close” as “Close to how I like it” and the engine’s own “You said your reference is close…” caveat; “none” offers no garment and compares nothing', () => asChecked(UQ_PAIR, async () => {
+      const CLAIM = /you said[^.]*\bfits?\b|which you said|the one you said|exactly how i like it|perfect fit/i;
+      const CLOSE_CAVEAT = 'You said your reference is close to the fit you like, not exactly it.';
+      const HOODIE = 'uniqlo-e475378-sweat-pullover-hoodie-us';
+      const sizes = {};
+      for (const answer of [undefined, 'perfect', 'close', 'none']) {
+        const tag = answer || 'unanswered';
+        const page = await openPage(null, null, null, { step: 1 });
+        await signUp(page, `words-${tag}`);
+        const sent = Object.assign({ line: null, anchor: { brand: 'UNIQLO', size: 'M', product: { url: UQ_CREW_LINK } } }, answer ? { favorite: answer } : {});
+        const stored = await saveGuide(page, { sweatshirts: sent });
+        assert.strictEqual(stored.sweatshirts.favorite, answer || null, tag);
+        /* Find Fit: the result as drawn (textContent: folded limits included) */
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#ff-reference[data-state]', { state: 'attached' });
+        if (answer === 'none') {
+          assert.strictEqual(await page.evaluate(() => window.FindFitReference.choice()), null, 'none: no garment offered');
+          assert.deepStrictEqual(await nextNow(page).then((n) => [n.enabled, n.step2]), [false, false]);
+        } else {
+          await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+          await toItem(page);
+          await typeQuery(page, 'uniqlo hoodie');
+          const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+          await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+          await page.waitForSelector('#fit-compare[data-verdict="recommended"]:not([hidden])');
+          const shown = await page.$eval('#fit-result', (n) => n.textContent);
+          const step1 = await page.$eval('#ff-step-reference', (n) => n.textContent);
+          sizes[tag] = (await page.textContent('#fit-compare .fit-compare-recommended')).trim();
+          assert.ok(!CLAIM.test(step1), `${tag}: step 1 claims an answer — ${step1}`);
+          if (answer === 'close') assert.ok(shown.includes(CLOSE_CAVEAT), `close: the engine’s own caveat shown — ${shown}`);
+          else assert.ok(!CLAIM.test(shown) && !shown.includes(CLOSE_CAVEAT), `${tag}: Find Fit claims an answer — ${shown}`);
+        }
+        /* the search page's sizes (?fit=, assets/fit-for-you.js: its tag and its summary as the tag's title) */
+        const fit = await page.evaluate(() => window.Account.sizing.fit('hoodies', [{ brand: 'UNIQLO', name: 'Sweat Pullover Hoodie', url: 'https://www.uniqlo.com/us/en/products/E475378-000/00' }]));
+        assert.ok(fit.ok && fit.data && fit.data.fit, JSON.stringify(fit));
+        const item = (fit.data.fit.items || [])[0] || {};
+        const listed = [item.summary, ...(item.missing || [])].filter(Boolean).join(' ');
+        assert.ok(!CLAIM.test(listed), `${tag}: the search page claims an answer — ${listed}`);
+        if (answer === 'none') assert.notStrictEqual(item.resultType, 'garment-comparison', 'none: nothing compared');
+        else assert.deepStrictEqual([item.status, item.resultType], ['ok', 'garment-comparison'], JSON.stringify(item));
+        /* the compare page: the saved reference as listed, then a comparison, its caveats and notes as drawn */
+        await page.goto(`${ORIGIN}/compare.html`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#compare-app:not([hidden])');
+        const listedRef = await page.$eval('#reference-section', (n) => n.textContent);
+        if (answer === 'perfect') assert.match(listedRef, /Exactly how I like it/, 'perfect: said as answered');
+        else if (answer === 'close') assert.match(listedRef, /Close to how I like it/, 'close: said as answered');
+        else assert.ok(!/Exactly how I like it|Close to how I like it/.test(listedRef), `${tag}: an answer listed — ${listedRef}`);
+        /* the item: UNIQLO's hoodie, under Hoodies (the page opens on the type that has a reference) */
+        await page.check('input[name="refType"][value="hoodies"]');
+        await page.waitForSelector(`.compare-product[data-product="${HOODIE}"]`);
+        await page.click(`.compare-product[data-product="${HOODIE}"]`);
+        await page.waitForSelector('#result-section:not([hidden])');
+        await page.waitForFunction(() => document.getElementById('result-summary').textContent.trim() !== '');
+        const drawn = await page.$eval('#result-section', (n) => n.textContent);
+        if (answer === 'close') assert.ok(drawn.includes(CLOSE_CAVEAT), `close: the caveat on the compare page — ${drawn}`);
+        else assert.ok(!CLAIM.test(drawn) && !drawn.includes(CLOSE_CAVEAT), `${tag}: the compare page claims an answer — ${drawn}`);
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+      /* the sizing itself unchanged: no answer gives the same verified size as "perfect" */
+      assert.ok(sizes.unanswered && sizes.unanswered === sizes.perfect, JSON.stringify(sizes));
+      /* the case where the engine's recommend() itself would say "You said UNIQLO M fits, and this is that product"
+         (engine.js reasonsFor, protected): an unanswered hoodie reference and that very hoodie as the item. The engine
+         has the sentence; nothing a shopper is shown carries it */
+      const engineSays = require('../api/_sizing/engine').recommend(Object.assign(require('../assets/fit-profile-schema').empty(), { garments: { hoodies: Object.assign(require('../assets/fit-profile-schema').emptyGarment('hoodies'), { anchor: { brand: 'UNIQLO', size: 'M', product: { url: UQ_HOODIE_LINK } } }) } }), records.byId(HOODIE));
+      assert.ok(CLAIM.test(JSON.stringify(engineSays)), 'the engine’s recommend() has the wording (so this case would show it)');
+      const page = await openPage(null, null, null, { step: 1 });
+      await signUp(page, 'words-same');
+      await saveGuide(page, { hoodies: { line: null, anchor: { brand: 'UNIQLO', size: 'M', product: { url: UQ_HOODIE_LINK } } } });
+      const fit = await page.evaluate((u) => window.Account.sizing.fit('hoodies', [{ brand: 'UNIQLO', name: 'Sweat Pullover Hoodie', url: u }]), UQ_HOODIE_LINK);
+      const item = fit.data.fit.items[0];
+      assert.ok(!CLAIM.test(JSON.stringify(item)), `the search page’s answer — ${JSON.stringify(item)}`);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
+      await toItem(page);
+      await typeQuery(page, 'uniqlo hoodie');
+      const i = (await options(page)).findIndex((o) => o.name === 'Sweat Pullover Hoodie');
+      await page.click(`#ffq-list .ff-suggest-option >> nth=${i}`);
+      await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"])');
+      const shown = await page.$eval('#fit-result', (n) => n.textContent);
+      assert.ok(!CLAIM.test(shown), `Find Fit, the very product owned — ${shown}`);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    }));
 
   } finally {
     await browser.close();
