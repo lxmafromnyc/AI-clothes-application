@@ -676,10 +676,160 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffi-edit');
       await pasteLink(page, 'https://www.uniqlo.com/us/en/products/E429066-000/00');
       const other = await idOf(page);
-      assert.deepStrictEqual([other.img, other.fallback, other.brand, other.name], [null, [true, null], 'UNIQLO', 'Product name not found']);
-      assert.deepStrictEqual(other.provenance, ['link', 'From the link you gave — not verified']);
+      assert.deepStrictEqual([other.img, other.fallback, other.brand, other.name], [null, [true, null], 'UNIQLO', 'Product from uniqlo.com']);
+      assert.deepStrictEqual(other.provenance, ['link', 'From external link · Not verified']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
+    });
+
+    /* ---------- a link's product preview, the same in both steps (assets/product-preview.js) ----------
+       ILLUSTRATIVE: invented shop addresses and answers, served by stubbed routes — no real retailer */
+    const TRUST = 'From external link · Not verified';
+    const PV_URL = 'https://shop.example.com/products/the-harbour-zip-hoodie/84568';
+    const pvAnswer = (url, over) => Object.assign({ title: 'Harbour Zip Hoodie (read)', brand: 'Example Brand', retailer: 'Example Shop', image: null, url,
+      canonicalUrl: null, sourceDomain: 'shop.example.com', previewSource: 'og_jsonld', sku: null, category: null, verified: false }, over || {});
+    const unreadChart = (url, preview) => ({ status: 'unavailable', reason: 'unreviewed', product: null, retailer: 'shop.example.com', source: { title: null, url, kind: 'product-page' },
+      guides: [], market: null, charts: [], sizes: [], verification: 'not-verified', note: 'Fynd hasn’t confirmed that this retailer allows its pages to be read automatically, so it didn’t fetch this one.', preview });
+    const step1Card = (page) => page.$eval('#ffr-product-head', (n) => ({
+      preview: n.dataset.preview || null,
+      name: n.querySelector('.ffr-product-name').textContent,
+      meta: n.querySelector('.ffr-product-meta') ? n.querySelector('.ffr-product-meta').textContent : null,
+      where: n.querySelector('.ffr-product-where') ? n.querySelector('.ffr-product-where').textContent : null,
+      trust: n.querySelector('.ffr-product-trust .ffi-provenance') ? n.querySelector('.ffr-product-trust .ffi-provenance').textContent : null,
+      store: n.querySelector('.ffr-product-store') ? n.querySelector('.ffr-product-store').getAttribute('href') : null,
+      outline: Boolean(n.querySelector('.ffr-product-media svg'))
+    }));
+    const fitsWidth = (page, sel) => page.evaluate((s) => {
+      const box = document.querySelector(s).getBoundingClientRect();
+      return { page: document.documentElement.scrollWidth <= window.innerWidth, card: box.left >= 0 && box.right <= window.innerWidth + 0.5 };
+    }, sel);
+
+    await test('a link pasted in step 2: its card at once from the link, filled from the lookup’s own answer (no second request), and kept with Paste size chart when no chart is found', async () => {
+      const page = await openPage();
+      const previews = [];
+      page.on('request', (r) => { if (/[?&]preview=/.test(r.url())) previews.push(r.url()); });
+      let release;
+      const held = new Promise((r) => { release = r; });
+      await page.route('**/api/size-recommendation?chart=*', async (route) => { await held; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: unreadChart(PV_URL, pvAnswer(PV_URL)) }) }); });
+      await reopenSearch(page); if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', PV_URL);
+      await page.press('#ffi-link', 'Enter');
+      /* before any answer: the card, from the link alone */
+      await page.waitForSelector('#ffi-found[data-state="loading"]');
+      await page.waitForSelector('#ffi-head .ffi-id[data-preview="link"]');
+      const early = await idOf(page);
+      assert.deepStrictEqual([early.img, early.brand, early.name, early.meta, early.provenance, early.store],
+        [null, null, 'The Harbour Zip Hoodie', 'at shop.example.com', ['link', TRUST], [PV_URL, '_blank', 'View on store']]);
+      release();
+      await page.waitForSelector('#ffi-found[data-state="unavailable"]');
+      const after = await idOf(page);
+      assert.deepStrictEqual([after.brand, after.name, after.meta, after.provenance], ['Example Brand', 'Harbour Zip Hoodie (read)', 'at Example Shop · shop.example.com', ['link', TRUST]]);
+      /* a preview's name is identity only: no kind is read from it — the shopper says it */
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.type()), null);
+      assert.deepStrictEqual(previews, [], 'step 2 reads its preview from the chart answer: no request of its own');
+      /* no chart: the card stays, with Paste size chart; opening the paste box keeps it in view */
+      await page.waitForSelector('#ffi-found .ffi-paste-chart');
+      await page.click('#ffi-found .ffi-paste-chart');
+      await page.waitForSelector('#ffi-chart-text', { state: 'visible' });
+      assert.strictEqual(await page.isVisible('#ffi-head .ffi-id[data-preview="link"]'), true, 'the preview stays while the chart is pasted');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, 'a preview is nothing to compare');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('a link pasted in step 1: its card at once, filled from one ?preview= answer, kept when that fails; an older link’s answer never lands on a newer card', async () => {
+      const page = await openPage(null, null, null, { step: 1 });
+      await page.waitForSelector('#ff-reference .ffr-form #ffr-search');
+      const OLD = 'https://shop.example.com/products/older-crew-sweatshirt/1111';
+      const asked = [];
+      let releaseOld;
+      const heldOld = new Promise((r) => { releaseOld = r; });
+      let releaseNew;
+      const heldNew = new Promise((r) => { releaseNew = r; });
+      await page.route('**/api/size-recommendation?preview=*', async (route) => {
+        const u = new URL(route.request().url()).searchParams.get('preview');
+        asked.push(u);
+        if (u === OLD) { await heldOld; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, preview: pvAnswer(OLD, { title: 'STALE Older Crew' }) }) }); }
+        await heldNew;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, preview: pvAnswer(u) }) });
+      });
+      /* the older link first, its metadata held */
+      await page.fill('#ffr-search', OLD);
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForSelector('#ffr-product-head[data-preview="url_slug"]');
+      assert.strictEqual((await step1Card(page)).name, 'Older Crew Sweatshirt');
+      await page.waitForSelector('#ffr-held:not([hidden]):not([data-status="checking"])', { state: 'attached' });
+      await page.click('#ffr-change');
+      /* then the newer one: its card at once from the link */
+      await page.fill('#ffr-search', PV_URL);
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForFunction(() => /Harbour/.test((document.querySelector('#ffr-product-name, #ffr-product-head .ffr-product-name') || {}).textContent || ''));
+      assert.deepStrictEqual(await step1Card(page), { preview: 'url_slug', name: 'The Harbour Zip Hoodie', meta: null, where: 'at shop.example.com', trust: TRUST, store: PV_URL, outline: true });
+      releaseNew();
+      await page.waitForSelector('#ffr-product-head[data-preview="og_jsonld"]');
+      /* the older answer arrives last: nothing on the newer card changes */
+      releaseOld();
+      await page.waitForTimeout(200);
+      const card = await step1Card(page);
+      assert.deepStrictEqual(card, { preview: 'og_jsonld', name: 'Harbour Zip Hoodie (read)', meta: 'Example Brand', where: 'at Example Shop · shop.example.com', trust: TRUST, store: PV_URL, outline: true });
+      assert.deepStrictEqual(asked, [OLD, PV_URL], 'one request per link');
+      /* the same link again: answered from the first request, never asked twice */
+      await page.click('#ffr-change');
+      await page.fill('#ffr-search', PV_URL);
+      await page.press('#ffr-search', 'Enter');
+      await page.waitForSelector('#ffr-product-head[data-preview="og_jsonld"]');
+      assert.deepStrictEqual(asked, [OLD, PV_URL]);
+      /* the brand shown is the page's; the brand kept with the garment is only the server's */
+      assert.strictEqual(await page.inputValue('#ffr-brand'), '');
+      /* its sizes are still the label's, the existing size step */
+      await page.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* metadata refused (an error answer): the card from the link stays */
+      const failing = await openPage(null, null, null, { step: 1 });
+      await failing.waitForSelector('#ff-reference .ffr-form #ffr-search');
+      await failing.route('**/api/size-recommendation?preview=*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"x"}' }));
+      await failing.fill('#ffr-search', PV_URL);
+      await failing.press('#ffr-search', 'Enter');
+      await failing.waitForSelector('#ffr-pick .ffr-size-pill[data-size="M"]');
+      const kept = await step1Card(failing);
+      assert.deepStrictEqual([kept.preview, kept.name, kept.trust], ['url_slug', 'The Harbour Zip Hoodie', TRUST]);
+      assert.strictEqual(/error|500|fetch/i.test(await failing.textContent('#ffr-pick')), false, 'nothing about the failure shown');
+      assert.deepStrictEqual(failing.errors, []);
+      await failing.context().close();
+    });
+
+    await test('step 1 and step 2 show the same link the same way: title, brand, where it is sold and its site, and the same trust words — and fit at 320px and 375px', async () => {
+      const shown = {};
+      for (const width of [320, 375]) {
+        /* step 2 */
+        const two = await openPage({ width, height: 800 });
+        await two.route('**/api/size-recommendation?chart=*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chart: unreadChart(PV_URL, pvAnswer(PV_URL)) }) }));
+        await reopenSearch(two); if (await two.isHidden('#ffi-link')) await two.click('#ffi-paste-toggle');
+        await two.fill('#ffi-link', PV_URL);
+        await two.press('#ffi-link', 'Enter');
+        await two.waitForSelector('#ffi-found[data-state="unavailable"]');
+        const id = await idOf(two);
+        assert.deepStrictEqual(await fitsWidth(two, '#ffi-head .ffi-id'), { page: true, card: true }, `step 2 at ${width}px`);
+        const media2 = await two.$eval('#ffi-head .ffi-media', (n) => [Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)]);
+        assert.deepStrictEqual(media2, [48, 48], `step 2 photo box at ${width}px`);
+        await two.context().close();
+        /* step 1 */
+        const one = await openPage({ width, height: 800 }, null, null, { step: 1 });
+        await one.waitForSelector('#ff-reference .ffr-form #ffr-search');
+        await one.route('**/api/size-recommendation?preview=*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, preview: pvAnswer(PV_URL) }) }));
+        await one.fill('#ffr-search', PV_URL);
+        await one.press('#ffr-search', 'Enter');
+        await one.waitForSelector('#ffr-product-head[data-preview="og_jsonld"]');
+        const c1 = await step1Card(one);
+        assert.deepStrictEqual(await fitsWidth(one, '#ffr-product-head'), { page: true, card: true }, `step 1 at ${width}px`);
+        const media1 = await one.$eval('#ffr-product-head .ffr-product-media', (n) => [Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)]);
+        assert.deepStrictEqual(media1, [48, 48], `step 1 photo box at ${width}px`);
+        await one.context().close();
+        shown[width] = { one: [c1.name, c1.meta, c1.where, c1.trust, c1.store], two: [id.name, id.brand, id.meta, id.provenance[1], id.store[0]] };
+        assert.deepStrictEqual(shown[width].one, shown[width].two, `the same card at ${width}px`);
+      }
+      assert.deepStrictEqual(shown[320].one, ['Harbour Zip Hoodie (read)', 'Example Brand', 'at Example Shop · shop.example.com', TRUST, PV_URL]);
     });
 
     /* the lookup's answers for each way a link can fail, in the server's own shape and words */
@@ -2438,7 +2588,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await pasteLink(page, FN_BARE);
       await settled();
       const own = await idOf(page);
-      assert.deepStrictEqual([own.img, own.loaded, own.fallback, own.provenance], [NIKE_PHOTOS.FN3859, true, null, ['link', 'From the link you gave — not verified']]);
+      assert.deepStrictEqual([own.img, own.loaded, own.fallback, own.provenance], [NIKE_PHOTOS.FN3859, true, null, ['link', 'From external link · Not verified']]);
       assert.ok(['unavailable', 'body-only'].includes(await page.getAttribute('#ffi-found', 'data-state')));
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.source() == null), true);

@@ -42,6 +42,8 @@ const LIMITS = {
   /* a sizing chart can make Fynd read a brand's page: kept to a pace a
      shopper clicking through results never reaches */
   'sizing:chart': { max: 40, windowSeconds: 60 * 10 },
+  /* a product preview (its name and photo only) can read the same permitted page once */
+  'sizing:preview': { max: 60, windowSeconds: 60 * 10 },
   /* a comparison with a garment not saved needs no account: kept to the
      same kind of pace (each one follows a chart lookup) */
   'sizing:compare-unsaved': { max: 60, windowSeconds: 60 * 10 },

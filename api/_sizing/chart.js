@@ -122,6 +122,12 @@ const UA = 'Mozilla/5.0 (compatible; FyndSizing/1.0; +https://ai-clothes-applica
 const HOSTS = new Map();
 Object.entries(sizingSchema.OFFICIAL_HOSTS).forEach(([brand, hosts]) => hosts.forEach((h) => HOSTS.set(h, brand)));
 const SUPPORTED_BRANDS = Object.keys(sizingSchema.OFFICIAL_HOSTS);
+/* What the product is (its title, photo, brand, retailer), read by the
+   same rules the page itself uses (assets/product-preview.js): identity
+   only, never sizing evidence, never verified. A preview's brand from the
+   address alone comes only from these explicit single-brand hosts. */
+const Preview = require('../../assets/product-preview');
+const PREVIEW_OPTS = { brandFor: (host) => HOSTS.get(host) || null };
 
 /* ---------- the address ---------- */
 
@@ -803,13 +809,15 @@ function fromPage(html, checked, landedUrl, guides) {
     sizes: data.sizes,
     fit: null,
     verification: 'not-verified',
-    comparable: false
+    comparable: false,
+    /* the product's identity from this same response: no second fetch */
+    preview: Preview.fromHtml(html, pageUrl, Object.assign({ url: checked.url }, PREVIEW_OPTS))
   };
   if (charts.length) return Object.assign(base, { status: 'ok', charts: byKind(charts).slice(0, 4) });
   if (data.sizes.length) return Object.assign(base, { status: 'labels-only', charts: [] });
   const triedGuides = (guides || []).length && (guides || []).every((g) => !g.html);
   const reason = triedGuides ? 'guide-unreadable' : drawnByScript(html) ? 'needs-script' : 'no-chart';
-  return Object.assign(unavailable(checked, reason), { product: base.product, details: base.details, retailer: base.retailer, source: base.source, guides: base.guides, market: base.market, sizes: [] });
+  return Object.assign(unavailable(checked, reason), { product: base.product, details: base.details, retailer: base.retailer, source: base.source, guides: base.guides, market: base.market, sizes: [], preview: base.preview });
 }
 
 /* The short note, built only from what was found. */
@@ -994,7 +1002,14 @@ async function chartFor(rawUrl, options) {
     return Object.assign(result, { note: noteFor(result) });
   }
   const record = (checked.brand ? recordFor(checked) : null) || recordById(opts.recordId, checked);
-  const finish = (result) => Object.assign(result, { note: noteFor(result) });
+  /* every answer names the product, whatever its chart: what the page gave (only where it was
+     permitted to be read), else what the address says — the address as the shopper gave it */
+  const given = rawUrl.trim();
+  let read = null;
+  const previewOf = () => (read && read.preview && read.preview.title
+    ? Object.assign({}, read.preview, { url: given })
+    : Preview.fromUrl(given, PREVIEW_OPTS));
+  const finish = (result) => Object.assign(result, { note: noteFor(result), preview: previewOf() });
   /* 1: a record of exactly this product with the garment's own
      measurements answers without reading anything */
   if (record && record.charts.garment) {
@@ -1012,6 +1027,7 @@ async function chartFor(rawUrl, options) {
 
   /* 2: everything else is looked for on the product's own page first */
   const live = await liveFor(checked, opts);
+  read = live;
   const liveGarment = live.status === 'ok' && live.charts.some(isGarment);
   let result;
   if (record) {
@@ -1033,6 +1049,37 @@ async function chartFor(rawUrl, options) {
   }
   if (!result.charts.some(isGarment) && !result.productSize && result.status !== 'unavailable') result.productSize = productSizeOf(live);
   return finish(result);
+}
+
+/* GET ?preview=<link>: the product's identity alone — no chart is looked
+   for. The page is read only where page-access.js permits it (the same
+   fetchPage, with its robots.txt and redirect checks); a chart lookup
+   already cached for the address answers without reading anything.
+   Anything else — not permitted, refused (403, 429), unreachable —
+   answers from the address, with nothing else tried. { ok: true, preview },
+   or { ok: false, reason } for an address Fynd won't take. Never sizing
+   evidence. */
+const PREVIEW_CACHE = 'preview:v1:';
+async function previewFor(rawUrl, options) {
+  const opts = options || {};
+  const checked = checkUrl(rawUrl);
+  if (checked.error) return { ok: false, reason: checked.error };
+  const given = rawUrl.trim();
+  const slug = Preview.fromUrl(given, PREVIEW_OPTS);
+  if (!slug) return { ok: false, reason: 'invalid-url' };
+  /* not permitted, or not https: nothing is asked for, and nothing read before is served */
+  if (!pageAccess.permission(checked.host).allowed || !/^https:/i.test(checked.url)) return { ok: true, preview: slug };
+  const key = `${PREVIEW_CACHE}${crypto.createHash('sha256').update(checked.url).digest('hex').slice(0, 32)}`;
+  if (!opts.noCache) {
+    const chart = await store.get(cacheKey(checked)).catch(() => null);
+    if (chart && chart.preview && chart.preview.title && chart.source && checkUrl(chart.source.url).url === checked.url) return { ok: true, preview: Object.assign({}, chart.preview, { url: given }) };
+    const kept = await store.get(key).catch(() => null);
+    if (kept && kept.title) return { ok: true, preview: Object.assign({}, kept, { url: given }) };
+  }
+  const page = await fetchPage(checked, opts.fetch, budgetOf(opts.deadlineMs || DEADLINE_MS), opts);
+  const preview = page.failed ? slug : Preview.fromHtml(page.html, page.url, Object.assign({ url: given }, PREVIEW_OPTS));
+  if (!opts.noCache) await store.set(key, preview, { ttlSeconds: page.failed ? CACHE_MISS_SECONDS : CACHE_OK_SECONDS }).catch(() => {});
+  return { ok: true, preview };
 }
 
 /* Fynd's record for exactly this product: its brand's own site, its
@@ -1062,4 +1109,4 @@ function recordById(id, checked) {
   return record;
 }
 
-module.exports = { UA, MAX_REDIRECTS, request, liveFor, recordFor, recordById, chartSourceOf, browseEvidence, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
+module.exports = { UA, MAX_REDIRECTS, request, liveFor, previewFor, recordFor, recordById, chartSourceOf, browseEvidence, productSizeLine, DEADLINE_MS, HEADERS_MS, PAGE_READ, chartFor, checkUrl, isPublicAddress, guardedLookup, marketOf, fetchPage, setTransport, productData, tablesOf, sizeTable, guideLinks, drawnByScript, unitOf, kindOf, fromPage, fromRecord, fromOfficial, noteFor, plain, SUPPORTED_BRANDS, MAX_BYTES, COULD_NOT, NOT_FETCHED };
