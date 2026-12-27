@@ -315,12 +315,13 @@ ever called checked.
 | File | What it does |
 |---|---|
 | `manifest.json` | Permissions, the key, the side panel |
-| `background.js` | A toolbar click opens the panel and records which tab was clicked (`storage.session`) |
+| `background.js` | A toolbar click opens the panel and records which tab was clicked (`storage.session`). It also keeps each tab's opener as Chrome makes it (tab ids only, `storage.session`, dropped as the tab closes), for Send to Find Fit |
 | `config.js` | `FYND_SITE` / `FYND_API`: Fynd's address |
 | `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables |
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
 | `api.js` | The three requests (saved garments, the comparison, the AI-assisted reading), their timeouts, and the failures they name |
-| `sidepanel.html` / `.js` / `.css` | The panel and its states. Its review step offers **Compare in Find Fit** under the same rule as the popup (`syncFindFit`) |
+| `sidepanel.html` / `.js` / `.css` | The panel and its states. Under the product it offers **Send to Find Fit** (`syncFindFit`): the product as its page names it, with its chart only under the popup's rule (`readyForFindFit`), else alone (`productOnly`) |
+| `handoff.js` | Where Send to Find Fit goes: the Find Fit tab that opened the shop (its openers, up to four back, Chrome's or those `background.js` kept), else the one Find Fit tab open on Fynd's site; with several and none traced, nothing is sent and the shopper chooses (the one used last, or a new tab); with none, a new tab. Only that tab's address fragment changes (`chrome.tabs.update`), so it isn't reloaded. Reads no page, makes no request, keeps nothing |
 | `retailers.js` | Recognises known shops' product addresses and where their chart is kept. These are hints only, and no measurements are stored |
 | `vendor/` | Copies of the site's shared table reader and payload code (`scripts/sync-extension.js` keeps them identical) |
 | `popup.*` | The earlier chart check. It offers **Compare in Find Fit** for a garment chart Find Fit can set out (`FyndPayload.readyForFindFit`), opening Find Fit in a new tab with the chart in its `#fynd-chart=` fragment. The toolbar opens the side panel, which offers the same button on its review step, so the popup isn't reachable from the toolbar |
@@ -333,9 +334,9 @@ ever called checked.
 | `node scripts/test-chart-ai.js` | The AI-assisted reading offline, with Gemini scripted: the fast path, the validator on right, wrong, injected and malformed answers, provider failures, caching, sign-in, the rate limit and the AI allowance |
 | `node scripts/eval-chart-extraction.js [--live]` | Accuracy against hand-checked readings of 13 invented charts, scored separately for:<br>• the deterministic reading<br>• the live AI-assisted reading (only with `--live` and a key)<br>• a validator check with scripted answers, which is **not** a model measurement<br>Every reading is split into automatic and needs-confirmation |
 | `node scripts/test-extension-extract.js` | Reading, corrections and provenance in Node. The batch request through the real handler: per-size results equal to comparing each size alone, the server's refusals, saved garments by session (401/404), the rate limit, the extension's CORS origin, and every `api.js` failure |
-| `node scripts/test-fit-panel-browser.js` | The panel in headless Chromium against Fynd's real handlers on this machine: every state and failure above, on fixture pages (`scripts/fixtures/extension-panel/`, `scripts/fixtures/fit-panel/`). Includes **Compare in Find Fit**: shown only for a ready garment chart, one press opening Find Fit with the page's own chart, never the panel's corrections |
+| `node scripts/test-fit-panel-browser.js` | The panel in headless Chromium against Fynd's real handlers on this machine: every state and failure above, on fixture pages (`scripts/fixtures/extension-panel/`, `scripts/fixtures/fit-panel/`). Includes **Send to Find Fit**: the chart only when it is a ready garment chart, never the panel's corrections; with no Find Fit tab open, one press opens Find Fit in a new tab and says so |
 | `node scripts/test-fit-panel-real-chrome.js` | A visible Chrome on Xvfb, the extension as shipped, a real toolbar click, and Fynd's handlers answering under the production API name over TLS with a real session cookie |
-| `node scripts/test-extension-browser.js` | The popup in Chromium on fixture pages: the product's name, brand, code, SKU, canonical page and https photo; **Compare in Find Fit** only for a ready garment chart, never for a body chart, a missing method, a shop's home page or an http page; one press opens the real Find Fit with exactly that chart |
+| `node scripts/test-extension-browser.js` | The popup in Chromium on fixture pages: the product's name, brand, code, SKU, canonical page and https photo; **Compare in Find Fit** only for a ready garment chart, never for a body chart, a missing method, a shop's home page or an http page; one press opens the real Find Fit with exactly that chart. And **Send to Find Fit** end to end: Find Fit step 2 → Google Shopping → the shop's page → the panel → the same Find Fit tab, not reloaded, its visit garment kept; a product with no chart (or only a body chart) shown as its page named it; a second product replacing it; a transfer never taken twice; a ready chart from a tab nothing opened, waiting for the tick |
 
 ## Check it on a real shop page
 
@@ -368,7 +369,12 @@ five minutes:
   work; anything else is untested.
 - **Sign-in:** happens on Fynd's site, in the same Chrome profile. The panel
   links there.
-- **Compare in Find Fit** hands on the chart as the page gave it, never the
+- **Send to Find Fit** sends the product as its page names it into the Find
+  Fit tab already open (else a new one, said so). With no chart it can send, the
+  product goes alone and Find Fit shows it as read from the product page, not
+  verified, with its no-chart options. With several Find Fit tabs open and
+  none traced to the shop's page, nothing is sent until the shopper chooses.
+- **Send to Find Fit** with a chart hands on the chart as the page gave it, never the
   panel's corrections or an AI-assisted reading. Find Fit labels it a
   **Shopper-imported chart** (never a reviewed or verified Fynd record, which
   the panel's note and the popup's say) and asks the shopper to confirm it

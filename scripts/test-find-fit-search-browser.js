@@ -2256,6 +2256,27 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    await test('a product from the extension with no chart, as the page opens: the address scrubbed, the product as its page named it — labelled read from the page, never Fynd’s list — its link looked up once, the honest no-chart card, nothing compared, nothing stored', async () => {
+      const bare = Payload.build(extRaw(), null);
+      bare.id = 'LoadTimeTransfer_0001';
+      const page = await openPage(null, `index.html?keep=1#fynd-chart=${Payload.encode(bare)}`, spyStores);
+      assert.deepStrictEqual(await page.evaluate(() => [location.hash, location.search, typeof window.FyndChartFragment]), ['', '?keep=1', 'undefined']);
+      await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card', { state: 'attached' });
+      assert.strictEqual(await page.textContent('#ffi-head .ffi-name'), bare.product.name);
+      assert.strictEqual(await page.textContent('#ffi-head .ffi-provenance'), 'Read from the product page in your browser — not verified by Fynd');
+      assert.strictEqual(await page.textContent('#ffi-card-title'), 'No size chart came with this product');
+      assert.strictEqual(hits.filter((h) => h === `/api/size-recommendation?chart=${encodeURIComponent(bare.page.url)}`).length, 1, 'its link looked up once');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
+      assert.deepStrictEqual(await page.evaluate(() => window.storeWrites.filter((w) => !/^fynd:test:|^fynd:find-fit:reference$/.test(w[1]))), [], 'nothing of it stored');
+      /* the same transfer again, after load: let go */
+      await page.evaluate((t) => { location.hash = `#fynd-chart=${t}`; }, Payload.encode(bare));
+      await page.waitForFunction(() => location.hash === '');
+      await page.waitForTimeout(300);
+      assert.strictEqual(hits.filter((h) => h === `/api/size-recommendation?chart=${encodeURIComponent(bare.page.url)}`).length, 1, 'taken once');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await test('a malformed, truncated or tampered fragment is scrubbed too, said once, and Find Fit works as ever: http image or product page, a shop’s home page, a bad chart', async () => {
       const COULD_NOT = /^The chart from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects\. Nothing was imported/;
       const NOT_PAGE = /^The chart from the Fynd extension wasn’t used: its product link isn’t a product page on a secure \(https\) address\. Nothing was imported/;
@@ -2271,7 +2292,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         [`#fynd-chart=${tampered((p) => { p.page.url = 'http://shop.example.test/products/harbour-fleece-hoodie'; })}`, NOT_PAGE],
         [`#fynd-chart=${tampered((p) => { p.page.url = 'https://shop.example.test/'; })}`, NOT_PAGE],
         [`#fynd-chart=${tampered((p) => { p.page.url = 'https://shop.example.test/us/en/'; })}`, NOT_PAGE],
-        [`#fynd-chart=${tampered((p) => { p.chart = null; })}`, COULD_NOT]
+        /* no chart, and no name the page gave it: no product to take either */
+        [`#fynd-chart=${tampered((p) => { p.chart = null; p.product.name = null; p.page.title = null; })}`, /^The product from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects\. Nothing was imported/],
+        [`#fynd-chart=${tampered((p) => { p.chart = null; p.page.url = 'http://shop.example.test/products/harbour-fleece-hoodie'; })}`, /^The product from the Fynd extension wasn’t used: its product link isn’t a product page on a secure \(https\) address\. Nothing was imported/],
+        [`#fynd-chart=${tampered((p) => { p.id = 'not an id'; })}`, COULD_NOT]
       ];
       for (const [hash, said] of cases) {
         const page = await openPage(null, `index.html?q=1${hash}`);

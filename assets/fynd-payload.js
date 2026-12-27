@@ -23,6 +23,11 @@
      importable(p)     a checked payload Find Fit may take as the item:
                        its product page an https address, never a shop's
                        home page — or why not
+     productOnly(p)    a checked payload with no chart that Find Fit may
+                       still take as the item, by its product page and the
+                       name the page gives it (Send to Find Fit, when no
+                       chart can go with it) — or why not. importable is
+                       unchanged: a chart is still checked as a chart
      readyForFindFit(p) importable, and a garment chart Find Fit can set
                        out for the shopper to confirm (a unit, the chest,
                        a stated method for every measurement it names) —
@@ -52,6 +57,9 @@
   const WHERE = ['product-page', 'size-guide-dialog'];
   const TRACKING = /^(utm_[a-z]+|gclid|fbclid|msclkid|mc_[a-z]+|ref|ref_src|_ga|igshid|srsltid)$/i;
   const SIZE_WORDS = /\bsize|sizing|measurement|fit guide\b/i;
+  /* one press of Send to Find Fit: an id the extension makes for each transfer, so Find Fit takes each
+     transfer once (optional: a payload without one is checked as before) */
+  const TRANSFER_ID = /^[A-Za-z0-9_-]{16,64}$/;
 
   /* plain text: no control characters, spaces folded, bounded */
   const clean = (v, max) => (typeof v === 'string' || typeof v === 'number'
@@ -188,6 +196,10 @@
       chart: null
     };
     if ([out.page.title, out.product.name, out.product.brand, out.product.code, out.retailer, out.fit].includes(undefined)) return fail('a text field is not text, or too long');
+    if (p.id !== undefined && p.id !== null) {
+      if (typeof p.id !== 'string' || !TRANSFER_ID.test(p.id)) return fail('bad transfer id');
+      out.id = p.id;
+    }
     /* optional: the product's SKU, and its photo — an https address only, never fetched here */
     const prod = p.product || {};
     if (prod.sku !== undefined && prod.sku !== null) {
@@ -327,6 +339,17 @@
     return { payload: p };
   }
 
+  /* A checked payload Find Fit may take as the item with no chart: { payload } or { error }. The same
+     product page as importable (https, never a shop's home page), and a name the page itself gives the
+     product (its own name, else its title). It carries no chart, so nothing in it can be compared:
+     Find Fit looks the link up as it would any link, and shows what the page said of the product. */
+  function productOnly(p) {
+    if (!p || !p.page || !productPage(p.page.url)) return { error: 'not-a-product-page' };
+    if (p.chart) return { error: 'has-chart' };
+    if (!(p.product && p.product.name) && !p.page.title) return { error: 'no-name' };
+    return { payload: p };
+  }
+
   /* What, in a garment chart, rests on text near the table rather than on the
      chart itself — its caption and its column headings, or for the unit the
      size guide's own CM / IN switch (the side panel's rule, extension/extract.js
@@ -364,5 +387,5 @@
     return c.rows.some((r) => cols.some((x) => typeof Reading.parseCell(r.values[x.i]).value === 'number'));
   }
 
-  return { VERSION, KIND, MAX_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, toChart, notesFor, importable, readyForFindFit, nearbyOnly };
+  return { VERSION, KIND, MAX_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
 });

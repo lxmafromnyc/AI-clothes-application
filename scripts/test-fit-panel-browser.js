@@ -1071,12 +1071,12 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   section('Compare in Find Fit, from the panel (fixture pages, not real retailers)');
 
   const Payload = require('../assets/fynd-payload.js');
-  await test('a garment chart with every method stated: Compare in Find Fit, and one press opens Find Fit with the page’s own chart in #fynd-chart= — as read, never the panel’s corrections', async () => {
+  await test('a garment chart with every method stated: Send to Find Fit, and with no Find Fit tab open one press opens Find Fit with the page’s own chart in #fynd-chart= — as read, never the panel’s corrections — and says it was a new tab', async () => {
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
     assert.strictEqual(await panel.isVisible('#review-findfit'), true);
-    assert.strictEqual((await text(panel, '#review-findfit')).trim(), 'Compare in Find Fit');
-    assert.match(await text(panel, '#review-findfit-note'), /as read from the page, in Find Fit in a new tab, for you to check against the product page there before anything is compared\. Corrections made here aren’t carried over\. Nothing is saved\./);
+    assert.strictEqual((await text(panel, '#review-findfit')).trim(), 'Send to Find Fit');
+    assert.match(await text(panel, '#review-findfit-note'), /^Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared\. Corrections made here aren’t carried over\. Nothing is saved\./);
     /* a correction in the panel stays in the panel */
     await panel.evaluate(() => { document.getElementById('review-details').open = true; });
     await panel.fill('input[data-role="value"][data-row="0"][data-col="0"]', '99');
@@ -1099,11 +1099,14 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(p.page.url, 'https://shop.example.test/products/heavyweight-hoodie', 'the canonical page, without tracking');
     assert.strictEqual(p.chart.measures, 'finished-garment');
     assert.notStrictEqual(p.chart.rows[0].values[0], '99', 'the page’s own value, not the panel’s correction');
+    assert.match(p.id, /^[A-Za-z0-9_-]{22}$/, 'its own transfer id');
     assert.strictEqual(asked.length, before, 'the press itself asked nothing of any server');
+    /* no Find Fit tab was open here: said so, never that the shopper's session was kept */
+    await panel.waitForFunction(() => /^No Find Fit tab was open, so Find Fit opened in a new tab\./.test(document.getElementById('review-findfit-status').textContent));
     await close();
   });
 
-  await test('no Compare in Find Fit for a chart that doesn’t say what it measures, one with a value or method to fix, or measurements typed by hand', async () => {
+  await test('nothing to send without an https product page: a chart that doesn’t say what it measures, one with a value or method to fix, no chart, or measurements typed by hand, on a page with no https address of its own', async () => {
     for (const file of ['unlabelled.html', 'html-only-tee.html']) {
       const { panel, close } = await open(file);
       await toReview(panel);

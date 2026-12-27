@@ -578,6 +578,302 @@ async function launch(extDir) {
 
 
 
+  section('Send to Find Fit: into the Find Fit tab already open (fixture pages, not real retailers)');
+
+  /* the Fit panel, aimed at a tab (?tab=, as the toolbar press would), settled on the product */
+  async function panelFor(shopPage) {
+    const panel = await context.newPage();
+    await panel.setViewportSize({ width: 420, height: 900 });
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    const tabId = await panel.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), shopPage.url());
+    assert.ok(tabId, 'the product’s tab');
+    await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
+    await panel.waitForFunction(() => ['product', 'measure', 'review', 'problem'].includes(document.body.dataset.view));
+    /* every address the panel hands Chrome to open or send to, recorded (then done as asked) */
+    await panel.evaluate(() => {
+      window.sent = [];
+      const update = chrome.tabs.update.bind(chrome.tabs);
+      const create = chrome.tabs.create.bind(chrome.tabs);
+      chrome.tabs.update = (tid, o) => { window.sent.push({ via: 'update', tabId: tid, url: o.url }); return update(tid, o); };
+      chrome.tabs.create = (o) => { window.sent.push({ via: 'create', url: o.url }); return create(o); };
+    });
+    return panel;
+  }
+  /* the two answers for the Find Fit tab already open: found by the tabs that opened the shop, or — where Chrome
+     has let that go, as it does once tabs are opened and switched — among Find Fit's own open tabs */
+  const SENT_TO_OPEN = ['Sent to the Find Fit tab you opened this shop from.', 'Sent to the Find Fit tab you have open.'];
+  async function press(panel, said) {
+    await panel.click('#review-findfit');
+    /* settled: anything but the moment it is sending */
+    await panel.waitForFunction(() => { const t = document.getElementById('review-findfit-status').textContent; return t && t !== 'Sending to Find Fit…'; });
+    const got = await panel.textContent('#review-findfit-status');
+    if (Array.isArray(said)) assert.ok(said.includes(got), got); else assert.strictEqual(got, said);
+  }
+  const tabIdOf = (extPage, page) => extPage.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), page.url());
+  const lookups = (url) => apiAsked.filter((s) => new URLSearchParams(s).get('chart') === url).length;
+  /* invented: Google Shopping's results as a page of links to this machine's fixture shops, each opened in a new tab */
+  const SHOPPING = (links) => `<!doctype html><meta charset="utf-8"><title>FIXTURE search results</title><p>FIXTURE — not Google’s page.</p>${links.map((l) => `<a target="_blank" rel="noopener noreferrer" href="${l}">${l}</a>`).join('<br>')}`;
+  const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const VISIT = { type: 'hoodies', garment: { favorite: 'perfect', line: null, anchor: { brand: null, size: 'M', measurements: { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 } } } };
+
+  await test('the whole flow, no chart on the page: Find Fit step 2 → Google Shopping → the shop’s page → Send to Find Fit → the same Find Fit tab, not reloaded — its garment kept for the visit still there, the product as its page names it, labelled read from the page, the honest no-chart card; a second product replaces it, a transfer is never taken twice, and nothing is compared', async () => {
+    /* nothing leaves this machine: Google Shopping and the shops' photos answered here, anything else refused */
+    const outside = async (route) => {
+      const u = route.request().url();
+      if (u.startsWith('https://www.google.com/search')) return route.fulfill({ status: 200, contentType: 'text/html', body: SHOPPING([`${site}/fixtures/send-no-chart.html`, `${site}/fixtures/send-no-image.html`, `${site}/fixtures/send-body-chart.html`]) });
+      if (u.startsWith('https://img.shop.example.test/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
+      return route.abort();
+    };
+    const notHere = (u) => !String(u).startsWith(site) && !/^(chrome|chrome-extension|data|blob|about):/.test(String(u));
+    await context.route(notHere, outside);
+    const pages = [];
+    try {
+      /* Find Fit, with a query of its own, and a garment kept for this visit only (the tab's sessionStorage) */
+      const ff = await context.newPage();
+      pages.push(ff);
+      await ff.goto(`${site}/index.html?from=e2e`);
+      await ff.evaluate((v) => sessionStorage.setItem('fynd:find-fit:reference', JSON.stringify(v)), VISIT);
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      if (await ff.isHidden('#ff-step-target')) await ff.click('#ff-next');
+      await ff.waitForSelector('#ffq-input', { state: 'visible' });
+      /* this page, as it is now: anything that reloaded it would lose this */
+      await ff.evaluate(() => { window.__sameDocument = 'yes'; window.__hashchanges = 0; window.addEventListener('hashchange', () => { window.__hashchanges += 1; }); });
+      const navigations = [];
+      ff.on('framenavigated', (f) => { if (f === ff.mainFrame()) navigations.push(f.url()); });
+      const compares = [];
+      ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
+
+      /* step 2: the words, then Google Shopping's link for them, in a new tab */
+      await ff.fill('#ffq-input', 'nike tech fleece');
+      await ff.waitForSelector('#ffq-box:not([hidden]) #ffq-shop a');
+      const [shopping] = await Promise.all([context.waitForEvent('page'), ff.click('#ffq-shop a')]);
+      pages.push(shopping);
+      await shopping.waitForLoadState('domcontentloaded');
+      assert.ok(shopping.url().startsWith('https://www.google.com/search?udm=28&q=nike+tech+fleece'), shopping.url());
+      /* a result opened in a new tab from there: the shop's own page, with no size chart in it */
+      const [shop] = await Promise.all([context.waitForEvent('page'), shopping.click(`a[href="${site}/fixtures/send-no-chart.html"]`)]);
+      pages.push(shop);
+      await shop.waitForLoadState('domcontentloaded');
+
+      /* the panel: the product read, no chart found — and Send to Find Fit offered for the product alone */
+      const panel = await panelFor(shop);
+      pages.push(panel);
+      assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'measure');
+      assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\./);
+      assert.strictEqual(await panel.isVisible('#review-findfit'), true);
+      assert.strictEqual((await panel.textContent('#review-findfit')).trim(), 'Send to Find Fit');
+      assert.match(await panel.textContent('#review-findfit-note'), /^Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one\. No size chart was found on this page, so none goes with it\. Nothing is compared until Find Fit has a chart it can use\./);
+      assert.deepStrictEqual(await panel.evaluate(() => window.sent), [], 'nothing sent before the press');
+      const URL1 = 'https://shop.example.test/products/tech-fleece-full-zip-hoodie';
+      await press(panel, 'Sent to the Find Fit tab you opened this shop from.');
+      const sent = await panel.evaluate(() => window.sent);
+      const ffTab = sent[0] && sent[0].tabId;
+      assert.deepStrictEqual(sent.map((s) => s.via), ['update'], 'the open tab updated: no new tab');
+      assert.strictEqual(ffTab, await tabIdOf(panel, ff), 'Find Fit’s own tab, the one step 2 was searched in');
+      const addr = new URL(sent[0].url);
+      assert.deepStrictEqual([addr.origin + addr.pathname, addr.search], [`${site}/index.html`, '?from=e2e'], 'the same page and query: only the fragment changed');
+      const p1 = Payload.decode(/^#fynd-chart=([A-Za-z0-9_-]+)$/.exec(addr.hash)[1]).payload;
+      assert.deepStrictEqual([p1.chart, p1.page.url, p1.product.name, p1.product.brand, p1.product.imageUrl, p1.retailer, p1.sizes], [null, URL1, 'Tech Fleece Full-Zip Hoodie', 'Illustrative Brand', 'https://img.shop.example.test/tech-fleece/front.jpg', 'Illustrative Shop', ['S', 'M', 'L', 'XL']]);
+      assert.match(p1.id, /^[A-Za-z0-9_-]{22}$/);
+
+      /* Find Fit, as it was — the same document, its garment for the visit still kept — now holding the product */
+      await ff.waitForFunction((u) => { const a = document.querySelector('#ffi-head .ffi-store'); return a && a.href === u && document.querySelector('#ffi-found[data-state="unavailable"] .ffi-card'); }, URL1);
+      assert.deepStrictEqual(await ff.evaluate(() => [window.__sameDocument, window.__hashchanges, location.search, location.hash]), ['yes', 1, '?from=e2e', ''], 'no reload: one hashchange, the fragment taken out of the address');
+      assert.ok(navigations.every((u) => !/^https?:/.test(u) || new URL(u).pathname === '/index.html'), JSON.stringify(navigations));
+      assert.strictEqual(await ff.evaluate(() => JSON.parse(sessionStorage.getItem('fynd:find-fit:reference')).garment.anchor.size), 'M', 'the visit’s garment kept');
+      assert.strictEqual(await ff.isVisible('#ff-reference .ff-ref--visit'), true);
+      assert.strictEqual(await ff.isHidden('#ff-step-target'), false, 'step 2 still open');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Tech Fleece Full-Zip Hoodie', 'the page’s own name, never one made from its address');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-brand'), 'Illustrative Brand');
+      assert.match(await ff.textContent('#ffi-head .ffi-meta'), /at Illustrative Shop/);
+      assert.strictEqual(await ff.getAttribute('#ffi-head img', 'src'), 'https://img.shop.example.test/tech-fleece/front.jpg');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-provenance'), 'Read from the product page in your browser — not verified by Fynd');
+      assert.strictEqual(await ff.textContent('#ffi-card-title'), 'No size chart came with this product');
+      assert.match(await ff.textContent('#ffi-found .ffi-card-reason'), /^The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use\./);
+      assert.strictEqual(await ff.getAttribute('#ffi-found .ffi-open', 'href'), URL1, 'the product’s own page');
+      assert.deepStrictEqual(await ff.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here'], 'the existing fallback');
+      assert.deepStrictEqual(await matched(ff, '#ffi-found .ffi-card-hint, #ffi-confirm'), [], 'never “tap the Fynd icon” as if nothing was tried, nothing to tick');
+      assert.strictEqual(lookups(URL1), 1, 'its link looked up once');
+      assert.strictEqual(await ff.evaluate(() => window.FindFitItem.ready()), false, 'nothing to compare');
+
+      /* the same transfer again (sent twice, say): let go — nothing looked up, nothing said */
+      await panel.evaluate(([tid, url]) => chrome.tabs.update(tid, { url }), [ffTab, sent[0].url]);
+      await ff.waitForFunction(() => window.__hashchanges === 2 && location.hash === '');
+      await ff.waitForTimeout(300);
+      assert.deepStrictEqual([lookups(URL1), await ff.$('#ffi-import-error')], [1, null]);
+
+      /* a second product from the same results, no photo: it replaces the first, in the same tab, unreloaded */
+      const [shop2] = await Promise.all([context.waitForEvent('page'), shopping.click(`a[href="${site}/fixtures/send-no-image.html"]`)]);
+      pages.push(shop2);
+      await shop2.waitForLoadState('domcontentloaded');
+      const panel2 = await panelFor(shop2);
+      pages.push(panel2);
+      await press(panel2, 'Sent to the Find Fit tab you opened this shop from.');
+      const URL2 = 'https://shop.example.test/products/harbour-zip-hoodie';
+      await ff.waitForFunction((u) => { const a = document.querySelector('#ffi-head .ffi-store'); return a && a.href === u && document.querySelector('#ffi-found[data-state="unavailable"] .ffi-card'); }, URL2);
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Harbour Zip Hoodie');
+      assert.deepStrictEqual(await matched(ff, '#ffi-head img'), [], 'no photo on the page: none made up');
+      assert.deepStrictEqual([lookups(URL1), lookups(URL2), await ff.evaluate(() => window.__sameDocument)], [1, 1, 'yes']);
+      /* the first transfer, arriving late: never over the newer product */
+      await panel.evaluate(([tid, url]) => chrome.tabs.update(tid, { url }), [ffTab, sent[0].url]);
+      await ff.waitForFunction(() => window.__hashchanges === 4 && location.hash === '');
+      await ff.waitForTimeout(300);
+      assert.deepStrictEqual([await ff.textContent('#ffi-head .ffi-name'), lookups(URL1)], ['Harbour Zip Hoodie', 1]);
+
+      /* two transfers put into the tab at once: each taken, in order (event.newURL) — the newer one the item,
+         the older one's lookup asked and then let go, never one lost under the other */
+      const rapid = (slug, name) => { const p = Payload.build({ url: `https://shop.example.test/products/${slug}`, canonical: null, title: `${name} | Illustrative Shop`, retailer: 'Illustrative Shop', product: { name, brand: 'Illustrative Brand', sizes: [] }, tables: [], guides: [] }, null); p.id = `Rapid_${slug}_transfer_01`; return Payload.encode(p); };
+      const base = sent[0].url.split('#')[0];
+      await panel.evaluate(([tid, x, y]) => Promise.all([chrome.tabs.update(tid, { url: x }), chrome.tabs.update(tid, { url: y })]), [ffTab, `${base}#fynd-chart=${rapid('rapid-a', 'Rapid A Hoodie')}`, `${base}#fynd-chart=${rapid('rapid-b', 'Rapid B Hoodie')}`]);
+      await ff.waitForFunction(() => { const n = document.querySelector('#ffi-head .ffi-name'); return n && n.textContent === 'Rapid B Hoodie' && document.querySelector('#ffi-found[data-state="unavailable"] .ffi-card'); });
+      await ff.waitForTimeout(400);
+      assert.deepStrictEqual([lookups('https://shop.example.test/products/rapid-a'), lookups('https://shop.example.test/products/rapid-b'), await ff.textContent('#ffi-head .ffi-name'), await ff.evaluate(() => location.hash)], [1, 1, 'Rapid B Hoodie', ''], 'both taken, the newer one kept');
+
+      /* a page whose only chart is a body chart: the product goes alone — the body chart never as the garment's */
+      const [shop3] = await Promise.all([context.waitForEvent('page'), shopping.click(`a[href="${site}/fixtures/send-body-chart.html"]`)]);
+      pages.push(shop3);
+      await shop3.waitForLoadState('domcontentloaded');
+      const panel3 = await panelFor(shop3);
+      pages.push(panel3);
+      assert.match(await panel3.textContent('#review-findfit-note'), /No chart goes with it: Find Fit can’t set this page’s chart out for you to check\./);
+      await press(panel3, 'Sent to the Find Fit tab you opened this shop from.');
+      const p3 = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec((await panel3.evaluate(() => window.sent))[0].url)[1]).payload;
+      assert.strictEqual(p3.chart, null, 'the body chart is not sent');
+      await ff.waitForFunction(() => document.querySelector('#ffi-head .ffi-name') && document.querySelector('#ffi-head .ffi-name').textContent === 'Crew Neck Sweatshirt');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-provenance'), 'Read from the product page in your browser — not verified by Fynd');
+
+      /* the live receiver refuses what isn't a product: said once, in place of any earlier — and a valid one clears it */
+      await ff.evaluate(() => { location.hash = '#fynd-chart=junk'; });
+      await ff.waitForSelector('#ffi-import-error');
+      await ff.evaluate((n) => { location.hash = `#fynd-chart=${'A'.repeat(n)}`; }, Payload.MAX_ENCODED + 1);
+      await ff.waitForFunction(() => location.hash === '');
+      assert.deepStrictEqual(await matched(ff, '#ffi-import-error'), ['p#ffi-import-error.form-error.show.ffi-import-error'], 'said once');
+      assert.match(await ff.textContent('#ffi-import-error'), /^The chart from the Fynd extension couldn’t be read/);
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Crew Neck Sweatshirt', 'the product in hand kept');
+      await press(panel2, 'Sent to the Find Fit tab you opened this shop from.');
+      await ff.waitForFunction(() => document.querySelector('#ffi-head .ffi-name').textContent === 'Harbour Zip Hoodie' && !document.getElementById('ffi-import-error'));
+
+      assert.deepStrictEqual(compares, [], 'nothing compared: no product here carried measurements');
+      assert.strictEqual(await ff.evaluate(() => window.__sameDocument), 'yes', 'never reloaded');
+      /* a reload brings nothing back: the fragment was taken out each time */
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      await ff.waitForTimeout(500);
+      assert.deepStrictEqual([await ff.evaluate(() => window.FindFitItem.state()), await ff.$('#ffi-import-error'), lookups(URL2)], ['none', null, 2], 'nothing imported again (the one more lookup is the last press, before the reload)');
+    } finally {
+      for (const p of pages) await p.close().catch(() => {});
+      await context.unroute(notHere, outside);
+    }
+  });
+
+  await test('a chart Find Fit can set out, from a shop tab nothing opened: sent to the Find Fit tab already open — the existing chart import, labelled shopper-imported, waiting for the shopper’s tick, nothing compared before it', async () => {
+    const outside = (route) => (route.request().url().startsWith('https://img.shop.example.test/') ? route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }) : route.abort());
+    const notHere = (u) => !String(u).startsWith(site) && !/^(chrome|chrome-extension|data|blob|about):/.test(String(u));
+    await context.route(notHere, outside);
+    const pages = [];
+    try {
+      const ff = await context.newPage();
+      pages.push(ff);
+      await ff.goto(`${site}/`);
+      await ff.evaluate((v) => sessionStorage.setItem('fynd:find-fit:reference', JSON.stringify(v)), VISIT);
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      if (await ff.isHidden('#ff-step-target')) await ff.click('#ff-next');
+      await ff.waitForSelector('#ffq-input', { state: 'visible' });
+      await ff.evaluate(() => { window.__sameDocument = 'yes'; });
+      const compares = [];
+      ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
+      /* the shop opened on its own, with no opener (tabs.create names none): Find Fit found among Fynd's own open tabs */
+      const helper = await context.newPage();
+      pages.push(helper);
+      await helper.goto(`chrome-extension://${id}/sidepanel.html`);
+      const [shop] = await Promise.all([context.waitForEvent('page'), helper.evaluate((u) => chrome.tabs.create({ url: u }), `${site}/fixtures/handoff-hoodie.html`)]);
+      pages.push(shop);
+      await shop.waitForLoadState('domcontentloaded');
+      assert.strictEqual(await helper.evaluate(async (u) => { const t = (await chrome.tabs.query({})).find((x) => x.url === u); return t.openerTabId === undefined ? null : t.openerTabId; }, shop.url()), null, 'no opener');
+      const panel = await panelFor(shop);
+      pages.push(panel);
+      if (await panel.evaluate(() => document.body.dataset.view) === 'product') { await panel.click('#confirm-product'); }
+      await panel.waitForFunction(() => ['measure', 'review'].includes(document.body.dataset.view));
+      if (await panel.evaluate(() => document.body.dataset.view) === 'measure') await panel.click('#use-chart');
+      await panel.waitForFunction(() => document.body.dataset.view === 'review');
+      assert.match(await panel.textContent('#review-findfit-note'), /^Sends this product and its chart, as read from the page, to Find Fit/);
+      assert.strictEqual(await panel.evaluate(async () => (await chrome.tabs.query({ url: 'http://127.0.0.1/*' })).filter((t) => /^\/(index\.html)?$/.test(new URL(t.url).pathname)).length), 1, 'one Find Fit tab open');
+      await press(panel, 'Sent to the Find Fit tab you have open.');
+      const sent = await panel.evaluate(() => window.sent);
+      assert.deepStrictEqual(sent.map((s) => s.via), ['update']);
+      assert.strictEqual(sent[0].tabId, await tabIdOf(panel, ff), 'the Find Fit tab already open');
+      assert.strictEqual(new URL(sent[0].url).pathname, '/', 'Find Fit at the site’s root: kept at the root');
+      const p = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec(sent[0].url)[1]).payload;
+      assert.ok(Payload.readyForFindFit(p), 'the chart goes with it');
+      await ff.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.strictEqual(await ff.evaluate(() => window.__sameDocument), 'yes', 'not reloaded');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-provenance'), 'Shopper-imported chart — not verified by Fynd');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.deepStrictEqual(await ff.$$eval('#ffi-details tbody tr', (trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent))), [['S', '54', '68', '60'], ['M', '57', '70', '61'], ['L', '60', '72', '62']]);
+      assert.strictEqual(await ff.isChecked('#ffi-confirm'), false, 'confirmed only by the shopper');
+      assert.strictEqual(await ff.evaluate(() => window.FindFitItem.ready()), false, 'not ready until the shopper ticks');
+      await ff.waitForTimeout(300);
+      assert.deepStrictEqual(compares, [], 'nothing compared before the tick');
+      assert.strictEqual(lookups('https://shop.example.test/products/harbour-fleece-hoodie'), 0, 'a chart sent is the item: no lookup of its own');
+    } finally {
+      for (const pg of pages) await pg.close().catch(() => {});
+      await context.unroute(notHere, outside);
+    }
+  });
+
+  await test('two Find Fit tabs open and a shop tab nothing traces to either: nothing is sent until the shopper chooses — the Find Fit tab used last (only that one gets it), or a new tab', async () => {
+    const notHere = (u) => !String(u).startsWith(site) && !/^(chrome|chrome-extension|data|blob|about):/.test(String(u));
+    const abort = (route) => route.abort();
+    await context.route(notHere, abort);
+    const pages = [];
+    try {
+      const ffA = await context.newPage();
+      pages.push(ffA);
+      await ffA.goto(`${site}/index.html?session=a`);
+      const ffB = await context.newPage();
+      pages.push(ffB);
+      await ffB.goto(`${site}/index.html?session=b`);
+      for (const p of [ffA, ffB]) await p.waitForSelector('#ffq-input', { state: 'attached' });
+      /* A used last */
+      await ffA.bringToFront();
+      await ffA.waitForTimeout(200);
+      const helper = await context.newPage();
+      pages.push(helper);
+      await helper.goto(`chrome-extension://${id}/sidepanel.html`);
+      const [shop] = await Promise.all([context.waitForEvent('page'), helper.evaluate((u) => chrome.tabs.create({ url: u }), `${site}/fixtures/send-no-chart.html`)]);
+      pages.push(shop);
+      await shop.waitForLoadState('domcontentloaded');
+      const panel = await panelFor(shop);
+      pages.push(panel);
+      await panel.click('#review-findfit');
+      await panel.waitForFunction(() => !document.getElementById('review-findfit-choose').hidden);
+      assert.strictEqual(await panel.textContent('#review-findfit-status'), 'You have 2 Find Fit tabs open, and Fynd can’t tell which one you came from. Nothing has been sent: choose where it goes.');
+      assert.deepStrictEqual(await panel.evaluate(() => window.sent), [], 'nothing sent: no guess');
+      await panel.click('#review-findfit-last');
+      await panel.waitForFunction(() => document.getElementById('review-findfit-status').textContent === 'Sent to the Find Fit tab you chose.');
+      const sent = await panel.evaluate(() => window.sent);
+      assert.deepStrictEqual([sent.length, sent[0].via, sent[0].tabId, new URL(sent[0].url).search], [1, 'update', await tabIdOf(panel, ffA), '?session=a']);
+      await ffA.waitForFunction(() => { const n = document.querySelector('#ffi-head .ffi-name'); return n && n.textContent === 'Tech Fleece Full-Zip Hoodie'; });
+      await ffB.waitForTimeout(300);
+      assert.strictEqual(await ffB.evaluate(() => window.FindFitItem.state()), 'none', 'the other session untouched');
+      assert.strictEqual(await panel.isHidden('#review-findfit-choose'), true);
+      /* again, and this time a new tab */
+      await panel.click('#review-findfit');
+      await panel.waitForFunction(() => !document.getElementById('review-findfit-choose').hidden);
+      const [fresh] = await Promise.all([context.waitForEvent('page'), panel.click('#review-findfit-new')]);
+      pages.push(fresh);
+      await panel.waitForFunction(() => document.getElementById('review-findfit-status').textContent === 'Opened Find Fit in a new tab.');
+      await fresh.waitForFunction(() => { const n = document.querySelector('#ffi-head .ffi-name'); return n && n.textContent === 'Tech Fleece Full-Zip Hoodie'; });
+      assert.deepStrictEqual((await panel.evaluate(() => window.sent)).map((x) => x.via), ['update', 'create']);
+      assert.strictEqual(await ffB.evaluate(() => window.FindFitItem.state()), 'none', 'still untouched');
+    } finally {
+      for (const p of pages) await p.close().catch(() => {});
+      await context.unroute(notHere, abort);
+    }
+  });
+
   await context.close();
 
   section('the extension exactly as shipped');

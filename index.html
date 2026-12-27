@@ -24,17 +24,35 @@
     window.addEventListener('hashchange', go);
   })();
 </script>
-<!-- A chart from the Fynd extension (#fynd-chart=…, assets/fynd-payload.js):
-     read once into this page's memory, then taken out of the address at
-     once — malformed or not — keeping the path, query and history state.
+<!-- A product or chart from the Fynd extension (#fynd-chart=…, assets/fynd-payload.js):
+     as the page opens, or later, when Send to Find Fit puts it into this open
+     tab's address (only the fragment changes: a hashchange, never a reload).
+     Each one is read once into this page's memory, then taken out of the
+     address at once — malformed or not — keeping the path, query and history
+     state (replaceState fires no hashchange). Once Find Fit's item code is
+     running it is handed straight there (FindFitItem.takeFragment); before
+     then it waits in FyndChartFragment, which that code reads as it starts.
      A fragment never reaches a server; assets/find-fit-item.js checks it,
      and a reload never brings it back. -->
 <script>
   (function () {
-    var hash = window.location.hash || '';
-    if (!/^#fynd-chart(=|$)/.test(hash)) return;
-    window.FyndChartFragment = hash.slice('#fynd-chart='.length);
-    try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { window.location.hash = ''; }
+    /* each hashchange by its own new address (event.newURL): two fragments put in before the first
+       event is handled are each taken, in order, never one lost under the other */
+    function take(event) {
+      var hash = window.location.hash || '';
+      if (event && typeof event.newURL === 'string') {
+        var at = event.newURL.indexOf('#');
+        hash = at < 0 ? '' : event.newURL.slice(at);
+      }
+      if (!/^#fynd-chart(=|$)/.test(hash)) return;
+      var text = hash.slice('#fynd-chart='.length);
+      try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { window.location.hash = ''; }
+      var item = window.FindFitItem;
+      if (item && typeof item.takeFragment === 'function') item.takeFragment(text);
+      else window.FyndChartFragment = text;
+    }
+    take();
+    window.addEventListener('hashchange', take);
   })();
 </script>
 </head>

@@ -119,6 +119,8 @@
     VIEWS.forEach((v) => { const n = $(`v-${v}`); if (n) n.hidden = !(v === view || (TOGETHER[view] || []).includes(v)); });
     /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
     $('product-actions').hidden = view !== 'product';
+    /* the product shown (on its own, with its charts, or with the chart in hand): Send to Find Fit as it now stands */
+    if (view === 'product' || view === 'measure' || view === 'review') syncFindFit();
   }
   const safeHost = (u) => { try { return new URL(u).host; } catch (err) { return null; } };
   function note(step, err, extra) {
@@ -167,6 +169,10 @@
     const o = opts || {};
     const ticket = ++state.reading;
     if (o.how !== 'retry') { touched.clear(); openedAt = Date.now(); track('session_start', 'candidate_started'); }
+    /* a new read: what was said of the last product's send, and any choice it asked for, are not this one's */
+    $('review-findfit-status').textContent = '';
+    choosing = null;
+    $('review-findfit-choose').hidden = true;
     show('reading');
     let tab = null;
     try { tab = await targetTab(o.tabId); } catch (err) { note('find the tab', err); }
@@ -530,23 +536,98 @@
     syncFindFit();
     ensureReferences();
   }
-  /* "Compare in Find Fit": the chart the page gave (FyndPayload.build, the popup's own
-     payload), only when Find Fit can set it out for the shopper to confirm
-     (readyForFindFit) and it fits in an address. Never the shopper's corrections, an
-     AI-assisted reading, or a chart typed by hand. Nothing is stored or sent here:
-     a press opens Find Fit with it in the address fragment (#fynd-chart=…). */
-  let findFitHref = null;
+  /* "Send to Find Fit": the product as its page names it (FyndPayload.build, the popup's own
+     payload), on the shopper's press only. With it, the chart the page gave — only when the
+     chart in hand is the page's own table, read without the AI, and Find Fit can set it out
+     for the shopper to confirm (readyForFindFit). Never the shopper's corrections, an
+     AI-assisted reading, or a chart typed by hand. Otherwise the product goes alone, without
+     a chart (productOnly): a product whose chart can't go is still a product. Nothing is
+     stored here: a press hands it, in the address fragment (#fynd-chart=…), to the Find Fit
+     tab already open, else a new one (handoff.js), each press with its own transfer id. */
+  let toSend = null;
+  let sending = false;
+  /* several Find Fit tabs open, none traced to the product: the press's own transfer, held for the shopper's choice */
+  let choosing = null;
   function syncFindFit() {
-    findFitHref = null;
+    toSend = null;
+    /* what can be sent has been worked out again: a choice held for an earlier press is let go */
+    choosing = null;
+    $('review-findfit-choose').hidden = true;
     const r = state.review;
-    if (P && SITE && r && r.source === 'page-table' && r.interpretedBy !== 'ai' && typeof state.chartIndex === 'number' && state.raw) {
-      const checked = P.validate(P.build(state.raw, state.chartIndex));
-      const text = checked.payload && P.readyForFindFit(checked.payload) ? P.encode(checked.payload) : null;
-      if (text && text.length <= P.MAX_ENCODED) findFitHref = `${SITE}/index.html#fynd-chart=${text}`;
+    if (P && SITE && state.raw && state.product && state.product.found) {
+      if (state.view === 'review' && r && r.source === 'page-table' && r.interpretedBy !== 'ai' && typeof state.chartIndex === 'number') {
+        const checked = P.validate(P.build(state.raw, state.chartIndex));
+        if (checked.payload && P.readyForFindFit(checked.payload) && P.encode(checked.payload).length <= P.MAX_ENCODED) toSend = { payload: checked.payload, chart: true };
+      }
+      if (!toSend) {
+        const bare = P.validate(P.build(state.raw, null));
+        if (bare.payload && !P.productOnly(bare.payload).error) toSend = { payload: bare.payload, chart: false };
+      }
     }
-    $('review-findfit-row').hidden = !findFitHref;
-    $('review-findfit-note').hidden = !findFitHref;
+    const charts = state.charts ? state.charts.list.length + (state.charts.unread || []).length : 0;
+    $('review-findfit-note').textContent = !toSend ? ''
+      : toSend.chart
+        ? 'Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared. Corrections made here aren’t carried over. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.'
+        : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${charts ? 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.' : 'No size chart was found on this page, so none goes with it.'} Nothing is compared until Find Fit has a chart it can use. Nothing is saved.`;
+    $('review-findfit-row').hidden = !toSend;
+    $('review-findfit-note').hidden = !toSend;
     $('review-share-row').hidden = !shareBody();
+  }
+  /* each press its own transfer: 16 random bytes, base64url */
+  function transferId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  const SENT_WORDS = {
+    opener: 'Sent to the Find Fit tab you opened this shop from.',
+    'open-tab': 'Sent to the Find Fit tab you have open.',
+    chosen: 'Sent to the Find Fit tab you chose.',
+    'new-tab': 'No Find Fit tab was open, so Find Fit opened in a new tab. A garment you chose in another Find Fit tab, for that visit only, isn’t in this one: choose it again, or sign in to use one you saved.',
+    failed: 'Find Fit couldn’t be opened. Press Send to Find Fit again.'
+  };
+  /* the opener background.js kept for a tab as Chrome made it (handoff.js uses it where Chrome no longer says) */
+  async function openerOf(tabId) {
+    const key = `opener:${tabId}`;
+    try { const got = await chrome.storage.session.get(key); return typeof got[key] === 'number' ? got[key] : undefined; } catch (err) { return undefined; }
+  }
+  async function sendToFindFit() {
+    if (!toSend || sending) return;
+    choosing = null;
+    $('review-findfit-choose').hidden = true;
+    const text = P.encode(Object.assign({}, toSend.payload, { id: transferId() }));
+    const status = $('review-findfit-status');
+    if (text.length > P.MAX_ENCODED) { status.textContent = 'This product is too long to send to Find Fit.'; return; }
+    const Handoff = typeof FyndHandoff !== 'undefined' ? FyndHandoff : null; // handoff.js: a global binding
+    if (!Handoff) { status.textContent = SENT_WORDS.failed; return; }
+    sending = true;
+    $('review-findfit').setAttribute('aria-busy', 'true');
+    status.textContent = 'Sending to Find Fit…';
+    let got;
+    try { got = await Handoff.send(chrome, SITE, text, state.tab ? state.tab.id : null, { openerOf }); } catch (err) { note('send to Find Fit', err); got = { how: 'failed' }; }
+    sending = false;
+    $('review-findfit').setAttribute('aria-busy', 'false');
+    if (got && got.how === 'ambiguous' && got.choices.length) {
+      /* never a guess: nothing sent until the shopper says where */
+      choosing = { text, tabId: got.choices[0] };
+      status.textContent = `You have ${got.choices.length} Find Fit tabs open, and Fynd can’t tell which one you came from. Nothing has been sent: choose where it goes.`;
+      $('review-findfit-choose').hidden = false;
+      return;
+    }
+    status.textContent = SENT_WORDS[got && got.how] || SENT_WORDS.failed;
+  }
+  /* the shopper's choice, for the transfer held: the Find Fit tab used last, or a new one */
+  async function sendChosen(toNew) {
+    const Handoff = typeof FyndHandoff !== 'undefined' ? FyndHandoff : null;
+    if (!choosing || sending || !Handoff) return;
+    const { text, tabId } = choosing;
+    choosing = null;
+    $('review-findfit-choose').hidden = true;
+    sending = true;
+    $('review-findfit-status').textContent = 'Sending to Find Fit…';
+    let got;
+    try { got = toNew ? await Handoff.openNew(chrome, SITE, text) : await Handoff.sendTo(chrome, SITE, text, tabId); } catch (err) { note('send to Find Fit', err); got = { how: 'failed' }; }
+    sending = false;
+    $('review-findfit-status').textContent = toNew && got && got.how === 'new-tab' ? 'Opened Find Fit in a new tab.' : SENT_WORDS[got && got.how] || SENT_WORDS.failed;
   }
 
   /* ---------- sharing the chart with Fynd (api/_intake.js) ----------
@@ -1178,8 +1259,10 @@
   });
   $('review-back').addEventListener('click', drawCharts);
   $('review-reread').addEventListener('click', () => read({ how: 'retry' }));
-  /* the shopper's own press: Find Fit, in a new tab, with the page's chart in its address fragment */
-  $('review-findfit').addEventListener('click', () => { if (findFitHref) chrome.tabs.create({ url: findFitHref }); });
+  /* the shopper's own press: the product (and its chart, where it can go) to Find Fit, in its address fragment */
+  $('review-findfit').addEventListener('click', sendToFindFit);
+  $('review-findfit-last').addEventListener('click', () => sendChosen(false));
+  $('review-findfit-new').addEventListener('click', () => sendChosen(true));
   $('review-share').addEventListener('click', openShare);
   $('share-consent').addEventListener('change', () => { $('share-send').disabled = !$('share-consent').checked || $('share-consent-row').hidden; });
   $('share-send').addEventListener('click', sendShare);
