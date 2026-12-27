@@ -238,6 +238,9 @@
       rows,
       /* "garment measurements" said only near the table, not by the chart: the shopper confirms it */
       nearbyMeasures,
+      /* text near the table (or its caption) is addressed to software: what it says is never
+         carried into an AI reading, as Fynd's server drops it there (api/_sizing/chart-ai.js) */
+      nearbyAimed: Boolean(g && g.aimed),
       /* anything uncertain, for the shopper to check before continuing; none: the automatic path */
       checks,
       checked: false,
@@ -260,13 +263,24 @@
     };
   }
 
+  /* What a chart read from the page measures is the page's to say, never
+     the shopper's. A table whose own words (or the words just before it)
+     don't say whether it gives the garment or the body is "not stated",
+     and stays so: no confirmation makes it the garment's. The shopper
+     confirms only a garment claim the page itself makes (one said only
+     near the table), or the measurements they typed in themselves. */
+  const SUBJECT_UNKNOWN = 'The retailer’s chart does not specify whether these measurements describe the garment or the body. Fynd will not guess, so this chart cannot be used for garment-to-garment comparison.';
+  const subjectUnknown = (review) => Boolean(review) && review.source !== 'shopper' && review.measures !== 'finished-garment' && review.measures !== 'body';
+  /* whether the shopper's confirmation may make this review the garment's */
+  const confirmable = (review) => Boolean(review) && (review.measures === 'finished-garment' || (review.source === 'shopper' && review.measures !== 'body'));
+
   /* the request's `chart`: the confirmed columns, the readable values, and where each came from */
   function buildChart(review, product, type) {
     const methods = { registry: 1 };
     const cols = review.columns.filter((c) => c.dim);
     cols.forEach((c) => { methods[c.dim] = c.method || 'not-stated'; });
     return {
-      measures: review.measuresConfirmed ? 'finished-garment' : review.measures,
+      measures: review.measuresConfirmed && confirmable(review) ? 'finished-garment' : review.measures,
       type,
       brand: product && product.brand ? product.brand : null,
       name: product && product.name ? product.name : null,
@@ -327,7 +341,19 @@
      value is the page's own cell as Fynd parsed it; each mapping is a
      suggestion the shopper must confirm (checked); anything the server
      couldn't support stays unmapped, with its reason. */
-  function reviewFromInterpretation(result, product) {
+  /* base: Fynd's own reading of the same table (startReview), when it had one. What the
+     table measures is never the AI's to say: the server keeps it "not stated" unless the
+     chart itself says (api/_sizing/chart-ai.js), so a garment claim the page makes only
+     near the table comes from Fynd's own reading of those words, still for the shopper
+     to confirm — and a table nothing on the page says is the garment's stays not stated.
+     A claim resting on text addressed to software is never carried: the server leaves
+     that text out of its own reading (withoutAimed), so it can't come back this way. */
+  function reviewFromInterpretation(result, product, base) {
+    const out = interpreted(result, product);
+    if (out.measures === 'not-stated' && base && base.measures === 'finished-garment' && base.nearbyAimed === false) Object.assign(out, { measures: 'finished-garment', nearbyMeasures: true, measuresConfirmed: false });
+    return out;
+  }
+  function interpreted(result, product) {
     const columns = (result.columns || []).map((c) => ({
       index: c.col,
       header: c.header,
@@ -382,6 +408,7 @@
     review.columns.filter((c) => c.dim).forEach((c) => review.rows.forEach((r) => { const cell = r.cells[c.index]; const u = cell && !cell.corrected ? Reading.parseCell(cell.raw).unit : null; if (u) marks.add(u); }));
     if (marks.size > 1 || (marks.size === 1 && review.unit && !marks.has(review.unit))) out.push('Some values are marked in centimetres and others in inches. Fynd never converts them: correct them, or enter the chart by hand in one unit.');
     if (review.measures === 'body') out.push('This chart measures the body, not the garment: Fynd can’t compare it with your garment.');
+    else if (subjectUnknown(review)) out.push(SUBJECT_UNKNOWN);
     else if (!review.measuresConfirmed) out.push('Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.');
     if (!review.unit) out.push('Say whether the chart is in centimetres or inches.');
     const cols = review.columns.filter((c) => c.dim);
@@ -401,8 +428,8 @@
   /* an AI-assisted or uncertain reading is never automatic */
   /* automatic: read from the chart itself, complete, and nothing uncertain — the only reading that needs no check */
   const isAutomatic = (review) => Boolean(review) && review.source === 'page-table' && review.interpretedBy !== 'ai'
-    && !(review.checks && review.checks.length) && review.measuresConfirmed && Boolean(review.unit)
+    && !(review.checks && review.checks.length) && review.measuresConfirmed && confirmable(review) && Boolean(review.unit)
     && review.columns.some((c) => c.dim) && review.columns.filter((c) => c.dim).every((c) => c.method);
 
-  return { isAutomatic, DIMS, LABELS, TYPES, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
+  return { isAutomatic, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
 });

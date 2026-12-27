@@ -5,7 +5,8 @@ banner. None is a copy of a real retailer's page, and none of their
 measurements is a real product's.
 
 - **The top-level pages** (`garment-tee.html`, `body-chart.html`,
-  `unlabelled.html`, `no-chart.html`) are used by
+  `unlabelled.html`, `no-chart.html`, `item-size-chart.html`,
+  `heading-blocks.html`, `sections.html`, `software-claim.html`) are used by
   `scripts/test-fit-panel-browser.js`, which runs headless, together with
   `scripts/fixtures/extension-panel/`.
 - **`shop/`** is used by `scripts/test-fit-panel-real-chrome.js`, in a visible

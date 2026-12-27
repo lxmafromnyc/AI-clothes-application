@@ -2277,6 +2277,45 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    await test('a product from the extension whose page Fynd holds an unreviewed record of: the handoff reaches the record lookup, the record stays held — never verified, nothing compared, no size — and its stored measurements are refused as a chart', async () => {
+      const zara = require('../api/_sizing/records').byId('zara-00761810-basic-heavyweight-hoodie-us');
+      assert.deepStrictEqual([zara.verification.status, require('../api/_sizing/schema').isVerified(zara)], ['unverified', false], 'the record as it stands: not approved');
+      /* what the extension sends from that product's page, with no chart: FyndPayload.build(raw, null) */
+      const bare = Payload.build(extRaw({ url: zara.product.url, canonical: zara.product.url, title: `${zara.product.name} | Zara`, retailer: 'Zara',
+        product: { name: zara.product.name, brand: 'Zara', code: null, sizes: ['S', 'M', 'L'] }, tables: [] }), null);
+      bare.id = 'UnreviewedRecordHandoff01';
+      assert.deepStrictEqual([bare.chart, Payload.productOnly(bare).error || null], [null, null], 'a product-only transfer');
+      const page = await openPage(null, `index.html?keep=1#fynd-chart=${Payload.encode(bare)}`);
+      const posted = [];
+      page.on('request', (q) => { if (/compare=1|candidate=1|decision/.test(q.url())) posted.push(q.url()); });
+      /* the handoff went through Find Fit's own link lookup, once */
+      await page.waitForSelector('#ffi-found[data-state="incomplete"] .ffi-card[data-reason="not-reviewed"]', { state: 'attached' });
+      assert.strictEqual(hits.filter((h) => h === `/api/size-recommendation?chart=${encodeURIComponent(zara.product.url)}`).length, 1, 'the record lookup, once');
+      /* held: never ready, nothing to compare, nothing called verified or checked */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready(), window.FindFitItem.source() == null]), ['incomplete', false, true]);
+      assert.strictEqual(await page.$('#ffi-confirm'), null, 'nothing to confirm');
+      /* the item itself — its header, its card and the result — never says it is verified or checked */
+      const item = (await page.$$eval('#ffi-head, #ffi-found, #fit-compare', (ns) => ns.map((n) => n.textContent))).join(' ');
+      { const m = /\bVerified\b/.exec(item); assert.ok(!m, m && item.slice(Math.max(0, m.index - 160), m.index + 80)); }
+      assert.ok(/Not yet checked by Fynd/.test(item), 'said to be not yet checked');
+      assert.deepStrictEqual(await matched(page, '#fit-compare .fit-compare-recommended, #fit-compare .fit-compare-closest, #ffi-found .ff-diff'), [], 'no size, no closest size, no difference');
+      await page.waitForTimeout(200);
+      assert.deepStrictEqual(posted, [], 'nothing compared');
+      /* its stored measurements, sent back as a chart to compare: refused by the server */
+      const g = zara.charts.garment;
+      const sizes = zara.sizes.filter((x) => g.sizes[x]).map((x) => ({ size: x,
+        measurements: Object.fromEntries(Object.keys(g.dimensions).filter((d) => g.sizes[x][d]).map((d) => [d, g.sizes[x][d].value])),
+        provenance: Object.fromEntries(Object.keys(g.dimensions).filter((d) => g.sizes[x][d]).map((d) => [d, { source: 'fynd-record', header: d }])) }));
+      const copy = { measures: 'finished-garment', type: 'hoodies', brand: zara.brand, name: zara.product.name, url: zara.product.url, unit: zara.units,
+        methods: Object.assign({ registry: 1 }, Object.fromEntries(Object.keys(g.dimensions).map((d) => [d, g.dimensions[d].method]))), sizes };
+      const reference = { type: 'hoodies', garment: { favorite: 'perfect', anchor: { brand: null, size: null, measurements: { unit: zara.units, chestWidth: String(g.sizes.M.chestWidth.value) } } } };
+      const refused = await page.evaluate(({ chart: c, reference: r }) => window.Account.sizing.compareChart(c, { reference: r }), { chart: copy, reference });
+      assert.deepStrictEqual([refused.ok, refused.data.reason], [false, 'record-not-reviewed'], JSON.stringify(refused.data));
+      assert.ok(!refused.data.decision && !refused.data.sizes, 'no comparison, no decision');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await test('a malformed, truncated or tampered fragment is scrubbed too, said once, and Find Fit works as ever: http image or product page, a shop’s home page, a bad chart', async () => {
       const COULD_NOT = /^The chart from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects\. Nothing was imported/;
       const NOT_PAGE = /^The chart from the Fynd extension wasn’t used: its product link isn’t a product page on a secure \(https\) address\. Nothing was imported/;

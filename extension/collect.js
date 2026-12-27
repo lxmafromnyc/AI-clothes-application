@@ -42,6 +42,8 @@ function fyndCollect() {
 
   const fold = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 160);
   const text = (n, max) => (n ? fold(n.textContent, max) : '');
+  /* the last `max` characters, folded: the words that end nearest what follows */
+  const tail = (s, max) => String(s || '').slice(-(max * 20)).replace(/\s+/g, ' ').trim().slice(-max).trim();
   const meta = (sel) => {
     const m = document.querySelector(sel);
     return m ? fold(m.getAttribute('content'), 200) : '';
@@ -204,28 +206,56 @@ function fyndCollect() {
      speak for the "Product size" table that follows it. In a tab panel,
      only the panel's own words and its tab's name: the tab list beside
      it names every tab, so it would speak for all of them */
+  const HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+  /* the containers that make a section of a page of their own */
+  const SECTION = 'section, article, aside, nav, main, header, footer, form, fieldset, details, dialog, [role="region"], [role="dialog"], [role="article"], [role="complementary"], [role="main"], [role="form"]';
+  /* a heading or a short line of text — a title for what follows, not content of its own */
+  const labelLike = (el) => el.matches(HEADING) || (!el.querySelector('img, svg, picture, figure, video, canvas, iframe, ul, ol, dl')
+    && !el.matches('img, svg, picture, figure, video, canvas, iframe, ul, ol, dl') && fold(el.textContent, 400).length <= 160);
   const wordsBefore = (table) => {
     let heading = '';
     const parts = [];
+    /* the headings passed on the way, nearest first: a heading opening a
+       long block ("Body measurements" over a paragraph) must survive its
+       block being cut to the words nearest the table */
+    const heads = [];
     const panel = table.closest('[role="tabpanel"]');
     const tab = tabOf(panel);
     let node = table;
+    /* how many levels the walk has climbed out of the table's own parent: past
+       there, only a label-like sibling (a heading or a short line of text,
+       with no picture, list or table of its own) still speaks for the table —
+       never another section's content, such as an image chart and its title */
+    let climbed = 0;
     for (let steps = 0; node && steps < 12 && parts.join(' ').length < 300; steps++) {
       const prev = node.previousElementSibling;
       if (prev) {
         node = prev;
         if (prev.matches('table, [role="table"], [role="grid"]') || prev.querySelector('table, [role="table"], [role="grid"]')) break;
         if (prev.tagName === 'SCRIPT' || prev.tagName === 'STYLE') continue;
-        const t = text(prev, 300);
+        if (climbed && !labelLike(prev)) break;
+        /* an element's own words nearest the table: its end */
+        const t = tail(prev.textContent, 300);
         if (t) parts.unshift(t);
+        const own = prev.matches(HEADING) ? [prev] : Array.from(prev.querySelectorAll(HEADING)).slice(-3).reverse();
+        own.forEach((h) => { const w = fold(h.textContent, 80); if (w && !heads.includes(w)) heads.push(w); });
         if (!heading && /^H[1-6]$/.test(prev.tagName)) heading = t;
       } else {
         if (node.parentElement === panel) break;
         node = node.parentElement;
         if (!node || node === document.body) break;
+        /* never out of the table's own section: what comes before a section is another one's */
+        if (node.matches(SECTION)) break;
+        climbed += 1;
       }
     }
-    const words = fold(parts.join(' '), 300);
+    /* the words nearest the table are kept: a long description above a
+       short "Item Size Chart" line must never push that line out — and so
+       is every heading between this table and the one before it, ahead of
+       them, farthest first, as the page orders them */
+    const near = tail(parts.join(' '), 300);
+    const lead = fold(heads.filter((h) => !near.includes(h)).reverse().join(' '), 160);
+    const words = lead ? `${lead} ${tail(parts.join(' '), Math.max(0, 299 - lead.length))}`.trim() : near;
     return { before: tab ? fold(`${tab} ${words.slice(-(299 - tab.length))}`, 300) : words.slice(-300), heading: heading || tab || null, tab: tab || null };
   };
   /* A size chart is a <table>, or a grid built from other elements with

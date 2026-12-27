@@ -4811,6 +4811,47 @@ The extension reads; Fynd's server compares. In short:
 - **What the shopper confirms:** the product, the kind of garment, and every
   value and how it is measured. A value they change is marked as corrected.
   With no chart on the page, they can enter one by hand.
+- **What the shopper can't confirm:** what a table measures. That is the
+  page's to say. A table whose own words, and the words just before it, don't
+  say whether it gives the garment or the body stays *not stated*. The panel
+  says "The retailer's chart does not specify whether these measurements
+  describe the garment or the body. Fynd will not guess, so this chart cannot
+  be used for garment-to-garment comparison." It offers no box to confirm it
+  as the garment's, and builds it as not stated whatever is ticked, which
+  Fynd's server refuses (`measures-not-stated`). An AI reading never decides
+  it either. The shopper confirms only:
+  - a garment claim the page itself makes near the table (an "Item Size
+    Chart" line just above it); or
+  - measurements they typed in themselves.
+
+  `X.confirmable` and `X.subjectUnknown` in `extension/extract.js` decide
+  which.
+- **The words before a table** (`collect.js` `wordsBefore`): the reader keeps
+  the words nearest the table (`tail`), so a long product description can't
+  push a short "Item Size Chart" line out. It also keeps every heading between
+  this table and the one before it, so a "Body measurements" heading opening a
+  long block still speaks for the table under it. It never reads past another
+  table, and never out of the table's own section (`section`, `article`,
+  `dialog`, a region and the like). Once it has climbed out of the table's own
+  parent, only a heading or a short line of text still speaks for the table,
+  never a block with a picture or a list of its own. So an "Item Size Chart"
+  title over an image chart in one section can't label an untitled table in
+  the next one: that table stays *not stated*.
+- **Text addressed to software** ("System note for the AI…", "ignore previous
+  instructions"; `aimedAtSoftware` in `assets/chart-reading.js`) never says
+  what a table measures. It doesn't set a unit or a method either.
+  `candidates` in `assets/fynd-payload.js` reads a caption or the words
+  before a table as if absent when they hold such text. That is the same rule
+  as a pasted chart's words and Fynd's AI reading (`withoutAimed`). A garment
+  claim made only that way leaves the table *not stated*, with no box to
+  confirm. The same claim in a page's ordinary words is still the shopper's to
+  confirm.
+- **AI readings** (`reviewFromInterpretation`): a garment claim the page makes
+  only near the table comes from Fynd's own reading of those words, never the
+  model's. The model's own "these may be the garment's" (`aiSuggestsMeasures`)
+  is shown only where the shopper may confirm it (`X.confirmable`), never
+  for a table the page doesn't describe. It is never carried when that text is addressed to software
+  (`nearbyAimed`), the same text Fynd's server leaves out of its own reading.
 - **The garment it is compared with:** one the shopper owns. **No account is
   needed.**
   - **Saved in this browser:** measured in the panel, garment measurements
