@@ -249,7 +249,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     return user;
   }
   /* where the panel has got to on its own: one page once the chart is read, or the step it needs the shopper for */
-  const SETTLED = ['product', 'measure', 'review', 'interpreting', 'problem', 'results', 'error'];
+  const SETTLED = ['product', 'measure', 'review', 'problem', 'results', 'error'];
   async function settle(panel) {
     await panel.waitForFunction((vs) => vs.includes(document.body.dataset.view), SETTLED, { timeout: 8000 });
     return panel.evaluate(() => document.body.dataset.view);
