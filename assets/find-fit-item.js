@@ -116,8 +116,11 @@
   function setHint(h) {
     custom = null;
     hint = h && webLink(h.url) ? { url: h.url, recordId: typeof h.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(h.recordId) ? h.recordId : null, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80),
-      /* a shop's listing (Search shops) is not Fynd's list: said apart on the card */
-      from: h.from === 'listing' ? 'listing' : 'list' } : null;
+      /* the shop's own name for itself, only as the product's page gave it (Send to Find Fit) */
+      retailer: h.from === 'page' ? words(h.retailer, 80) : null,
+      /* a shop's listing (Search shops) is not Fynd's list, and neither is the product's own page as the
+         Fynd extension read it in the shopper's browser (Send to Find Fit): each said apart on the card */
+      from: h.from === 'listing' ? 'listing' : h.from === 'page' ? 'page' : 'list' } : null;
   }
   /* A link to a page under the shop's home page, or null: never the home page
      itself (no path, or only a market such as /us/en). A product page needn't
@@ -182,7 +185,7 @@
       store: productPageOf(canonical) || productPageOf(url),
       /* what is shown of the product, each part only where the answer or Fynd's list gives it */
       /* a plain link the server previewed: its retailer (og:site_name, Fynd's store list, then the host); otherwise the answer's */
-      retailer: (c.from !== 'fynd-record' && !h && c.preview && pv && pv.retailer) || words(c.retailer, 80) || (pv && pv.retailer) || null,
+      retailer: (c.from !== 'fynd-record' && h && h.retailer) || (c.from !== 'fynd-record' && !h && c.preview && pv && pv.retailer) || words(c.retailer, 80) || (pv && pv.retailer) || null,
       host: pv ? pv.sourceDomain : null,
       code: words(c.product && c.product.code, 40) || (h && h.code) || null,
       color: words(c.product && c.product.color, 40),
@@ -1044,7 +1047,9 @@
     link: Preview ? Preview.TRUST : 'From external link · Not verified',
     /* a chart the shopper brought: read by the extension from the page open in their browser, or pasted */
     extension: 'Shopper-imported chart — not verified by Fynd',
-    paste: 'Shopper-imported chart — pasted by you, not verified by Fynd'
+    paste: 'Shopper-imported chart — pasted by you, not verified by Fynd',
+    /* a product sent by the extension with no chart: its name, brand and photo as its own page gave them */
+    page: 'Read from the product page in your browser — not verified by Fynd'
   };
   const UNVERIFIED_HELP = 'This is the size information the brand publishes for this product, as Fynd copied it. Fynd hasn’t yet checked it against the brand’s own page, so it shows it as published, and a size worked out from it is preliminary, not verified.';
   /* a record's label: its source only as the server's answer establishes it (chartSourceOf), with
@@ -1177,13 +1182,20 @@
     /* never fetched (api/_sizing/chart.js NOT_FETCHED): said plainly, without the server's policy words */
     const notFetched = state === 'unavailable' && NOT_FETCHED.includes(item.reason);
     const page = !NO_PAGE.includes(item.reason) ? item.product.store : null;
+    /* sent by the extension with no chart (Send to Find Fit), and Fynd holds none for its link: the
+       extension already read its page, so the card says no chart came with it — never "tap the Fynd icon"
+       as if nothing had been tried */
+    const fromPage = state === 'unavailable' && item.product.provenance === 'page';
     const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} body-size chart` : 'Body-size chart')
       : state === 'incomplete' && item.held ? `${item.product.recordBrand ? `${item.product.recordBrand}’s` : 'The brand’s'} published size chart`
         : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
+        : fromPage ? 'No size chart came with this product'
         : notFetched ? 'We don’t have this product’s size chart yet'
           : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
-    const reason = el('p', 'ffi-status ffi-card-reason', notFetched
+    const reason = el('p', 'ffi-status ffi-card-reason', fromPage
+      ? 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.'
+      : notFetched
       ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Fynd doesn’t hold this product’s size chart yet.')
       : reasonOf());
     reason.dataset.state = state;
@@ -1275,7 +1287,7 @@
       open.setAttribute('aria-label', `Open on ${siteName} (opens in a new tab)`);
       actions.append(open);
       card.append(actions);
-      if (!notFetched) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
+      if (!notFetched && !fromPage) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
       [pasteLine(null, 'Or copy its size chart and paste it here'), quiet(null, 'Or enter the garment measurements manually')].forEach((n) => { if (n) card.append(n); });
       return card;
     }
@@ -1757,6 +1769,8 @@
     },
     lookUp,
     takeLink,
+    /* a #fynd-chart=… fragment from the Fynd extension, as index.html's head took it out of the address */
+    takeFragment: (text) => takeFragment(text, 'shopper'),
     /* what Fynd's list says of a product about to be looked up (its photo, code, category) */
     hint: setHint,
     /* the page-wide paste listener and its page-hide listener, removed */
@@ -1924,34 +1938,81 @@
     if (chartUnit) chartUnit.addEventListener('change', () => { if (chartText.value.trim() || pasted) takePaste(); });
   }
 
-  /* ---------- a chart from the Fynd extension ----------
-     index.html's head took #fynd-chart=… out of the address as the page
-     opened and left it here, in memory, once. It is checked
+  /* ---------- a product or chart from the Fynd extension ----------
+     index.html's head takes #fynd-chart=… out of the address — as the page
+     opens, and again each time Send to Find Fit puts one into this open tab
+     (a hashchange: the page is never reloaded) — and hands it here once
+     (takeFragment; one that came before this code ran waits in
+     FyndChartFragment, read below as it starts). It is checked
      (FyndPayload.decode: the format, every string bounded, every link a
-     plain web page, every row as wide as its columns; importable: an https
-     product page, never a shop's home page, and a chart) and becomes the
-     item the same way a lookup's answer does (fromAnswer): a body chart or
-     one that doesn't say what it measures is set apart as for any link,
-     and a garment chart waits for the shopper's tick before anything is
-     compared — as their own confirmed numbers, never verified. It lives
-     only in this page's memory: nothing here writes it anywhere, and a
-     reload has nothing to read. */
-  const fromExtension = typeof global.FyndChartFragment === 'string' ? global.FyndChartFragment : null;
-  try { delete global.FyndChartFragment; } catch (err) { global.FyndChartFragment = undefined; }
-  if (fromExtension !== null) {
+     plain web page, every row as wide as its columns), then:
+       with a chart   importable: an https product page, never a shop's home
+                      page. It becomes the item the same way a lookup's
+                      answer does (fromAnswer): a body chart or one that
+                      doesn't say what it measures is set apart as for any
+                      link, and a garment chart waits for the shopper's tick
+                      before anything is compared — as their own confirmed
+                      numbers, never verified
+       no chart       productOnly: the same product page, and a name its page
+                      gives it. Its link goes through the existing lookup
+                      (takeLink: a Fynd record if Fynd holds one, else the
+                      card's honest no-chart answer), and what the page said
+                      of it — its name, brand, photo, code and shop — is
+                      shown as read from the product page, never as Fynd's
+                      list or a listing (setHint, from 'page'). Nothing in it
+                      is compared: it carries no measurements
+     Each transfer once: a payload's id (made by the extension for each press)
+     is remembered, the last TAKEN_MAX of them, and the same id again is let
+     go. A newer one replaces the item in hand through the same paths as any
+     other item (the lookup's own ask counter drops an answer for an older
+     one). An import that fails says so once, in place of any earlier one.
+     It lives only in this page's memory: nothing here writes it anywhere,
+     and a reload has nothing to read. */
+  const TAKEN_MAX = 20;
+  const taken = [];
+  function sayImport(words) {
+    const old = doc.getElementById('ffi-import-error');
+    if (old) old.remove();
+    if (!words) return;
+    const said = el('p', 'form-error show ffi-import-error', words);
+    said.id = 'ffi-import-error';
+    said.setAttribute('role', 'alert');
+    if (linkBox && linkBox.parentNode) linkBox.parentNode.insertBefore(said, linkBox);
+  }
+  function takeFragment(text, by) {
+    const who = by || 'shopper';
     const P = global.FyndPayload;
-    const read = P ? P.decode(fromExtension) : { error: 'unavailable' };
-    const usable = read.payload ? P.importable(read.payload) : read;
+    const read = P ? P.decode(text) : { error: 'unavailable' };
+    const sent = read.payload || null;
+    if (sent && sent.id) {
+      if (taken.includes(sent.id)) return false;
+      taken.push(sent.id);
+      if (taken.length > TAKEN_MAX) taken.shift();
+    }
+    const usable = !sent ? read : sent.chart ? P.importable(sent) : P.productOnly(sent);
     if (usable.error) {
-      const said = el('p', 'form-error show ffi-import-error', usable.error === 'not-a-product-page'
-        ? 'The chart from the Fynd extension wasn’t used: its product link isn’t a product page on a secure (https) address. Nothing was imported — find the item here, or open the extension on the product page again.'
-        : 'The chart from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects. Nothing was imported — find the item here, or open the extension on the product page again.');
-      said.id = 'ffi-import-error';
-      said.setAttribute('role', 'alert');
-      if (linkBox && linkBox.parentNode) linkBox.parentNode.insertBefore(said, linkBox);
+      const what = sent && !sent.chart ? 'The product' : 'The chart';
+      sayImport(usable.error === 'not-a-product-page'
+        ? `${what} from the Fynd extension wasn’t used: its product link isn’t a product page on a secure (https) address. Nothing was imported — find the item here, or open the extension on the product page again.`
+        : `${what} from the Fynd extension couldn’t be read: it was incomplete, or not in the form Find Fit expects. Nothing was imported — find the item here, or open the extension on the product page again.`);
+      return false;
+    }
+    sayImport(null);
+    const p = usable.payload;
+    const url = p.page.url;
+    /* the hand entry, if open, gives way to the item sent, as to any link */
+    if (manual && manual.open) manual.open = false;
+    if (!p.chart) {
+      setHint({ url, name: p.product.name || p.page.title, brand: p.product.brand, imageUrl: p.product.imageUrl, code: p.product.code || p.product.sku, retailer: p.retailer, from: 'page' });
+      /* the same link already shown (pasted before, say): looked up once more, so its card is drawn with
+         what the page said of it rather than kept as it was */
+      if (url === askedUrl && state !== 'loading') askedUrl = null;
+      takeLink(url);
     } else {
-      const p = usable.payload;
-      const url = p.page.url;
+      /* whatever was in hand, or on its way, is not this item: an older lookup's answer is dropped */
+      ask += 1;
+      setHint(null);
+      shutPaste();
       item = fromAnswer(P.toChart(p), url);
       /* what the page itself said of the product, and where it came from */
       Object.assign(item.product, {
@@ -1967,10 +2028,21 @@
       const nearby = item.state === 'assisted' && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart) : [];
       if (nearby.length) item = Object.assign(item, { state: 'incomplete', why: nearby, source: undefined, summary: undefined });
       item.importedFrom = 'extension';
+      dropCustom();
       askedUrl = url;
       linkInput.value = url;
       linkOpen = false;
-      set(item.state, 'page');
+      set(item.state, who);
     }
+    /* sent into this open tab (not as it opened): the item, where the shopper will look for it */
+    if (who === 'shopper') {
+      const head = $('ffi-head');
+      if (head && head.scrollIntoView) head.scrollIntoView({ block: 'nearest' });
+    }
+    return true;
   }
+  /* one sent before this code ran (as the page opened): taken now, as the page's own */
+  const fromExtension = typeof global.FyndChartFragment === 'string' ? global.FyndChartFragment : null;
+  try { delete global.FyndChartFragment; } catch (err) { global.FyndChartFragment = undefined; }
+  if (fromExtension !== null) takeFragment(fromExtension, 'page');
 })(typeof window !== 'undefined' ? window : globalThis);

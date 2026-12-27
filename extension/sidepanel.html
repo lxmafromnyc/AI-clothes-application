@@ -67,6 +67,19 @@
           <button type="button" class="btn btn-secondary" id="product-reread">Read again</button>
         </div>
       </form>
+      <!-- Send to Find Fit (sidepanel.js syncFindFit, handoff.js): the product as its page names it, with
+           its chart only when Find Fit can set that chart out to check — into the Find Fit tab already
+           open, else a new one. Sent only on this press -->
+      <div class="fp-actions" id="review-findfit-row" hidden>
+        <button type="button" class="btn btn-secondary" id="review-findfit">Send to Find Fit</button>
+      </div>
+      <p class="fp-small" id="review-findfit-note" hidden></p>
+      <p class="fp-small" id="review-findfit-status" role="status" aria-live="polite"></p>
+      <!-- several Find Fit tabs open, none traced to this shop's page: nothing sent until the shopper chooses -->
+      <div class="fp-actions" id="review-findfit-choose" hidden>
+        <button type="button" class="btn btn-secondary" id="review-findfit-last">Send to the Find Fit tab you used last</button>
+        <button type="button" class="link-button" id="review-findfit-new">Open Find Fit in a new tab</button>
+      </div>
     </section>
 
     <!-- ===== the size charts found ===== -->
@@ -123,10 +136,6 @@
         <button type="button" class="link-button" id="review-back">Choose another chart</button>
         <button type="button" class="link-button" id="review-reread">Read the page again</button>
       </div>
-      <div class="fp-actions" id="review-findfit-row" hidden>
-        <button type="button" class="btn btn-secondary" id="review-findfit">Compare in Find Fit</button>
-      </div>
-      <p class="fp-small" id="review-findfit-note" hidden>Opens this chart, as read from the page, in Find Fit in a new tab, for you to check against the product page there before anything is compared. Corrections made here aren’t carried over. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.</p>
       <div class="fp-actions" id="review-share-row" hidden>
         <button type="button" class="link-button" id="review-share">Share this chart with Fynd</button>
       </div>
@@ -246,6 +255,7 @@
   <script src="collect.js"></script>
   <script src="extract.js"></script>
   <script src="api.js"></script>
+  <script src="handoff.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
