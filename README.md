@@ -1126,6 +1126,12 @@ link** (`#ffq-clip`, with × to dismiss it and a `role="status"` line).
   addresses are refused. A link goes through the same lookup as one typed into
   the field (`takeLinkText` → `FindFitItem.takeLink`), once, with its usual
   answer and fallback (Paste Size Chart when the page can't be read).
+- **The words stay.** A link from the pill leaves the words searched in the
+  field and the search as it was (no link box opened), so **Change item** comes
+  back to those words and their Official store and Google Shopping links, and
+  another listing can be brought in without typing them again. A link that was
+  the field's own text still empties the field and goes to the link box: a
+  link is never kept as the words searched.
 - **Fallbacks.** Nothing copied, not a link, or a home page: said, and the
   pill stays. Access refused, or no clipboard in this browser: "Clipboard
   unavailable — paste the product link into the field instead.", and the pill

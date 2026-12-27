@@ -828,7 +828,7 @@
     const clipSay = $('ffq-clip-status');
     /* the pill's own behaviour is shared with step 1 (FyndClipReturn, above): a product link read from
        the clipboard goes to the same lookup as one typed (takeLinkText → FindFitItem.takeLink) */
-    const clipR = clipReturn({ nodes: () => ({ pill: clip, go: clipGo, status: clipSay }), take: (text) => takeLinkText(text), focusBack: focusField });
+    const clipR = clipReturn({ nodes: () => ({ pill: clip, go: clipGo, status: clipSay }), take: (text) => takeLinkText(text, true), focusBack: focusField });
     const armClip = clipR.arm;
     const hideClip = clipR.hide;
     if (clipGo) clipGo.addEventListener('click', clipR.paste);
@@ -902,15 +902,21 @@
     function closeUrl() {
       if (urlBox) urlBox.hidden = true;
     }
-    /* a product link (typed, pasted, or from the clipboard by Paste copied link) to the link box and its
-       existing lookup, once */
-    function takeLinkText(text) {
+    /* a product link (typed, pasted, or from the clipboard by Paste copied link) to its existing lookup,
+       once. A link that was the field's text goes to the link box, and the field empties: a link is never
+       kept as the words searched. A link from the clipboard (fromClip) leaves the words searched where
+       they are, and the search with them, so Change item comes back to them and their store links —
+       unless the field holds a link itself, which goes as before */
+    function takeLinkText(text, fromClip) {
       const link = readLink(text);
       if (!link || link.home || !global.FindFitItem || typeof global.FindFitItem.takeLink !== 'function') return false;
       closeUrl();
-      qInput.value = '';
-      syncClear();
-      setPaste(true);
+      if (fromClip && qInput.value.trim() && !linkish(qInput.value)) suggest.close();
+      else {
+        qInput.value = '';
+        syncClear();
+        setPaste(true);
+      }
       global.FindFitItem.takeLink(link.url);
       return true;
     }
