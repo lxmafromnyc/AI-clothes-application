@@ -1126,6 +1126,12 @@ link** (`#ffq-clip`, with × to dismiss it and a `role="status"` line).
   addresses are refused. A link goes through the same lookup as one typed into
   the field (`takeLinkText` → `FindFitItem.takeLink`), once, with its usual
   answer and fallback (Paste Size Chart when the page can't be read).
+- **The words stay.** A link from the pill leaves the words searched in the
+  field and the search as it was (no link box opened), so **Change item** comes
+  back to those words and their Official store and Google Shopping links, and
+  another listing can be brought in without typing them again. A link that was
+  the field's own text still empties the field and goes to the link box: a
+  link is never kept as the words searched.
 - **Fallbacks.** Nothing copied, not a link, or a home page: said, and the
   pill stays. Access refused, or no clipboard in this browser: "Clipboard
   unavailable — paste the product link into the field instead.", and the pill
@@ -1145,15 +1151,19 @@ page.
 
 **No product search of brands' own stores.** Fynd lists no products from
 these sites. Each Shopify candidate's public predictive search
-(`/search/suggest.json`) was checked once on 2026-12-25 (robots.txt first;
-the endpoint only where robots.txt allowed it), and none could be used.
-`STOREFRONT_CHECKS` in `assets/brand-stores.js` records why:
+(`/search/suggest.json`) was checked on 2026-12-25 and again on 2026-12-26,
+one request each: robots.txt first, the endpoint only where robots.txt
+allowed it, then the store's own terms (`/policies/terms-of-service`) only
+where the endpoint answered. None could be used.
+`STOREFRONT_CHECKS` in `assets/brand-stores.js` records why, as of
+2026-12-26:
 
 | Outcome | Stores |
 |---|---|
-| robots.txt disallows `/search` (or every address with a query) for all agents | Gymshark, Vuori, Skims, Buck Mason |
-| robots.txt itself answered a bot challenge or 429: no rules could be read | Alo Yoga, Allbirds, Bombas, Fashion Nova, Stüssy, Kith, Faherty, Marine Layer |
-| not on Shopify (the endpoint answered 404) | Quince |
+| robots.txt disallows `/search` (or every address with a query) for all agents | Gymshark, Vuori, Buck Mason, Fashion Nova, Stüssy |
+| robots.txt itself answered a bot challenge or 429: no rules could be read | Bombas |
+| the endpoint answered 404 | Skims, Quince |
+| robots.txt allows it and the endpoint answers, but the terms forbid automated access (robots, spiders, scripts, crawling or scraping) | Kith, Faherty, Allbirds, Alo Yoga, Marine Layer |
 
 **Not built yet.** A product search of a brand's own store: it needs a store
 whose endpoint, robots.txt and terms all pass. There's no per-region store

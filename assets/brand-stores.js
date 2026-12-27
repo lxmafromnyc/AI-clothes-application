@@ -34,7 +34,7 @@
    Fynd lists no products from these stores: a link only opens the
    brand's own site. STOREFRONT_CHECKS records why no candidate's public
    Shopify predictive search (/search/suggest.json) could be used as of
-   2026-12-25 — the basis for any future product search, which would need
+   2026-12-26 — the basis for any future product search, which would need
    a store whose endpoint, robots.txt and terms all pass.
 
    No addresses come from anything the shopper types: every host here is
@@ -107,17 +107,21 @@
     { id: 'grailed', name: 'Grailed', aliases: ['grailed'], home: 'https://www.grailed.com/', search: 'https://www.grailed.com/shop?query={q}' }
   ];
 
-  /* What was found for each Shopify predictive-search candidate on 2026-12-25, one request each
-     (robots.txt first; the endpoint only where robots.txt allowed it). None could be used, so Fynd
-     searches none of them:
+  /* What was found for each Shopify predictive-search candidate when last checked, on 2026-12-26
+     (first checked 2026-12-25), one request each: robots.txt first, the endpoint only where
+     robots.txt allowed it, then the store's own terms (/policies/terms-of-service) only where the
+     endpoint answered. None could be used, so Fynd searches none of them:
        robots-disallowed   robots.txt disallows /search (or every address with a query) for all agents
        robots-unreadable   robots.txt itself answered a bot challenge or a 429: no rules could be read
-       not-shopify         the endpoint does not exist on the site */
+       no-endpoint         the endpoint answered 404: there is no predictive search to use
+       terms-prohibit      robots.txt allows it and the endpoint answers, but the store's terms forbid
+                           automated access (robots, spiders, scripts, crawling or scraping) */
   const STOREFRONT_CHECKS = {
-    gymshark: 'robots-disallowed', vuori: 'robots-disallowed', skims: 'robots-disallowed', 'buck-mason': 'robots-disallowed',
-    alo: 'robots-unreadable', allbirds: 'robots-unreadable', bombas: 'robots-unreadable', 'fashion-nova': 'robots-unreadable',
-    stussy: 'robots-unreadable', kith: 'robots-unreadable', faherty: 'robots-unreadable', 'marine-layer': 'robots-unreadable',
-    quince: 'not-shopify'
+    gymshark: 'robots-disallowed', vuori: 'robots-disallowed', 'buck-mason': 'robots-disallowed',
+    'fashion-nova': 'robots-disallowed', stussy: 'robots-disallowed',
+    bombas: 'robots-unreadable',
+    skims: 'no-endpoint', quince: 'no-endpoint',
+    kith: 'terms-prohibit', faherty: 'terms-prohibit', allbirds: 'terms-prohibit', alo: 'terms-prohibit', 'marine-layer': 'terms-prohibit'
   };
 
   const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

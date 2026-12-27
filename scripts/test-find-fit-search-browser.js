@@ -5335,6 +5335,28 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the existing lookup's own answer and fallback: the shop's page, its quiet Paste Size Chart */
       assert.strictEqual(await page.getAttribute('#ffi-head .ffi-store', 'href'), LINK);
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here']);
+      /* the words searched stay, and the search with them: the link is never kept as the words, and no link box is opened for it */
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ffq-input').value, document.getElementById('ffi-paste').hidden, document.getElementById('ffq').hidden, document.getElementById('ffi-link').value]),
+        ['nike tech fleece', true, false, LINK], 'the words kept, the search not swapped for the link box');
+      /* Change item: back in the search, its words and their store links whole, nothing looked up again */
+      await page.click('#ffi-edit');
+      await popupOpen(page);
+      const back = await page.evaluate(() => ({ focus: document.activeElement.id, value: document.getElementById('ffq-input').value, brand: (document.querySelector('#ffq-brand a') || {}).href || null, shop: (document.querySelector('#ffq-shop a') || {}).href || null }));
+      assert.deepStrictEqual(back, { focus: 'ffq-input', value: 'nike tech fleece', brand: 'https://www.nike.com/w?q=nike%20tech%20fleece', shop: 'https://www.google.com/search?udm=28&q=nike+tech+fleece' });
+      assert.strictEqual(chartLookups(LINK), 1, 'Change item looks nothing up');
+      /* another product, without retyping the words: a launcher again, back, Paste copied link — one lookup for it, none again for the first */
+      const NEXT = 'https://shop.example.com/products/zip-hoodie';
+      await page.click('#ffq-shop a');
+      await page.waitForFunction(() => document.getElementById('ffq-box').hidden);
+      await awayAndBack();
+      assert.strictEqual((await pill()).shown, true, 'offered again after the next launch');
+      await clipText(NEXT);
+      await page.click('#ffq-clip-go');
+      await page.waitForFunction((u) => {
+        const a = document.querySelector('#ffi-head .ffi-store');
+        return a && a.href === u && document.querySelector('#ffi-found[data-state="unavailable"] .ffi-card');
+      }, NEXT);
+      assert.deepStrictEqual([chartLookups(NEXT), chartLookups(LINK), (await pill()).shown, await page.inputValue('#ffq-input')], [1, 1, false, 'nike tech fleece']);
       /* dismissed: gone for that return, however often the page comes back; another launcher press and return offers it again */
       await reopenSearch(page);
       await backToSearch(page);
@@ -5376,6 +5398,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.press('#ffq-input', 'Enter');
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
       assert.strictEqual(chartLookups(OTHER), 1);
+      /* a link that was the field's own text, as before: the field emptied, the link in the link box */
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ffq-input').value, document.getElementById('ffi-paste').hidden, document.getElementById('ffi-link').value]), ['', false, OTHER], 'the field’s own link goes to the link box');
       assert.deepStrictEqual([searched(), sourceCalls], [[], []], 'no search asked');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
