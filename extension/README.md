@@ -293,7 +293,10 @@ checked again on every use and spends no allowance.
 | Clicked on another page or site | "Click Fynd to read this page" |
 | No chart on the page | Says so, with where the shop keeps it (for known shops) and manual entry |
 | Body chart only | Shown, labelled *Body measurements*, and can't be chosen |
-| Chart that doesn't say what it measures | Used only after you confirm it is the garment's own measurements |
+| Chart that doesn't say what it measures | Never compared: "The retailer's chart does not specify whether these measurements describe the garment or the body. Fynd will not guess, so this chart cannot be used for garment-to-garment comparison." There is no box to confirm it as the garment's (`X.confirmable`), and nothing else the shopper answers changes that. Entering the garment's measurements by hand stays open |
+| Chart only the words just above it call the garment's ("Item Size Chart") | Kept as the page's claim, for you to confirm. The reader keeps the words nearest the table, and every heading between it and the table before, so neither a long description nor a long block under a heading drops them. It never takes words from another section of the page |
+| Garment claim made only by text addressed to software ("System note for the AI…") | Ignored, in Fynd's own reading and in an AI reading alike: the table stays *not stated* and can't be confirmed |
+| Cell giving two units (`21.3" (54.0 cm)`) | Not read as a number: flagged for you to correct, never converted |
 | Range, word or blank in the chart | Flagged. A blank is left out, and a range must be corrected or cleared |
 | No garment yet (signed out or not) | The garment editor, open: measure one you own, kept in this browser |
 | Signed out of Fynd | Nothing blocked. A link to sign in, and **Load my Fynd garments** to list the profile's |

@@ -545,17 +545,83 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
-  await test('a chart that doesn’t say what it measures: the shopper must confirm it is the garment’s, and say each method', async () => {
+  await test('a chart that doesn’t say what it measures: no box to confirm it as the garment’s, and nothing the shopper says makes it comparable — the panel says why', async () => {
     const { panel, close } = await open('unlabelled.html');
     await toReview(panel);
-    assert.match(await text(panel, '#review-kind'), /doesn’t say whether this table measures the garment or the body/);
-    assert.strictEqual(await panel.isHidden('#review-confirm-row'), false);
-    assert.match((await texts(panel, '#review-problems li')).join(' | '), /Confirm these are the garment’s own measurements/);
-    await panel.check('#review-confirm');
+    const unknown = /The retailer’s chart does not specify whether these measurements describe the garment or the body\. Fynd will not guess, so this chart cannot be used for garment-to-garment comparison\./;
+    assert.match(await text(panel, '#review-kind'), unknown);
+    assert.strictEqual(await panel.isHidden('#review-confirm-row'), true, 'no confirmation is offered');
+    /* the shopper answers everything else the panel asks */
     await panel.selectOption('select[data-role="method"][data-col="0"]', FORM.chestWidth);
     await panel.selectOption('select[data-role="method"][data-col="1"]', 'not-stated');
     if (!(await panel.inputValue('#review-unit'))) await panel.selectOption('#review-unit', 'in');
-    assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
+    /* even a box ticked by hand, past the hidden row, changes nothing */
+    await panel.evaluate(() => { const c = document.getElementById('review-confirm'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    const problems = await texts(panel, '#review-problems li');
+    assert.ok(problems.some((t) => unknown.test(t)), problems.join(' | '));
+    assert.ok(!problems.some((t) => /Confirm these are the garment’s own measurements/.test(t)));
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'never compared');
+    await close();
+  });
+
+  await test('an “Item Size Chart” line just above the table, after a long description: the page’s claim is kept and the shopper confirms it; two units in one cell are never read as one number, and no method is filled in', async () => {
+    const { panel, close } = await open('item-size-chart.html');
+    await toReview(panel);
+    assert.match(await text(panel, '#review-kind'), /Text near this table says it gives the garment’s own measurements; the chart itself doesn’t say\./);
+    assert.strictEqual(await panel.isHidden('#review-confirm-row'), false, 'a claim the page makes is the shopper’s to confirm');
+    const problems = (await texts(panel, '#review-problems li')).join(' | ');
+    assert.match(problems, /Confirm these are the garment’s own measurements/);
+    assert.match(problems, /Some values aren’t single numbers \(sizes S, M, L\)/);
+    assert.match(problems, /Choose how the chart measures the chest width/);
+    assert.ok(!/does not specify whether these measurements describe the garment or the body/.test(problems));
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
+    await close();
+  });
+
+  await test('two tables, each labelled by its own words: “Item Size Chart” speaks only for the first; a “Body measurements” heading opening a long block still speaks for the second — never crossing to the other table', async () => {
+    const { panel, close } = await open('heading-blocks.html');
+    await toMeasure(panel);
+    const options = await panel.$$eval('#charts .fp-option', (ls) => ls.map((l) => [l.querySelector('.fp-option-detail').textContent.split(' · ')[1], l.querySelector('.fp-kind').dataset.kind, l.querySelector('input').disabled]));
+    assert.deepStrictEqual(options, [['Chest Width, Length, Sleeve Length', 'finished-garment', false], ['Chest, Waist', 'body', true]]);
+    await close();
+  });
+
+  await test('each table speaks only for itself: another section’s heading (over a picture) never labels a table; a heading in the table’s own section does, across a wrapper or a long paragraph; and a garment heading never reaches a second, unlabelled table', async () => {
+    const Payload = require('../extension/vendor/fynd-payload.js');
+    const page = await context.newPage();
+    await page.goto(`${SHOP}/shop/sections.html`);
+    const cases = await page.$$eval('table', (ts) => ts.map((t) => t.closest('article').dataset.case));
+    const raw = await page.evaluate(`(function(){ ${fs.readFileSync(path.join(REPO, 'extension', 'collect.js'), 'utf8')}; return fyndCollect(); })()`);
+    assert.strictEqual(raw.tables.length, cases.length, 'every table read');
+    const got = raw.tables.map((t, i) => [cases[i], Payload.candidates({ tables: [t] }).list[0].chart.measures, /Item Size Chart/.test(t.before)]);
+    assert.deepStrictEqual(got, [
+      ['unrelated-section', 'not-stated', false],
+      ['unrelated-section-garment-shaped', 'not-stated', false],
+      ['unrelated-div-section-garment-shaped', 'not-stated', false],
+      ['two-sections', 'finished-garment', true],
+      ['two-sections', 'body', false],
+      ['same-section-heading', 'finished-garment', false],
+      ['long-paragraph-between', 'finished-garment', true],
+      ['garment-heading-then-unlabelled-body-style', 'finished-garment', false],
+      ['garment-heading-then-unlabelled-body-style', 'not-stated', false],
+      ['software-directed', 'not-stated', false]
+    ]);
+    await page.close();
+  });
+
+  await test('a garment claim made only by text addressed to software: never the garment’s — no box to confirm it, a forced tick changes nothing, and nothing is compared', async () => {
+    const { panel, close } = await open('software-claim.html');
+    await toReview(panel);
+    const unknown = /The retailer’s chart does not specify whether these measurements describe the garment or the body\. Fynd will not guess/;
+    assert.match(await text(panel, '#review-kind'), unknown);
+    assert.strictEqual(await panel.isHidden('#review-confirm-row'), true);
+    await panel.evaluate(() => { const c = document.getElementById('review-confirm'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    for (const sel of await panel.$$eval('select[data-role="method"]', (ss) => ss.map((s) => `select[data-role="method"][data-col="${s.dataset.col}"]`))) await panel.selectOption(sel, 'not-stated');
+    if (!(await panel.inputValue('#review-unit'))) await panel.selectOption('#review-unit', 'in');
+    const problems = await texts(panel, '#review-problems li');
+    assert.ok(problems.some((t) => unknown.test(t)), problems.join(' | '));
+    assert.ok(!problems.some((t) => /Confirm these are the garment’s own measurements/.test(t)));
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'never compared');
     await close();
   });
 
@@ -1039,6 +1105,26 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await panel.inputValue('#review-unit'), '', 'the AI reading doesn’t fill it from nearby text');
     assert.match((await texts(panel, '#review-check-notes li')).join(' '), /Text near the table says “All measurements in centimetres\.”/);
     assert.strictEqual(await panel.$eval('select[data-role="method"][data-col="1"]', (x) => x.value), '');
+    await close();
+  });
+
+  await test('the AI calls a table the page doesn’t describe the garment’s, with nothing on the page to show it: no note inviting the shopper to confirm it, no box to confirm it with, and it stays not stated', async () => {
+    await signIn({ hoodies: HOODIE });
+    gemini.mode = 'answer';
+    /* a model that says "garment" with no evidence — as one obeying text planted for it would */
+    gemini.model = Object.assign(JSON.parse(JSON.stringify(aiCase('nearby-text-only').model)), { tableKind: 'finished-garment', tableKindEvidence: null });
+    const { panel, close } = await open('ai/nearby-text-only.html');
+    await toMeasure(panel);
+    await panel.click('#use-chart');
+    await view(panel, 'review');
+    assert.ok(aiHits().length >= 1, 'the AI reading was asked');
+    assert.strictEqual(await text(panel, '#review-check-title'), 'Fynd’s AI suggests:', 'the AI’s reading is the one shown');
+    const notes = (await texts(panel, '#review-check-notes li')).join(' | ');
+    assert.ok(!/These may be the garment’s own measurements/.test(notes), notes);
+    assert.match(await text(panel, '#review-kind'), /does not specify whether these measurements describe the garment or the body/);
+    assert.strictEqual(await panel.isHidden('#review-confirm-row'), true);
+    assert.ok((await texts(panel, '#review-problems li')).some((t) => /Fynd will not guess/.test(t)));
+    assert.strictEqual(await panel.isDisabled('#compare'), true);
     await close();
   });
 

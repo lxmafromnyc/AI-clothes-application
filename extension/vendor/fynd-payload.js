@@ -104,7 +104,11 @@
   function candidates(raw) {
     const list = [];
     ((raw && raw.tables) || []).slice(0, 12).forEach((t, index) => {
-      const chart = Tables.labelTable({ rows: t.rows, caption: clean(t.caption), before: clean(t.before, 300) });
+      /* words addressed to software count for nothing: they never say what a table
+         measures, its unit or a method — the same rule as a pasted chart's words
+         (chart-paste.js) and the AI reading's (api/_sizing/chart-ai.js withoutAimed) */
+      const aimed = (s) => Boolean(Reading && Reading.aimedAtSoftware(s));
+      const chart = Tables.labelTable({ rows: t.rows, caption: aimed(t.caption) ? '' : clean(t.caption), before: aimed(t.before) ? '' : clean(t.before, 300) });
       if (!chart) return;
       /* the size guide's own unit switch (collect.js unitSwitch): the unit it
          has on is the values' unit; one switching CM and IN with nothing

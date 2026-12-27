@@ -396,7 +396,7 @@
     if (ticket !== state.interpreting) return;
     if (got.ok && got.data && (got.data.status === 'proposed' || (got.data.status === 'insufficient-evidence' && (got.data.rows || []).length))) {
       track('extraction_ai_assisted');
-      state.review = X.reviewFromInterpretation(got.data, state.product);
+      state.review = X.reviewFromInterpretation(got.data, state.product, state.aiBase);
       state.path = got.data.status === 'proposed' ? 'ai' : 'ai-insufficient';
       state.aiProblem = null;
       drawReview();
@@ -449,9 +449,11 @@
       ? 'Text near this table says it gives the garment’s own measurements; the chart itself doesn’t say.'
       : r.measures === 'finished-garment'
         ? 'The page says this table measures the garment itself.'
-        : 'The page doesn’t say whether this table measures the garment or the body.';
+        : X.SUBJECT_UNKNOWN;
     drawPath(r);
-    $('review-confirm-row').hidden = r.measures === 'finished-garment' && !r.nearbyMeasures;
+    /* the shopper confirms only a garment claim the page makes near the table, or their own typed
+       measurements: never a chart the page doesn't say is the garment's (X.confirmable) */
+    $('review-confirm-row').hidden = (r.measures === 'finished-garment' && !r.nearbyMeasures) || !X.confirmable(r);
     $('review-confirm').checked = r.measuresConfirmed;
     $('review-unit').value = r.unit || '';
     const table = $('review-table');
@@ -662,7 +664,7 @@
       payload,
       review: {
         category: SHARE_TYPES.includes(state.type) ? state.type : null,
-        measures: body ? 'body' : r.measuresConfirmed ? 'finished-garment' : null,
+        measures: body ? 'body' : r.measuresConfirmed && X.confirmable(r) ? 'finished-garment' : null,
         unit: r.unit === 'in' || r.unit === 'cm' ? r.unit : null,
         columns,
         corrections: body ? [] : corrections
@@ -778,7 +780,9 @@
       if (r.ai.unit && r.ai.unit.status === 'conflicting') notes.push('The page gives more than one unit: choose the right one, or correct the values.');
       if (r.ai.unit && r.ai.unit.status === 'missing') notes.push('The chart doesn’t state its unit: choose it.');
       if (r.ai.unit && r.ai.unit.suggestion) notes.push(`Text near the table says “${r.ai.unit.suggestion.text}”. Choose that unit only if it applies to this chart.`);
-      if (r.ai.aiSuggestsMeasures) notes.push('These may be the garment’s own measurements, but the chart doesn’t say so: confirm it below only if you’re sure.');
+      /* only where the shopper may confirm it: a model's claim alone (one a page's text aimed at it may
+         have planted) never makes a chart the garment's, so it is never offered as something to confirm */
+      if (r.ai.aiSuggestsMeasures && X.confirmable(r)) notes.push('These may be the garment’s own measurements, but the chart doesn’t say so: confirm it below only if you’re sure.');
       r.columns.filter((c) => c.ai && c.ai.status === 'unresolved').forEach((c) => notes.push(`“${c.header}”: ${c.ai.reasons.join(' ')}`));
       r.ai.ambiguities.forEach((a) => notes.push(`The AI noted: ${a}`));
       if (r.ai.ignoredText) notes.push(r.ai.ignoredText);
@@ -803,7 +807,7 @@
     const r = state.review;
     if (!t || !r) return;
     if (t.id === 'review-unit') { r.unit = t.value || null; drawReviewProblems(); return; }
-    if (t.id === 'review-confirm') { r.measuresConfirmed = t.checked; drawReviewProblems(); return; }
+    if (t.id === 'review-confirm') { r.measuresConfirmed = t.checked && X.confirmable(r); drawReviewProblems(); return; }
     if (t.id === 'review-check-confirm') { r.checked = t.checked; drawReviewProblems(); return; }
     const col = r.columns.find((c) => String(c.index) === t.dataset.col);
     if (t.dataset.role === 'dim' && col) {
