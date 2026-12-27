@@ -168,7 +168,7 @@ test('Google Shopping: for any words, branded or not, its own product search (ud
 
 test('no Shopify storefront is searched: the candidates checked are a record, and the registry offers no product search', () => {
   for (const id of ['gymshark', 'vuori', 'quince', 'alo', 'allbirds', 'bombas', 'fashion-nova', 'stussy', 'kith', 'skims', 'faherty', 'buck-mason', 'marine-layer']) {
-    assert.ok(['robots-disallowed', 'robots-unreadable', 'not-shopify'].includes(Brands.STOREFRONT_CHECKS[id]), id);
+    assert.ok(['robots-disallowed', 'robots-unreadable', 'no-endpoint', 'terms-prohibit'].includes(Brands.STOREFRONT_CHECKS[id]), id);
   }
   assert.deepStrictEqual(Object.keys(Brands).sort(), ['BRANDS', 'CHECKED', 'STOREFRONT_CHECKS', 'byId', 'fold', 'recognize', 'shoppingSearch', 'shortcut']);
 });
