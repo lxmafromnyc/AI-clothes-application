@@ -3740,19 +3740,45 @@ is. Its missing code
 matters only for tying a link to its sizing record (`schema.codeIn`), which
 stays a comparison safeguard: it never decides whether a store page is shown.
 
-*A chart from the Fynd extension* (`#fynd-chart=…`, `assets/fynd-payload.js`).
-The extension's side panel (on its review step, `syncFindFit` in
-`extension/sidepanel.js`) and its popup offer **Compare in Find Fit** only when
+*A product or chart from the Fynd extension* (`#fynd-chart=…`, `assets/fynd-payload.js`).
+The extension's side panel offers **Send to Find Fit** (`syncFindFit` in
+`extension/sidepanel.js`, under the product wherever it is shown) for any
+product it reads on an https product page that isn't a shop's home page, with a
+name the page gives it. The chart goes with it only when
+`FyndPayload.readyForFindFit` holds (see below). Otherwise the product goes
+alone, with no chart (`FyndPayload.productOnly`): a product whose chart can't go
+(none on the page, a body chart, one that doesn't say how it measures) is still
+a product. The popup (not on the toolbar) still offers **Compare in Find Fit**,
+for a ready chart only, in a new tab. A chart goes only when
 `FyndPayload.readyForFindFit` holds: a finished-garment chart in cm or inches,
 the chest among its named measurements, each named once with a method its own
 words state, on an https product page that isn't a shop's home page. Each of
 "garment", the unit and every method must come from the chart itself: its own
 caption and column headings, or for the unit the size guide's own CM / IN switch
 (`FyndPayload.nearbyOnly`, the side panel's own grounding rule). The extension
-never offers a chart whose labels rest on words near the table alone. A press
-opens Find Fit in a new tab (`chrome.tabs.create`, no new permission) with the
-checked payload as base64url JSON in the address fragment, which never reaches
-a server. The payload the extension builds holds only the product's name, brand,
+never offers a chart whose labels rest on words near the table alone.
+
+A press hands the checked payload, as base64url JSON in the address fragment
+(which never reaches a server), to the Find Fit tab already open
+(`extension/handoff.js`). That tab is found by the tabs that opened the shop's
+page, up to four back (Find Fit's Google Shopping or Official store link, then
+the shop's page opened from there). Chrome lets a tab's opener go as tabs are
+opened and switched, so the extension's worker (`background.js`) keeps each
+tab's opener as Chrome makes the tab: tab ids only, in memory-only session
+storage, dropped as the tab closes. With no tab traced, the one Find Fit tab
+open on Fynd's site is used. With several open and none traced, nothing is sent:
+the panel says so and the shopper chooses, either the Find Fit tab used last or a
+new tab. A product never goes, unasked, to a Find Fit session it can't be traced
+to. Only the
+fragment of that tab's address changes (`chrome.tabs.update`, same path and
+query), so the page isn't reloaded and keeps everything it holds, including a
+garment kept for the visit (sessionStorage). With no Find Fit tab open, Find Fit
+opens in a new tab as before, and the panel says so: a garment kept only for
+another visit isn't in it. No permission was added: tab ids and openers need
+none, and the manifest's one host permission (Fynd's site) is what lets the
+extension match Find Fit's tabs. Each press carries its own transfer id
+(`id`, 16–64 base64url characters, optional in the format so older payloads
+still read). The payload the extension builds holds only the product's name, brand,
 code and SKU, its canonical page, its https photo (og:image, else its JSON-LD
 Product image), the page's title, and the chart's caption, columns, rows, unit
 and stated methods. It never holds page HTML, scripts, cookies or form values.
@@ -3760,11 +3786,25 @@ From the panel it is the chart
 as the page gave it: the shopper's corrections there, an AI-assisted reading
 and measurements typed by hand are never handed on.
 
-Find Fit reads it once. An inline script in `index.html`'s head takes any
-`#fynd-chart` fragment into memory and removes it from the address at once
-(`history.replaceState`, keeping the path, query and history state), malformed
-or not. `find-fit-item.js` then checks it (`decode`, `validate`, `importable`)
-and makes it the item through `fromAnswer`, like any lookup's answer. It applies
+Find Fit reads each one once, as the page opens and each time one arrives in
+the open tab. An inline script in `index.html`'s head takes any `#fynd-chart`
+fragment (on load, and on each `hashchange` by that event's own `newURL`, so two
+arriving together are each taken, in order) and removes it from the address at once
+(`history.replaceState`, which fires no `hashchange`, keeping the path, query
+and history state), malformed or not. It hands it to
+`FindFitItem.takeFragment`, or, before that code has run, leaves it in
+`FyndChartFragment` for it to read as it starts. `find-fit-item.js` checks it
+(`decode`, `validate`). A payload with a chart must be `importable` and
+becomes the item through `fromAnswer`, like any lookup's answer. One with no
+chart must be `productOnly`: its link goes through the existing lookup
+(`takeLink`: a Fynd record if Fynd holds one, else the card's no-chart answer),
+and what its page said of it (name, brand, photo, code, shop) is shown with
+**Read from the product page in your browser — not verified by Fynd**, never as
+Fynd's list or a listing. Its card says "No size chart came with this product"
+and offers the product page and Paste Size Chart. Nothing in it is compared. A
+transfer id already taken (the last 20) is let go, so the same press never
+imports twice. A newer product replaces the one in hand through the usual
+paths, and the lookup's own counter drops an answer for an older one. It applies
 `nearbyOnly` again to whatever arrives: a garment chart whose payload doesn't
 carry its labels in its own caption and headings gets the "can't be read
 reliably" card, with each reason.
@@ -3789,7 +3829,7 @@ record, reviewed or not), and its status line
 says Fynd cannot confirm that the measurements came from the product page. The imported product
 lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
-(`#ffi-import-error`) and nothing is imported.
+(`#ffi-import-error`, replacing any earlier one) and nothing is imported.
 
 **The item step's landing screen** (`#ffi-link-box`, in `index.html`). It opens
 with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
@@ -3814,8 +3854,9 @@ pressed while one is shown names another item, so that item gives way
 (cleared, as a new link would clear it) and the box opens empty for the item
 named. The code that once referred to the toggle
 checks for it first, so its absence raises no error. The extension, its
-`#fynd-chart=` hand-off and its install guide (`extension/README.md`) are
-unchanged. There is one chart textarea on the page, and no empty-state callout.
+`#fynd-chart=` hand-off (now also live, into the open tab: see "A product or
+chart from the Fynd extension") and its install guide (`extension/README.md`)
+are otherwise unchanged. There is one chart textarea on the page, and no empty-state callout.
 The whole entry folds away once an item is found.
 
 The pasted chart (or one from the extension) is only half a comparison. When
@@ -4847,8 +4888,10 @@ things apart:
 
 The earlier popup page (`extension/popup.*`, no longer on the toolbar) still
 shows a page's chart. For a garment chart Find Fit can set out it offers
-**Compare in Find Fit** (see "A chart from the Fynd extension" under Find
-Fit); otherwise it says to enter the chart in Find Fit's item form. Both the
+**Compare in Find Fit**, in a new tab (see "A product or chart from the Fynd
+extension" under Find Fit); otherwise it says to enter the chart in Find Fit's
+item form. The side panel's **Send to Find Fit** sends the product, with that
+chart where it can go, into the Find Fit tab already open. Both the
 panel's note and the popup's say Find Fit shows the chart as a shopper-imported
 chart, never a reviewed or verified Fynd record. Where the extension isn't
 installed, the same chart can be copied from the page and pasted into Find Fit

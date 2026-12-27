@@ -11,7 +11,8 @@
    The panel may not be loaded yet when the press arrives (the first
    press opens it), so the tab is also kept in session storage, which
    the panel reads as it starts. Session storage is memory only: cleared
-   when the browser closes, never written to disk or synced.
+   when the browser closes, never written to disk or synced. The same
+   store keeps which tab opened which, for Send to Find Fit (below).
    ========================================================= */
 
 'use strict';
@@ -24,4 +25,17 @@ chrome.action.onClicked.addListener((tab) => {
     .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id }))
     /* no panel listening yet: it reads fyndPressed as it starts */
     .catch((err) => { if (!/Receiving end does not exist/.test(String(err && err.message))) console.warn('[Fynd] opening the Fit panel failed', err); });
+});
+
+/* Which tab opened which, as Chrome says it the moment a tab is made: for Send to Find Fit
+   (handoff.js), which follows a shop's page back to the Find Fit tab it came from. Chrome lets a
+   tab's openerTabId go later, as tabs are opened and switched, so it is kept here: one entry per
+   tab, `opener:<id>` → the opener's id — tab ids only, never an address — in session storage
+   (memory only, cleared when the browser closes), and dropped as the tab closes. */
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!tab || typeof tab.id !== 'number' || typeof tab.openerTabId !== 'number') return;
+  chrome.storage.session.set({ [`opener:${tab.id}`]: tab.openerTabId }).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.storage.session.remove(`opener:${tabId}`).catch(() => {});
 });

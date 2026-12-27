@@ -466,6 +466,170 @@ const raw = (tables, extra) => Object.assign({
     assert.ok(Payload.decode(Payload.encode(Payload.build(handRaw(), 0)).slice(0, -7)).error, 'a truncated payload is refused');
   });
 
+  section('Send to Find Fit: the product alone, a transfer id, and the tab it goes to');
+
+  await test('a product with no chart Find Fit can take: productOnly — an https product page and a name the page gives it; importable and readyForFindFit unchanged for charts', () => {
+    const bare = Payload.validate(Payload.build(handRaw(), null)).payload;
+    assert.strictEqual(bare.chart, null);
+    assert.deepStrictEqual(Payload.productOnly(bare), { payload: bare });
+    assert.deepStrictEqual([bare.page.url, bare.product.name, bare.product.brand, bare.product.imageUrl, bare.retailer], ['https://shop.example.test/products/harbour-fleece-hoodie', 'Harbour Fleece Hoodie', 'Illustrative Brand', 'https://img.shop.example.test/h.jpg', 'Shop']);
+    /* a chart's rules are a chart's: no chart is still not importable, and a chart is never product-only */
+    assert.strictEqual(Payload.importable(bare).error, 'no-chart');
+    assert.strictEqual(Payload.readyForFindFit(bare), false);
+    const charted = Payload.validate(Payload.build(handRaw(), 0)).payload;
+    assert.strictEqual(Payload.productOnly(charted).error, 'has-chart');
+    /* the page's title stands in for a name the page doesn't give; with neither, nothing to name it by */
+    const titled = Payload.validate(Payload.build(handRaw({ product: { name: null, brand: null, sizes: [] } }), null)).payload;
+    assert.ok(Payload.productOnly(titled).payload, 'named by its title');
+    const nameless = Payload.validate(Payload.build(handRaw({ title: null, product: { name: null, brand: null, sizes: [] } }), null)).payload;
+    assert.strictEqual(Payload.productOnly(nameless).error, 'no-name');
+    /* the same product page rule as importable: https, never a shop's home page */
+    for (const url of ['http://shop.example.test/products/harbour-fleece-hoodie', 'https://shop.example.test/', 'https://www.uniqlo.com/us/en/']) {
+      const p = Payload.validate(Payload.build(handRaw({ url, canonical: null }), null)).payload;
+      assert.strictEqual(Payload.productOnly(p).error, 'not-a-product-page', url);
+    }
+    /* no photo: still a product, with no image made up */
+    const noPhoto = Payload.validate(Payload.build(handRaw({ product: { name: 'Harbour Fleece Hoodie', brand: 'Illustrative Brand', sizes: [] } }), null)).payload;
+    assert.ok(Payload.productOnly(noPhoto).payload);
+    assert.strictEqual(noPhoto.product.imageUrl, undefined);
+    /* every product-only payload round-trips through the address fragment */
+    assert.deepStrictEqual(Payload.decode(Payload.encode(bare)).payload, bare);
+  });
+
+  await test('a transfer id: optional, 16–64 base64url characters, kept through encode → decode; anything else refused; an older payload without one still reads', () => {
+    const p = Object.assign(Payload.build(handRaw(), null), { id: 'AbCdEfGhIjKlMnOp_-12' });
+    const back = Payload.decode(Payload.encode(p)).payload;
+    assert.strictEqual(back.id, 'AbCdEfGhIjKlMnOp_-12');
+    for (const id of ['short', 'x'.repeat(65), 'has spaces in it ok', '<script>alert(1)</script>', 12345678901234567, { a: 1 }]) {
+      assert.strictEqual(Payload.validate(Object.assign(Payload.build(handRaw(), null), { id })).error, 'bad transfer id', String(id));
+    }
+    const old = Payload.validate(Payload.build(handRaw(), 0)).payload;
+    assert.strictEqual('id' in old, false, 'no id is ever made up');
+  });
+
+  const Handoff = require('../extension/handoff.js');
+  const SITE_URL = 'https://ai-clothes-application.vercel.app';
+  /* a stand-in for chrome.tabs / chrome.windows: tabs by id, each with its url (hidden, as Chrome hides it, for a
+     tab outside the extension's host permission), opener, window and last use; every update and create recorded */
+  function chromeWith(list, opts) {
+    const o = opts || {};
+    const tabs = new Map(list.map((t) => [t.id, Object.assign({ windowId: 1, lastAccessed: 0 }, t)]));
+    const calls = { get: [], query: [], update: [], create: [], focus: [] };
+    const visible = (t) => Object.assign({}, t, { url: t.url && t.url.startsWith(SITE_URL) ? t.url : undefined });
+    return {
+      calls,
+      tabs: {
+        get: async (id) => { calls.get.push(id); if (!tabs.has(id)) throw new Error(`No tab with id: ${id}.`); return visible(tabs.get(id)); },
+        query: async (q) => { calls.query.push(q); return [...tabs.values()].filter((t) => t.url && t.url.startsWith(SITE_URL)).map(visible); },
+        update: async (id, u) => { calls.update.push([id, u]); if (o.closeOnUpdate || !tabs.has(id)) throw new Error(`No tab with id: ${id}.`); tabs.get(id).url = u.url; return visible(tabs.get(id)); },
+        create: async (c) => { calls.create.push(c); if (o.noCreate) throw new Error('refused'); return { id: 999 }; }
+      },
+      windows: { update: async (id, w) => { calls.focus.push([id, w]); } }
+    };
+  }
+  const FRAG = 'eyJ2IjoxfQ';
+
+  await test('the tab it goes to: the tab that opened the shop, or the one that opened that (Google Shopping between), up to HOPS back — only Find Fit itself, on Fynd’s own site', async () => {
+    /* Find Fit (7) → Google Shopping (8) → the shop's product page (9) */
+    let c = chromeWith([{ id: 7, url: `${SITE_URL}/index.html?from=x#old` }, { id: 8, url: 'https://www.google.com/search?udm=28&q=tee', openerTabId: 7 }, { id: 9, url: 'https://www.nike.com/t/tee', openerTabId: 8 }]);
+    let got = await Handoff.send(c, SITE_URL, FRAG, 9);
+    assert.deepStrictEqual(got, { how: 'opener', tabId: 7 });
+    /* only the fragment replaced: the same path and query, so the page is not reloaded */
+    assert.deepStrictEqual(c.calls.update, [[7, { url: `${SITE_URL}/index.html?from=x#fynd-chart=${FRAG}`, active: true }]]);
+    assert.deepStrictEqual(c.calls.focus, [[1, { focused: true }]]);
+    assert.deepStrictEqual([c.calls.create, c.calls.query], [[], []], 'found by its opener: nothing else asked');
+    /* Find Fit at the site's own root: kept at the root */
+    c = chromeWith([{ id: 7, url: `${SITE_URL}/` }, { id: 9, url: 'https://shop.example.test/products/tee', openerTabId: 7 }]);
+    await Handoff.send(c, SITE_URL, FRAG, 9);
+    assert.strictEqual(c.calls.update[0][1].url, `${SITE_URL}/#fynd-chart=${FRAG}`);
+    /* another of Fynd's pages that opened the shop is not Find Fit: an open Find Fit tab is used instead */
+    c = chromeWith([{ id: 5, url: `${SITE_URL}/index.html`, lastAccessed: 10 }, { id: 7, url: `${SITE_URL}/fit-profile.html` }, { id: 9, url: 'https://shop.example.test/products/tee', openerTabId: 7 }]);
+    got = await Handoff.send(c, SITE_URL, FRAG, 9);
+    assert.deepStrictEqual(got, { how: 'open-tab', tabId: 5 });
+    /* another origin is never Find Fit, whatever its path */
+    assert.strictEqual(Handoff.isFindFit('https://evil.example/index.html', SITE_URL), false);
+    assert.strictEqual(Handoff.isFindFit(`${SITE_URL}/index.html#x`, SITE_URL), true);
+    assert.strictEqual(Handoff.isFindFit(`${SITE_URL}/find-clothes.html`, SITE_URL), false);
+    /* a chain longer than HOPS, or one that loops, ends */
+    const long = [{ id: 1, url: `${SITE_URL}/index.html` }];
+    for (let i = 2; i <= Handoff.HOPS + 3; i += 1) long.push({ id: i, url: `https://hop${i}.example/p/x`, openerTabId: i - 1 });
+    c = chromeWith(long.map((t) => (t.id === 1 ? Object.assign({}, t, { url: undefined }) : t)));
+    got = await Handoff.send(c, SITE_URL, FRAG, long.length);
+    assert.ok(c.calls.get.length <= Handoff.HOPS + 1, `${c.calls.get.length} tabs read`);
+    assert.strictEqual(got.how, 'new-tab');
+    c = chromeWith([{ id: 3, url: 'https://a.example/p/x', openerTabId: 4 }, { id: 4, url: 'https://b.example/p/y', openerTabId: 3 }]);
+    assert.strictEqual((await Handoff.send(c, SITE_URL, FRAG, 3)).how, 'new-tab', 'a loop ends');
+  });
+
+  await test('where Chrome has let an opener go, the one kept as the tab was made (background.js) traces it — the right Find Fit tab among several', async () => {
+    /* Find Fit 7 and 5 open; 7 opened Google Shopping (8), which opened the shop (9) — but Chrome no longer says 8's opener */
+    const c = chromeWith([{ id: 5, url: `${SITE_URL}/index.html`, lastAccessed: 99 }, { id: 7, url: `${SITE_URL}/index.html`, lastAccessed: 1 }, { id: 8, url: 'https://www.google.com/search?udm=28&q=tee' }, { id: 9, url: 'https://www.nike.com/t/tee', openerTabId: 8 }]);
+    const kept = { 8: 7 };
+    const asked = [];
+    const openerOf = async (id) => { asked.push(id); return kept[id]; };
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 9, { openerOf }), { how: 'opener', tabId: 7 }, 'the one it came from, not the one used last');
+    assert.deepStrictEqual(asked, [8], 'asked only where Chrome no longer says');
+    assert.deepStrictEqual(c.calls.query, []);
+    /* a kept opener that throws, or isn't kept: the chain just ends there */
+    const c2 = chromeWith([{ id: 7, url: `${SITE_URL}/index.html` }, { id: 9, url: 'https://www.nike.com/t/tee' }]);
+    assert.deepStrictEqual(await Handoff.send(c2, SITE_URL, FRAG, 9, { openerOf: async () => { throw new Error('gone'); } }), { how: 'open-tab', tabId: 7 });
+  });
+
+  await test('no opener: exactly one Find Fit tab open — that one; several — nothing sent, the shopper chooses (the one used last first), never a guess; a closed tab, or none, falls back to a new tab, and says so', async () => {
+    const shop = { id: 20, url: 'https://shop.example.test/products/tee', windowId: 2 };
+    let c = chromeWith([shop, { id: 11, url: `${SITE_URL}/index.html`, windowId: 1, lastAccessed: 99 }]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'open-tab', tabId: 11 }, 'only one: unambiguous');
+    assert.deepStrictEqual(c.calls.query, [{ url: 'https://ai-clothes-application.vercel.app/*' }], 'matched by Fynd’s own site, the one host the manifest names');
+    /* several, none traced: nothing updated, nothing opened — the choices in order: the product's window, then used last, then lowest id */
+    c = chromeWith([shop, { id: 11, url: `${SITE_URL}/index.html`, windowId: 1, lastAccessed: 99 }, { id: 12, url: `${SITE_URL}/index.html`, windowId: 2, lastAccessed: 5 }, { id: 13, url: `${SITE_URL}/index.html`, windowId: 2, lastAccessed: 50 }, { id: 14, url: `${SITE_URL}/fit-profile.html`, windowId: 2, lastAccessed: 999 }]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'ambiguous', choices: [13, 12, 11] });
+    assert.deepStrictEqual([c.calls.update, c.calls.create], [[], []], 'nothing sent until the shopper chooses');
+    c = chromeWith([Object.assign({}, shop, { windowId: 3 }), { id: 11, url: `${SITE_URL}/index.html`, lastAccessed: 7 }, { id: 10, url: `${SITE_URL}/index.html`, lastAccessed: 7 }]);
+    assert.deepStrictEqual((await Handoff.send(c, SITE_URL, FRAG, 20)).choices, [10, 11], 'ties: the lowest id first, the same every time');
+    /* the shopper's choice: that tab, if it still is Find Fit — else a new tab, never another */
+    c = chromeWith([shop, { id: 11, url: `${SITE_URL}/index.html?x=1` }, { id: 12, url: `${SITE_URL}/index.html` }]);
+    assert.deepStrictEqual(await Handoff.sendTo(c, SITE_URL, FRAG, 11), { how: 'chosen', tabId: 11 });
+    assert.deepStrictEqual(c.calls.update, [[11, { url: `${SITE_URL}/index.html?x=1#fynd-chart=${FRAG}`, active: true }]]);
+    c = chromeWith([shop, { id: 12, url: `${SITE_URL}/index.html` }]);
+    assert.deepStrictEqual(await Handoff.sendTo(c, SITE_URL, FRAG, 11), { how: 'new-tab', tabId: 999 }, 'closed since: a new tab, not tab 12');
+    assert.deepStrictEqual(c.calls.update, []);
+    c = chromeWith([shop, { id: 11, url: `${SITE_URL}/fit-profile.html` }]);
+    assert.deepStrictEqual((await Handoff.sendTo(c, SITE_URL, FRAG, 11)).how, 'new-tab', 'no longer Find Fit: a new tab');
+    /* the product's own tab gone: still the one open Find Fit tab */
+    c = chromeWith([{ id: 11, url: `${SITE_URL}/index.html` }]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 404), { how: 'open-tab', tabId: 11 });
+    /* none open: Find Fit in a new tab, as before */
+    c = chromeWith([shop]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'new-tab', tabId: 999 });
+    assert.deepStrictEqual(c.calls.create, [{ url: `${SITE_URL}/index.html#fynd-chart=${FRAG}` }]);
+    /* found, then closed before it was sent to: a new tab, never the product lost */
+    c = chromeWith([shop, { id: 11, url: `${SITE_URL}/index.html` }], { closeOnUpdate: true });
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'new-tab', tabId: 999 });
+    /* not even a new tab: said, so the shopper can press again */
+    c = chromeWith([shop], { noCreate: true });
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'failed', tabId: null });
+  });
+
+  await test('Send to Find Fit asks for nothing new: handoff.js reads no page, makes no request, keeps nothing, and the panel sends only on its press', () => {
+    const src = fs.readFileSync(path.join(EXT, 'handoff.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|executeScript|storage\.|localStorage|sessionStorage|permissions\.|innerHTML/.test(src));
+    const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
+    assert.deepStrictEqual([m.permissions, m.host_permissions], [['activeTab', 'scripting', 'sidePanel', 'storage'], ['https://ai-clothes-application.vercel.app/*']]);
+    const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
+    assert.ok(html.indexOf('src="handoff.js"') > -1 && html.indexOf('src="handoff.js"') < html.indexOf('src="sidepanel.js"'));
+    const panel = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.deepStrictEqual(panel.match(/Handoff\.send\(/g), ['Handoff.send('], 'one place it is sent from');
+    assert.match(panel, /\$\('review-findfit'\)\.addEventListener\('click', sendToFindFit\);/);
+    /* the shopper's choice is sent only from its own two buttons */
+    assert.deepStrictEqual(panel.match(/Handoff\.(sendTo|openNew)\(/g), ['Handoff.openNew(', 'Handoff.sendTo('], 'the choice: one place');
+    assert.match(panel, /\$\('review-findfit-last'\)\.addEventListener\('click', \(\) => sendChosen\(false\)\);/);
+    /* openers kept by the worker as tabs are made: tab ids only, in the session, dropped as each tab closes */
+    const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.match(bg, /chrome\.tabs\.onCreated\.addListener\(\(tab\) => \{\s*if \(!tab \|\| typeof tab\.id !== 'number' \|\| typeof tab\.openerTabId !== 'number'\) return;\s*chrome\.storage\.session\.set\(\{ \[`opener:\$\{tab\.id\}`\]: tab\.openerTabId \}\)/);
+    assert.match(bg, /chrome\.tabs\.onRemoved\.addListener\(\(tabId\) => \{\s*chrome\.storage\.session\.remove\(`opener:\$\{tabId\}`\)/);
+    assert.ok(!/\.url\b|\.title\b|pendingUrl/.test(bg.replace(/tab\.windowId|tab\.id/g, '')), 'no address or title kept');
+  });
+
   out(`\n${passed} passed, ${failures.length} failed\n`);
   process.exit(failures.length ? 1 : 0);
 })();
