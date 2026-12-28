@@ -666,6 +666,10 @@
   const ESTIMATE_SAYS = {
     'no-record': 'Fynd doesn’t have size information for the exact garment you own, so it can’t estimate a size from its label.'
   };
+  const LABEL_ONLY_CHART = {
+    visit: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Measure your garment in the Fynd extension and press Use in Find Fit, or save it with its measurements on your fit profile.',
+    saved: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Add your garment’s measurements on your fit profile.'
+  };
   function whyNoSize(o) {
     const item = Item();
     const state = linkState();
@@ -698,6 +702,10 @@
     if (state === 'body-only') return 'This item has only a body-size chart, which describes the wearer rather than the garment, so it can’t be set beside your garment’s measurements.';
     if (state === 'unavailable') return 'Fynd doesn’t have this item’s size chart.';
     if (state === 'incomplete') return 'This item’s size chart can’t be read reliably enough to compare.';
+    /* a garment chart the shopper brought (pasted, or handed over by the extension), beside a garment kept by
+       its label: the chart needs the garment's own measurements, which step 1 never asks for — so the
+       two ways a measured garment reaches Find Fit (a saved garment in use: its fit profile only) */
+    if (o.labelOnly && state === 'assisted') return LABEL_ONLY_CHART[o.owned && o.owned.source === 'saved' ? 'saved' : 'visit'];
     if (o.labelOnly) return 'Fynd can estimate a size from your garment’s label only for items it holds size information for.';
     return null;
   }

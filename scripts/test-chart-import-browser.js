@@ -543,6 +543,66 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.context().close();
       progress('context cleanup: done');
     }));
+
+    console.log('\na garment kept by its label (today: nothing approved): a chart brought in is never compared, and the ways to a measured garment are said');
+
+    /* the one line said in place of a size, beside a garment kept by its label in this visit */
+    const LABEL_ONLY_SAID = 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Measure your garment in the Fynd extension and press Use in Find Fit, or save it with its measurements on your fit profile.';
+    /* every comparison or estimate the page asks of the server */
+    const sizingAsks = (page) => {
+      const asked = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && /size-recommendation\?.*(compare|estimate)=1/.test(r.url())) asked.push(r.url().replace(/^.*\?/, '')); });
+      return asked;
+    };
+    const whySaid = (page) => page.$eval('#fit-compare .ff-unavailable-why', (n) => n.textContent).catch(() => null);
+    /* the garment found by search and kept by its label alone: no measurement, no approved record behind it */
+    const labelKept = (page) => page.evaluate(() => [window.FindFitReference.usable().ok, Boolean(window.FindFitReference.labelReference()), window.FindFitReference.describe().measured]);
+
+    await test('journey A — a garment kept by its label, then a chart pasted for a link Fynd can’t read: the chart is ready as the shopper’s own, yet nothing is compared or estimated; the extension and the fit profile are named as the ways to a measured garment', async () => {
+      const page = await openPage();
+      const asked = sizingAsks(page);
+      await garment(page);
+      assert.deepStrictEqual(await labelKept(page), [false, true, false], 'kept by its label, never a reference garment');
+      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
+      await page.fill('#ffi-link', SHOP);
+      await page.press('#ffi-link', 'Enter');
+      await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
+      await page.click('#ffi-found .ffi-paste-chart');
+      await page.fill('#ffi-chart-text', GARMENT_TSV);
+      await page.click('#ffi-chart-go');
+      await page.waitForFunction(() => window.FindFitItem.basis() === 'paste');
+      await page.selectOption('#ffi-type', 'hoodies');
+      /* the shopper's own numbers: nothing to tick, ready to compare */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.ready()]), ['assisted', true]);
+      for (let i = 0; i < 40 && (await whySaid(page)) !== LABEL_ONLY_SAID; i += 1) {
+        if (i === 10 && await page.isEnabled('#ff-submit')) await page.click('#ff-submit');
+        await page.waitForTimeout(100);
+      }
+      assert.deepStrictEqual(await neutral(page), [UNAVAILABLE_SAID, 0]);
+      assert.strictEqual(await whySaid(page), LABEL_ONLY_SAID);
+      assert.deepStrictEqual(asked, [], 'no comparison and no estimate asked: a label is not a measurement');
+      assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form put in its place');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('journey D1 — a garment kept by its label, then a chart from the extension (#fynd-chart=…): before and after the tick, nothing is compared or estimated, and the same ways on are said', async () => {
+      const rows = [['Size', 'Chest width (flat)', 'Length (from high point of shoulder)', 'Shoulder width (seam to seam)'], ['S', '54', '68', '48'], ['M', '57', '70', '50'], ['L', '60', '72', '52']];
+      const page = await openPage(`index.html#fynd-chart=${fromExtension(rows, 'Garment measurements (cm)')}`);
+      const asked = sizingAsks(page);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
+      await garment(page);
+      assert.deepStrictEqual(await labelKept(page), [false, true, false], 'kept by its label, never a reference garment');
+      await page.waitForFunction((said) => { const n = document.querySelector('#fit-compare .ff-unavailable-why'); return Boolean(n && n.textContent === said); }, LABEL_ONLY_SAID);
+      await page.check('#ffi-confirm');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), true, 'ticked: the chart is ready as the shopper’s confirmed numbers');
+      await page.waitForTimeout(400);
+      assert.deepStrictEqual(await neutral(page), [UNAVAILABLE_SAID, 0]);
+      assert.strictEqual(await whySaid(page), LABEL_ONLY_SAID);
+      assert.deepStrictEqual(asked, [], 'no comparison and no estimate asked, before or after the tick');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
   } finally {
     progress('browser cleanup: start');
     await browser.close();
