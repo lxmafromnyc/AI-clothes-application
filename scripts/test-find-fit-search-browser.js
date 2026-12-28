@@ -5031,7 +5031,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
            field, the page scrolls just enough, as for any popup drawn past the screen; where it fits, nothing moves (and on at
            least one of these screens it fits: checked after the loop) */
         if (g.pop.bottom + (g.scrollY - at) <= g.vh - 8) {
-          assert.deepStrictEqual([g.scrollY, g.ys], [at, []], `nothing moved — ${JSON.stringify(g)}`);
+          /* the page where it was, and no position it took anywhere else: a scroll event that lands with the page still
+             at the same spot is not a move (as for typing on, above) */
+          assert.deepStrictEqual([g.scrollY, g.ys.filter((y) => y !== at)], [at, []], `nothing moved — ${JSON.stringify({ at, g })}`);
           stayed += 1;
         } else {
           /* just enough: by the overflow alone, so the popup's foot ends on the page's 8px edge (find-fit-search.js EDGE) */
