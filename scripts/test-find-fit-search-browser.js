@@ -4488,7 +4488,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffq-input', { state: 'visible' });
     };
 
-    const WAYS_ON = 'Not in Fynd’s catalog? Paste the product’s link, or use these words as its name and paste its size chart.';
+    const WAYS_ON = 'Not in Fynd’s catalog? With the Fynd extension, open the product’s page, press Fynd and choose Send to Find Fit. Or paste the product’s link, or use these words as its name and paste its size chart.';
     await test('step 2, open search: words with matches show Fynd’s matches and, apart from them, the brand’s own site when the words name one and Use “…” anyway; words with none say “No match in Fynd’s catalog”, the ways on said under it; no Search shops, and neither the pause nor focus away and back asks any search', async () => {
       const page = await openPage();
       await hold(page);
@@ -4511,7 +4511,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the words name Patagonia: its own site's link (and what it costs: nothing) is all that sits between */
       assert.deepStrictEqual(await page.$eval('#ffq-brand a', (a) => [a.href, a.dataset.kind]), ['https://www.patagonia.com/home/', 'visit']);
       assert.strictEqual(await page.$eval('#ffq-brand a', (a) => a.textContent), 'Visit Patagonia’s official storepatagonia.com Official store↗', 'a home page, said as a visit');
-      assert.strictEqual(await page.textContent('#ffq-brand-note'), 'Opens in a new tab and doesn’t use your plan’s live product searches. Copy the product’s link there, then come back to paste it.');
+      assert.strictEqual(await page.textContent('#ffq-brand-note'), 'Opens in a new tab and doesn’t use your plan’s live product searches. On the product’s page, press Fynd in Chrome’s toolbar and choose Send to Find Fit — or copy its link there, then come back to paste it.');
       const order = await page.evaluate(() => { const s = document.getElementById('ffq-live').getBoundingClientRect(); const e = document.getElementById('ffq-status').getBoundingClientRect(); const m = document.getElementById('ffq-more').getBoundingClientRect(); return [s.top >= e.bottom - 0.5, m.top >= s.bottom - 0.5, m.top - s.bottom < 24]; });
       assert.deepStrictEqual(order, [true, true, true], 'the ways on directly under the empty line and the brand’s link');
       /* no claim of every shop, and nothing called verified or ready in the popup */
@@ -5394,7 +5394,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([b.href, b.target, b.rel, b.kind, b.name, b.site, b.src, b.live, b.inList],
         ['https://www.aritzia.com/us/en/search?q=super%20puff', '_blank', 'noopener noreferrer', 'search', 'Search “super puff” on Aritzia', 'aritzia.com', 'Official store', true, false], JSON.stringify(b));
       assert.strictEqual(b.label, 'Search “super puff” on Aritzia — aritzia.com, official store (opens in a new tab)');
-      assert.strictEqual(b.note, 'Opens in a new tab and doesn’t use your plan’s live product searches. Copy the product’s link there, then come back to paste it.');
+      assert.strictEqual(b.note, 'Opens in a new tab and doesn’t use your plan’s live product searches. On the product’s page, press Fynd in Chrome’s toolbar and choose Send to Find Fit — or copy its link there, then come back to paste it.');
       for (const [q, href] of [['lululemon align', 'https://shop.lululemon.com/search?Ntt=lululemon%20align'], ['zara blazer', 'https://www.zara.com/us/en/search?searchTerm=zara%20blazer'],
         ['nike tech fleece', 'https://www.nike.com/w?q=nike%20tech%20fleece'], ['quince cashmere', 'https://www.quince.com/search?q=quince%20cashmere'], ['gymshark hoodie', 'https://www.gymshark.com/search?q=gymshark%20hoodie']]) {
         await typeHeld(page, q);
