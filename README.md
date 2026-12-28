@@ -1086,8 +1086,16 @@ searches, and that a product found there can be copied and pasted back. Nothing
 is fetched by Fynd for a link.
 
 **Words with no match.** The line under the popup (`#ffq-beyond`) reads "Not in
-Fynd's catalog? Paste the product's link, or use these words as its name and
-paste its size chart." Use “…” without a link is always there for words typed.
+Fynd's catalog? With the Fynd extension, open the product's page, press Fynd and
+choose Send to Find Fit. Or paste the product's link, or use these words as its
+name and paste its size chart." Step 2 stays zero-cost (no live product search,
+decided 2026-12-26 and again 2026-12-28), so for a product Fynd's catalog doesn't
+hold, the extension is the way to bring the exact product back without copying
+its link: Send to Find Fit fills the item in the Find Fit tab the shop was opened
+from. The note under the brand and Google Shopping links (`#ffq-brand-note`) says
+the same, with copying the link as the other way. Neither brings a size chart: the
+item card still asks the shopper to confirm the page's chart, or to paste one.
+Use “…” without a link is always there for words typed.
 
 #### Find & grab link: Google Shopping, and Paste copied link
 
@@ -3480,8 +3488,10 @@ one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
 and apart from the list is one real button: **Use “…” without a link** (`#ffq-anyway`).
 It shows with one match, several, or none; with none the list is hidden and
 the popup says only "No match in Fynd’s catalog" above it. With none, one line
-over the button (`#ffq-beyond`) names the ways on: "Not in Fynd’s catalog? Paste
-the product’s link, or use these words as its name and paste its size chart."
+over the button (`#ffq-beyond`) names the ways on: "Not in Fynd’s catalog? With
+the Fynd extension, open the product’s page, press Fynd and choose Send to Find
+Fit. Or paste the product’s link, or use these words as its name and paste its
+size chart."
 While it shows, the field's `aria-describedby` names it beside the
 hint, so a screen reader hears it with the field. Over matches, a short heading reads "Fynd
 catalog · N matches". The matches are a `role="listbox"` of `role="option"` rows
