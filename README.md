@@ -4150,8 +4150,8 @@ are kept apart:
 Either way Use is the shopper's word that this is their garment
 (`canAdvanceToStep2`), not a promise of a size (`canCompare` is the server's
 answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
-`assets/find-fit-manual.js`), the item search (**Search the item you want to
-buy**) is focused, and **Comparing against: [brand] [product] · Size [X]** is
+`assets/find-fit-manual.js`), the item search (**Search Fynd's catalog**) is
+focused, and **Comparing against: [brand] [product] · Size [X]** is
 shown above it with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a
@@ -4210,6 +4210,15 @@ decision:
   chart range for the size, a wrong line or family, a label set beside an item
   that isn't one of Fynd's records, and a reference garment set beside an item
   that can't be compared (`unavailable`, `body-only`, `incomplete`).
+- A label set beside a garment chart the shopper brought (pasted, or the
+  extension's `#fynd-chart=…`, ticked or not) asks nothing of the server: no
+  comparison and no estimate, because the chart can only be set beside the
+  garment's own measurements and step 1 asks for none. Its second sentence
+  (`whyNoSize`, `LABEL_ONLY_CHART`) names the two ways a measured garment
+  reaches Find Fit: the Fynd extension's **Use in Find Fit**, or the garment
+  saved with its measurements on the fit profile (only the fit profile, when the
+  garment in use is a saved one). Tests: `test-chart-import-browser`, journeys
+  A and D1.
 
 With `approvals.json` empty, no label gets a verified size today: each gets a
 preliminary estimate, or that line.
