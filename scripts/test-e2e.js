@@ -1647,7 +1647,7 @@ const linkFromInbox = (pattern) => {
     /* the item's ways in, once its step is open: the search, then one quiet product-link line — no "Compare any item" card, no paste or extension row */
     assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
     assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
-    assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search the item you want to buy');
+    assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search Fynd\'s catalog');
     /* the garment's kind: asked only for a product that doesn't say it — hidden, and not assumed */
     assert.deepStrictEqual([await page.isHidden('#ffr-type-field'), await page.inputValue('#ffr-type')], [true, '']);
     /* the primary actions: Use this garment (only with a product picked), Next (waiting) and Compare sizes (not shown yet) */

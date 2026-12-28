@@ -375,7 +375,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* the search: first, labelled as before */
       assert.strictEqual(await page.getAttribute('#ffq-input', 'placeholder'), 'e.g. Nike Club or Uniqlo hoodie');
       assert.strictEqual(await page.isVisible('#ffq-input'), true);
-      assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search the item you want to buy');
+      assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search Fynd\'s catalog');
       assert.strictEqual(await page.textContent('#ff-step-target-title'), 'Step 2 · The item you’re considering');
       assert.strictEqual(await page.isVisible('#ffi-link'), false, 'the link box waits behind its toggle');
       assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
@@ -5979,7 +5979,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.match(await page.textContent('#ff-against-text'), /^Comparing against: Your [a-zA-Z-]+ · Size M · your measurements$/);
         assert.deepStrictEqual(await copyNow(page), [LEAD[family], TYPE_HINT[family]]);
         assert.strictEqual(await page.getAttribute('#ffq-input', 'aria-describedby'), 'ffq-hint', 'the hint is read with the search');
-        assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search the item you want to buy');
+        assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search Fynd\'s catalog');
         /* Fynd's list: each row its kind, and the note only across families */
         await typeQuery(page, 'uniqlo');
         const rows = await options(page);
@@ -6056,6 +6056,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.evaluate(() => window.FindFitReference.forget());
       await page.waitForFunction(() => document.getElementById('ff-lead').textContent === 'Compare an item with one you already own.');
       assert.deepStrictEqual(await copyNow(page), NEUTRAL);
+      /* no kind known: the search's label as always, still naming its field, the hint still read with it */
+      assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search Fynd\'s catalog');
+      assert.deepStrictEqual(await page.$eval('#ffq-input', (i) => [i.labels.length, i.labels[0].textContent, i.getAttribute('aria-describedby')]), [1, 'Search Fynd\'s catalog', 'ffq-hint']);
       assert.deepStrictEqual(await matched(page, '#ff-reference .ff-type-pill'), []);
       await page.waitForSelector('#ffr-search');
       const own = await ownSearch(page, 'uniqlo');
