@@ -33,6 +33,14 @@
                        a stated method for every measurement it names) —
                        the same rules as Find Fit's item card; the
                        extension offers "Compare in Find Fit" only then
+     encodeGarment(type, garment, id) / decodeGarment(text)
+                       a garment the shopper measured and saved in the
+                       extension, for Find Fit's #fynd-garment=… fragment
+                       (Use in Find Fit): { kind, v, id, type, garment:
+                       { line, anchor } }, bounded and plainly shaped.
+                       Only the shape is checked here: the garment itself
+                       is held to the fit profile's own validator
+                       (FitProfileSchema.normaliseGuide) where it is used
 
    Nothing here fetches, stores or runs anything. Used by Find Fit
    (index.html) and by the extension, which carries an identical copy in
@@ -280,6 +288,30 @@
     return validate(parsed);
   }
 
+  /* ---------- a measured garment, from the extension to Find Fit ---------- */
+
+  const GARMENT_KIND = 'fynd-extension-garment';
+  const GARMENT_TYPES = ['hoodies', 'sweatshirts', 'tshirts'];
+  const MAX_GARMENT_ENCODED = 6000;
+  const plainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  /* only its fit line and its anchor: no favourite answer, nothing else the extension keeps */
+  function encodeGarment(type, garment, id) {
+    const g = plainObject(garment) ? garment : {};
+    return toBase64Url(JSON.stringify({ kind: GARMENT_KIND, v: VERSION, id, type, garment: { line: g.line || null, anchor: g.anchor } }));
+  }
+  /* { id, type, garment } in the shape it was sent, or { error }: never repaired */
+  function decodeGarment(text) {
+    const no = { error: 'not a Fynd garment link' };
+    if (typeof text !== 'string' || !text || text.length > MAX_GARMENT_ENCODED || !/^[A-Za-z0-9_-]+$/.test(text)) return no;
+    let p;
+    try { p = JSON.parse(fromBase64Url(text)); } catch (err) { return no; }
+    if (!plainObject(p) || p.kind !== GARMENT_KIND || p.v !== VERSION) return no;
+    if (typeof p.id !== 'string' || !TRANSFER_ID.test(p.id) || !GARMENT_TYPES.includes(p.type)) return no;
+    if (!plainObject(p.garment) || !plainObject(p.garment.anchor)) return no;
+    const line = typeof p.garment.line === 'string' ? p.garment.line : null;
+    return { id: p.id, type: p.type, garment: Object.assign(line ? { line } : {}, { anchor: p.garment.anchor }) };
+  }
+
   /* ---------- the chart to draw ---------- */
 
   const listOf = (items) => {
@@ -391,5 +423,5 @@
     return c.rows.some((r) => cols.some((x) => typeof Reading.parseCell(r.values[x.i]).value === 'number'));
   }
 
-  return { VERSION, KIND, MAX_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
+  return { VERSION, KIND, MAX_ENCODED, GARMENT_KIND, MAX_GARMENT_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, encodeGarment, decodeGarment, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
 });

@@ -90,6 +90,9 @@
      FindFitReference.unlock()    kept for older callers: the form is always open
      FindFitReference.locked()    false: the garment never waits for the item
      FindFitReference.useAnchor(a)  the form, filled from one wardrobe anchor
+     FindFitReference.takeGarment(t)  a #fynd-garment=… fragment from the Fynd
+                                  extension (Use in Find Fit): offered above the
+                                  garment, used only once the shopper chooses it
    ========================================================= */
 
 (function (global) {
@@ -150,6 +153,9 @@
   /* how this visit's garment was found, for the anonymous counters: 'search' | 'link' | 'manual' */
   let pickedHow = null;
   let visitHow = null;
+  /* a garment from the Fynd extension, waiting for the shopper's choice (takeGarment, below):
+     { value } or { problem: 'unreadable' | 'too-few' }, or null */
+  let incoming = null;
   /* a listing picked from the live search that Fynd holds no checked
      record of: usable only with the shopper's own measurements */
   let needsMeasures = false;
@@ -2126,6 +2132,7 @@
     /* the garment found and its sizes, drawn with the form (and the anchors with them) */
     drawPick();
     drawAnchors();
+    drawIncoming();
   }
 
   /* the saved garment Fynd would choose for the item: the same kind, else the
@@ -2247,6 +2254,7 @@
     root.dataset.locked = 'false';
     root.dataset.visit = visit ? 'set' : 'empty';
     drawAnchors();
+    drawIncoming();
   }
 
   /* ---------- Popular Wardrobe Anchors ---------- */
@@ -2464,6 +2472,80 @@
     return { brand: (kept && kept.brand) || a.brand || null, name: kept ? kept.name || null : namedVisit(c) ? a.product.name : null, size: a.size || null, type: c.type, measured: measuredDims(a).length > 0 };
   }
 
+  /* ---------- a garment from the Fynd extension (Use in Find Fit) ----------
+     Step 1 asks for no measurement of its own; a garment the shopper measured
+     and saved in the Fynd extension reaches it as #fynd-garment=… (index.html's
+     head takes it out of the address and hands it here). It is decoded
+     (FyndPayload.decodeGarment: its shape only), held to the fit profile's own
+     validator (checked), and offered only when Find Fit could use it — its chest
+     and at least two more (MIN_OWN, as usable() asks). It is never used unasked:
+     the shopper chooses it ("Use this garment"), and it is then this visit's
+     garment like any other (commit), kept in this tab only. While a garment saved
+     on the fit profile is in use, it is said and not used. Each transfer once. */
+  const takenGarments = [];
+  function takeGarment(text) {
+    const Payload = global.FyndPayload;
+    const got = Payload && typeof Payload.decodeGarment === 'function' ? Payload.decodeGarment(text) : { error: 'unreadable' };
+    if (got.error) { incoming = { problem: 'unreadable' }; redraw(); return; }
+    if (takenGarments.includes(got.id)) return;
+    takenGarments.push(got.id);
+    if (takenGarments.length > 20) takenGarments.shift();
+    const value = checked({ type: got.type, garment: got.garment });
+    const dims = value ? measuredDims(value.garment.anchor) : [];
+    incoming = !value ? { problem: 'unreadable' } : dims.includes('chestWidth') && dims.length >= MIN_OWN ? { value } : { problem: 'too-few' };
+    redraw();
+  }
+  function useIncoming() {
+    const value = incoming && incoming.value;
+    if (!value || savedInUse) { drawIncoming(); return; }
+    incoming = null;
+    /* measured by the shopper, as a garment described by hand is */
+    visitHow = 'manual';
+    commit(value, null, false);
+  }
+  const INCOMING_WORDS = {
+    unreadable: 'Find Fit couldn’t read the garment sent from the Fynd extension, so it didn’t use it. Press Use in Find Fit in the extension again.',
+    'too-few': 'Find Fit can’t use the garment sent from the Fynd extension: it needs the garment’s chest and at least two more of its measurements. Add them in the extension, then press Use in Find Fit again.'
+  };
+  function drawIncoming() {
+    const old = doc.getElementById('ffr-incoming');
+    if (old) old.remove();
+    if (!incoming || !root) return;
+    const box = el('div', 'ff-ref ff-ref-summary ffr-incoming');
+    box.id = 'ffr-incoming';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'A garment from the Fynd extension');
+    const actions = el('div', 'ff-ref-actions');
+    const later = el('button', 'link-btn ffr-incoming-dismiss', incoming.value && !savedInUse ? 'Not now' : 'Dismiss');
+    later.type = 'button';
+    later.addEventListener('click', () => { incoming = null; drawIncoming(); });
+    if (incoming.problem) {
+      box.append(el('p', 'ff-ref-detail', INCOMING_WORDS[incoming.problem]));
+    } else {
+      const v = incoming.value;
+      const a = v.garment.anchor;
+      const g = Schema.garmentOf(v.type);
+      const said = Schema.describeFavorite(v.garment) || {};
+      const line = el('p', 'ff-ref-name');
+      line.append(el('span', 'ff-ref-lead', 'From the Fynd extension: '), el('strong', 'ff-ref-garment', a.brand ? `${a.brand} ${g.one}` : `Your ${g.one}`));
+      if (a.size) line.append(el('span', 'ff-ref-size', ` · Size ${a.size}`));
+      box.append(line);
+      if (said.measurements) box.append(el('p', 'ff-ref-detail', `Measured: ${said.measurements}`));
+      if (savedInUse) {
+        box.append(el('p', 'ff-ref-detail', 'Find Fit is comparing with the garments saved on your fit profile, so this one isn’t used here. You can compare with it in the extension’s Fit panel.'));
+      } else {
+        box.append(el('p', 'ff-ref-detail', 'Measured by you and saved in the Fynd extension in this browser, not checked by Fynd. Used for this visit only once you choose it.'));
+        const use = el('button', 'btn btn-primary ffr-incoming-use', 'Use this garment');
+        use.type = 'button';
+        use.addEventListener('click', useIncoming);
+        actions.append(use);
+      }
+    }
+    actions.append(later);
+    box.append(actions);
+    root.prepend(box);
+  }
+
   /* the item's kind known or changed: the matching saved garment is chosen, unless the shopper chose */
   doc.addEventListener('fynd:item-change', (event) => {
     const t = event && event.detail ? event.detail.type : null;
@@ -2509,6 +2591,8 @@
     /* this visit's garment is one named without a link (keepNamed): display and a label only, never
        saved to an account (find-fit-save.js refuses it) — a name is never sizing evidence */
     namedOnly: () => Boolean(visit && namedVisit({ source: 'visit', garment: visit.garment })),
+    /* a #fynd-garment=… fragment from the Fynd extension (index.html's head): offered, never used unasked */
+    takeGarment,
     useAnchor,
     /* a garment found by search whose size is still to be picked: not yet a garment to compare */
     picking: () => Boolean(pick) && !((doc.getElementById('ffr-size') || {}).value),
@@ -2525,4 +2609,10 @@
       return { ok: true, errors: [] };
     }
   };
+  /* a garment fragment that arrived before this code ran (index.html's head kept it): taken once */
+  if (typeof global.FyndGarmentFragment === 'string') {
+    const pending = global.FyndGarmentFragment;
+    global.FyndGarmentFragment = null;
+    takeGarment(pending);
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

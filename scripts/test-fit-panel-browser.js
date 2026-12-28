@@ -1192,6 +1192,47 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
+  await test('Use in Find Fit: a garment saved in this browser with its chest and two more goes to Find Fit as #fynd-garment= on its press — its measurements as saved, nothing asked of any server — and one Find Fit couldn’t use is never offered', async () => {
+    await context.clearCookies();
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    const full = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'M', measurements: Object.assign({}, HOODIE) } };
+    const thin = { anchor: { brand: 'Thin', size: 'S', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68 } } };
+    await panel.evaluate((items) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items } }), [{ id: 'g-full', type: 'hoodies', garment: full }, { id: 'g-thin', type: 'hoodies', garment: thin }]);
+    await panel.click('#reference-retry');
+    await panel.waitForFunction(() => document.querySelectorAll('#references li[data-source="guest"]').length === 2);
+    assert.deepStrictEqual(await panel.$$eval('#references button[data-findfit]', (bs) => bs.map((b) => [b.dataset.findfit, b.textContent])), [['g-full', 'Use in Find Fit']], 'only the garment Find Fit could compare with');
+    await panel.evaluate(() => {
+      const create = chrome.tabs.create.bind(chrome.tabs);
+      window.handedOn = [];
+      chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
+    });
+    const before = asked.length;
+    const storedBefore = await panel.evaluate(() => chrome.storage.local.get(null));
+    const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#references button[data-findfit="g-full"]')]);
+    await opened.close();
+    const handed = await panel.evaluate(() => window.handedOn);
+    assert.strictEqual(handed.length, 1, 'one tab, on one press');
+    const u = new URL(handed[0]);
+    assert.strictEqual(`${u.origin}${u.pathname}`, `${API}/index.html`);
+    const m = /^#fynd-garment=([A-Za-z0-9_-]+)$/.exec(u.hash);
+    assert.ok(m, handed[0].slice(0, 100));
+    const got = Payload.decodeGarment(m[1]);
+    assert.strictEqual(got.type, 'hoodies');
+    assert.match(got.id, /^[A-Za-z0-9_-]{22}$/, 'its own transfer id');
+    assert.strictEqual(got.garment.favorite, undefined, 'no favourite answer goes with it');
+    const sent = got.garment.anchor;
+    assert.deepStrictEqual(['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength', 'unit'].map((k) => sent.measurements[k]), [58, 68, 50, 62, 'cm'], 'its measurements as saved');
+    assert.deepStrictEqual([sent.brand, sent.size], ['Owned Brand', 'M']);
+    assert.strictEqual(asked.length, before, 'the press itself asked nothing of any server');
+    await panel.waitForFunction(() => /^Find Fit opened in a new tab with it\. Choose “Use this garment” there to compare with it\.$/.test(document.getElementById('reference-findfit-status').textContent));
+    /* the garment in this browser is as it was: its favourite answer and every other field kept, nothing written */
+    assert.deepStrictEqual(await panel.evaluate(() => chrome.storage.local.get(null)), storedBefore, 'nothing stored or changed by the press');
+    assert.strictEqual(storedBefore.fyndGuestGarments.items.find((x) => x.id === 'g-full').garment.favorite, 'perfect', 'kept in the extension, only left out of what is sent');
+    await panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
+    await close();
+  });
+
   await test('nothing to send without an https product page: a chart that doesn’t say what it measures, one with a value or method to fix, no chart, or measurements typed by hand, on a page with no https address of its own', async () => {
     for (const file of ['unlabelled.html', 'html-only-tee.html']) {
       const { panel, close } = await open(file);

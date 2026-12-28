@@ -3831,6 +3831,39 @@ lives only in the page's memory: nothing writes it to any store, and a reload
 has nothing to read. A payload that fails any check is said once
 (`#ffi-import-error`, replacing any earlier one) and nothing is imported.
 
+**Use in Find Fit: a garment measured in the extension.** Find Fit's step 1
+stays search and pick only (no measurement forms, below), so a guest's garment
+there is a product and the size on its label. Fynd holds no approved record
+yet, so such a garment brings no measurements to a comparison
+(`engine.js` `prepare`: `no-reference-measurements`). A garment the shopper
+measured and saved in the extension (`chrome.storage.local`
+`fyndGuestGarments`, `extension/references.js`) is how one with measurements
+reaches Find Fit without an account. The side panel's garment list offers
+**Use in Find Fit** on such a garment only when Find Fit could compare with
+it: its chest and at least two more of its four (`findFitReady`, the same
+rule as step 1's `usable`). A press hands
+`FyndPayload.encodeGarment(type, garment, id)` as `#fynd-garment=…`
+(`kind: 'fynd-extension-garment'`, its own transfer id, its fit line and
+anchor only, no favourite answer, at most 6,000 characters) through the same
+`handoff.js` tab rules (`opts.prefix`; no other fragment name can be asked
+for). With several Find Fit tabs open and none traced, it goes to the one used
+last, which is safe because Find Fit uses nothing unasked. No permission was
+added and nothing is requested from a server. `index.html`'s head takes
+`#fynd-garment` out of the address as it does `#fynd-chart`, and hands it to
+`FindFitReference.takeGarment` (or `FyndGarmentFragment` until that code
+runs). `takeGarment` checks the shape (`decodeGarment`), then the fit
+profile's own validator (`checked`, `normaliseGuide`). It offers the garment
+above step 1 (`#ffr-incoming`) with its measurements, said to be measured by
+the shopper and not checked by Fynd. It is used only when the shopper presses
+**Use this garment**: then it is this visit's garment like any other (`commit`,
+sessionStorage, counted as `manual`). **Not now** drops it. One with too few
+measurements, or a link it can't read, is said, with nothing to use. While a
+garment saved on the fit profile is in use, it is said and not used in its
+place. Each transfer id is taken once (the last 20). As with `#fynd-chart`,
+the checks are structural: anyone can write such a link. That is why it is
+only offered, never used unasked, and it reaches a comparison only as the
+shopper's own measurements, held to the engine's usual rules.
+
 **The item step's landing screen** (`#ffi-link-box`, in `index.html`). It opens
 with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
 Club or Uniqlo hoodie"), then one quiet line,

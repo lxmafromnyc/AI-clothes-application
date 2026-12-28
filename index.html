@@ -33,7 +33,10 @@
      running it is handed straight there (FindFitItem.takeFragment); before
      then it waits in FyndChartFragment, which that code reads as it starts.
      A fragment never reaches a server; assets/find-fit-item.js checks it,
-     and a reload never brings it back. -->
+     and a reload never brings it back. A garment saved in the extension
+     (#fynd-garment=…, Use in Find Fit) is taken the same way, for step 1:
+     handed to FindFitReference.takeGarment, or kept in FyndGarmentFragment
+     until that code starts — offered to the shopper there, never used unasked. -->
 <script>
   (function () {
     /* each hashchange by its own new address (event.newURL): two fragments put in before the first
@@ -44,9 +47,16 @@
         var at = event.newURL.indexOf('#');
         hash = at < 0 ? '' : event.newURL.slice(at);
       }
-      if (!/^#fynd-chart(=|$)/.test(hash)) return;
-      var text = hash.slice('#fynd-chart='.length);
+      var garment = /^#fynd-garment(=|$)/.test(hash);
+      if (!garment && !/^#fynd-chart(=|$)/.test(hash)) return;
+      var text = hash.slice((garment ? '#fynd-garment=' : '#fynd-chart=').length);
       try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { window.location.hash = ''; }
+      if (garment) {
+        var ref = window.FindFitReference;
+        if (ref && typeof ref.takeGarment === 'function') ref.takeGarment(text);
+        else window.FyndGarmentFragment = text;
+        return;
+      }
       var item = window.FindFitItem;
       if (item && typeof item.takeFragment === 'function') item.takeFragment(text);
       else window.FyndChartFragment = text;
