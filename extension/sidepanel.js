@@ -857,6 +857,43 @@
     return out;
   }
   const selectedReference = () => referenceOptions().find((o) => o.key === state.refKey) || null;
+  /* "Use in Find Fit": a garment saved in this browser, handed to Find Fit as #fynd-garment=… (handoff.js),
+     on the shopper's press only. Find Fit's step 1 asks for no measurement, so this is how a garment
+     measured here reaches it: Find Fit checks it with the fit profile's own validator and uses it only
+     once the shopper chooses it there. Offered for a garment Find Fit could compare with (its chest and
+     at least two more, on the garment's own four), each press its own transfer id. Nothing is stored. */
+  const FIND_FIT_DIMS = ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'];
+  function findFitReady(garment) {
+    const m = (garment && garment.anchor && garment.anchor.measurements) || {};
+    const have = FIND_FIT_DIMS.filter((d) => typeof m[d] === 'number' && m[d] > 0);
+    return Boolean(P && P.encodeGarment && SITE && typeof FyndHandoff !== 'undefined') && have.includes('chestWidth') && have.length >= 3;
+  }
+  const GARMENT_SENT = {
+    opener: 'Sent to the Find Fit tab you opened this shop from.',
+    'open-tab': 'Sent to the Find Fit tab you have open.',
+    chosen: 'Sent to the Find Fit tab you used last.',
+    'new-tab': 'Find Fit opened in a new tab with it.'
+  };
+  let sendingGarment = false;
+  async function sendGarment(id) {
+    const status = $('reference-findfit-status');
+    const g = (state.guests || []).find((x) => x.id === id);
+    if (!g || sendingGarment || !findFitReady(g.garment)) return;
+    const text = P.encodeGarment(g.type, g.garment, transferId());
+    if (text.length > P.MAX_GARMENT_ENCODED) { status.textContent = 'This garment is too long to send to Find Fit.'; return; }
+    sendingGarment = true;
+    status.textContent = 'Sending to Find Fit…';
+    const opts = { openerOf, prefix: FyndHandoff.GARMENT_PREFIX };
+    let got;
+    try {
+      got = await FyndHandoff.send(chrome, SITE, text, state.tab ? state.tab.id : null, opts);
+      /* several Find Fit tabs: the one used last. Nothing is used there until the shopper chooses it */
+      if (got && got.how === 'ambiguous' && got.choices.length) got = await FyndHandoff.sendTo(chrome, SITE, text, got.choices[0], opts);
+    } catch (err) { note('send a garment to Find Fit', err); got = { how: 'failed' }; }
+    sendingGarment = false;
+    const where = GARMENT_SENT[got && got.how];
+    status.textContent = where ? `${where} Choose “Use this garment” there to compare with it.` : 'Find Fit couldn’t be opened. Press Use in Find Fit again.';
+  }
   /* the browser's garments at once; the profile's when Fynd answers — signed out is no obstacle */
   async function ensureReferences(again) {
     /* an ordinary redraw: what is known is drawn again, nothing asked */
@@ -914,6 +951,14 @@
         const b = el('button', 'link-button', o.source === 'guest' ? (e.eligible ? 'Edit' : 'Add the missing measurements') : 'Add the missing measurements');
         b.type = 'button';
         b.dataset.edit = o.key;
+        li.append(b);
+      }
+      /* this browser's own garment, to Find Fit (which asks no measurement of its own): only one Find Fit could compare with */
+      if (o.source === 'guest' && findFitReady(o.garment)) {
+        const b = el('button', 'link-button', 'Use in Find Fit');
+        b.type = 'button';
+        b.dataset.findfit = o.id;
+        b.setAttribute('aria-label', `Use your ${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')} in Find Fit`);
         li.append(b);
       }
       return li;
@@ -1275,6 +1320,7 @@
   $('reference-retry').addEventListener('click', () => ensureReferences(true));
   $('references').addEventListener('change', (e) => { if (e.target && e.target.name === 'reference') { state.refKey = e.target.value; updateCompare(); } });
   $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-edit]'); if (b) openEditor(b.dataset.edit); });
+  $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-findfit]'); if (b) sendGarment(b.dataset.findfit); });
   $('ref-add').addEventListener('click', () => openEditor(null));
   $('ref-cancel').addEventListener('click', () => { closeEditor(); drawReferences(); });
   $('ref-delete').addEventListener('click', deleteGuest);

@@ -610,6 +610,44 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20), { how: 'failed', tabId: null });
   });
 
+  await test('Use in Find Fit: a garment goes as #fynd-garment=… by the same tab rules — the opener, the open tab, a chosen tab, or a new one — and no other fragment name can be asked for', async () => {
+    const G = { prefix: Handoff.GARMENT_PREFIX };
+    let c = chromeWith([{ id: 7, url: `${SITE_URL}/index.html?from=x#old` }, { id: 9, url: 'https://shop.example.test/products/tee', openerTabId: 7 }]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 9, G), { how: 'opener', tabId: 7 });
+    assert.deepStrictEqual(c.calls.update, [[7, { url: `${SITE_URL}/index.html?from=x#fynd-garment=${FRAG}`, active: true }]]);
+    c = chromeWith([{ id: 11, url: `${SITE_URL}/index.html` }]);
+    assert.deepStrictEqual(await Handoff.sendTo(c, SITE_URL, FRAG, 11, G), { how: 'chosen', tabId: 11 });
+    assert.strictEqual(c.calls.update[0][1].url, `${SITE_URL}/index.html#fynd-garment=${FRAG}`);
+    c = chromeWith([]);
+    assert.deepStrictEqual(await Handoff.send(c, SITE_URL, FRAG, 20, G), { how: 'new-tab', tabId: 999 });
+    assert.deepStrictEqual(c.calls.create, [{ url: `${SITE_URL}/index.html#fynd-garment=${FRAG}` }]);
+    /* anything else asked for is the product or chart's own fragment, never a name made up by a caller */
+    c = chromeWith([]);
+    await Handoff.openNew(c, SITE_URL, FRAG, { prefix: '#elsewhere=' });
+    assert.deepStrictEqual(c.calls.create, [{ url: `${SITE_URL}/index.html#fynd-chart=${FRAG}` }]);
+    assert.strictEqual(Handoff.addressFor(`${SITE_URL}/#x`, FRAG, '#elsewhere='), `${SITE_URL}/#fynd-chart=${FRAG}`);
+  });
+
+  await test('a garment for Find Fit (encodeGarment / decodeGarment): its fit line and anchor only, each transfer its own id — and anything else, too long or not plainly shaped, refused, never repaired', () => {
+    const anchor = { brand: 'Acme', size: 'M', measurements: { unit: 'in', chestWidth: 22, bodyLength: 27, sleeveLength: 25 } };
+    const id = 'AbCdEfGhIjKlMnOpQrStUv';
+    const text = Payload.encodeGarment('hoodies', { favorite: 'perfect', line: 'men', anchor, extra: 'x' }, id);
+    assert.match(text, /^[A-Za-z0-9_-]+$/);
+    assert.deepStrictEqual(Payload.decodeGarment(text), { id, type: 'hoodies', garment: { line: 'men', anchor } }, 'no favourite answer, nothing else');
+    assert.deepStrictEqual(Payload.decodeGarment(Payload.encodeGarment('tshirts', { anchor }, id)).garment, { anchor }, 'no line: none sent');
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const good = { kind: Payload.GARMENT_KIND, v: 1, id, type: 'hoodies', garment: { anchor } };
+    const bad = [
+      '', 'not base64!', 'x'.repeat(Payload.MAX_GARMENT_ENCODED + 1), b64([good]),
+      b64(Object.assign({}, good, { kind: Payload.KIND })), b64(Object.assign({}, good, { v: 2 })),
+      b64(Object.assign({}, good, { id: 'short' })), b64(Object.assign({}, good, { type: 'jeans' })),
+      b64(Object.assign({}, good, { garment: { anchor: [] } })), b64(Object.assign({}, good, { garment: null }))
+    ];
+    bad.forEach((t, i) => assert.deepStrictEqual(Payload.decodeGarment(t), { error: 'not a Fynd garment link' }, `case ${i}`));
+    /* a chart link is never a garment, and a garment link never a chart */
+    assert.ok(Payload.decode(text).error);
+  });
+
   await test('Send to Find Fit asks for nothing new: handoff.js reads no page, makes no request, keeps nothing, and the panel sends only on its press', () => {
     const src = fs.readFileSync(path.join(EXT, 'handoff.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|executeScript|storage\.|localStorage|sessionStorage|permissions\.|innerHTML/.test(src));
@@ -618,10 +656,14 @@ const raw = (tables, extra) => Object.assign({
     const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
     assert.ok(html.indexOf('src="handoff.js"') > -1 && html.indexOf('src="handoff.js"') < html.indexOf('src="sidepanel.js"'));
     const panel = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.deepStrictEqual(panel.match(/Handoff\.send\(/g), ['Handoff.send('], 'one place it is sent from');
+    assert.deepStrictEqual(panel.match(/(?<!Fynd)Handoff\.send\(/g), ['Handoff.send('], 'one place it is sent from');
     assert.match(panel, /\$\('review-findfit'\)\.addEventListener\('click', sendToFindFit\);/);
     /* the shopper's choice is sent only from its own two buttons */
-    assert.deepStrictEqual(panel.match(/Handoff\.(sendTo|openNew)\(/g), ['Handoff.openNew(', 'Handoff.sendTo('], 'the choice: one place');
+    assert.deepStrictEqual(panel.match(/(?<!Fynd)Handoff\.(sendTo|openNew)\(/g), ['Handoff.openNew(', 'Handoff.sendTo('], 'the choice: one place');
+    /* a garment (Use in Find Fit): sent from one place, on its own button's press, as #fynd-garment=… */
+    assert.deepStrictEqual(panel.match(/FyndHandoff\.(send|sendTo|openNew)\(/g), ['FyndHandoff.send(', 'FyndHandoff.sendTo('], 'a garment: one place');
+    assert.match(panel, /const opts = \{ openerOf, prefix: FyndHandoff\.GARMENT_PREFIX \};/);
+    assert.match(panel, /closest\('button\[data-findfit\]'\); if \(b\) sendGarment\(b\.dataset\.findfit\);/);
     assert.match(panel, /\$\('review-findfit-last'\)\.addEventListener\('click', \(\) => sendChosen\(false\)\);/);
     /* openers kept by the worker as tabs are made: tab ids only, in the session, dropped as each tab closes */
     const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

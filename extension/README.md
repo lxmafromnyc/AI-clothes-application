@@ -324,7 +324,7 @@ ever called checked.
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
 | `api.js` | The three requests (saved garments, the comparison, the AI-assisted reading), their timeouts, and the failures they name |
 | `sidepanel.html` / `.js` / `.css` | The panel and its states. Under the product it offers **Send to Find Fit** (`syncFindFit`): the product as its page names it, with its chart only under the popup's rule (`readyForFindFit`), else alone (`productOnly`) |
-| `handoff.js` | Where Send to Find Fit goes: the Find Fit tab that opened the shop (its openers, up to four back, Chrome's or those `background.js` kept), else the one Find Fit tab open on Fynd's site; with several and none traced, nothing is sent and the shopper chooses (the one used last, or a new tab); with none, a new tab. Only that tab's address fragment changes (`chrome.tabs.update`), so it isn't reloaded. Reads no page, makes no request, keeps nothing |
+| `handoff.js` | Where Send to Find Fit, and Use in Find Fit's garment (`#fynd-garment=`, `opts.prefix`), goes: the Find Fit tab that opened the shop (its openers, up to four back, Chrome's or those `background.js` kept), else the one Find Fit tab open on Fynd's site; with several and none traced, nothing is sent and the shopper chooses (the one used last, or a new tab); with none, a new tab. Only that tab's address fragment changes (`chrome.tabs.update`), so it isn't reloaded. Reads no page, makes no request, keeps nothing |
 | `retailers.js` | Recognises known shops' product addresses and where their chart is kept. These are hints only, and no measurements are stored |
 | `vendor/` | Copies of the site's shared table reader and payload code (`scripts/sync-extension.js` keeps them identical) |
 | `popup.*` | The earlier chart check. It offers **Compare in Find Fit** for a garment chart Find Fit can set out (`FyndPayload.readyForFindFit`), opening Find Fit in a new tab with the chart in its `#fynd-chart=` fragment. The toolbar opens the side panel, which offers the same button on its review step, so the popup isn't reachable from the toolbar |
@@ -384,6 +384,12 @@ five minutes:
   again there. It's offered only when the chart itself (its caption
   and headings, or the guide's unit switch) says it is the garment's, its unit
   and every method; a chart labelled only by nearby text isn't handed on.
+- **Use in Find Fit** hands a garment saved in this browser to Find Fit as
+  `#fynd-garment=…` (the same tab rules; with several Find Fit tabs open, the
+  one used last), only for a garment with its chest and at least two more
+  measurements. Find Fit offers it and uses it only once the shopper chooses
+  it there, for that visit. It isn't used while a garment saved on the fit
+  profile is.
 - **Size of a chart:** up to 30 sizes. Vercel parses the request before Fynd
   sees it. On a host that streams it to `api/_body.js`, a request over
   10,000 characters is cut off; a full 30-size chart with provenance is about

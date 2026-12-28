@@ -2215,6 +2215,146 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    /* ---------- a garment from the Fynd extension (#fynd-garment=…, Use in Find Fit) ---------- */
+    const GARMENT_ID = 'AbCdEfGhIjKlMnOpQrStUv';
+    const extGarment = (measurements, id) => Payload.encodeGarment('hoodies', { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'M', measurements } }, id || GARMENT_ID);
+    const MEASURED = { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 };
+
+    await test('a garment from the Fynd extension: scrubbed from the address, offered with its measurements, never used unasked — chosen, it is this visit’s measured garment and step 1 can go on', async () => {
+      const page = await openPage(null, `index.html?keep=1#fynd-garment=${extGarment(MEASURED)}`, null, { step: 1 });
+      const at = await page.evaluate(() => ({ hash: location.hash, search: location.search, held: window.FyndGarmentFragment || null }));
+      assert.deepStrictEqual(at, { hash: '', search: '?keep=1', held: null });
+      await page.waitForSelector('#ffr-incoming .ffr-incoming-use');
+      const offer = await page.textContent('#ffr-incoming');
+      assert.match(offer, /From the Fynd extension: Owned Brand hoodie · Size M/);
+      assert.match(offer, /Measured: /);
+      assert.match(offer, /not checked by Fynd/);
+      /* nothing kept or chosen until the shopper says so */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.choice(), sessionStorage.getItem('fynd:find-fit:reference')]), [null, null]);
+      await page.click('#ffr-incoming .ffr-incoming-use');
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      assert.strictEqual(await page.$('#ffr-incoming'), null, 'the offer is gone once used');
+      const chosen = await page.evaluate(() => [window.FindFitReference.choice(), window.FindFitReference.usable(), JSON.parse(sessionStorage.getItem('fynd:find-fit:reference'))]);
+      assert.strictEqual(chosen[0].source, 'visit');
+      assert.deepStrictEqual(['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'].map((d) => chosen[0].garment.anchor.measurements[d]), [58, 68, 50, 62]);
+      assert.deepStrictEqual(chosen[1], { ok: true, how: 'measured' });
+      assert.strictEqual(chosen[2].garment.anchor.measurements.chestWidth, 58, 'kept for this visit, in this tab');
+      assert.strictEqual(chosen[2].garment.favorite, undefined, 'no favourite answer: step 1 never sets one');
+      assert.match(await page.textContent('.ff-ref--visit'), /Your garment: Owned Brand hoodie/);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('a garment Find Fit couldn’t use, or a link the extension didn’t make: said, nothing kept — and each transfer is taken once, also as a later hashchange', async () => {
+      const page = await openPage(null, `index.html#fynd-garment=${extGarment({ unit: 'cm', chestWidth: 58, bodyLength: 68 })}`, null, { step: 1 });
+      await page.waitForSelector('#ffr-incoming');
+      assert.match(await page.textContent('#ffr-incoming'), /needs the garment’s chest and at least two more of its measurements/);
+      assert.strictEqual(await page.$('#ffr-incoming .ffr-incoming-use'), null, 'nothing to use');
+      await page.click('#ffr-incoming .ffr-incoming-dismiss');
+      assert.strictEqual(await page.$('#ffr-incoming'), null);
+      /* not the extension's: unreadable */
+      await page.evaluate(() => { location.hash = '#fynd-garment=not-a-garment'; });
+      await page.waitForSelector('#ffr-incoming');
+      assert.match(await page.textContent('#ffr-incoming'), /couldn’t read the garment sent from the Fynd extension/);
+      await page.click('#ffr-incoming .ffr-incoming-dismiss');
+      /* a measured one, sent while the page is open: offered — and the same transfer again is let go */
+      const once = extGarment(MEASURED, 'ZyXwVuTsRqPoNmLkJiHgFe');
+      await page.evaluate((t) => { location.hash = `#fynd-garment=${t}`; }, once);
+      await page.waitForSelector('#ffr-incoming .ffr-incoming-use');
+      assert.strictEqual(await page.evaluate(() => location.hash), '');
+      await page.click('#ffr-incoming .ffr-incoming-dismiss');
+      await page.evaluate((t) => { location.hash = `#fynd-garment=${t}`; }, once);
+      await page.waitForFunction(() => location.hash === '');
+      await page.waitForTimeout(200);
+      assert.strictEqual(await page.$('#ffr-incoming'), null, 'taken once');
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.choice(), sessionStorage.getItem('fynd:find-fit:reference')]), [null, null]);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('signed in with a garment saved on the fit profile: the extension’s garment is said, never used in its place', async () => {
+      const page = await openPage(null, 'index.html', null, { step: 1 });
+      await page.evaluate(async (m) => {
+        const password = 'synthetic-shopper-passphrase-1';
+        const up = await window.Account.signup({ name: 'Synthetic Shopper', email: `synthetic.garment.${Date.now()}@example.com`, password, confirmPassword: password });
+        if (!up.ok) throw new Error(`signup: ${JSON.stringify(up.data || up)}`);
+        const profile = window.FitProfileSchema.empty();
+        profile.garments.sweatshirts = Object.assign(window.FitProfileSchema.emptyGarment('sweatshirts'), { favorite: 'perfect', line: 'men', anchor: { brand: 'Saved Brand', size: 'L', measurements: m } });
+        const saved = await window.Account.fitProfile.save(profile);
+        if (!saved.ok) throw new Error(`save: ${JSON.stringify(saved.data || saved)}`);
+        await window.FindFitReference.refresh();
+      }, MEASURED);
+      await page.waitForSelector('#ff-reference[data-state="saved"]');
+      await page.evaluate((t) => { location.hash = `#fynd-garment=${t}`; }, extGarment(MEASURED));
+      await page.waitForSelector('#ffr-incoming');
+      assert.match(await page.textContent('#ffr-incoming'), /Find Fit is comparing with the garments saved on your fit profile, so this one isn’t used here/);
+      assert.strictEqual(await page.$('#ffr-incoming .ffr-incoming-use'), null);
+      assert.strictEqual(await page.evaluate(() => window.FindFitReference.choice().source), 'saved');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('on arrival the fit profile’s own validator decides: a well-formed garment with only its brand and size, a value it refuses, or no unit, is never offered to use — nothing kept', async () => {
+      const page = await openPage(null, 'index.html', null, { step: 1 });
+      const cases = [
+        [Payload.encodeGarment('hoodies', { anchor: { brand: 'Owned Brand', size: 'M' } }, 'IdentityOnlyTransfer01'), /needs the garment’s chest and at least two more of its measurements/],
+        [extGarment(Object.assign({}, MEASURED, { chestWidth: 5 }), 'OutOfRangeTransfer0001'), /couldn’t read the garment sent from the Fynd extension/],
+        [extGarment({ chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 }, 'NoUnitTransfer00000001'), /couldn’t read the garment sent from the Fynd extension/]
+      ];
+      for (const [t, words] of cases) {
+        /* each passes the fragment's own shape check: only the validator on arrival can refuse it */
+        assert.ok(!Payload.decodeGarment(t).error);
+        await page.evaluate((x) => { location.hash = `#fynd-garment=${x}`; }, t);
+        await page.waitForSelector('#ffr-incoming');
+        assert.match(await page.textContent('#ffr-incoming'), words);
+        assert.strictEqual(await page.$('#ffr-incoming .ffr-incoming-use'), null, 'nothing to use');
+        await page.click('#ffr-incoming .ffr-incoming-dismiss');
+        await page.waitForFunction(() => !document.getElementById('ffr-incoming'));
+      }
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.choice(), window.FindFitReference.usable().ok, sessionStorage.getItem('fynd:find-fit:reference')]), [null, false, null]);
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await test('step 1 and step 2 stay apart — a garment is never the item, a chart never the garment — and the server compares the transferred garment as the shopper’s own: its methods, its other way of measuring, no favourite answer', async () => {
+      const withSleeve = Payload.encodeGarment('hoodies', { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'M', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: null }, alternates: [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }] } }, 'SeparateAndCompare0001');
+      const page = await openPage(null, `index.html#fynd-garment=${withSleeve}`, null, { step: 1 });
+      await page.waitForSelector('#ffr-incoming .ffr-incoming-use');
+      /* a garment fragment never reaches the item step */
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.state(), window.FindFitItem.source(), window.FindFitItem.product(), Boolean(document.getElementById('ffi-import-error'))]), ['none', null, null, false]);
+      await page.click('#ffr-incoming .ffr-incoming-use');
+      await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      await toItem(page);
+      /* a chart from the extension: the item, and never an offer in step 1 */
+      const chart = extFragment(extRaw({ tables: [{ rows: [['Size', 'Chest width (flat)', 'Length (from high point of shoulder)', 'Sleeve length (from centre back)'], ['S', '55', '66', '82'], ['M', '58', '68', '84'], ['L', '61', '70', '86']], caption: 'Garment measurements (cm)', before: '', visible: true }] }));
+      const posted = [];
+      page.on('request', (r) => { if (/size-recommendation\?compare=1/.test(r.url())) posted.push(r.postDataJSON()); });
+      await page.evaluate((x) => { location.hash = `#fynd-chart=${x}`; }, chart);
+      await page.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.strictEqual(await page.$('#ffr-incoming'), null, 'a chart is never offered as the garment');
+      assert.strictEqual(await page.evaluate(() => window.FindFitReference.choice().garment.anchor.brand), 'Owned Brand', 'the garment is still the one chosen');
+      const answer = page.waitForResponse((r) => /size-recommendation\?compare=1&candidate=1/.test(r.url()));
+      await page.check('#ffi-confirm');
+      const got = await (await answer).json();
+      assert.strictEqual(posted.length, 1);
+      /* the garment as sent with the comparison: as the validator kept it */
+      const ref = posted[0].reference;
+      assert.strictEqual(ref.type, 'hoodies');
+      assert.strictEqual(ref.garment.favorite, undefined, 'no favourite answer');
+      const a = ref.garment.anchor;
+      assert.deepStrictEqual([a.measurements.unit, a.measurements.chestWidth, a.measurements.bodyLength, a.measurements.shoulderWidth, a.measurements.sleeveLength], ['cm', 58, 68, 50, null]);
+      assert.deepStrictEqual(a.alternates, [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
+      assert.deepStrictEqual(a.methods, { registry: a.methods.registry, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', shoulderWidth: 'seam-to-seam' });
+      /* the server compared them by those methods: chest, length and the centre-back sleeve, a size given */
+      assert.strictEqual(got.decision.outcome, 'OK', JSON.stringify(got.decision.reasons || []));
+      assert.strictEqual(got.decision.size, 'M');
+      const compared = got.decision.dimensions.filter((d) => d.status === 'compatible').map((d) => d.dim).sort();
+      assert.deepStrictEqual(compared, ['bodyLength', 'chestWidth', 'sleeveLength']);
+      assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)), 'never called verified');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await test('nothing is compared until the shopper ticks; then the existing comparison, as their own numbers, never verified — and nothing of it is stored, nor survives a reload', async () => {
       const page = await openPage(null, `index.html#fynd-chart=${extFragment()}`, spyStores);
       const posted = [];
