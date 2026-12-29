@@ -2376,6 +2376,35 @@ strong { font-weight: 600; }
 .ff .ffq-clip-close:hover, .ff .ffq-clip-close:focus-visible { color: var(--color-text-2); }
 .ff .ffq-clip-close:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ff .ffq-clip-status { flex: 1 1 100%; margin: 0; font-size: 13px; }
+/* Shop beyond Fynd: under the field, for any words — Google Shopping, a few stores, the rest folded, the way back */
+.ff .ffd { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-bg-subtle); }
+.ff .ffd[hidden] { display: none; }
+.ff .ffd-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
+.ff .ffd-note { margin: 4px 0 10px; font-size: 13px; }
+.ff a.ffd-shopping { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; text-decoration: none; }
+.ff .ffd-shopping .ffd-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff .ffd-sub { margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: var(--color-text-2); }
+.ff .ffd-stores { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.ff .ffd-store {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+  border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface);
+  font-size: 14px; color: var(--color-text-2); text-decoration: none;
+}
+.ff .ffd-store:hover { background: var(--color-accent-soft); }
+.ff .ffd-store:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffd-via { font-size: 12px; color: var(--color-text-muted); }
+.ff .ffd-out { font-size: 13px; color: var(--color-text-muted); }
+.ff .ffd-more { margin-top: 8px; }
+.ff .ffd-more[hidden] { display: none; }
+.ff .ffd-more-sum { cursor: pointer; font-size: 13px; color: var(--color-text-2); min-height: 32px; display: list-item; padding: 4px 0; }
+.ff .ffd-more-sum:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ff .ffd-stores-all { margin-top: 6px; }
+.ff .ffd-back { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.ff .ffd-back-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--color-text); }
+.ff .ffd-steps { margin: 0 0 10px; padding-left: 20px; font-size: 13px; color: var(--color-text-2); }
+.ff .ffd-steps li + li { margin-top: 2px; }
+.ff .ffd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ff .ffd-honest { margin: 8px 0 0; font-size: 12.5px; }
 .ff .ffq-more {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 10px 12px; border-top: 1px solid var(--color-border); background: var(--color-bg-subtle);

@@ -708,7 +708,11 @@
       suggest.soon(qInput.value);
     });
     /* back in the field (focus or a click), the words' popup again — never when the page itself put focus there */
-    const reopen = () => {
+    /* words put back by the page (a reload: keptQuery, below): the page's own focus on the field doesn't
+       open the popup for them; the shopper's click, typing or keys do */
+    let putBack = false;
+    const reopen = (e) => {
+      if (putBack) { if (e && e.type === 'focus') return; putBack = false; }
       if (quiet || clipR.returning()) return;
       if (linkish(qInput.value)) { drawUrl(); return; }
       if (pickedName === null && qInput.value.trim() && qBox.hidden) suggest.soon(qInput.value);
@@ -819,11 +823,14 @@
       const text = collapse(qInput.value);
       const usable = pickedName === null && Brands && text.length >= 2 && !linkish(text);
       const brand = usable ? recognized(text) : null;
-      setRow(brandList, brand ? Brands.shortcut(brand, text) : null, 'brand', 'Official store');
+      const cut = brand ? Brands.shortcut(brand, text) : null;
+      /* no confirmed site search: Google's search of the brand's own domain, said as Google's */
+      setRow(brandList, cut, 'brand', cut && cut.kind === 'site' ? 'Via Google' : 'Official store');
       setRow(shopList, usable ? Brands.shoppingSearch(text) : null, 'shopping', 'Google Shopping');
       const shown = Boolean(usable);
       if (launchNote) launchNote.hidden = !shown;
       if (liveBox) liveBox.hidden = !shown;
+      drawDiscover();
     }
 
     /* ---------- Paste copied link: back from a search opened here ----------
@@ -846,6 +853,107 @@
     const hideClip = clipR.hide;
     if (clipGo) clipGo.addEventListener('click', clipR.paste);
     if (clipClose) clipClose.addEventListener('click', hideClip);
+
+    /* ---------- the words searched, kept for this tab ----------
+       The words the shopper typed (never a link, never a name a pick from Fynd's list put there) are
+       kept in this tab's sessionStorage, as the garment in step 1 and the item are, so a reload, a visit
+       to the fit profile and back, or a return from a store opened in another tab finds them where they
+       were. Written as they change and again before a store is opened; gone when the field is emptied or
+       the tab closes. sessionStorage is this tab's own: a Fynd tab opened apart starts empty. Nothing is
+       searched for words put back: only Shop beyond Fynd is drawn for them. */
+    const QUERY_KEY = 'fynd:find-fit:query';
+    function keepQuery() {
+      const store = global.sessionStorage;
+      if (!store) return;
+      const text = collapse(qInput.value);
+      try {
+        if (!text) store.removeItem(QUERY_KEY);
+        else if (pickedName === null && text.length >= 2 && !linkish(text)) store.setItem(QUERY_KEY, text.slice(0, 300));
+      } catch (err) { /* kept on this page only */ }
+    }
+    function keptQuery() {
+      try {
+        const t = global.sessionStorage ? global.sessionStorage.getItem(QUERY_KEY) : null;
+        return typeof t === 'string' && t.length >= 2 && t.length <= 300 && !linkish(t) ? t : null;
+      } catch (err) { return null; }
+    }
+    qInput.addEventListener('input', () => { putBack = false; keepQuery(); drawDiscover(); });
+
+    /* ---------- Shop beyond Fynd: where else to look for the words ----------
+       Under the field, for any words that aren't a link (and aren't a name a pick put there): Google
+       Shopping's search for the whole of them (FyndBrandStores.shoppingSearch), then a few of Fynd's own
+       listed stores that sell that kind of clothing and the rest of the list folded under More stores
+       (FyndBrandStores.discover: each store's confirmed search, or Google's search limited to its own
+       domain, said "via Google"). Every link opens a new tab (noopener noreferrer), so this tab — the
+       garment, the words, an item — stays as it is. Pressing one keeps the words first and arms Paste
+       copied link for the way back. Then how to bring a product found there back: its link (the link
+       box, the same lookup as ever) or its size chart (Use … without a link, then Paste Size Chart).
+       Nothing is fetched by Fynd, no product is listed, and no live product search is spent. */
+    const disc = $('ffd');
+    const discShop = $('ffd-shopping');
+    const discShopSay = $('ffd-shopping-say');
+    const discStores = $('ffd-stores');
+    const discMore = $('ffd-more');
+    const discMoreSum = $('ffd-more-sum');
+    const discMoreList = $('ffd-more-list');
+    const discLink = $('ffd-link');
+    const discChart = $('ffd-chart');
+    function departed() { keepQuery(); armClip(); }
+    function outLink(a) {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.addEventListener('click', departed);
+      a.addEventListener('auxclick', (e) => { if (e.button === 1) departed(); });
+    }
+    function storeItem(s) {
+      const li = el('li', 'ffd-store-item');
+      const a = el('a', 'ffd-store');
+      a.href = s.url;
+      a.dataset.kind = s.kind;
+      a.dataset.store = s.id;
+      outLink(a);
+      a.append(el('span', 'ffd-store-name', s.name));
+      if (s.kind === 'site') a.append(el('span', 'ffd-via', 'via Google'));
+      const out = el('span', 'ffd-out', '↗');
+      out.setAttribute('aria-hidden', 'true');
+      a.append(out);
+      a.setAttribute('aria-label', `${s.label} (opens in a new tab)`);
+      li.append(a);
+      return li;
+    }
+    let discFor = null;
+    function drawDiscover() {
+      if (!disc) return;
+      const text = collapse(qInput.value);
+      const usable = pickedName === null && Brands && typeof Brands.discover === 'function' && text.length >= 2 && !linkish(text);
+      const d = usable ? Brands.discover(text) : null;
+      if (!d) {
+        if (disc.contains(doc.activeElement)) focusField();
+        disc.hidden = true;
+        /* nothing of the last words' links is left in the page */
+        if (discStores) discStores.replaceChildren();
+        if (discMoreList) discMoreList.replaceChildren();
+        discFor = null;
+        return;
+      }
+      disc.hidden = false;
+      if (discFor === text) return;
+      discFor = text;
+      if (discShop) {
+        discShop.href = d.shopping.url;
+        discShop.setAttribute('aria-label', `Search Google Shopping for “${text}” (opens in a new tab)`);
+      }
+      if (discShopSay) discShopSay.textContent = `Search Google Shopping for “${text}”`;
+      if (discStores) discStores.replaceChildren(...d.stores.map(storeItem));
+      if (discMoreList) discMoreList.replaceChildren(...d.more.map(storeItem));
+      if (discMoreSum) discMoreSum.textContent = `More stores (${d.more.length})`;
+      if (discMore) discMore.hidden = !d.more.length;
+    }
+    if (discShop) outLink(discShop);
+    /* back with a product link: the link box (its existing lookup); the words searched stay */
+    if (discLink) discLink.addEventListener('click', () => { keepQuery(); setPaste(true); });
+    /* back with its size chart: the item as the words name it, and Paste Size Chart */
+    if (discChart) discChart.addEventListener('click', () => { keepQuery(); useAnyway(); });
 
     function label() {
       const text = collapse(qInput.value);
@@ -1083,7 +1191,11 @@
     if (toggle) toggle.addEventListener('click', () => setPaste(paste.hidden));
     /* on a desktop, the search is ready for typing the moment the page opens */
     const desktop = Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
-    if (desktop && (!doc.activeElement || doc.activeElement === doc.body)) qInput.focus({ preventScroll: true });
+    /* the words this tab searched before (a reload, the fit profile and back): put back with Shop beyond Fynd
+       for them, the popup left shut and nothing searched until the shopper types or comes back into the field */
+    const before = keptQuery();
+    if (before && !qInput.value) { qInput.value = before; putBack = true; syncClear(); drawBrand(); }
+    if (desktop && (!doc.activeElement || doc.activeElement === doc.body)) focusField();
     global.FindFitQuick = { setPaste, close: () => { suggest.close(); closeUrl(); }, pick: pickFound };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

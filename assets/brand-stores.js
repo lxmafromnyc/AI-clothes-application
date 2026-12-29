@@ -21,9 +21,17 @@
               typed. Only where the search address was opened in a
               browser on 2026-12-25 and showed that site's results for a
               test term (CHECKED below).
-     visit    the brand's official home page, where its search address
-              could not be confirmed. Said as a store visit, never as a
-              product search.
+     site     where its search address could not be confirmed: Google's
+              web search limited to the brand's own domain
+              ("site:patagonia.com fleece"), said as a search via Google,
+              never as the shop's own search.
+     visit    the brand's official home page, for no words. Said as a
+              store visit, never as a product search.
+
+   discover(words) is Shop beyond Fynd's set for any words: Google
+   Shopping's search, a few of these stores that sell the kind of
+   clothing the words name (CONTEXTS, then BROAD), and every other store
+   on the list after them. Only these stores, only these addresses.
 
    shoppingSearch(words) is the one link for any words, brand or none:
    Google Shopping's own product search for them, as Google Shopping's
@@ -164,15 +172,76 @@
 
   const siteOf = (url) => { try { return new URL(url).hostname.replace(/^(www\d*|us|shop)\./, ''); } catch (err) { return null; } };
 
-  /* the link for a brand and the shopper's words: { kind: 'search' | 'visit', url, site, label } */
+  /* Google's own web search for the words on one site only: GET www.google.com/search with
+     q = "site:<domain> <words>", the operator Google documents for limiting results to a site
+     (opened in a browser on 2026-12-29: it answers that site's pages). Built from that fixed
+     address with URLSearchParams, the domain from the brand's own home page here, never from
+     anything typed. A search of Google, said as one: never a search of the shop itself. */
+  const WEB = 'https://www.google.com/search';
+  function siteSearchUrl(site, text) {
+    const u = new URL(WEB);
+    u.search = new URLSearchParams([['q', `site:${site} ${text}`]]).toString();
+    return u.toString();
+  }
+
+  /* the link for a brand and the shopper's words: { kind: 'search' | 'site' | 'visit', url, site, label }
+       search  the brand's own site search (its address confirmed: CHECKED)
+       site    no confirmed site search: Google's web search limited to the brand's own domain
+       visit   no words: the brand's official home page */
   function shortcut(brand, words) {
     if (!brand || !byId.has(brand.id)) return null;
     const b = byId.get(brand.id);
     const text = collapse(words);
+    const site = siteOf(b.home);
     if (b.search && text) {
-      return { kind: 'search', url: b.search.replace('{q}', encodeURIComponent(text)), site: siteOf(b.home), label: `Search “${text}” on ${b.name}` };
+      return { kind: 'search', url: b.search.replace('{q}', encodeURIComponent(text)), site, label: `Search “${text}” on ${b.name}` };
     }
-    return { kind: 'visit', url: b.home, site: siteOf(b.home), label: `Visit ${b.name}’s official store` };
+    if (text && site) {
+      return { kind: 'site', url: siteSearchUrl(site, text), site, label: `Search “${text}” on ${b.name} via Google` };
+    }
+    return { kind: 'visit', url: b.home, site, label: `Visit ${b.name}’s official store` };
+  }
+
+  /* ---------- Shop beyond Fynd: which of these stores to offer for the words ----------
+     A few stores from this list that sell the kind of clothing the words name, never a store
+     the list doesn't hold. Read from the words only, by whole words (fold): resale words first
+     (the shopper asked for second-hand), then activewear, outerwear and denim; any words get
+     the broad clothing stores after those. A brand the words name (recognize) comes first.
+     Nothing is fetched and nothing is ranked by what the stores hold: it is only where to look. */
+  const CONTEXTS = [
+    { id: 'resale', words: ['vintage', 'used', 'secondhand', 'second hand', 'thrift', 'thrifted', 'resale', 'preowned', 'pre owned', 'preloved', 'pre loved'],
+      stores: ['depop', 'poshmark', 'grailed', 'thredup'] },
+    { id: 'active', words: ['leggings', 'legging', 'joggers', 'jogger', 'sweatpants', 'running', 'gym', 'yoga', 'workout', 'athletic', 'training', 'sports bra', 'track pants', 'tracksuit', 'activewear'],
+      stores: ['nike', 'adidas', 'lululemon', 'gymshark', 'vuori', 'alo'] },
+    { id: 'outer', words: ['jacket', 'jackets', 'coat', 'coats', 'puffer', 'parka', 'fleece', 'vest', 'raincoat', 'rain jacket', 'shell', 'anorak', 'windbreaker', 'outerwear'],
+      stores: ['the-north-face', 'patagonia', 'uniqlo', 'nordstrom'] },
+    { id: 'denim', words: ['jeans', 'denim'],
+      stores: ['gap', 'abercrombie', 'old-navy', 'asos'] }
+  ];
+  /* sold by every kind of shopper, every kind of garment */
+  const BROAD = ['nordstrom', 'asos', 'amazon', 'uniqlo', 'hm', 'gap'];
+  const FEATURED = 6;
+  /* { shopping, stores: [cut + { id, name }], more: [cut + { id, name }], contexts } — or null for no words.
+     stores: the few offered first (FEATURED at most); more: every other store on the list, in its order */
+  function discover(words) {
+    const text = collapse(words);
+    if (!text) return null;
+    const said = fold(text);
+    const contexts = CONTEXTS.filter((c) => c.words.some((w) => has(said, fold(w))));
+    const seen = recognize(text);
+    const order = [];
+    const add = (id) => { if (byId.has(id) && !order.includes(id)) order.push(id); };
+    if (seen.state === 'one') add(seen.brand.id);
+    contexts.forEach((c) => c.stores.forEach(add));
+    BROAD.forEach(add);
+    const cut = (id) => Object.assign(shortcut(byId.get(id), text), { id, name: byId.get(id).name });
+    const first = order.slice(0, FEATURED);
+    return {
+      shopping: shoppingSearch(text),
+      stores: first.map(cut),
+      more: BRANDS.filter((b) => !first.includes(b.id)).map((b) => cut(b.id)),
+      contexts: contexts.map((c) => c.id)
+    };
   }
 
   /* Google Shopping's product search for the words exactly as typed (spaces collapsed): { kind: 'shopping',
@@ -186,5 +255,5 @@
     return { kind: 'shopping', url: u.toString(), site: 'google.com', label: `Find “${text}” across stores` };
   }
 
-  return { CHECKED, BRANDS, STOREFRONT_CHECKS, fold, recognize, shortcut, shoppingSearch, byId: (id) => byId.get(id) || null };
+  return { CHECKED, BRANDS, STOREFRONT_CHECKS, CONTEXTS, BROAD, fold, recognize, shortcut, shoppingSearch, discover, byId: (id) => byId.get(id) || null };
 });

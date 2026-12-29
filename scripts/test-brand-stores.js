@@ -114,7 +114,7 @@ const VISIT_ONLY = {
   prada: 'https://www.prada.com/us/en.html', supreme: 'https://us.supreme.com/', amazon: 'https://www.amazon.com/', thredup: 'https://www.thredup.com/'
 };
 
-test('31 confirmed site searches and 8 home pages, and nothing else', () => {
+test('31 confirmed site searches and 8 without one (Google site search), and nothing else', () => {
   assert.strictEqual(Object.keys(CONFIRMED).length, 31);
   assert.strictEqual(Object.keys(VISIT_ONLY).length, 8);
   assert.deepStrictEqual(Brands.BRANDS.map((b) => b.id).sort(), Object.keys(CONFIRMED).concat(Object.keys(VISIT_ONLY)).sort());
@@ -139,15 +139,53 @@ test('a search link: the confirmed address, the words exactly as typed (spaces c
   assert.strictEqual(new URL(Brands.shortcut(Brands.byId('zara'), 'zara blazer&searchTerm=x').url).searchParams.get('searchTerm'), 'zara blazer&searchTerm=x');
 });
 
-test('a home page: said as a visit to the official store, never as a search', () => {
+test('no confirmed site search: Google\'s web search limited to the brand\'s own domain, said as via Google; no words: the home page, said as a visit', () => {
+  const SITE = { bombas: 'bombas.com', shein: 'shein.com', patagonia: 'patagonia.com', gucci: 'gucci.com', prada: 'prada.com', supreme: 'supreme.com', amazon: 'amazon.com', thredup: 'thredup.com' };
   for (const b of Brands.BRANDS.filter((x) => VISIT_ONLY[x.id])) {
     assert.strictEqual(b.search, null, b.id);
-    const cut = Brands.shortcut(b, 'anything at all');
-    assert.deepStrictEqual([cut.kind, cut.url, cut.label], ['visit', VISIT_ONLY[b.id], `Visit ${b.name}’s official store`], b.id);
-    assert.ok(!/search/i.test(cut.label), b.id);
+    const cut = Brands.shortcut(b, '  Grey   Hoodie & M/size?x=1#y  ');
+    const u = new URL(cut.url);
+    assert.deepStrictEqual([cut.kind, u.origin, u.pathname, [...u.searchParams.keys()], u.searchParams.get('q'), u.hash, cut.site, cut.label],
+      ['site', 'https://www.google.com', '/search', ['q'], `site:${SITE[b.id]} Grey Hoodie & M/size?x=1#y`, '', SITE[b.id], `Search “Grey Hoodie & M/size?x=1#y” on ${b.name} via Google`], b.id);
+    /* the domain is the list's own, never the words': a site: in the words stays words */
+    assert.strictEqual(new URL(Brands.shortcut(b, 'site:evil.example hoodie').url).searchParams.get('q'), `site:${SITE[b.id]} site:evil.example hoodie`, b.id);
+    const home = Brands.shortcut(b, '   ');
+    assert.deepStrictEqual([home.kind, home.url, home.label], ['visit', VISIT_ONLY[b.id], `Visit ${b.name}’s official store`], b.id);
+    assert.ok(!/search/i.test(home.label), b.id);
   }
+  assert.strictEqual(Brands.shortcut(Brands.byId('patagonia'), 'patagonia fleece').url, 'https://www.google.com/search?q=site%3Apatagonia.com+patagonia+fleece');
   assert.strictEqual(Brands.shortcut({ id: 'not-a-brand' }, 'x'), null);
   assert.strictEqual(Brands.shortcut(null, 'x'), null);
+});
+
+test('Shop beyond Fynd (discover): Google Shopping for the words, at most six of the list\'s own stores that sell what the words name, then every other store; a named brand first; nothing for no words', () => {
+  const ids = (q) => Brands.discover(q).stores.map((s) => s.id);
+  assert.deepStrictEqual(ids('Men\'s oversized black hoodie'), Brands.BROAD);
+  assert.deepStrictEqual(ids('White heavyweight T-shirt'), Brands.BROAD);
+  assert.deepStrictEqual(ids('Women\'s straight-leg jeans'), ['gap', 'abercrombie', 'old-navy', 'asos', 'nordstrom', 'amazon']);
+  assert.deepStrictEqual(ids('Carhartt work jacket'), ['the-north-face', 'patagonia', 'uniqlo', 'nordstrom', 'asos', 'amazon']);
+  assert.deepStrictEqual(ids('Relaxed-fit sweatpants'), ['nike', 'adidas', 'lululemon', 'gymshark', 'vuori', 'alo']);
+  assert.deepStrictEqual(ids('vintage denim jacket'), ['depop', 'poshmark', 'grailed', 'thredup', 'the-north-face', 'patagonia']);
+  /* a brand the words name: its own store first */
+  assert.deepStrictEqual(ids('aritzia super puff jacket').slice(0, 2), ['aritzia', 'the-north-face']);
+  for (const q of ['Men\'s oversized black hoodie', 'Carhartt work jacket', 'café crème hoodie 東京', 'Levi’s 501 & co #1 / 100% "cotton" ?q=x']) {
+    const d = Brands.discover(q);
+    assert.ok(d.stores.length <= 6 && d.stores.length > 0, q);
+    assert.strictEqual(d.stores.length + d.more.length, Brands.BRANDS.length, q);
+    assert.strictEqual(new Set(d.stores.concat(d.more).map((s) => s.id)).size, Brands.BRANDS.length, q);
+    assert.strictEqual(new URL(d.shopping.url).searchParams.get('q'), q, q);
+    for (const s of d.stores.concat(d.more)) {
+      const b = Brands.byId(s.id);
+      const u = new URL(s.url);
+      assert.strictEqual(u.protocol, 'https:', s.id);
+      /* the store's confirmed search, or Google limited to the store's own domain: never another address */
+      if (b.search) assert.deepStrictEqual([s.kind, u.origin], ['search', new URL(b.search.replace('{q}', 'x')).origin], s.id);
+      else assert.deepStrictEqual([s.kind, u.origin, u.searchParams.get('q').startsWith(`site:${s.site} `)], ['site', 'https://www.google.com', true], s.id);
+      assert.strictEqual(s.name, b.name);
+    }
+  }
+  assert.strictEqual(Brands.discover('café crème hoodie 東京').shopping.url, 'https://www.google.com/search?udm=28&q=caf%C3%A9+cr%C3%A8me+hoodie+%E6%9D%B1%E4%BA%AC');
+  assert.strictEqual(Brands.discover('   '), null);
 });
 
 test('Google Shopping: for any words, branded or not, its own product search (udm=28) for the whole of them, from the fixed address — never a home page', () => {
@@ -170,7 +208,7 @@ test('no Shopify storefront is searched: the candidates checked are a record, an
   for (const id of ['gymshark', 'vuori', 'quince', 'alo', 'allbirds', 'bombas', 'fashion-nova', 'stussy', 'kith', 'skims', 'faherty', 'buck-mason', 'marine-layer']) {
     assert.ok(['robots-disallowed', 'robots-unreadable', 'no-endpoint', 'terms-prohibit'].includes(Brands.STOREFRONT_CHECKS[id]), id);
   }
-  assert.deepStrictEqual(Object.keys(Brands).sort(), ['BRANDS', 'CHECKED', 'STOREFRONT_CHECKS', 'byId', 'fold', 'recognize', 'shoppingSearch', 'shortcut']);
+  assert.deepStrictEqual(Object.keys(Brands).sort(), ['BRANDS', 'BROAD', 'CHECKED', 'CONTEXTS', 'STOREFRONT_CHECKS', 'byId', 'discover', 'fold', 'recognize', 'shoppingSearch', 'shortcut']);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

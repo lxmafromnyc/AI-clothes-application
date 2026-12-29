@@ -1183,7 +1183,9 @@
     const seen = usable && B ? B.recognize(text) : null;
     const cut = seen && seen.state === 'one' ? B.shortcut(seen.brand, text) : null;
     const storeLabel = cut ? (cut.kind === 'search' ? `Find “${text}” on ${seen.brand.name}` : cut.label) : '';
-    setRow(doc.getElementById('ffr-store'), cut, storeLabel, 'brand', 'Official store');
+    /* no confirmed site search: Google's search of the brand's own domain, said as Google's
+       (FyndBrandStores.shortcut, 'site') */
+    setRow(doc.getElementById('ffr-store'), cut, storeLabel, 'brand', cut && cut.kind === 'site' ? 'Via Google' : 'Official store');
     const shop = usable && B ? B.shoppingSearch(text) : null;
     setRow(doc.getElementById('ffr-shop'), shop, `Find “${text}” across all stores`, 'shopping', 'Google Shopping');
     grab.hidden = !shop;

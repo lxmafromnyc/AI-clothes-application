@@ -92,6 +92,27 @@ const fakeFetch = (routes, log) => async (url) => {
     assert.strictEqual(P.fromUrl('https://shop.example.test/p/998877').retailer, 'shop.example.test', 'an unlisted shop: its host');
   });
 
+  await test('an endpoint or page-kind path is never a name (Gap’s browse/product.do read as “Product Do”, found on a real Gap link): the shop and the link kept, a neutral fallback', () => {
+    for (const url of ['https://www.gap.com/browse/product.do?pid=821270242&vid=REGULAR',
+      'https://www.gap.com/browse/product.do?pid=821270242&vid=REGULAR&searchText=men%27s%20oversized%20black%20hoodie']) {
+      const p = P.fromUrl(url);
+      assert.deepStrictEqual([p.title, p.retailer, p.sourceDomain, p.url, p.previewSource, p.verified], ['Product from gap.com', 'Gap', 'gap.com', url, 'url_slug', false], url);
+    }
+    /* generic words alone, ids, numeric product numbers: nothing to name */
+    for (const [url, site] of [['https://www2.hm.com/en_us/productpage.1232566001.html', 'hm.com'], ['https://shop.example.test/product/84736251', 'shop.example.test'],
+      ['https://shop.example.test/item.view?id=1', 'shop.example.test'], ['https://shop.example.test/product-detail/99887766', 'shop.example.test'],
+      ['https://shop.example.test/p/123456789?utm_source=google&gclid=abc', 'shop.example.test'], ['https://shop.example.test/catalog/product.jsp?productId=5521', 'shop.example.test'],
+      ['https://www.uniqlo.com/us/en/products/E485735-000/00?colorDisplayCode=34', 'uniqlo.com']]) {
+      assert.strictEqual(P.slugTitle(url), null, url);
+      assert.strictEqual(P.fromUrl(url).title, `Product from ${site}`, url);
+    }
+    /* a real readable slug still names the product; tracking parameters and fragments never do */
+    assert.strictEqual(P.fromUrl('https://shop.example.test/products/heavyweight-oversized-hoodie-black?utm_source=google&utm_medium=cpc&gclid=abc123').title, 'Heavyweight Oversized Hoodie Black');
+    assert.strictEqual(P.fromUrl('https://www.asos.com/us/asos-design/asos-design-oversized-hoodie-in-black/prd/203915678#colourWayId-203915679').title, 'Asos Design Oversized Hoodie In Black');
+    assert.strictEqual(P.fromUrl('https://www.nordstrom.com/s/oversized-fleece-hoodie/7654321?origin=category').title, 'Oversized Fleece Hoodie');
+    assert.strictEqual(P.fromUrl('https://shop.example.test/products/browse-hoodie').title, 'Browse Hoodie', 'a generic word beside a real one stays');
+  });
+
   await test('not an http(s) product address: no preview', () => {
     ['javascript:alert(1)', 'data:text/html,x', 'ftp://shop.example.test/a', 'https://user:pw@shop.example.test/a', 'not a link', '', null].forEach((u) => assert.strictEqual(P.fromUrl(u), null, String(u)));
   });
