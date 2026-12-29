@@ -9,7 +9,11 @@
 
      candidates(raw)   the size tables on the page, labelled and ranked,
                        and whether one of them is clearly the chart
-     build(raw, i)     the payload for table i (or for none)
+     build(raw, i)     the payload for table i (or for none: then with
+                       chartAbsent, why no chart goes with it). Optional
+                       fields are added without a new version: validate
+                       keeps only the fields it knows, so an older Find
+                       Fit page drops a newer field and reads the rest
      validate(p)       a payload that came from anywhere, checked: every
                        string bounded, every link a plain web page, a
                        chart's rows as wide as its columns, at least one
@@ -63,6 +67,11 @@
   const MEASURES = ['body', 'finished-garment', 'not-stated'];
   const UNITS = ['in', 'cm', 'both', null];
   const WHERE = ['product-page', 'size-guide-dialog'];
+  /* why a payload carries no chart (optional, only on a payload without one): no size table on the
+     page; none, but the page links to or opens a size guide that wasn't read; or a size table the
+     extension saw but doesn't send (a body chart, or one that doesn't itself say what it measures,
+     its unit or how) */
+  const CHART_ABSENT = ['none-on-page', 'guide-not-open', 'not-sendable'];
   const TRACKING = /^(utm_[a-z]+|gclid|fbclid|msclkid|mc_[a-z]+|ref|ref_src|_ga|igshid|srsltid)$/i;
   const SIZE_WORDS = /\bsize|sizing|measurement|fit guide\b/i;
   /* one press of Send to Find Fit: an id the extension makes for each transfer, so Find Fit takes each
@@ -156,7 +165,7 @@
     const r = raw || {};
     const url = pageUrl(r.canonical) || pageUrl(r.url);
     const guide = (r.guides || []).map((g) => ({ url: pageUrl(g && g.url), text: textOrNull(g && g.text, 80) })).find((g) => g.url) || null;
-    return {
+    return Object.assign({
       v: VERSION,
       kind: KIND,
       /* the moment it was read; shown as a date in the viewer's own time zone */
@@ -165,7 +174,10 @@
       product: Object.assign({ name: textOrNull(r.product && r.product.name), brand: textOrNull(r.product && r.product.brand, 60), code: textOrNull(r.product && r.product.code, 60) },
         /* only what the page itself names: its SKU, and its own https photo (og:image or its Product's image) */
         r.product && textOrNull(r.product.sku, 60) ? { sku: textOrNull(r.product.sku, 60) } : {},
-        r.product && httpsUrl(r.product.imageUrl) ? { imageUrl: httpsUrl(r.product.imageUrl) } : {}),
+        r.product && httpsUrl(r.product.imageUrl) ? { imageUrl: httpsUrl(r.product.imageUrl) } : {},
+        /* the colour and category the page names: shown with the product, never sizing */
+        r.product && textOrNull(r.product.color, 40) ? { color: textOrNull(r.product.color, 40) } : {},
+        r.product && textOrNull(r.product.category, 60) ? { category: textOrNull(r.product.category, 60) } : {}),
       retailer: textOrNull(r.retailer, 60),
       fit: textOrNull(r.fit, 60),
       sizes: ((r.product && r.product.sizes) || []).map((s) => clean(s, 20)).filter(Boolean).slice(0, MAX_SIZES),
@@ -182,7 +194,16 @@
          title), and whether its unit is the size guide's own CM / IN switch */
       textOrNull(c.chart.title) ? { caption: textOrNull(c.chart.title) } : {},
       c.chart.unitFrom === 'selected-control' ? { unitFrom: 'selected-control' } : {}) : null
-    };
+    }, c ? {} : { chartAbsent: absentWhy(raw, found) });
+  }
+  /* why no chart goes with the product: a size table was seen (labelled, or shaped like one), else a
+     size guide the page links to or opens, else nothing at all */
+  function absentWhy(raw, found) {
+    const r = raw || {};
+    const shaped = (r.tables || []).slice(0, 12).some((t) => Boolean(t && Reading && Reading.gridShape && Reading.gridShape(t.grid || t.rows)));
+    if (found.list.length || shaped) return 'not-sendable';
+    if ((r.guides || []).length || (r.guideButtons || []).length) return 'guide-not-open';
+    return 'none-on-page';
   }
 
   /* ---------- checking a payload from anywhere ---------- */
@@ -223,6 +244,18 @@
       const img = httpsUrl(prod.imageUrl);
       if (!img) return fail('bad image address');
       out.product.imageUrl = img;
+    }
+    /* optional: the colour and category the page names — text only, shown, never sizing */
+    for (const [key, max] of [['color', 40], ['category', 60]]) {
+      if (prod[key] === undefined || prod[key] === null) continue;
+      const said = str(prod[key], max);
+      if (said === undefined) return fail('a text field is not text, or too long');
+      if (said) out.product[key] = said;
+    }
+    /* optional: why no chart came — only on a payload without one */
+    if (p.chartAbsent !== undefined && p.chartAbsent !== null) {
+      if (!CHART_ABSENT.includes(p.chartAbsent) || p.chart) return fail('bad chart note');
+      out.chartAbsent = p.chartAbsent;
     }
     if (p.sizes !== undefined) {
       if (!Array.isArray(p.sizes) || p.sizes.length > MAX_SIZES || p.sizes.some((s) => typeof s !== 'string' || !clean(s, 20) || s.length > 20)) return fail('bad sizes');
@@ -423,5 +456,5 @@
     return c.rows.some((r) => cols.some((x) => typeof Reading.parseCell(r.values[x.i]).value === 'number'));
   }
 
-  return { VERSION, KIND, MAX_ENCODED, GARMENT_KIND, MAX_GARMENT_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, encodeGarment, decodeGarment, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
+  return { VERSION, KIND, MAX_ENCODED, CHART_ABSENT, GARMENT_KIND, MAX_GARMENT_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, encodeGarment, decodeGarment, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
 });

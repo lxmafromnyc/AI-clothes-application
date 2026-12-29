@@ -496,6 +496,52 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(Payload.decode(Payload.encode(bare)).payload, bare);
   });
 
+  await test('a product sent alone says why no chart came (chartAbsent) and carries the colour and category its page names; all optional, checked when sent, and an older or newer payload still reads under v1', () => {
+    /* why no chart: a size table seen but not sent, a size guide not read, or nothing */
+    const seen = Payload.validate(Payload.build(handRaw(), null)).payload;
+    assert.strictEqual(seen.chartAbsent, 'not-sendable', 'the page had a size table');
+    const guide = Payload.validate(Payload.build(handRaw({ tables: [], guideButtons: ['Size guide'] }), null)).payload;
+    assert.strictEqual(guide.chartAbsent, 'guide-not-open');
+    const linked = Payload.validate(Payload.build(handRaw({ tables: [], guides: [{ url: 'https://shop.example.test/size-guide', text: 'Size chart' }] }), null)).payload;
+    assert.strictEqual(linked.chartAbsent, 'guide-not-open');
+    const none = Payload.validate(Payload.build(handRaw({ tables: [] }), null)).payload;
+    assert.strictEqual(none.chartAbsent, 'none-on-page');
+    /* a table that isn't a size chart (a list of fabric facts) is no size table */
+    const facts = Payload.validate(Payload.build(handRaw({ tables: [{ rows: [['Fabric', 'Cotton'], ['Care', 'Machine wash']], caption: '', before: '', visible: true }] }), null)).payload;
+    assert.strictEqual(facts.chartAbsent, 'none-on-page');
+    /* a payload with a chart says nothing of an absent one, and one that claims both is refused */
+    const charted = Payload.build(handRaw(), 0);
+    assert.ok(!('chartAbsent' in charted));
+    assert.strictEqual(Payload.validate(Object.assign({}, charted, { chartAbsent: 'none-on-page' })).error, 'bad chart note');
+    assert.strictEqual(Payload.validate(Object.assign({}, none, { chartAbsent: 'chart-is-verified' })).error, 'bad chart note');
+    /* colour and category, as the page names them: text, bounded */
+    const named = Payload.validate(Payload.build(handRaw({ tables: [], product: Object.assign({}, handRaw().product, { color: 'Navy', category: 'Hoodies & Sweatshirts' }) }), null)).payload;
+    assert.deepStrictEqual([named.product.color, named.product.category], ['Navy', 'Hoodies & Sweatshirts']);
+    assert.deepStrictEqual(Payload.decode(Payload.encode(named)).payload, named, 'through the address fragment unchanged');
+    assert.ok(!('color' in none.product) && !('category' in none.product), 'nothing made up when the page names none');
+    for (const [key, v] of [['color', 'x'.repeat(200)], ['category', { name: 'Hoodies' }]]) {
+      const sent = JSON.parse(JSON.stringify(named));
+      sent.product[key] = v;
+      assert.strictEqual(Payload.validate(sent).error, 'a text field is not text, or too long', key);
+    }
+    /* older: a v1 payload without any of them reads as before */
+    const older = JSON.parse(JSON.stringify(named));
+    delete older.chartAbsent;
+    delete older.product.color;
+    delete older.product.category;
+    const read = Payload.decode(Payload.encode(older)).payload;
+    assert.ok(read && !Payload.productOnly(read).error);
+    assert.ok(!('chartAbsent' in read) && !('color' in read.product));
+    /* newer: a field this version doesn't know is dropped, never refused, never kept */
+    const newer = Object.assign(JSON.parse(JSON.stringify(named)), { futureField: '<img src=x onerror=alert(1)>' });
+    newer.product.futureProductField = 'x';
+    const kept = Payload.decode(Payload.encode(newer)).payload;
+    assert.ok(kept && !('futureField' in kept) && !('futureProductField' in kept.product));
+    /* still v1 only: another version is refused whole */
+    assert.ok(Payload.decode(Payload.encode(Object.assign({}, named, { v: 2 }))).error);
+    assert.deepStrictEqual(Payload.CHART_ABSENT, ['none-on-page', 'guide-not-open', 'not-sendable']);
+  });
+
   await test('a transfer id: optional, 16–64 base64url characters, kept through encode → decode; anything else refused; an older payload without one still reads', () => {
     const p = Object.assign(Payload.build(handRaw(), null), { id: 'AbCdEfGhIjKlMnOp_-12' });
     const back = Payload.decode(Payload.encode(p)).payload;

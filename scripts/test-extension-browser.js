@@ -690,7 +690,8 @@ async function launch(extDir) {
       assert.strictEqual(await ff.getAttribute('#ffi-head img', 'src'), 'https://img.shop.example.test/tech-fleece/front.jpg');
       assert.strictEqual(await ff.textContent('#ffi-head .ffi-provenance'), 'Read from the product page in your browser — not verified by Fynd');
       assert.strictEqual(await ff.textContent('#ffi-card-title'), 'No size chart came with this product');
-      assert.match(await ff.textContent('#ffi-found .ffi-card-reason'), /^The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use\./);
+      /* the page's size guide is behind a button it hadn't pressed: the payload says so (chartAbsent) */
+      assert.strictEqual(await ff.textContent('#ffi-found .ffi-card-reason'), 'The Fynd extension read this product from its page in your browser. The page has a size guide that wasn’t open when it was read: open the size guide on the product page, then press the Fynd icon again.');
       assert.strictEqual(await ff.getAttribute('#ffi-found .ffi-open', 'href'), URL1, 'the product’s own page');
       assert.deepStrictEqual(await ff.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here'], 'the existing fallback');
       assert.deepStrictEqual(await matched(ff, '#ffi-found .ffi-card-hint, #ffi-confirm'), [], 'never “tap the Fynd icon” as if nothing was tried, nothing to tick');

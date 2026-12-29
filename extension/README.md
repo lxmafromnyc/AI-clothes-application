@@ -289,6 +289,9 @@ checked again on every use and spends no allowance.
 | State | What you see |
 |---|---|
 | Not a product page | "No product found on this page", with the choice to enter it by hand |
+| A page that plainly isn't one product (it declares a collection, a list of products, search results or an article, at its top or as its main entity; or it is a home page or a search path), whatever product data it also holds | "No product found on this page": nothing sent, nothing offered for confirmation. An address's words alone (`/category/`, `/journal/`, `?q=`) refuse only a page with no product of its own |
+| A page that names a product at an https product address and says it is a product page (`og:type` product, `product:` meta tags, one Product microdata item), but gives no brand, sizes or product data | "Fynd can't read this product's sizing here", with hand entry and **Send to Find Fit** for the product alone |
+| A page that names something at a product-like address and says nothing of what kind of page it is | "Fynd can't tell whether this page is one product", with hand entry. **Send to Find Fit** stays disabled until the shopper ticks "This page is one specific product" |
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
 | No chart on the page | Says so, with where the shop keeps it (for known shops) and manual entry |
@@ -323,7 +326,7 @@ ever called checked.
 | `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables |
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
 | `api.js` | The three requests (saved garments, the comparison, the AI-assisted reading), their timeouts, and the failures they name |
-| `sidepanel.html` / `.js` / `.css` | The panel and its states. Under the product it offers **Send to Find Fit** (`syncFindFit`): the product as its page names it, with its chart only under the popup's rule (`readyForFindFit`), else alone (`productOnly`) |
+| `sidepanel.html` / `.js` / `.css` | The panel and its states. Under the product it offers **Send to Find Fit** (`syncFindFit`): the product as its page names it, with its chart only under the popup's rule (`readyForFindFit`), else alone (`productOnly`, with why no chart came: `chartAbsent`). The same block moves under the "can't read this product's sizing" card for a page that only names a product (`placeFindFit`) |
 | `handoff.js` | Where Send to Find Fit, and Use in Find Fit's garment (`#fynd-garment=`, `opts.prefix`), goes: the Find Fit tab that opened the shop (its openers, up to four back, Chrome's or those `background.js` kept), else the one Find Fit tab open on Fynd's site; with several and none traced, nothing is sent and the shopper chooses (the one used last, or a new tab); with none, a new tab. Only that tab's address fragment changes (`chrome.tabs.update`), so it isn't reloaded. Reads no page, makes no request, keeps nothing |
 | `retailers.js` | Recognises known shops' product addresses and where their chart is kept. These are hints only, and no measurements are stored |
 | `vendor/` | Copies of the site's shared table reader and payload code (`scripts/sync-extension.js` keeps them identical) |

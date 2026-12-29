@@ -69,7 +69,15 @@
       </form>
       <!-- Send to Find Fit (sidepanel.js syncFindFit, handoff.js): the product as its page names it, with
            its chart only when Find Fit can set that chart out to check — into the Find Fit tab already
-           open, else a new one. Sent only on this press -->
+           open, else a new one. Sent only on this press. The block sits under the product, or under
+           the "can't read this product's sizing" card when the page names a product and no more
+           (sidepanel.js placeFindFit) -->
+      <div id="findfit">
+      <!-- a page Fynd can't tell is one product (extract.js pageIs uncertain): sent only once the shopper ticks this -->
+      <div id="review-findfit-confirm-row" hidden>
+        <p class="fp-small" id="review-findfit-confirm-note">Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.</p>
+        <label class="fp-check"><input type="checkbox" id="review-findfit-confirm" aria-describedby="review-findfit-confirm-note"> <span id="review-findfit-confirm-label"></span></label>
+      </div>
       <div class="fp-actions" id="review-findfit-row" hidden>
         <button type="button" class="btn btn-secondary" id="review-findfit">Send to Find Fit</button>
       </div>
@@ -79,6 +87,7 @@
       <div class="fp-actions" id="review-findfit-choose" hidden>
         <button type="button" class="btn btn-secondary" id="review-findfit-last">Send to the Find Fit tab you used last</button>
         <button type="button" class="link-button" id="review-findfit-new">Open Find Fit in a new tab</button>
+      </div>
       </div>
     </section>
 

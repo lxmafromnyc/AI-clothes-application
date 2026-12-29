@@ -3758,7 +3758,60 @@ name the page gives it. The chart goes with it only when
 `FyndPayload.readyForFindFit` holds (see below). Otherwise the product goes
 alone, with no chart (`FyndPayload.productOnly`): a product whose chart can't go
 (none on the page, a body chart, one that doesn't say how it measures) is still
-a product. The popup (not on the toolbar) still offers **Compare in Find Fit**,
+a product. Whether a page is one product at all is decided three ways
+(`extract.js` `pageIdentity`, from what the page itself says, read by
+`collect.js` `pageKind`, and its address; nothing is guessed from its words or
+its look):
+
+- **Not a product** (`pageIs: 'not-product'`), in three tiers:
+  - **What the page declares.** Its structured data, at the top level or as a
+    page's `mainEntity`, is a `CollectionPage`, `SearchResultsPage`,
+    `Article`, `BlogPosting` or another kind of page. Or it holds a list
+    (`ItemList`, `ProductCollection`…) as its main entity, or at the top level
+    with no single product of its own beside it. Or it has several Products and
+    no product group, or several Product microdata items and nothing else. Or
+    its `og:type` is article. Nothing the page also carries overrides this: not
+    an `og:type` of product, `product:` tags, or a Product nested in its list or
+    beside its article.
+  - **An address that is no product page's:** a home page (no path, only a
+    market, `/home`, `/index.html`), or a `search` path segment.
+  - **An address's words:** a search query such as `q=`, an article path
+    (`/blog/`, `/journal/`…), or a collection path with no product segment.
+    These refuse a page only when it holds no product of its own: one Product or
+    ProductGroup (top level or main entity), or one Product microdata item. A
+    shop may keep a real product under `/category/…`, or carry a search's `?q=`
+    on it. The words do outweigh an `og:type` of product or `product:` tags on
+    their own.
+
+  The panel says **No product found on this page**, and nothing is sent or
+  offered for confirmation. The panel doesn't read its sizing either (`found` is
+  false). Only an exact product type (`Product`, `ProductGroup`,
+  `ProductModel`, `IndividualProduct`, `SomeProducts`) counts as a product of
+  the page's own.
+- **A product** (`'product'`). One product of its own in its structured data
+  (as above), an `og:type` of product, or `product:` meta tags. Its product,
+  with its chart or alone, is sent on the shopper's press as before. When the
+  page names the product and no more, the panel shows **Fynd can't read this
+  product's sizing here** (`name-only`), with the Send to Find Fit block under
+  it (`placeFindFit`).
+- **Uncertain** (`'uncertain'`). A name at a product-like address, and nothing
+  that says either way. Nothing is sent on its own. Above Send to Find Fit, the
+  panel says Fynd can't independently confirm that the page represents one
+  specific product, and asks the shopper to tick **This page is one specific
+  product: "…"**. Until then Send stays disabled (`sendToFindFit` refuses too),
+  and the tick is let go with every new read. With several Find Fit tabs open,
+  a press held for the shopper's choice of tab goes only while the tick stands:
+  taking it back drops the held press, and both choices refuse it
+  (`sendChosen`). The box and the waiting Send button both point to the
+  confirmation's own words (`aria-describedby`) for screen readers. A page
+  that names something and gives nothing else shows **Fynd can't tell whether
+  this page is one product**.
+  Once confirmed, it goes through the same `productOnly` / `#fynd-chart=`
+  path, and Find Fit shows it as read from the page, not verified, and keeps it
+  for the visit only.
+
+A page with no https product page of its own still gets **No product found on
+this page** and nothing to send. The popup (not on the toolbar) still offers **Compare in Find Fit**,
 for a ready chart only, in a new tab. A chart goes only when
 `FyndPayload.readyForFindFit` holds: a finished-garment chart in cm or inches,
 the chest among its named measurements, each named once with a method its own
@@ -3789,9 +3842,17 @@ none, and the manifest's one host permission (Fynd's site) is what lets the
 extension match Find Fit's tabs. Each press carries its own transfer id
 (`id`, 16–64 base64url characters, optional in the format so older payloads
 still read). The payload the extension builds holds only the product's name, brand,
-code and SKU, its canonical page, its https photo (og:image, else its JSON-LD
-Product image), the page's title, and the chart's caption, columns, rows, unit
-and stated methods. It never holds page HTML, scripts, cookies or form values.
+code and SKU, its colour and its JSON-LD `category` (each only as the page names
+it, shown and never used for sizing), its canonical page, its https photo
+(og:image, else its JSON-LD Product image), the page's title, and the chart's
+caption, columns, rows, unit and stated methods. A payload with no chart says
+why (`chartAbsent`, `FyndPayload.CHART_ABSENT`): `not-sendable` (a size table
+was seen but can't go: a body chart, or one that doesn't itself state that it's
+the garment, its unit or a method), `guide-not-open` (no table, but a size-guide
+link or button), or `none-on-page`. New fields are optional and stay under
+`v: 1`: `validate` keeps only the fields it knows, so an older Find Fit page
+drops a newer field and reads the rest, and a payload of any other version is
+refused whole. It never holds page HTML, scripts, cookies or form values.
 From the panel it is the chart
 as the page gave it: the shopper's corrections there, an AI-assisted reading
 and measurements typed by hand are never handed on.
@@ -3810,14 +3871,30 @@ chart must be `productOnly`: its link goes through the existing lookup
 (`takeLink`: a Fynd record if Fynd holds one, else the card's no-chart answer),
 and what its page said of it (name, brand, photo, code, shop) is shown with
 **Read from the product page in your browser — not verified by Fynd**, never as
-Fynd's list or a listing. Its card says "No size chart came with this product"
-and offers the product page and Paste Size Chart. Nothing in it is compared. A
+Fynd's list or a listing, with the colour its page names. Its card says "No size
+chart came with this product", gives the payload's own reason (`chartAbsent`;
+the general words when an older extension sends none), and offers the product
+page and Paste Size Chart. Nothing in it is compared. A chart pasted for it keeps
+the product's photo, shop, code, colour and category on its card, for display
+only. The chart is still the shopper's paste (**Shopper-imported chart — pasted
+by you**), never the page's. A
 transfer id already taken (the last 20) is let go, so the same press never
 imports twice. A newer product replaces the one in hand through the usual
 paths, and the lookup's own counter drops an answer for an older one. It applies
 `nearbyOnly` again to whatever arrives: a garment chart whose payload doesn't
 carry its labels in its own caption and headings gets the "can't be read
 reliably" card, with each reason.
+
+Not built yet: the panel reads only the page's top frame and its light DOM, and
+only `<table>` or ARIA table/grid charts. A chart in an iframe or a shadow root,
+one drawn from plain `div`s, one inside a table holding a button, or one that is
+only an image is not read (there is no OCR), and the product goes alone. There
+is no way to point the panel at the chart on the page. A category comes only
+from JSON-LD `category`, never from breadcrumbs. A page that says nothing of what
+it is is sent only once the shopper confirms it, and a category page that says
+only that it is a product page (an `og:type` of product and nothing else, or
+beside Product microdata tiles) would still be taken for one. None of this has been tried on live
+retailer pages: the fixtures are invented.
 
 *What the checks prove, and what they don't.* Every check is structural: a
 fragment is well formed, bounded, consistent with itself, and its chart is

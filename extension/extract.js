@@ -9,7 +9,12 @@
 
      detectProduct(raw)    the product: name, brand, address, code, SKU,
                            colour, sizes (with whether each is on offer),
-                           where each part came from, and what is missing
+                           where each part came from, and what is missing;
+                           found (enough to read its sizing here) and
+                           identified (a name, an address, and the page's
+                           own word that it is a product page, never a
+                           list, search or article: enough to send it to
+                           Find Fit as a product alone)
      guessType(name)       hoodie / sweatshirt / T-shirt from the product's
                            own name — a suggestion the shopper confirms,
                            null when the name doesn't say
@@ -83,10 +88,92 @@
       from: { name: from.name || null, brand: from.brand || null, sizes: from.sizes || null, color: from.color || null, code: from.code || null }
     };
     out.missing = ['name', 'brand', 'sizes'].filter((k) => (k === 'sizes' ? !sizes.length : !out[k]));
+    /* what kind of page it is, as the page itself says (pageIdentity): one product, plainly not one, or
+    not known. A page that plainly isn't one product (a collection, search results, an article, a home
+    page) is no product here, whatever product data it also holds */
+    const identity = out.name && out.url ? pageIdentity(r, out.url, from) : { is: null, why: null };
+    out.pageIs = identity.is;
+    out.pageWhy = identity.why;
     /* a page with no product name, no structured data and no sizes is not a product page Fynd can read */
-    out.found = Boolean(out.name && (from.name === 'json-ld' || sizes.length || out.brand));
+    out.found = Boolean(out.name && (from.name === 'json-ld' || sizes.length || out.brand)) && out.pageIs !== 'not-product';
+    /* enough to send as a product alone (Send to Find Fit, FyndPayload.productOnly): a page that says it
+       is one product — or, only once the shopper confirms it, one that may be (uncertain). Never a page
+       that plainly isn't one, whatever the shopper says */
+    out.identified = out.pageIs === 'product' || out.pageIs === 'uncertain';
     out.type = guessType(out.name);
     return out;
+  }
+
+  /* What kind of page this is, from what the page itself says (collect.js pageKind) and its address —
+     nothing guessed from its words or its look. { is, why }:
+
+       not-product  it plainly isn't one product's page:
+                      * the page declares so, and nothing it also carries overrides that (no og:type,
+                        meta tag or Product data): its structured data — at its top, or as a page's main
+                        entity — is a collection, search results, an article or another kind of page
+                        (NOT_PRODUCT_TYPES); or a list (ItemList, ProductCollection…) with no one product
+                        of its own beside it, or a list as the page's main entity; or several products
+                        and no one product group; or several Product microdata items and nothing else;
+                        or its og:type is article
+                      * its address is no product page's: none at all, a home page (no path, only a
+                        market, or /home, /index.html), or a "search" path segment
+                      * its address looks like a search (a search query), an article (/blog/, /journal/…)
+                        or a collection with no product in its path — and the page holds no product of
+                        its own in its structured data (one Product or ProductGroup, at its top or as its
+                        main entity, or one Product microdata item). An address's words never outweigh
+                        that: a shop may keep a product under /category/… or carry a search's ?q= on
+                        it. They do outweigh an og:type or product: tags alone
+       product      it says it is one product's page: one product of its own in its structured data (as
+                    above), an og:type of product, or product: meta tags
+       uncertain    neither: a page with a name and an address that may be one product. Sent only once
+                    the shopper confirms it (sidepanel.js), never on its own */
+  const NOT_PRODUCT_TYPES = /^(CollectionPage|SearchResultsPage|Article|BlogPosting|NewsArticle|TechArticle|Report|Blog|FAQPage|QAPage|AboutPage|ContactPage|ProfilePage)$/i;
+  const LIST_TYPES = /^(ItemList|OfferCatalog|ProductCollection)$/i;
+  const SEARCH_QUERY = /^(q|query|search|searchterm|search_query|keyword|keywords|text)$/i;
+  const ARTICLE_PATH = /^(blog|blogs|news|journal|articles?|stories|story|magazine|editorial)$/i;
+  const COLLECTION_PATH = /^(collections?|categor(y|ies)|catalog|catalogue|shop-all)$/i;
+  const PRODUCT_PATH = /^(products?|p|dp|items?|itm|pd|prd)$/i;
+  const HOME_PATH = /^(home|index\.html?|index\.php|default\.aspx?)$/i;
+  const MARKET = /^[a-z]{2}(?:[_-][a-z]{2})?$/i;
+  function pageIdentity(raw, url, from) {
+    const k = raw && raw.pageKind && typeof raw.pageKind === 'object' ? raw.pageKind : {};
+    const og = typeof k.ogType === 'string' ? k.ogType.trim().toLowerCase() : '';
+    const words = (v) => (Array.isArray(v) ? v.filter((t) => typeof t === 'string') : []);
+    const types = words(k.ldTypes);
+    const mainTypes = words(k.mainTypes);
+    const count = (v, fallback) => (typeof v === 'number' && v >= 0 ? v : fallback);
+    /* a reading from before pageKind counted them: its own structured data's product, if it named one */
+    const ldProducts = count(k.ldProducts, from && from.name === 'json-ld' ? 1 : 0);
+    const ldGroups = count(k.ldGroups, 0);
+    const mainProducts = count(k.mainProducts, 0);
+    const microdata = count(k.microdataProducts, k.microdata === true ? 1 : 0);
+    const ogProduct = /^(og:)?product(\.item|\.group)?$/.test(og);
+    /* one product of its own: one group, or one product, at the top — or, with none there, one as its main entity */
+    const oneProduct = ldGroups === 1 || (ldGroups === 0 && ldProducts === 1) || (ldProducts === 0 && mainProducts === 1);
+    const structured = oneProduct || microdata === 1;
+    const no = (why) => ({ is: 'not-product', why });
+    /* what the page declares it is, before anything that says otherwise */
+    const declared = types.concat(mainTypes).find((t) => NOT_PRODUCT_TYPES.test(t));
+    if (declared) return no(declared.toLowerCase());
+    if (/^article\b/.test(og)) return no('article');
+    if (mainTypes.some((t) => LIST_TYPES.test(t))) return no('list');
+    if (types.some((t) => LIST_TYPES.test(t)) && !oneProduct) return no('list');
+    if (ldGroups > 1 || (ldGroups === 0 && ldProducts > 1)) return no('list');
+    if (microdata > 1 && !ldProducts && !mainProducts && !ogProduct && k.productMeta !== true) return no('list');
+    /* an address that is no product page's */
+    let u = null;
+    try { u = new URL(url); } catch (err) { return no('no-address'); }
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (!parts.length || parts.every((x) => MARKET.test(x)) || (HOME_PATH.test(parts[parts.length - 1]) && parts.slice(0, -1).every((x) => MARKET.test(x)))) return no('home-page');
+    if (parts.some((x) => /^search$/i.test(x))) return no('search');
+    /* an address's words: they never outweigh a product of the page's own */
+    if (!structured) {
+      if ([...u.searchParams.keys()].some((x) => SEARCH_QUERY.test(x))) return no('search');
+      if (parts.some((x) => ARTICLE_PATH.test(x))) return no('article');
+      if (parts.some((x) => COLLECTION_PATH.test(x)) && !parts.some((x) => PRODUCT_PATH.test(x))) return no('collection');
+    }
+    if (structured || ogProduct || k.productMeta === true) return { is: 'product', why: null };
+    return { is: 'uncertain', why: null };
   }
 
   /* the kind of garment, only from the product's own words */

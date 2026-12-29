@@ -118,6 +118,9 @@
     hint = h && webLink(h.url) ? { url: h.url, recordId: typeof h.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(h.recordId) ? h.recordId : null, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80),
       /* the shop's own name for itself, only as the product's page gave it (Send to Find Fit) */
       retailer: h.from === 'page' ? words(h.retailer, 80) : null,
+      /* the colour the page names, and why no chart came with it (FyndPayload CHART_ABSENT): Send to Find Fit only */
+      color: h.from === 'page' ? words(h.color, 40) : null,
+      chartAbsent: h.from === 'page' && ['none-on-page', 'guide-not-open', 'not-sendable'].includes(h.chartAbsent) ? h.chartAbsent : null,
       /* a shop's listing (Search shops) is not Fynd's list, and neither is the product's own page as the
          Fynd extension read it in the shopper's browser (Send to Find Fit): each said apart on the card */
       from: h.from === 'listing' ? 'listing' : h.from === 'page' ? 'page' : 'list' } : null;
@@ -188,7 +191,9 @@
       retailer: (c.from !== 'fynd-record' && h && h.retailer) || (c.from !== 'fynd-record' && !h && c.preview && pv && pv.retailer) || words(c.retailer, 80) || (pv && pv.retailer) || null,
       host: pv ? pv.sourceDomain : null,
       code: words(c.product && c.product.code, 40) || (h && h.code) || null,
-      color: words(c.product && c.product.color, 40),
+      color: words(c.product && c.product.color, 40) || (h && h.color) || null,
+      /* why the extension sent no chart with it, as it said (Send to Find Fit): for the card's words only */
+      chartAbsent: h ? h.chartAbsent || null : null,
       /* the photo of the record the lookup matched (the server's, https only), else the list's for this link */
       imageUrl: webLink(c.imageUrl) || (h ? h.imageUrl : null) || (pv && pv.image) || null,
       category: h ? h.category : null,
@@ -1172,6 +1177,14 @@
     const first = Array.isArray(item.note) ? item.note.find((t) => typeof t === 'string') : typeof item.note === 'string' ? item.note : null;
     return first || 'Fynd couldn’t get a size chart for this product from its server.';
   }
+  /* a product the extension sent with no chart: why, as the extension said (its payload's chartAbsent),
+     or the general words for a payload that doesn't say */
+  const FROM_PAGE_SAYS = {
+    unsaid: 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.',
+    'none-on-page': 'The Fynd extension read this product from its page in your browser and found no size table on it. If the page has a size guide, open it and press the Fynd icon again.',
+    'guide-not-open': 'The Fynd extension read this product from its page in your browser. The page has a size guide that wasn’t open when it was read: open the size guide on the product page, then press the Fynd icon again.',
+    'not-sendable': 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, in which unit, or how each measurement is taken.'
+  };
   function statusCard() {
     const card = el('section', 'ffi-card');
     card.setAttribute('aria-labelledby', 'ffi-card-title');
@@ -1194,7 +1207,7 @@
           : 'Size chart not yet captured');
     title.id = 'ffi-card-title';
     const reason = el('p', 'ffi-status ffi-card-reason', fromPage
-      ? 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.'
+      ? FROM_PAGE_SAYS[item.product.chartAbsent] || FROM_PAGE_SAYS.unsaid
       : notFetched
       ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Fynd doesn’t hold this product’s size chart yet.')
       : reasonOf());
@@ -1909,7 +1922,11 @@
     item = fromAnswer(answer, null);
     /* a name only the link's preview gave is shown, never read for a kind (kindOf) */
     Object.assign(item.product, { name: (ctx && ctx.name) || 'Your pasted size chart', provenance: 'paste', named: ctx ? ctx.named : null, nameFrom: ctx && ctx.preview ? 'preview' : null },
-      ctx && webLink(ctx.url) ? { url: ctx.url, store: productPageOf(ctx.url) } : {});
+      ctx && webLink(ctx.url) ? { url: ctx.url, store: productPageOf(ctx.url) } : {},
+      /* a product the extension sent with no chart (Send to Find Fit): what its own page said of it —
+         its photo, shop, code, colour and category — stays on its card, for display only. The chart
+         is still the shopper's paste, never the page's, never verified */
+      !custom && shown && (shown.provenance === 'page' || shown.fromPage) ? { imageUrl: webLink(shown.imageUrl), retailer: shown.retailer || null, code: shown.code || null, color: shown.color || null, category: shown.category || null, fromPage: true } : {});
     /* the kind the shopper said, where the chart's name gives none */
     if (!item.type && ctx && TYPES.includes(ctx.type)) { item.type = ctx.type; item.typeFrom = 'shopper'; }
     item.importedFrom = 'paste';
@@ -2003,7 +2020,8 @@
     /* the hand entry, if open, gives way to the item sent, as to any link */
     if (manual && manual.open) manual.open = false;
     if (!p.chart) {
-      setHint({ url, name: p.product.name || p.page.title, brand: p.product.brand, imageUrl: p.product.imageUrl, code: p.product.code || p.product.sku, retailer: p.retailer, from: 'page' });
+      setHint({ url, name: p.product.name || p.page.title, brand: p.product.brand, imageUrl: p.product.imageUrl, code: p.product.code || p.product.sku, retailer: p.retailer,
+        color: p.product.color, category: p.product.category, chartAbsent: p.chartAbsent, from: 'page' });
       /* the same link already shown (pasted before, say): looked up once more, so its card is drawn with
          what the page said of it rather than kept as it was */
       if (url === askedUrl && state !== 'loading') askedUrl = null;
