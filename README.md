@@ -1073,12 +1073,19 @@ opened in a new tab (`noopener noreferrer`):
   check: lululemon's first cold load went to its home page (the second showed
   results), Zara opens on women's results, and a North Face keyword with its
   own landing page ("nuptse") reached an error page.
-- **Visit Brand's official store ↗**: the home page, said as a store visit,
-  where no search address could be confirmed: Bombas (its search page came
-  up blank), SHEIN (a bot challenge), Patagonia (its site was down for
-  maintenance), Gucci and Prada (their guessed search addresses answered "not
-  found"), Supreme (no site search), Amazon (couldn't be opened from the
-  check's browser), ThredUp (its own search address only searches women's).
+- **Search "…" on Brand via Google ↗** (kind `site`, source "Via Google"):
+  where no search address could be confirmed, Google's own web search for the
+  words limited to the brand's domain (`https://www.google.com/search?q=site:<domain> <words>`,
+  built with `URLSearchParams`; the domain from the list's own home page,
+  never from the words). Opened on 2026-12-29: Google answers that site's
+  pages. Used for Bombas (its search page came up blank), SHEIN (a bot
+  challenge), Patagonia (its site was down for maintenance), Gucci and Prada
+  (their guessed search addresses answered "not found"), Supreme (no site
+  search), Amazon (couldn't be opened from the check's browser), ThredUp (its
+  own search address only searches women's). It is a Google search, said as
+  one: never the shop's own search. With no words, these brands still get
+  **Visit Brand's official store ↗** (the home page). Until 2026-12-29 they
+  got the home page for any words.
 - Revolve couldn't be reached at all, so it isn't listed.
 
 The section's note says that opening a link doesn't use the plan's live product
@@ -1096,6 +1103,88 @@ from. The note under the brand and Google Shopping links (`#ffq-brand-note`) say
 the same, with copying the link as the other way. Neither brings a size chart: the
 item card still asks the shopper to confirm the page's chart, or to paste one.
 Use “…” without a link is always there for words typed.
+
+#### Shop beyond Fynd: universal discovery, and the way back
+
+**Why.** Fynd's catalog holds 16 products from 5 brands, so most items a
+shopper wants aren't in it. Step 2 is the one search box, and it has to work
+for any words ("Men's oversized black hoodie", "Carhartt work jacket"), not
+only a brand Fynd lists. That means taking the shopper to where the product
+is, at no cost, then bringing them back to this tab with what they found. It
+does not make the catalog any larger: nothing found outside is listed, stored
+or shared by Fynd.
+
+**What it shows.** For any words of two characters or more that aren't a link
+(and aren't a name a catalog pick put in the field), a panel under the field
+(`#ffd`, `drawDiscover` in `assets/find-fit-search.js`) stays in view while
+the popup is shut. It holds:
+
+1. **Search Google Shopping for "…" ↗** (`#ffd-shopping`), the panel's one
+   prominent action (secondary style: Compare sizes stays the page's one
+   filled control). It opens the same address as the popup's row,
+   `https://www.google.com/search?udm=28&q=<words>`
+   (`FyndBrandStores.shoppingSearch`). Opened on 2026-12-29 for "men's oversized
+   black hoodie", its tab was titled "… - Google Shopping", with Shopping the
+   selected tab.
+2. **Or search a store**: at most six of the directory's own stores, picked
+   by `FyndBrandStores.discover(words)`. A brand the words name comes first.
+   Then come stores for the kind of clothing the words name (`CONTEXTS`,
+   whole words only):
+   - resale (vintage, used, thrift…): Depop, Poshmark, Grailed, ThredUp
+   - activewear (leggings, joggers, sweatpants, gym…): Nike, adidas, lululemon, Gymshark, Vuori, Alo Yoga
+   - outerwear (jacket, coat, puffer, fleece…): The North Face, Patagonia, UNIQLO, Nordstrom
+   - denim (jeans, denim): Gap, Abercrombie & Fitch, Old Navy, ASOS
+
+   The broad stores fill the rest (`BROAD`: Nordstrom, ASOS, Amazon, UNIQLO,
+   H&M, Gap). Each is a pill linking to that store's confirmed search (above),
+   or Google's `site:` search of its domain, marked "via Google".
+3. **More stores (N)**: every other store on the list, folded in a
+   `<details>` that starts closed. No store outside the list, and no address
+   made up.
+4. **Found it? Bring it back here**: three short steps, then two buttons:
+   - **Paste product link** opens the existing link box (`setPaste`), focused.
+     The words stay in the field and in storage.
+   - **Paste size chart** is the existing Use "…" without a link (`useAnyway`
+     → Paste Size Chart).
+
+   A closing line says what a link alone can't do. It gives Fynd no
+   measurements, and sizes are compared only from a chart Fynd can read or
+   the shopper pastes. The Fynd extension's Send to Find Fit is named as
+   another way, never the only one.
+
+Every link has `target="_blank"` and `rel="noopener noreferrer"`. Pressing
+one (or middle-clicking it) first keeps the words, then arms **Paste copied
+link** for the return. Nothing is fetched by Fynd, no external result is
+shown as a product, and no live product search is spent. The popup's Find &
+grab link rows are unchanged.
+
+**What survives leaving and coming back** (all in this tab's
+`sessionStorage`, which a separately opened Fynd tab does not share):
+
+| What | Key | Notes |
+|---|---|---|
+| Step 1 garment and its label size | `fynd:find-fit:reference` | as before |
+| Step 2 open | `fynd:find-fit:step` | Reopened by itself after a reload (`resumeTwo` in `assets/find-fit-manual.js`) once the garment can open it, when an item is waiting (as before) or, since 2026-12-29, when words searched in step 2 are kept. No Next, no focus moved, no popup, nothing searched or looked up. With neither, the page opens on step 1 with Next. |
+| The words searched | `fynd:find-fit:query` | new. Written as they change and again before a store is opened. Never a link, never a pick's name, at most 300 characters. Removed when the field is emptied (Clear). After a reload they are put back with the panel. The page's own focus doesn't open the popup for them (`putBack`), but the shopper's click or typing does. Nothing is searched for them. |
+| A product looked up by link, its pasted chart, the shopper's methods and tick | `fynd:find-fit:item` | as before (`assisted`, `incomplete`, `body-only`, `unavailable`) |
+| A link still being looked up, or Fynd's checked record (`automatic`) | `fynd:find-fit:item` as `{ state: 'lookup', askedUrl, hint }` | new. Only the link is kept, never a copy of the record. After a reload it is looked up once more through the usual lookup, marked as the page's own (`lookUp(false, 'page')`), so it counts as no change by the shopper. Anything but an https product page is ignored. |
+
+Returning to an open Fynd tab (the tab shown again) re-reads the signed-in
+shopper's saved fit profile (`onReturn` in `assets/find-fit-reference.js`, as
+before), so a change saved in another tab is the one used. The extension's
+own de-duplication (payload ids) and the comparison keys are unchanged, so
+returning neither imports nor compares twice.
+
+**Private product reuse.** Not built. The account's fit profile has no field
+for products being considered or for their charts (`api/_fit-profile.js`
+merges only owned garments), and adding one would be new storage. Between
+visits, a product found outside is kept only in the tab that found it.
+
+**Not built yet.** Live results from Google Shopping or any shop inside Fynd
+(no zero-cost source qualifies; see the Shopify check below). Reading a
+product's name, photo, sizes or chart from its link alone (the link lookup
+reads only what the server is allowed to fetch, and no retailer is cleared
+for that today). Per-region store addresses. Stores beyond the directory's 38.
 
 #### Find & grab link: Google Shopping, and Paste copied link
 
@@ -4842,6 +4931,13 @@ whatever its chart turns out to be. One module, `assets/product-preview.js`
 - **At once, from the address alone** (`fromUrl`): a title read from the path
   (numeric ids, long letter-and-digit codes, file extensions, markets, query and
   fragment dropped; `Product from <host>` when the path names nothing), the
+  file endings of script pages as well as documents (`.do`, `.action`, `.jsp`,
+  `.jsf`, `.cgi`…), and any path part made only of words naming a kind of page
+  (`product`, `item`, `p`, `browse`, `productpage`, `detail`…). Until
+  2026-12-29 a real Gap link, `/browse/product.do?pid=…`, was shown as
+  "Product Do". It is now "Product from gap.com", with Gap as the shop and the
+  link kept. A generic word beside a real one stays ("browse-hoodie" → "Browse
+  Hoodie"). The
   retailer from Fynd's store list (`assets/brand-stores.js`) else the host, and
   **no brand** — a retailer is not the product's brand. Server-side, the only
   brand a bare address gets is from the explicit single-brand host mapping the

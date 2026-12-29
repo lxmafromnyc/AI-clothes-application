@@ -153,19 +153,37 @@
      step 1 is (assets/find-fit-reference.js), so a visit to the fit profile and back (Back to Find Fit
      reloads this page) finds it where it was. Nothing new is read or looked up for it, and it is never
      sent anywhere but in the comparison it is used for. Only an item the shopper brought or looked
-     up: never Fynd's checked record (automatic), which is looked up again by its link. Gone when the
-     item is changed or cleared, or the tab closes. */
+     up: never Fynd's checked record (automatic) itself, of which only its link (and the pick's hint)
+     is kept, so it is looked up again by that link (restore → lookUp, as the page's own) and drawn
+     from the server's answer, never from a stored copy; a link still being looked up is kept the
+     same way. Gone when the item is changed or cleared, or the tab closes. */
   const ITEM_KEY = 'fynd:find-fit:item';
   const RESTORABLE = ['assisted', 'incomplete', 'body-only', 'unavailable'];
   function remember() {
     try {
-      if (!item || !RESTORABLE.includes(state) || !global.sessionStorage) { if (global.sessionStorage) global.sessionStorage.removeItem(ITEM_KEY); return; }
+      if (!global.sessionStorage) return;
+      /* Fynd's checked record: its link only, looked up again */
+      if (item && state === 'automatic' && askedUrl) { global.sessionStorage.setItem(ITEM_KEY, JSON.stringify({ v: 1, state: 'lookup', askedUrl, hint })); return; }
+      /* on its way: the link being looked up, so a reload asks for it again (never the item it replaces) */
+      if (state === 'loading') {
+        if (productPageOf(askedUrl)) global.sessionStorage.setItem(ITEM_KEY, JSON.stringify({ v: 1, state: 'lookup', askedUrl, hint }));
+        else global.sessionStorage.removeItem(ITEM_KEY);
+        return;
+      }
+      if (!item || !RESTORABLE.includes(state)) { global.sessionStorage.removeItem(ITEM_KEY); return; }
       global.sessionStorage.setItem(ITEM_KEY, JSON.stringify({ v: 1, state, item, askedUrl, hint }));
     } catch (err) { /* kept in this page only */ }
   }
   function restore() {
     let kept = null;
     try { kept = JSON.parse(global.sessionStorage.getItem(ITEM_KEY) || 'null'); } catch (err) { kept = null; }
+    /* Fynd's checked record, by its link: looked up again through the same path as any link */
+    if (kept && kept.v === 1 && kept.state === 'lookup' && productPageOf(kept.askedUrl)) {
+      hint = kept.hint && typeof kept.hint === 'object' && kept.hint.url === kept.askedUrl ? kept.hint : null;
+      linkInput.value = kept.askedUrl;
+      lookUp(false, 'page');
+      return true;
+    }
     if (!kept || kept.v !== 1 || !RESTORABLE.includes(kept.state) || !kept.item || typeof kept.item !== 'object' || kept.item.state !== kept.state) return false;
     item = kept.item;
     askedUrl = typeof kept.askedUrl === 'string' ? kept.askedUrl : null;
@@ -1720,7 +1738,9 @@
   /* explicit: Check link or Enter, which say when the address isn't one, and
      may ask again for a link whose lookup failed. A link pasted or typed is
      looked up by itself, once, and nothing is said about a half-typed one */
-  async function lookUp(explicit) {
+  async function lookUp(explicit, by) {
+    /* who asked: the shopper, unless the page itself looks an item up again (restore) */
+    const who = by === 'page' ? 'page' : 'shopper';
     global.clearTimeout(typingTimer);
     /* always the box's value now, never one captured when the lookup was scheduled */
     const url = linkInput.value.trim();
@@ -1751,7 +1771,7 @@
     const mine = ++ask;
     askedUrl = url;
     item = null;
-    set('loading', 'shopper');
+    set('loading', who);
     const sizing = global.Account && global.Account.sizing;
     let got = null;
     /* a pick from Fynd's own list names its record; the server uses it only for that record's own link */
@@ -1765,13 +1785,13 @@
       const product = productOf({}, url);
       const type = kindOf(product);
       item = { state: 'error', product, sizes: [], type, typeFrom: type ? 'name' : null, checked: false };
-      set('error', 'shopper'); metrics.event('extraction_unavailable'); return; }
+      set('error', who); metrics.event('extraction_unavailable'); return; }
     item = fromAnswer(c, url);
     metrics.event({ automatic: 'extraction_automatic', assisted: 'extraction_assisted', 'body-only': 'extraction_body_only' }[item.state] || 'extraction_unavailable');
     if (item.state === 'automatic' || item.state === 'assisted') metrics.event('candidate_ready_link');
     /* a product identified (whatever its chart): the search folds back behind Change item */
     linkOpen = false;
-    set(item.state, 'shopper');
+    set(item.state, who);
   }
   let typingTimer = null;
   go.addEventListener('click', () => lookUp(true));

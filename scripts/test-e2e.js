@@ -1647,7 +1647,7 @@ const linkFromInbox = (pattern) => {
     /* the item's ways in, once its step is open: the search, then one quiet product-link line — no "Compare any item" card, no paste or extension row */
     assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
     assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
-    assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search Fynd\'s catalog');
+    assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search for the item');
     /* the garment's kind: asked only for a product that doesn't say it — hidden, and not assumed */
     assert.deepStrictEqual([await page.isHidden('#ffr-type-field'), await page.inputValue('#ffr-type')], [true, '']);
     /* the primary actions: Use this garment (only with a product picked), Next (waiting) and Compare sizes (not shown yet) */
@@ -3430,9 +3430,12 @@ const linkFromInbox = (pattern) => {
     assert.ok(!apiRequests.some((r) => /Carhartt|chestWidth/.test(r.search || '')));
     /* the garment stays for the visit; turned down once, the offer isn't repeated for it */
     await page.reload();
-    /* kept for the visit: there once the item is found again */
+    /* kept for the visit, and the item with it: Fynd's checked record is kept by its link only and looked up again, then compared */
     await page.waitForSelector('#ff-reference .ff-ref--visit', { state: 'attached' });
-    await compareItem(page);
+    await page.waitForFunction(() => window.FindFitItem && window.FindFitItem.state() === 'automatic');
+    assert.strictEqual(await page.evaluate(() => window.FindFitItem.product().url), UQ_HOODIE_LINK, 'the item looked up again by its link');
+    if (await page.isHidden('#ff-step-target')) await page.click('#ff-next');
+    await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title', { timeout: 15000 });
     assert.strictEqual(await page.isHidden('#ff-save'), true, 'not offered again for the same garment');
     /* removed: back to an empty form — the item compared again was checked again, so the garment is still asked for */
     await clickIn(page, '.ff-ref-remove');

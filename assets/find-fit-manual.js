@@ -345,15 +345,21 @@
     if (itemWaitingBox.textContent !== text) itemWaitingBox.textContent = text;
     itemWaitingBox.hidden = !show;
   }
-  /* step 2 was open when this page last went (the fit profile, and Back to Find Fit): opened again by
-     itself once the garment can open it and the item is still there — never over a change the shopper made */
+  /* step 2 was open when this page last went (the fit profile, and Back to Find Fit, or a reload): opened
+     again by itself once the garment can open it and the item is still there, or the words searched in
+     step 2 are (fynd:find-fit:query, kept by assets/find-fit-search.js, which puts them back with Shop
+     beyond Fynd and no popup) — never over a change the shopper made. Opening it this way moves no focus,
+     searches nothing and looks nothing up */
   const STEP_KEY = 'fynd:find-fit:step';
   let resumeTwo = false;
   try { resumeTwo = global.sessionStorage.getItem(STEP_KEY) === '2'; } catch (err) { resumeTwo = false; }
+  const searchKept = () => {
+    try { const q = global.sessionStorage.getItem('fynd:find-fit:query'); return typeof q === 'string' && q.trim().length >= 2; } catch (err) { return false; }
+  };
   function stepsFor() {
     const ref = referenceState();
     if (resumeTwo && (shopperChanged || stepTwo)) resumeTwo = false;
-    if (resumeTwo && ref.why !== 'checking' && opens(ref) && itemWaiting()) {
+    if (resumeTwo && ref.why !== 'checking' && opens(ref) && (itemWaiting() || searchKept())) {
       resumeTwo = false;
       stepTwo = true;
       global.setTimeout(maybeCompare, 0);

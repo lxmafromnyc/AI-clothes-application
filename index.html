@@ -162,7 +162,7 @@
              check (assets/find-fit-item.js) -->
         <div class="ffi-link" id="ffi-link-box">
           <div class="ff-smart ffq" id="ffq">
-            <label class="ffq-label" for="ffq-input">Search Fynd's catalog</label>
+            <label class="ffq-label" for="ffq-input">Search for the item</label>
             <!-- the best match for the garment kept in step 1; any item can still be searched (assets/find-fit-manual.js, drawTypeCopy) -->
             <p class="ffq-hint" id="ffq-hint">Search by brand, product name, or style code &mdash; or paste a product link.</p>
             <!-- the field, its Clear, and its popup (assets/find-fit-search.js). The popup holds Fynd's
@@ -215,6 +215,35 @@
               <button class="ffq-clip-close" type="button" id="ffq-clip-close" aria-label="Dismiss Paste copied link"><span aria-hidden="true">&times;</span></button>
               <p class="ffr-hint ffq-clip-status" id="ffq-clip-status" role="status" aria-live="polite"></p>
             </div>
+            <!-- Shop beyond Fynd (assets/find-fit-search.js, drawDiscover; assets/brand-stores.js, discover): for the
+                 words in the field, Google Shopping's search, a few of Fynd's listed stores that sell that kind of
+                 clothing (each its own confirmed search, or Google limited to its domain), every other listed
+                 store folded under More stores, and how to bring a product found there back to this tab. Links
+                 only, each in a new tab: nothing is fetched or listed by Fynd, and no live product search is spent -->
+            <section class="ffd" id="ffd" aria-labelledby="ffd-title" hidden>
+              <h3 class="ffd-title" id="ffd-title">Shop beyond Fynd&rsquo;s catalog</h3>
+              <p class="ffr-hint ffd-note" id="ffd-note">Each opens in a new tab. This tab keeps your garment and your search. Fynd doesn&rsquo;t list or check what you find there.</p>
+              <a class="btn btn-secondary ffd-shopping" id="ffd-shopping" href="https://www.google.com/search?udm=28" target="_blank" rel="noopener noreferrer"><span class="ffd-say" id="ffd-shopping-say">Search Google Shopping</span> <span aria-hidden="true">&#8599;</span></a>
+              <p class="ffd-sub" id="ffd-stores-title">Or search a store</p>
+              <ul class="ffd-stores" id="ffd-stores" aria-labelledby="ffd-stores-title"></ul>
+              <details class="ffd-more" id="ffd-more">
+                <summary class="ffd-more-sum" id="ffd-more-sum">More stores</summary>
+                <ul class="ffd-stores ffd-stores-all" id="ffd-more-list" aria-labelledby="ffd-more-sum"></ul>
+              </details>
+              <div class="ffd-back" id="ffd-back" role="group" aria-labelledby="ffd-back-title">
+                <h4 class="ffd-back-title" id="ffd-back-title">Found it? Bring it back here</h4>
+                <ol class="ffd-steps">
+                  <li>On the product&rsquo;s page, copy its link from the address bar.</li>
+                  <li>Come back to this tab and paste the link. Fynd reads the product&rsquo;s sizes from the page where it can.</li>
+                  <li>If its size chart isn&rsquo;t read, copy the chart from the product&rsquo;s page and paste it here.</li>
+                </ol>
+                <div class="ffd-actions">
+                  <button class="btn btn-secondary btn-sm" type="button" id="ffd-link" aria-controls="ffi-paste">Paste product link</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="ffd-chart" aria-controls="ffi-chart-paste">Paste size chart</button>
+                </div>
+                <p class="ffr-hint ffd-honest" id="ffd-honest">A link on its own doesn&rsquo;t give Fynd the product&rsquo;s measurements. Sizes are compared only from a chart Fynd can read or you paste. With the Fynd extension in Chrome, you can also press Fynd on the product&rsquo;s page and choose Send to Find Fit.</p>
+              </div>
+            </section>
           </div>
           <p class="ffi-ext" id="ffi-ext-tip"><button class="link-btn" type="button" id="ffi-paste-toggle" aria-expanded="false" aria-controls="ffi-paste">Or paste a product link</button></p>
           <div class="ffi-paste" id="ffi-paste" hidden>

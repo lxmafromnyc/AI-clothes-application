@@ -125,7 +125,9 @@
   /* path parts that name a kind of page, never the product */
   const GENERIC = new Set(['product', 'products', 'p', 'pd', 'dp', 'ip', 'prd', 't', 'shop', 'store', 'item', 'items', 'buy', 'view', 'detail', 'details',
     'collections', 'collection', 'catalog', 'catalogue', 'category', 'categories', 'c', 'clothing', 'apparel', 'men', 'mens', 'women', 'womens', 'kids',
-    'index', 'home', 'html', 'en', 'us', 'uk', 'ca', 'au', 'gp', 'goods', 'listing', 'listings', 'itm', 'a', 's']);
+    'index', 'home', 'html', 'en', 'us', 'uk', 'ca', 'au', 'gp', 'goods', 'listing', 'listings', 'itm', 'a', 's',
+    /* a page's kind in a shop's own address (Gap's /browse/, H&M's productpage.<id>.html) */
+    'browse', 'productpage', 'productdetail', 'productdetails', 'page', 'pages', 'pdp', 'sku', 'search', 'results', 'all', 'sale']);
   const MARKET = /^[a-z]{2}(?:[_-][a-z]{2})?$/i;
   /* a word worth keeping: letters (any script), a short number ("501") or a short size-like mix
      ("2xl"); an id — a long number, or letters and digits run together past four characters
@@ -139,11 +141,12 @@
   function words(segment) {
     let s;
     try { s = decodeURIComponent(segment); } catch (err) { s = segment; }
-    s = s.replace(/\.(html?|php|aspx?|jsp|cfm|htm)$/i, '');
+    /* a page's file ending, a script's as much as a document's (Gap's "product.do"), is never part of a name */
+    s = s.replace(/\.(html?|xhtml|shtml|php|aspx?|jspx?|jsf|cfm|htm|do|action|cgi|pl)$/i, '');
     if (MARKET.test(s) || GENERIC.has(s.toLowerCase())) return [];
     const tokens = s.split(/[-_+\s.,~]+/).filter(keepToken);
-    /* a lone generic word left after the ids went ("product") names nothing */
-    if (tokens.length === 1 && GENERIC.has(tokens[0].toLowerCase())) return [];
+    /* generic words alone, once the ids went ("product", "product-detail", "item.view") name nothing */
+    if (tokens.every((t) => GENERIC.has(t.toLowerCase()))) return [];
     return tokens.some((t) => /\p{L}{2,}/u.test(t)) ? tokens : [];
   }
   const titleCase = (tokens) => tokens.map((t) => (/^\p{Ll}/u.test(t) ? t[0].toUpperCase() + t.slice(1) : t)).join(' ');
