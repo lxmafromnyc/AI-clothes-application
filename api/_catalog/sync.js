@@ -29,7 +29,7 @@
 
 'use strict';
 
-const DEFAULTS = { maxRejectRatio: 0.1, maxRemovalRatio: 0.5, massRemovalFloor: 20, unseenDays: 30, removedKept: 500 };
+const DEFAULTS = { maxRejectRatio: 0.1, maxRemovalRatio: 0.5, massRemovalFloor: 20, unseenDays: 30, removedKept: 500, changesListed: 100 };
 const VOLATILE = ['price', 'availability', 'sizeAvailability', 'variants'];
 const FIELD_OF = { images: ['images'], colours: ['colours'], sizes: ['sizes'], price: ['price'], stock: ['availability', 'sizeAvailability', 'variants'], description: ['description'] };
 
@@ -66,6 +66,9 @@ function sync(previous, imported, adapter, options) {
   const prev = previous && Array.isArray(previous.products) ? previous : null;
 
   const counts = { added: 0, updated: 0, unchanged: 0, removed: {} };
+  /* which products, by code, for the person who reviews the sync (the first CHANGES_LISTED of each) */
+  const changes = { added: [], updated: [], removed: [] };
+  const listed = (list, entry) => { if (list.length < opts.changesListed) list.push(entry); };
   function summary() {
     return {
       source: adapter.id,
@@ -84,7 +87,9 @@ function sync(previous, imported, adapter, options) {
       added: counts.added,
       updated: counts.updated,
       unchanged: counts.unchanged,
-      removed: counts.removed
+      removed: counts.removed,
+      changes: { added: changes.added.slice(), updated: changes.updated.slice(), removed: changes.removed.slice() },
+      notLive: header.notLive || 0
     };
   }
 
@@ -105,14 +110,14 @@ function sync(previous, imported, adapter, options) {
   const remove = (p, reason) => {
     removed.push({ code: p.code, name: p.name, reason, removedAt: now });
     counts.removed[reason] = (counts.removed[reason] || 0) + 1;
+    listed(changes.removed, { code: p.code, reason });
   };
 
   products.forEach((p) => {
     const old = before.get(p.code);
     const kept = Object.assign({}, p, { firstSeenAt: old ? old.firstSeenAt || now : now, lastSeenAt: now });
-    if (!old) counts.added += 1;
-    else if (sameFacts(within(old, header.licensed), kept)) counts.unchanged += 1;
-    else counts.updated += 1;
+    if (!old) { counts.added += 1; listed(changes.added, p.code); } else if (sameFacts(within(old, header.licensed), kept)) counts.unchanged += 1;
+    else { counts.updated += 1; listed(changes.updated, p.code); }
     next.set(p.code, kept);
   });
   const gone = new Set(discontinued);

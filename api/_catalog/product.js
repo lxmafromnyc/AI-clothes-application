@@ -142,7 +142,8 @@ function optional(raw, adapter, code, licensed, problems, stored) {
   const out = {};
   if (licensed.has('images') && Array.isArray(raw.images)) {
     const images = [...new Set(raw.images.map((u) => adapter.image(u, code)).filter(Boolean))].slice(0, LIMITS.images);
-    if (images.length < raw.images.length) problems.push('an image off the brand’s image host, or not this product’s, was dropped');
+    /* the same photo named on several rows (one per variant) is one photo, not one dropped */
+    if (images.length < new Set(raw.images.filter((u) => typeof u === 'string' && u)).size) problems.push('an image off the brand’s image host, or not this product’s, was dropped');
     if (images.length) out.images = images;
   }
   if (licensed.has('colours') && Array.isArray(raw.colours)) {

@@ -40,7 +40,8 @@
   const $ = (id) => doc.getElementById(id);
   const { el, render, renderFailure } = global.SizeChart;
   const IMAGE_HOST = /^https:\/\/image\.uniqlo\.com\//;
-  const CODE = /^[A-Z0-9][A-Z0-9-]{2,30}$/;
+  /* a product's code as its brand writes it (api/_catalog/sources/merchant.js CODE): 3–64 characters */
+  const CODE = /^[A-Z0-9][A-Z0-9-]{2,63}$/;
   const BRAND = /^[a-z0-9-]{2,30}$/;
   const LINES = { men: 'Men', women: 'Women', unisex: 'Unisex' };
   const RETAILERS = { uniqlo: 'UNIQLO' };

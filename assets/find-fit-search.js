@@ -248,11 +248,24 @@
            not one of the product's own words (as in catalog-suggest.js) */
         const said = fold(words);
         const named = brands.filter((b) => b && typeof b.name === 'string' && new RegExp(`(^| )${fold(b.name)}( |$)`).test(said));
-        const asked = (named.length ? named : brands).map((b) => {
-          const rest = named.includes(b) ? said.replace(new RegExp(`(^| )${fold(b.name)}( |$)`, 'g'), ' ').trim() : words;
-          return rest ? sizing.catalog(b.id, { q: rest, limit: CATALOGUE_MAX }) : null;
-        });
-        const answers = await Promise.all(asked);
+        const restFor = (b) => (named.includes(b) ? said.replace(new RegExp(`(^| )${fold(b.name)}( |$)`, 'g'), ' ').trim() : words);
+        let answers = null;
+        /* one request for every brand (GET ?catalog=1), when every brand asked is asked the same words:
+           each answer exactly its own ?brand= request's. A server too old to answer it is asked brand by brand */
+        if (typeof sizing.catalogAll === 'function' && named.length <= 1) {
+          const rest = named.length ? restFor(named[0]) : words;
+          if (!rest) return [];
+          const got = await sizing.catalogAll({ q: rest, limit: CATALOGUE_MAX }, named.map((b) => b.id));
+          if (got && got.ok && got.data && Array.isArray(got.data.answers)) answers = got.data.answers.map((data) => ({ ok: true, data }));
+          else if (!(got && got.ok)) return [];
+        }
+        if (!answers) {
+          const asked = (named.length ? named : brands).map((b) => {
+            const rest = restFor(b);
+            return rest ? sizing.catalog(b.id, { q: rest, limit: CATALOGUE_MAX }) : null;
+          });
+          answers = await Promise.all(asked);
+        }
         const out = [];
         answers.forEach((a) => {
           const data = a && a.ok && a.data;

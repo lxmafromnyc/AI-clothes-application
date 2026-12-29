@@ -1,0 +1,23 @@
+{
+  "format": "fynd-merchant",
+  "version": 1,
+  "fixture": true,
+  "about": "FIXTURE — a test Shopify merchant for scripts/test-merchant-catalog.js. No such merchant exists; every host is on the reserved .example domain and every product is invented. Never listed for customers (api/_catalog/merchants/index.js).",
+  "id": "northwind-shopify-fixture",
+  "name": "FIXTURE Northwind Shopify Store",
+  "market": "US",
+  "currency": "USD",
+  "brands": ["FIXTURE Northwind"],
+  "productPages": { "hosts": ["shop.northwind.example"], "codeInPath": true },
+  "imageHosts": ["cdn.northwind.example"],
+  "categories": { "Hoodies": "sweatshirts-hoodies", "Tees": "tshirts" },
+  "feed": { "format": "shopify-csv", "productUrl": "https://shop.northwind.example/products/{handle}" },
+  "authorization": {
+    "grantedBy": "FIXTURE — nobody: this is test data",
+    "reference": "FIXTURE test authorization for a Shopify export (not an agreement)",
+    "grantedAt": "2026-01-01",
+    "expiresAt": null,
+    "revokedAt": null,
+    "licensedFields": ["images", "colours", "sizes", "price", "stock"]
+  }
+}

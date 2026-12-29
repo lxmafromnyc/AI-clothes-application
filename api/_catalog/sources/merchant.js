@@ -37,10 +37,31 @@
                          grantedBy, reference   who, and the agreement
                          grantedAt, expiresAt   YYYY-MM-DD; expiresAt
                                                 null when open-ended
+                         revokedAt              optional: YYYY-MM-DD the
+                                                merchant withdrew it, or
+                                                null. From that day
+                                                nothing of it is imported
+                                                or served
                          licensedFields         what may be shown beyond
                                                 the core fields: images,
                                                 colours, sizes, price,
                                                 stock, description
+     feed              optional: the export the merchant supplies.
+                         format       "product-feed-rows" (Fynd's merchant
+                                      CSV/TSV/JSON rows), "shopify-csv"
+                                      (Shopify's own product CSV export,
+                                      ../shopify.js), "google-merchant-xml"
+                                      (a Google Merchant Center XML feed,
+                                      ../merchant-xml.js) or
+                                      "fynd-catalog-feed".
+                                      When given, a file in any other
+                                      format is refused
+                         productUrl   for "shopify-csv" only, and required
+                                      there: the merchant's product page
+                                      address with {handle} where the
+                                      product's handle goes, on one of
+                                      productPages.hosts (Shopify's export
+                                      carries no page address)
      fixture           true only for a test merchant: never served
                        (merchants/index.js) and never written to the
                        customer-facing catalogue (sync-catalog.js)
@@ -50,8 +71,11 @@
 
 const { httpsOn, CATEGORIES, LICENSABLE, isPlain } = require('../product');
 
-/* the same code shape Find Fit's product page accepts (assets/product-page.js) */
-const CODE = /^[A-Z0-9][A-Z0-9-]{2,30}$/;
+/* the same code shape Find Fit's product page accepts (assets/product-page.js): 3–64 capital
+   letters, digits and hyphens, so a Shopify handle (../shopify.js) fits as its product's code */
+const CODE = /^[A-Z0-9][A-Z0-9-]{2,63}$/;
+/* what a merchant may say it supplies (config.feed.format) */
+const FEED_FORMATS = ['product-feed-rows', 'shopify-csv', 'google-merchant-xml', 'fynd-catalog-feed'];
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const HOST = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -119,19 +143,48 @@ function validateConfig(config) {
     if (!isDate(a.grantedAt)) fail('authorization.grantedAt', 'Give the date it was granted, as YYYY-MM-DD.');
     if (a.expiresAt !== null && !isDate(a.expiresAt)) fail('authorization.expiresAt', 'Give the date it ends, as YYYY-MM-DD, or null when it doesn\'t.');
     if (isDate(a.grantedAt) && isDate(a.expiresAt) && a.expiresAt <= a.grantedAt) fail('authorization.expiresAt', 'It ends after it was granted.');
+    if (a.revokedAt !== undefined && a.revokedAt !== null && !isDate(a.revokedAt)) fail('authorization.revokedAt', 'Give the date the merchant withdrew it, as YYYY-MM-DD, or null when it hasn\'t.');
+    if (isDate(a.grantedAt) && isDate(a.revokedAt) && a.revokedAt < a.grantedAt) fail('authorization.revokedAt', 'It was withdrawn on or after the day it was granted.');
     if (!Array.isArray(a.licensedFields) || a.licensedFields.some((f) => !LICENSABLE.includes(f)) || new Set(a.licensedFields).size !== a.licensedFields.length) {
       fail('authorization.licensedFields', `List what the merchant licensed beyond the core fields, each once, from ${LICENSABLE.join(', ')}.`);
     }
+  }
+  if (c.feed !== undefined) {
+    const feed = isPlain(c.feed) ? c.feed : {};
+    if (!isPlain(c.feed) || !FEED_FORMATS.includes(feed.format)) fail('feed.format', `Name the export the merchant supplies: one of ${FEED_FORMATS.join(', ')}.`);
+    if (feed.format === 'shopify-csv') {
+      const template = typeof feed.productUrl === 'string' ? feed.productUrl : '';
+      const parts = template.split('{handle}');
+      let ok = parts.length === 2 && template.length <= 200;
+      if (ok) {
+        try {
+          const u = new URL(template.replace('{handle}', 'handle'));
+          ok = u.protocol === 'https:' && !u.username && !u.password && !u.port && !u.search && !u.hash && pages.hosts && pages.hosts.includes(u.hostname) && u.pathname.includes('handle');
+        } catch (err) { ok = false; }
+      }
+      if (!ok) fail('feed.productUrl', 'Give the product page address with {handle} once in its path, https on one of productPages.hosts, e.g. "https://www.example-shop.com/products/{handle}".');
+      if (pages.codeInPath !== true) fail('productPages.codeInPath', 'A Shopify product page carries its handle in its path: set codeInPath to true.');
+    } else if (feed.productUrl !== undefined) fail('feed.productUrl', 'productUrl is only for a "shopify-csv" export.');
   }
   if (c.fixture !== undefined && typeof c.fixture !== 'boolean') fail('fixture', 'fixture is true (a test merchant) or absent.');
   return errors;
 }
 
-/* whether the authorization covers `now` */
+/* whether the authorization covers `now`: granted, not yet ended, and not withdrawn */
 function authorizedAt(config, now) {
   const a = config.authorization;
   const day = new Date(now || Date.now()).toISOString().slice(0, 10);
-  return day >= a.grantedAt && (a.expiresAt === null || day <= a.expiresAt);
+  const revoked = typeof a.revokedAt === 'string' && day >= a.revokedAt;
+  return day >= a.grantedAt && (a.expiresAt === null || day <= a.expiresAt) && !revoked;
+}
+/* why the authorization doesn't cover `now`, in words; null when it does */
+function authorizationGap(config, now) {
+  if (authorizedAt(config, now)) return null;
+  const a = config.authorization;
+  const day = new Date(now || Date.now()).toISOString().slice(0, 10);
+  if (typeof a.revokedAt === 'string' && day >= a.revokedAt) return `withdrawn by the merchant on ${a.revokedAt}`;
+  if (day < a.grantedAt) return `not in force until ${a.grantedAt}`;
+  return `ended on ${a.expiresAt}`;
 }
 
 /* config → the adapter every catalogue component uses. options.committed:
@@ -166,6 +219,10 @@ function createMerchantSource(config, options) {
     env: { url: null, token: null, licensed: null, hosts: null },
     licensedFromEnv: () => [],
     authorizedAt: (now) => authorizedAt(config, now),
+    authorizationGap: (now) => authorizationGap(config, now),
+    /* the export the merchant said it supplies, when it said (config.feed) */
+    feedFormat: config.feed ? config.feed.format : null,
+    productUrlTemplate: config.feed && config.feed.format === 'shopify-csv' ? config.feed.productUrl : null,
     /* a catalogue is served for 30 days, its prices and stock for 48 hours */
     maxAgeDays: 30,
     volatileMaxAgeHours: 48,
@@ -228,4 +285,4 @@ function createMerchantSource(config, options) {
   });
 }
 
-module.exports = { createMerchantSource, validateConfig, authorizedAt, CODE };
+module.exports = { createMerchantSource, validateConfig, authorizedAt, authorizationGap, CODE, FEED_FORMATS };

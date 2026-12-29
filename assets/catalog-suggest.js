@@ -450,6 +450,27 @@
     return scored.map((x) => x.f);
   }
 
+  /* Fynd's catalogue, for the brands asked (all of them when `all`) and one query: one request for
+     every brand (GET ?catalog=1, Account.sizing.catalogAll), each brand's answer exactly as its own
+     ?brand= request gives it. A server too old to answer it (no `answers` in its reply) is asked
+     brand by brand, as before. { answers: [{ ok, data }], coverage, answered }: `coverage` is the
+     server's own lines (null when asked brand by brand, each answer then carrying its own), and
+     `answered` whether it answered at all (null when asked brand by brand: then by its answers). */
+  async function askCatalog(sizing, asked, all, query) {
+    if (!sizing || !sizing.catalog || !asked.length) return { answers: [], coverage: null, answered: null };
+    if (typeof sizing.catalogAll === 'function') {
+      let got = null;
+      try { got = await sizing.catalogAll(query, all ? [] : asked.map((b) => b.id)); } catch (err) { got = null; }
+      if (got && got.ok && got.data && Array.isArray(got.data.answers)) {
+        return { answers: got.data.answers.map((data) => ({ ok: true, data })), coverage: Array.isArray(got.data.coverage) ? got.data.coverage.filter((c) => typeof c === 'string' && c) : [], answered: true };
+      }
+      /* no answer at all (offline, a server error): not asked again brand by brand */
+      if (!(got && got.ok)) return { answers: [], coverage: [], answered: false };
+    }
+    const answers = await Promise.all(asked.map((b) => sizing.catalog(b.id, query)));
+    return { answers, coverage: null, answered: null };
+  }
+
   /* The products matching the words: a brand named narrows it to that
      brand, and only products matching every word are offered — never
      the "closest". `failed` is true when no source answered at all.
@@ -473,14 +494,15 @@
     });
     rest = rest.replace(/\s+/g, ' ').trim();
     const max = casual ? 8 : MAX;
-    const answers = sizing && sizing.catalog ? await Promise.all((named.length ? named : brands).map((b) => sizing.catalog(b.id, { q: rest, limit: max }))) : [];
+    const asked = await askCatalog(sizing, named.length ? named : brands, !named.length, { q: rest, limit: max });
+    const answers = asked.answers;
     const found = [];
-    const coverage = [];
+    const coverage = asked.coverage ? asked.coverage.slice() : [];
     let failed = 0;
     answers.forEach((got) => {
       const data = got && got.ok && got.data;
       if (!data || !Array.isArray(data.products) || !data.brand) { failed += 1; return; }
-      if (typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
+      if (!asked.coverage && typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
       if (data.partial) return;
       data.products.forEach((p) => {
         if (p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string') {
@@ -519,7 +541,7 @@
       const imageUrl = typeof r.imageUrl === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(r.imageUrl) ? r.imageUrl : null;
       found.push({ from: 'record', brand: { id: null, name: r.brand }, market: typeof r.region === 'string' ? r.region : null, product: Object.assign({ code: r.code || null, name: r.name, url: r.url, category: r.category, line: r.line, title: typeof r.title === 'string' ? r.title : null, imageUrl }, recordBits(r)), readiness: readinessOf(r.garment) });
     });
-    const noneAnswered = (answers.length === 0 || failed === answers.length) && !(casual && recordsKnown);
+    const noneAnswered = (asked.answered === null ? (answers.length === 0 || failed === answers.length) : !asked.answered) && !(casual && recordsKnown);
     return { found: rank(words, found).slice(0, max), failed: noneAnswered && !found.length, coverage };
   }
 
@@ -534,15 +556,17 @@
     const named = d.brand ? brands.filter((b) => b.id === d.brand.id) : brands;
     const category = d.type || (d.crewneck ? 'sweatshirts' : d.pants ? 'pants' : null);
     const q = d.generic.join(' ');
-    const ask = (b) => sizing.catalog(b.id, Object.assign({ q, limit: max }, category ? { category } : {}));
-    const answers = sizing && sizing.catalog && (q || category || d.brand) ? await Promise.all(named.map(ask)) : [];
+    const asked = q || category || d.brand
+      ? await askCatalog(sizing, named, !d.brand, Object.assign({ q, limit: max }, category ? { category } : {}))
+      : { answers: [], coverage: null, answered: null };
+    const answers = asked.answers;
     const found = [];
-    const coverage = [];
+    const coverage = asked.coverage ? asked.coverage.slice() : [];
     let failed = 0;
     answers.forEach((got) => {
       const data = got && got.ok && got.data;
       if (!data || !Array.isArray(data.products) || !data.brand) { failed += 1; return; }
-      if (typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
+      if (!asked.coverage && typeof data.brand.coverage === 'string' && data.brand.coverage) coverage.push(data.brand.coverage);
       if (data.partial) return;
       data.products.forEach((p) => {
         if (!(p && typeof p.code === 'string' && typeof p.name === 'string' && typeof p.url === 'string')) return;
@@ -564,7 +588,7 @@
       if (!discoverMatch(d, f, false) || found.some((g) => sameProduct(identityOf(g), identityOf(f)))) return;
       found.push(f);
     });
-    const noneAnswered = (answers.length === 0 || failed === answers.length) && !recordsKnown;
+    const noneAnswered = (asked.answered === null ? (answers.length === 0 || failed === answers.length) : !asked.answered) && !recordsKnown;
     return { found: rankDiscover(d, found).slice(0, max), failed: noneAnswered && !found.length, coverage, parsed: d };
   }
 

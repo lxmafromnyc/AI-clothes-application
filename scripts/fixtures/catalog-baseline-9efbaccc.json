@@ -1,0 +1,312 @@
+{
+  "about": "The catalogue Find Fit listed on origin/main 9efbaccc0bcf2b7c1dbcb81c5daffa7afc537906 (PR #187 merged), read from api/_sizing/brands before the unified catalogue search was added: every brand with its product count, and every product as listed. Real products, as Fynd already holds them — not a catalogue, never served. scripts/test-catalog-unified.js checks each is still listed and found.",
+  "base": "9efbaccc0bcf2b7c1dbcb81c5daffa7afc537906",
+  "brands": [
+    {
+      "id": "uniqlo",
+      "name": "UNIQLO",
+      "count": 5
+    },
+    {
+      "id": "carhartt",
+      "name": "Carhartt",
+      "count": 2
+    },
+    {
+      "id": "hm",
+      "name": "H&M",
+      "count": 1
+    },
+    {
+      "id": "nike",
+      "name": "Nike",
+      "count": 3
+    },
+    {
+      "id": "zara",
+      "name": "Zara",
+      "count": 5
+    }
+  ],
+  "products": [
+    {
+      "brand": "uniqlo",
+      "code": "E471808-000",
+      "name": "Sweat Oversized Pullover Hoodie",
+      "url": "https://www.uniqlo.com/us/en/products/E471808-000/00",
+      "imageUrl": "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/471808/item/goods_09_471808_3x4.jpg",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "code": "E475378-000",
+      "name": "Sweat Pullover Hoodie",
+      "url": "https://www.uniqlo.com/us/en/products/E475378-000/00",
+      "imageUrl": "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/475378/item/goods_09_475378_3x4.jpg",
+      "category": "hoodies",
+      "line": "unisex",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "code": "E475377-000",
+      "name": "Sweatshirt",
+      "url": "https://www.uniqlo.com/us/en/products/E475377-000/00",
+      "imageUrl": "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/475377/item/goods_09_475377_3x4.jpg",
+      "category": "sweatshirts",
+      "line": "men",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "code": "E455365-000",
+      "name": "SUPIMA® Cotton T-Shirt",
+      "url": "https://www.uniqlo.com/us/en/products/E455365-000/00",
+      "imageUrl": "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/455365/item/goods_09_455365_3x4.jpg",
+      "category": "tshirts",
+      "line": "unisex",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "code": "E429066-000",
+      "name": "Men's Extra Fine Merino Crew Neck Long-Sleeve Sweater",
+      "url": "https://www.uniqlo.com/us/en/products/E429066-000/00",
+      "imageUrl": "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/429066/item/goods_03_429066_3x4.jpg",
+      "category": "knitwear",
+      "line": "men",
+      "sizeLabels": []
+    },
+    {
+      "brand": "carhartt",
+      "code": "K124",
+      "name": "Marquette Crewneck Sweatshirt",
+      "url": "https://www.carhartt.com/Men%27s-Clothing-%26-Gear/Men%27s-Hoodies-%26-Sweatshirts/Marquette-Crewneck-Sweatshirt/p/K124",
+      "imageUrl": "https://imgcdn.carhartt.com/is/image/Carhartt/K124_026?$400L2$",
+      "category": "sweatshirts",
+      "line": "men",
+      "sizeLabels": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "2XL",
+        "3XL",
+        "4XL"
+      ]
+    },
+    {
+      "brand": "carhartt",
+      "code": "K121",
+      "name": "Marquette Sweatshirt",
+      "url": "https://www.carhartt.com/product/K121/loose-fit-midweight-sweatshirt",
+      "imageUrl": "https://imgcdn.carhartt.com/is/image/Carhartt/K121_026?$400L2$",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "2XL",
+        "3XL",
+        "4XL"
+      ]
+    },
+    {
+      "brand": "hm",
+      "code": "0685816",
+      "name": "Regular Fit T-shirt",
+      "url": "https://www2.hm.com/en_us/productpage.0685816001.html",
+      "imageUrl": "https://image.hm.com/assets/hm/fe/4b/fe4bc3765fc41e4b116394a8e6c0f83a6597d5ff.jpg?imwidth=1260",
+      "category": "tshirts",
+      "line": "men",
+      "sizeLabels": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL"
+      ]
+    },
+    {
+      "brand": "nike",
+      "code": "FN3859",
+      "name": "Nike Club",
+      "url": "https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD",
+      "imageUrl": "https://static.nike.com/a/images/t_default/u_9ddf04c7-2a9a-4d76-add1-d15af8f0263d,c_scale,fl_relative,w_1.0,h_1.0,fl_layer_apply/c0fa30c6-2881-4998-866b-e512a3548d98/M+NK+CLUB+BB+PO+HOODIE.png",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL",
+        "4XL"
+      ]
+    },
+    {
+      "brand": "nike",
+      "code": "FN3886",
+      "name": "Nike Club",
+      "url": "https://www.nike.com/t/club-mens-fleece-crew-RU1Il4yl/FN3886-010",
+      "imageUrl": "https://static.nike.com/a/images/t_default/u_9ddf04c7-2a9a-4d76-add1-d15af8f0263d,c_scale,fl_relative,w_1.0,h_1.0,fl_layer_apply/448d305c-8b7c-457d-a98d-2543f5989832/M+NK+CLUB+BB+CREW.png",
+      "category": "sweatshirts",
+      "line": "men",
+      "sizeLabels": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL",
+        "4XL"
+      ]
+    },
+    {
+      "brand": "nike",
+      "code": "IH1121",
+      "name": "Nike Sportswear Premium Essentials",
+      "url": "https://www.nike.com/t/sportswear-premium-essentials-mens-t-shirt-KvYyYtT6/IH1121-491",
+      "imageUrl": "https://static.nike.com/a/images/t_default/u_9ddf04c7-2a9a-4d76-add1-d15af8f0263d,c_scale,fl_relative,w_1.0,h_1.0,fl_layer_apply/488eccb3-3463-4ffd-a105-3d7390228cd8/M+NSW+TEE+LSE+PREM+ESS+SUST.png",
+      "category": "tshirts",
+      "line": "men",
+      "sizeLabels": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL",
+        "3XL",
+        "4XL"
+      ]
+    },
+    {
+      "brand": "zara",
+      "code": "00761810",
+      "name": "BASIC HEAVYWEIGHT HOODIE",
+      "url": "https://www.zara.com/us/en/basic-heavyweight-hoodie-p00761810.html",
+      "imageUrl": "https://static.zara.net/assets/public/8759/c6e5/7bb149a99048/f1006cc73375/00761810800-p/00761810800-p.jpg?ts=1794914720289&w=560",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ]
+    },
+    {
+      "brand": "zara",
+      "code": "00761350",
+      "name": "BASIC RELAXED FIT HOODIE",
+      "url": "https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html",
+      "imageUrl": "https://static.zara.net/assets/public/4850/6065/d949429195f1/423322157984/00761350401-p/00761350401-p.jpg?ts=1793620705916&w=560",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ]
+    },
+    {
+      "brand": "zara",
+      "code": "08054370",
+      "name": "COMPACT BOXY FIT HOODIE",
+      "url": "https://www.zara.com/us/en/compact-boxy-fit-hoodie-p08054370.html",
+      "imageUrl": "https://static.zara.net/assets/public/c71a/dff7/c30243a6a46a/bc8fd7e7e504/08054370610-p/08054370610-p.jpg?ts=1791988964242&w=560",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ]
+    },
+    {
+      "brand": "zara",
+      "code": "08054350",
+      "name": "RELAXED FIT HOODIE SWEATSHIRT",
+      "url": "https://www.zara.com/us/en/relaxed-fit-hoodie-sweatshirt-p08054350.html",
+      "imageUrl": "https://static.zara.net/assets/public/ff46/d940/f0d94c719291/7de8305b9f0f/08054350811-p/08054350811-p.jpg?ts=1788514171408&w=560",
+      "category": "hoodies",
+      "line": "men",
+      "sizeLabels": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ]
+    },
+    {
+      "brand": "zara",
+      "code": "01887411",
+      "name": "BASIC MEDIUM WEIGHT T-SHIRT /02",
+      "url": "https://www.zara.com/us/en/basic-medium-weight-t-shirt--02-p01887411.html",
+      "imageUrl": "https://static.zara.net/assets/public/76d2/9ee5/f68c49a4a371/46a054e18a3e/01887411060-p/01887411060-p.jpg?ts=1785853972079&w=560",
+      "category": "tshirts",
+      "line": "men",
+      "sizeLabels": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ]
+    }
+  ]
+}

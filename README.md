@@ -3209,6 +3209,113 @@ written by the test); every code from E910001 or E960000 and every "FIXTURE"
 name is invented. They prove the
 importer and the page work; they say nothing about any real feed's coverage.
 
+### Merchant catalogues, and one search across every brand
+
+Any clothing merchant can supply its own catalogue, under written permission.
+`api/_catalog/MERCHANTS.md` is the onboarding guide: the fields, the
+permission record and the steps. Four export formats are read, each into the
+same checked product shape (`api/_catalog/import.js`):
+- **Row files:** Fynd's product-feed rows as CSV, TSV, JSON or JSON Lines
+  (Google Merchant-style columns).
+- **Shopify:** Shopify's own product CSV, in its older and newer column
+  layouts (`api/_catalog/shopify.js`).
+- **Merchant Center XML:** a Google Merchant Center XML feed. Its reader
+  (`api/_catalog/merchant-xml.js`) is narrow, not a general XML parser. It
+  refuses any DTD or entity declaration and never reads attributes, and it
+  needs no dependency.
+- **Fynd's structured feed.**
+
+A merchant's reviewed config (`api/_catalog/merchants/<id>.json`) names the
+format it supplies, and any other format is refused. It also records the
+authorization:
+- who granted it, and the agreement it rests on
+- when it was granted, when it ends, and `revokedAt` once the merchant
+  withdraws it
+- the licensed fields
+
+Outside those dates nothing is imported or served. A merchant import is a dry
+run by default:
+- **Without `--write`:** it reports every product it would add, update or
+  remove (each removal with its reason), and every rejected row with its
+  reason and line. It writes nothing where customers are served from.
+- **With `--write`:** only then is a snapshot written. A person reviews it
+  and commits it, together with the merchant's entry in
+  `api/_catalog/merchants/index.js`.
+
+**No merchant is listed yet**, so Find Fit's catalogue is still the 16 products
+above: UNIQLO's 5, and the 11 Fynd holds records of. Nothing synthetic is ever
+committed. Fixture merchants are marked `"fixture": true`, use `.example`
+hosts, and are refused in a deployment.
+
+**One search across every brand.** Find Fit's suggestions (the garment owned,
+the item search, and step 2's discovery) and the search page's own-list
+matches used to ask each brand separately, one request per brand. They now
+ask once (`GET /api/size-recommendation?catalog=1[&ids=…]`,
+`api/_sizing/brands` `browseAll`):
+- **Same answers:** each brand is answered exactly as its own `?brand=`
+  request answers it: its own index, relevance, filters, facets and page.
+- **Only matching brands are sent:** a brand with no match for every word
+  (none, or only the "closest") is left out of the answer, and its coverage
+  line is still sent.
+- **No duplicates:** a page two brands list is sent once, by the brand listed
+  first, as that brand's own listing. A brand's own products are never
+  deduplicated against each other.
+- **No brand left out:** there is no limit on how many brands are searched.
+  Only the optional `ids` filter is capped, at 100.
+- **A bounded answer:** past 240 products between them, every brand with a
+  match keeps the same share of its own best matches, at least one. The
+  answer says it was trimmed. Each brand's filter facets (its own page's) are
+  not sent.
+- **Coverage lines:** the first 24, then a line saying how many more brands
+  are listed.
+- **Older servers still work:** a server too old to answer `?catalog=1` is
+  asked brand by brand, as before.
+- **Index built once:** a brand without a search of its own (the brands
+  listed from records) now keeps one index per list, rather than building one
+  per request.
+
+**At scale**, measured locally with `node scripts/bench-catalog-index.js`, on
+synthetic fixture merchants in the temporary folder only. These figures are
+from one Windows machine, not a deployment:
+- **Many brands** (`--brand-counts 50,100,101,250,500`, 20 products each):
+  every merchant answered at every count. A broad search ("hoodie") took about
+  3, 5, 5, 13 and 22 ms (median) and sent 165, 193, 195, 310 and 614 KB. A
+  cold process reached its first answer in 0.4–1.9 s. Before the product
+  budget, 500 brands sent 2.7 MB per search.
+- **10,000 products:** a cold process reaches its first answer in about 0.6–1.3
+  s across two runs, using about 42–45 MB of heap. A search across every brand
+  takes about 1–5 ms (median).
+- **50,000 products:** a cold process takes about 2.5–2.8 s, using about
+  182–185 MB of heap. A search takes about 4–6 ms (median), with a 95th
+  percentile of 15–23 ms.
+
+The catalogues are committed JSON that every cold function reads and re-checks
+in full. Past a few tens of thousands of products, that cold start and memory
+are the limit to watch, more than the search itself. The import caps one
+export at 50,000 products.
+
+**Testing it:** `node scripts/test-merchant-catalog.js` covers the formats,
+the authorization (including withdrawal), the declared format, the dry run and
+`--write`. `node scripts/test-catalog-unified.js` covers the search across
+brands:
+- the 16 products origin/main 9efbaccc listed, each still listed and found
+  (`scripts/fixtures/catalog-baseline-9efbaccc.json`)
+- each answer identical to its brand's own
+- every suggestion search identical, in one request
+- merchants beside them, duplicates and missing catalogues
+- a merchant's product never comparable
+
+**Not built yet:**
+- Affiliate network feeds (Awin, CJ, Impact): no account, approval or
+  representative file exists to build or test them against. The Rakuten
+  reader stays UNIQLO-only and unconnected.
+- A Merchant Center XML feed's extra namespaces and attributes beyond the
+  fields above.
+- A refresh that runs by itself: merchant imports are run by hand.
+- Prices and stock from Fynd's own UNIQLO source are still aged from the sync,
+  not the feed's own time. Only merchant catalogues age them from their export.
+- Moving catalogues out of the deployment bundle, if they outgrow it.
+
 ### A product's page
 
 Clicking a product card opens its own page,

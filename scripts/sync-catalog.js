@@ -29,6 +29,11 @@
      --report <path>        also write this attempt's report there as JSON
                             (written on a dry run too, and when refused)
      --dry-run              check and report; write no catalogue or status
+     --write                for a merchant's catalogue at the customer-facing
+                            path (api/_catalog/data): write it. Without it a
+                            merchant import there is refused, so a snapshot
+                            is only ever written once a person has read the
+                            dry run's report and asked for it
      --allow-mass-removal   accept a complete feed that removes over half
      --allow-fixture        accept a feed marked as a fixture — only with an
                             --out outside api/_catalog/data
@@ -57,7 +62,7 @@ const { createMerchantSource, validateConfig } = require('../api/_catalog/source
 
 function args(argv) {
   const out = {};
-  const flags = ['complete', 'api', 'dry-run', 'allow-mass-removal', 'allow-fixture'];
+  const flags = ['complete', 'api', 'dry-run', 'write', 'allow-mass-removal', 'allow-fixture'];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Error(`Unexpected argument ${a}`);
@@ -80,6 +85,23 @@ function writeAtomic(file, data) {
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { return null; }
+}
+
+/* the report in a few plain lines, for the person who decides whether it is written */
+function readable(report, adapter, dryRun) {
+  const ch = report.changes || { added: [], updated: [], removed: [] };
+  const list = (codes, total) => (total ? ` (${codes.slice(0, 10).join(', ')}${total > 10 ? `, and ${total - 10} more` : ''})` : '');
+  const removedTotal = Object.values(report.removed || {}).reduce((a, b) => a + b, 0);
+  return [
+    `${dryRun ? 'Dry run' : 'Sync'} for ${adapter.brand} (${adapter.id}): a ${report.feedFormat} feed${report.complete ? ', complete' : ', partial'}.`,
+    `  read ${report.read} products; rejected ${report.rejected} rows; duplicates ${report.duplicateCount}; not live ${report.notLive || 0}; discontinued ${report.discontinued}`,
+    `  would add ${report.added}${list(ch.added, report.added)}; update ${report.updated}${list(ch.updated, report.updated)}; keep unchanged ${report.unchanged}; remove ${removedTotal}${list(ch.removed.map((r) => `${r.code} [${r.reason}]`), removedTotal)}`,
+    `  licensed fields: ${(report.licensed || []).join(', ') || 'the core fields only'}`,
+    ...(adapter.merchant && !report.feedGeneratedAt && (report.licensed || []).some((f) => f === 'price' || f === 'stock')
+      ? ['  note: this export doesn’t say when it was made, so its prices and stock will never be shown as current — give --generated-at <when it was exported>']
+      : []),
+    ...(report.rejectedRows || []).slice(0, 10).map((r) => `  rejected row ${r.row}${r.code ? ` (${r.code})` : ''}: ${r.error}`)
+  ].join('\n');
 }
 
 async function main(argv, deps) {
@@ -105,10 +127,20 @@ async function main(argv, deps) {
   const statusFile = path.resolve(o.status || path.join(DATA, `${adapter.id}.status.json`));
   const customerFacing = out.startsWith(`${DATA}${path.sep}`);
   if (o['allow-fixture'] && customerFacing) { d.error('--allow-fixture is only for an --out outside api/_catalog/data: a fixture is never a customer-facing catalogue'); return 2; }
+  if (o.write && o['dry-run']) { d.error('Give one of --dry-run or --write, not both'); return 2; }
+  /* a merchant's catalogue reaches the customer-facing path only when a person asks for it (--write),
+     having read a dry run's report: without it, the run is a dry run, whatever else it says */
+  const held = Boolean(adapter.merchant && customerFacing && !o['dry-run'] && !o.write);
+  const dryRun = o['dry-run'] === true || held;
   /* a test merchant's catalogue is never written where customers are served from — not even its status */
   if (adapter.fixture && (customerFacing || statusFile.startsWith(`${DATA}${path.sep}`))) { d.error(`${adapter.id} is a test merchant (a fixture): give --out and --status outside api/_catalog/data`); return 2; }
   const now = o.now ? new Date(o.now) : new Date();
   if (Number.isNaN(now.getTime())) { d.error('--now must be a date'); return 2; }
+  if (o['generated-at'] !== undefined) {
+    const made = Date.parse(o['generated-at']);
+    if (!Number.isFinite(made)) { d.error('--generated-at must be a date and time, e.g. 2026-12-29T09:00:00Z'); return 2; }
+    if (made > now.getTime() + 24 * 60 * 60 * 1000) { d.error('--generated-at is later than now: give the time the export was made'); return 2; }
+  }
   let licensed = (o.licensed !== undefined ? o.licensed.split(',') : adapter.LICENSED.concat(adapter.licensedFromEnv())).map((s) => s.trim()).filter(Boolean);
   if (adapter.merchant) {
     /* never more than the merchant authorized: --licensed may only narrow it */
@@ -118,7 +150,7 @@ async function main(argv, deps) {
   const previous = readJson(out);
   const token = adapter.env.token ? d.env[adapter.env.token] : null;
 
-  const record = (status) => { if (!o['dry-run']) writeAtomic(statusFile, status); };
+  const record = (status) => { if (!dryRun) writeAtomic(statusFile, status); };
   /* the attempt's report, for the person who reviews it (--report) — written even on a dry run */
   const keepReport = (body) => { if (o.report) writeAtomic(path.resolve(o.report), body); };
   const fail = (reason, message, report) => {
@@ -143,7 +175,8 @@ async function main(argv, deps) {
   /* a merchant's data is used only while its authorization runs */
   if (adapter.merchant && !adapter.authorizedAt(now)) {
     const a = adapter.config.authorization;
-    return fail('not-authorized', `${adapter.brand}'s authorization (${a.reference}) runs from ${a.grantedAt}${a.expiresAt ? ` to ${a.expiresAt}` : ''}, which doesn't cover ${now.toISOString().slice(0, 10)}.`);
+    const why = adapter.authorizationGap(now);
+    return fail(a.revokedAt && why && /^withdrawn/.test(why) ? 'revoked' : 'not-authorized', `${adapter.brand}'s authorization (${a.reference}) runs from ${a.grantedAt}${a.expiresAt ? ` to ${a.expiresAt}` : ''}${a.revokedAt ? `, withdrawn ${a.revokedAt}` : ''}, which doesn't cover ${now.toISOString().slice(0, 10)} (${why}).`);
   }
 
   let body;
@@ -198,8 +231,10 @@ async function main(argv, deps) {
   if (!result.ok) return fail(result.reason, result.error, result.report);
 
   d.log(JSON.stringify(result.report, null, 2));
-  keepReport({ source: adapter.id, ok: true, reason: null, error: null, at: now.toISOString(), report: result.report, written: o['dry-run'] ? null : path.relative(REPO, out) });
-  if (o['dry-run']) { d.log('Dry run: nothing written.'); return 0; }
+  d.log(readable(result.report, adapter, dryRun));
+  keepReport({ source: adapter.id, ok: true, reason: null, error: null, at: now.toISOString(), report: result.report, written: dryRun ? null : path.relative(REPO, out) });
+  if (held) { d.log(`Dry run: nothing written. To write ${adapter.brand}'s catalogue to ${path.relative(REPO, out)}, read this report, then run again with --write.`); return 0; }
+  if (dryRun) { d.log('Dry run: nothing written.'); return 0; }
   writeAtomic(out, result.catalog);
   record({
     source: adapter.id,

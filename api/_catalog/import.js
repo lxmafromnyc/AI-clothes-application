@@ -34,6 +34,19 @@
       sync (--complete); without that it is read as a partial update
       and removes nothing.
 
+   3  A merchant's own Shopify product export (CSV, as Shopify's admin
+      writes it), for a merchant whose config says so: turned into the
+      rows of (2) by ./shopify.js, then read exactly as (2) is.
+
+   4  A Google Merchant Center XML feed (RSS 2.0 or Atom, one <item> per
+      variant, Google's g: fields): its items read into the rows of (2)
+      by ./merchant-xml.js — a narrow reader that refuses any DTD or
+      entity declaration — then read exactly as (2) is.
+
+   A merchant whose config names the format it supplies (feed.format)
+   has any other format refused, so a file can't be read as something
+   its authorization didn't describe.
+
    The brand's own rules (IDs, hosts, categories) come from its adapter
    (./sources). A row that breaks a rule is rejected with the reason and
    never repaired; a licensed field that breaks one is dropped and the
@@ -46,6 +59,8 @@
 
 const { normalise, LICENSABLE, isPlain, text, money, availability } = require('./product');
 const rakuten = require('./rakuten');
+const shopify = require('./shopify');
+const merchantXml = require('./merchant-xml');
 
 const LIMITS = { bytes: 64 * 1024 * 1024, products: 50000, rows: 400000 };
 const SIZE_ORDER = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL', '5XL'];
@@ -77,11 +92,11 @@ function parse(body) {
   });
 }
 
-/* A delimited file — tab- or comma-separated, with a header row of the
-   product-feed field names (id, item_group_id, title, link, …), as
-   product feeds are commonly delivered — into rows. Quoted fields may hold
-   the delimiter, doubled quotes and line breaks. Read as text only. */
-function delimited(body) {
+/* A delimited file — tab- or comma-separated, with a header row — split
+   into its header (lower-cased) and records, each a list of fields.
+   Quoted fields may hold the delimiter, doubled quotes and line breaks.
+   Read as text only. */
+function table(body) {
   const firstLine = body.slice(0, body.search(/\r?\n|$/));
   const sep = firstLine.includes('\t') ? '\t' : ',';
   const records = [];
@@ -106,12 +121,21 @@ function delimited(body) {
   row.push(field);
   if (row.some((f) => f !== '')) records.push(row);
   const header = (records.shift() || []).map((h) => h.trim().toLowerCase());
+  if (new Set(header).size !== header.length) throw new FeedError('The header row names a column twice.', 'bad-delimited');
+  records.forEach((r, n) => {
+    if (r.length !== header.length) throw new FeedError(`Row ${n + 2} has ${r.length} columns; the header has ${header.length}.`, 'bad-delimited');
+  });
+  return { header, records };
+}
+
+/* A delimited file of product-feed rows (id, item_group_id, title, link, …),
+   as product feeds are commonly delivered, into one object per row. */
+function delimited(body) {
+  const { header, records } = table(body);
   if (!header.includes('id') || !header.includes('title') || !header.includes('link')) {
     throw new FeedError('This isn’t a feed this import reads: a delimited file needs a header row naming at least id, title and link.', 'unknown-format');
   }
-  if (new Set(header).size !== header.length) throw new FeedError('The header row names a column twice.', 'bad-delimited');
-  return records.map((r, n) => {
-    if (r.length !== header.length) throw new FeedError(`Row ${n + 2} has ${r.length} columns; the header has ${header.length}.`, 'bad-delimited');
+  return records.map((r) => {
     const o = {};
     header.forEach((h, k) => { if (r[k] !== '' && h !== '__proto__' && h !== 'constructor' && h !== 'prototype') o[h] = r[k]; });
     return o;
@@ -265,9 +289,40 @@ function read(body, adapter, options) {
     if (fromRakuten.rows.length > LIMITS.rows) throw new FeedError(`The feed has more than ${LIMITS.rows} rows.`, 'too-many-rows');
     fromRakuten.rejected.forEach((r) => rejected.push(r));
   }
-  const data = fromRakuten ? fromRakuten.rows : typeof body === 'string' ? parse(body) : body;
+  /* a Google Merchant Center XML feed */
+  let fromXml = null;
+  if (!fromRakuten && merchantXml.isMerchantXml(body)) {
+    if (Buffer.byteLength(body) > LIMITS.bytes) throw new FeedError(`The feed is larger than ${LIMITS.bytes / 1024 / 1024} MB.`, 'too-large');
+    try { fromXml = merchantXml.read(body, { maxRows: LIMITS.rows }); } catch (err) {
+      if (err instanceof merchantXml.MerchantXmlError) throw new FeedError(err.message, err.reason);
+      throw err;
+    }
+  }
+  /* a merchant's own Shopify export (sources/merchant.js feed.format "shopify-csv") */
+  let fromShopify = null;
+  if (!fromRakuten && !fromXml && typeof body === 'string' && looksDelimited(body) && Buffer.byteLength(body) <= LIMITS.bytes) {
+    const text = body.replace(/^\uFEFF/, '').replace(/^[\r\n]+|[\r\n]+$/g, '');
+    /* the header row alone decides (read from at most its first 64 KB), so any other file is
+       split once, by parse(), which checks its size first */
+    const head = text.slice(0, 65536);
+    const end = head.search(/\r?\n/);
+    let header = [];
+    try { header = end > 0 ? table(head.slice(0, end)).header : []; } catch (err) { header = []; }
+    if (shopify.isShopifyHeader(header)) {
+      const t = table(text);
+      if (!adapter.merchant || adapter.feedFormat !== 'shopify-csv') {
+        throw new FeedError('This is a Shopify product export: it is read only for a merchant whose config says its export is "shopify-csv", with its product page address (feed.productUrl).', 'wrong-format');
+      }
+      try { fromShopify = shopify.toFeedRows(t, { productUrl: adapter.productUrlTemplate, currency: adapter.currency }); } catch (err) {
+        if (err instanceof shopify.ShopifyError) throw new FeedError(err.message, err.reason);
+        throw err;
+      }
+      if (fromShopify.rows.length > LIMITS.rows) throw new FeedError(`The feed has more than ${LIMITS.rows} rows.`, 'too-many-rows');
+    }
+  }
+  const data = fromRakuten ? fromRakuten.rows : fromShopify ? fromShopify.rows : fromXml ? fromXml.rows : typeof body === 'string' ? parse(body) : body;
   const duplicates = [];
-  const notes = [];
+  const notes = fromShopify ? fromShopify.notes.slice() : [];
   let header;
   let mapped;
 
@@ -309,6 +364,38 @@ function read(body, adapter, options) {
     };
     mapped = fromVariantRows(data, adapter, rejected).map((m, i) => Object.assign({ index: i + 1 }, m));
     if (mapped.length > LIMITS.products) throw new FeedError(`The feed lists more than ${LIMITS.products} products.`, 'too-many-products');
+  } else if (fromXml) {
+    header = {
+      format: 'google-merchant-xml',
+      sourceName: null,
+      licence: null,
+      declaredLicensed: null,
+      generatedAt: opts.generatedAt || null,
+      complete: opts.complete === true,
+      fixture: opts.fixture === true,
+      rows: data.length
+    };
+    mapped = fromVariantRows(data, adapter, rejected).map((m, i) => Object.assign({ index: i + 1 }, m));
+    if (mapped.length > LIMITS.products) throw new FeedError(`The feed lists more than ${LIMITS.products} products.`, 'too-many-products');
+  } else if (fromShopify) {
+    header = {
+      format: 'shopify-csv',
+      sourceName: null,
+      licence: null,
+      declaredLicensed: null,
+      generatedAt: opts.generatedAt || null,
+      complete: opts.complete === true,
+      fixture: opts.fixture === true,
+      rows: data.length,
+      /* products Shopify says aren't live (not active, or not published): read as discontinued */
+      notLive: fromShopify.skipped
+    };
+    mapped = fromVariantRows(data, adapter, rejected).map((m, i) => Object.assign({ index: i + 1 }, m));
+    /* rows named by their line in Shopify's own file, never by their place among the variants */
+    const line = (n) => fromShopify.fileRows[n - 1] || n;
+    rejected.forEach((r) => { r.row = line(r.row); });
+    mapped.forEach((m) => { if (m.rows) m.rows = m.rows.map(line); });
+    if (mapped.length > LIMITS.products) throw new FeedError(`The feed lists more than ${LIMITS.products} products.`, 'too-many-products');
   } else if (Array.isArray(data)) {
     header = {
       format: 'product-feed-rows',
@@ -326,6 +413,11 @@ function read(body, adapter, options) {
     throw new FeedError('This isn’t a feed this import reads: a Fynd catalogue feed (format "fynd-catalog-feed") or product-feed rows.', 'unknown-format');
   }
 
+  /* a merchant's file is read only as the format its config says it supplies */
+  const FORMAT_OF = { 'fynd-catalog-feed/1': 'fynd-catalog-feed', 'product-feed-rows': 'product-feed-rows', 'shopify-csv': 'shopify-csv', 'google-merchant-xml': 'google-merchant-xml' };
+  if (adapter.merchant && adapter.feedFormat && FORMAT_OF[header.format] !== adapter.feedFormat) {
+    throw new FeedError(`This file is a ${header.format} feed, but ${adapter.brand}'s config says it supplies ${adapter.feedFormat}.`, 'wrong-format');
+  }
   /* a test merchant's file is test data, whatever the file says */
   if (adapter.fixture === true) header.fixture = true;
   const licensed = licensedSet(opts.licensed, header.declaredLicensed);
@@ -353,4 +445,10 @@ function read(body, adapter, options) {
   return { header, products, discontinued, rejected, duplicates, notes };
 }
 
-module.exports = { read, parse, delimited, licensedSet, sortSizes, FeedError, LIMITS };
+/* a delimited file, not JSON: its first character isn't "{" or "[" */
+function looksDelimited(body) {
+  const t = body.replace(/^\uFEFF/, '').trimStart();
+  return Boolean(t) && t[0] !== '{' && t[0] !== '[';
+}
+
+module.exports = { read, parse, delimited, table, licensedSet, sortSizes, FeedError, LIMITS };
