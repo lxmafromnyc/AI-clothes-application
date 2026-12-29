@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<!-- FIXTURE: an XML feed that declares an entity. It must be refused before anything is read. -->
+<!DOCTYPE rss [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
+<rss xmlns:g="http://base.google.com/ns/1.0" version="2.0"><channel><item><g:id>NW-HD-1001-BLK-S</g:id><g:item_group_id>NW-HD-1001</g:item_group_id><g:title>&xxe;</g:title><g:link>https://www.northwind.example/products/NW-HD-1001</g:link></item></channel></rss>

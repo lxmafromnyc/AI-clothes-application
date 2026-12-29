@@ -28,6 +28,13 @@
    request (freshness), not once:
      older than maxAgeDays          not served at all ("expired")
      older than volatileMaxAgeHours prices and stock not shown
+   For a merchant's catalogue, prices and stock are as old as the export
+   they came from, not as the sync that read it: their age runs from the
+   time the export says it was made (feedGeneratedAt — a Fynd feed's own
+   generatedAt, or --generated-at for a file that can't say), and a
+   catalogue whose export doesn't say when it was made never shows them
+   as current. A generation time later than the sync itself (by more than
+   a day) is no time at all.
    ========================================================= */
 
 'use strict';
@@ -114,6 +121,8 @@ function load(adapter, options) {
       lastSuccessfulSync: new Date(synced).toISOString(),
       feedComplete: raw.feedComplete === true,
       fixture: raw.fixture === true,
+      /* when the export itself was made, where it says and that is believable (never after the sync) */
+      feedGeneratedAt: feedTime(raw.feedGeneratedAt, synced),
       /* a merchant's own catalogue: whose, and the authorization it is
          served under — always the reviewed config's, never the file's */
       merchant: adapter.merchant ? adapter.id : null,
@@ -135,13 +144,26 @@ function authorizationOf(a) {
   };
 }
 
+/* an export's own generation time, or null: a date no later than a day after the sync that read it */
+function feedTime(value, synced) {
+  const t = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(t) && t <= synced + 24 * HOUR ? new Date(t).toISOString() : null;
+}
+
 /* how fresh the loaded catalogue is at `now` */
 function freshness(loaded, adapter, now) {
   if (!loaded || loaded.state !== 'loaded') return { served: false, volatile: false, ageHours: null };
-  const age = (Number(now || Date.now()) - Date.parse(loaded.catalog.lastSuccessfulSync)) / HOUR;
+  const at = Number(now || Date.now());
+  const age = (at - Date.parse(loaded.catalog.lastSuccessfulSync)) / HOUR;
   /* a sync dated more than a day ahead is a broken clock or a forged file */
   if (age < -24) return { served: false, volatile: false, ageHours: age, why: 'dated in the future' };
-  return { served: age <= adapter.maxAgeDays * 24, volatile: age <= adapter.volatileMaxAgeHours, ageHours: age };
+  const served = age <= adapter.maxAgeDays * 24;
+  if (!adapter.merchant) return { served, volatile: age <= adapter.volatileMaxAgeHours, ageHours: age };
+  /* a merchant's prices and stock: as old as its export, and never current when it doesn't say */
+  const made = loaded.catalog.feedGeneratedAt;
+  if (!made) return { served, volatile: false, ageHours: age, dataAgeHours: null, why: 'no-export-time' };
+  const dataAge = (at - Date.parse(made)) / HOUR;
+  return { served, volatile: dataAge <= adapter.volatileMaxAgeHours, ageHours: age, dataAgeHours: dataAge };
 }
 
 module.exports = { load, freshness, envName, deployed };

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FIXTURE: an invented Google Merchant Center feed for scripts/test-merchant-catalog.js. Every host is on .example. -->
+<rss xmlns:g="http://base.google.com/ns/1.0" version="2.0">
+  <channel>
+    <title>FIXTURE Northwind Apparel</title>
+    <link>https://www.northwind.example</link>
+    <description>FIXTURE product feed</description>
+    <item>
+      <g:id>NW-HD-1001-BLK-S</g:id>
+      <g:item_group_id>NW-HD-1001</g:item_group_id>
+      <g:brand>FIXTURE Northwind</g:brand>
+      <g:title>Heavyweight Pullover Hoodie</g:title>
+      <g:description><![CDATA[A 400 gsm cotton-blend hoodie with a lined hood.]]></g:description>
+      <g:link>https://www.northwind.example/products/NW-HD-1001</g:link>
+      <g:image_link>https://images.northwind.example/p/NW-HD-1001/blk-1.jpg</g:image_link>
+      <g:additional_image_link>https://images.northwind.example/p/NW-HD-1001/blk-2.jpg</g:additional_image_link>
+      <g:product_type>Men &gt; Tops &gt; Fleece</g:product_type>
+      <g:gender>male</g:gender>
+      <g:age_group>adult</g:age_group>
+      <g:color>Black</g:color>
+      <g:size>S</g:size>
+      <g:price>68.00 USD</g:price>
+      <g:availability>in_stock</g:availability>
+      <g:shipping><g:country>US</g:country><g:price>0 USD</g:price></g:shipping>
+    </item>
+    <item>
+      <g:id>NW-HD-1001-BLK-M</g:id>
+      <g:item_group_id>NW-HD-1001</g:item_group_id>
+      <g:brand>FIXTURE Northwind</g:brand>
+      <g:title>Heavyweight Pullover Hoodie</g:title>
+      <g:link>https://www.northwind.example/products/NW-HD-1001</g:link>
+      <g:image_link>https://images.northwind.example/p/NW-HD-1001/blk-1.jpg</g:image_link>
+      <g:product_type>Men &gt; Tops &gt; Fleece</g:product_type>
+      <g:gender>male</g:gender>
+      <g:color>Black</g:color>
+      <g:size>M</g:size>
+      <g:price>68.00 USD</g:price>
+      <g:availability>out_of_stock</g:availability>
+    </item>
+    <item>
+      <g:id>NW-TS-2002-WHT-M</g:id>
+      <g:item_group_id>NW-TS-2002</g:item_group_id>
+      <g:brand>FIXTURE Harbor Supply</g:brand>
+      <g:title>Pocket Tee &amp; Co. &#8212; White</g:title>
+      <g:link>https://www.northwind.example/products/NW-TS-2002</g:link>
+      <g:image_link>https://images.northwind.example/p/NW-TS-2002/wht.jpg</g:image_link>
+      <g:product_type>Unisex &gt; Tops &gt; T-Shirts</g:product_type>
+      <g:gender>unisex</g:gender>
+      <g:color>White</g:color>
+      <g:size>M</g:size>
+      <g:price>28.00 USD</g:price>
+      <g:sale_price>21.00 USD</g:sale_price>
+      <g:availability>in stock</g:availability>
+    </item>
+    <item>
+      <g:id>NW-JK-3003-BLK-M</g:id>
+      <g:item_group_id>NW-JK-3003</g:item_group_id>
+      <g:brand>FIXTURE Northwind</g:brand>
+      <g:title>Field Jacket</g:title>
+      <g:link>https://shop.elsewhere.example/products/NW-JK-3003</g:link>
+      <g:product_type>Men &gt; Workwear</g:product_type>
+      <g:gender>male</g:gender>
+      <g:size>M</g:size>
+    </item>
+  </channel>
+</rss>

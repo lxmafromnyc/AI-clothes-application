@@ -95,6 +95,15 @@
                                     partial, unmatched }  one page of a brand's products
                                                        matching a search (api/_sizing/brands,
                                                        api/_catalog/search.js); at most 48
+   GET ?catalog=1[&ids=<id>,<id>…][&q=][&category=][&line=][&limit=]
+                               -> { answers, asked, coverage, coverageCount, trimmed, failed, unknown }
+                                                       the same search across every brand
+                                                       Find Fit lists (or those named, up to
+                                                       100), in one request: each answer is
+                                                       exactly ?brand=<id>'s, for the brands
+                                                       with a match for every word only; a
+                                                       page two brands list kept once
+                                                       (api/_sizing/brands browseAll)
    GET ?brand=<id>&detail=<code> -> { product }     its product page: photos by colour,
                                                        sizes, fabric, fit, each sourced
    GET ?brand=<id>&item=<code> -> { chart, item }     the chosen product's chart, looked
@@ -675,6 +684,14 @@ async function handler(req, res) {
         browse: charts.browseEvidence(r) };
     });
     return res.status(200).json({ records });
+  }
+  /* one search across every brand Find Fit lists, or the brands named: public, read-only */
+  if (early.catalog !== undefined) {
+    const raw = typeof early.ids === 'string' ? early.ids.split(',').map((x) => x.trim()).filter(Boolean) : [];
+    if (raw.length > brands.MAX_IDS || raw.some((x) => !/^[a-z0-9-]{2,30}$/.test(x))) {
+      return res.status(400).json({ error: `Name at most ${brands.MAX_IDS} brands, by their ids.`, reason: 'bad-ids' });
+    }
+    return res.status(200).json(brands.browseAll(early, raw));
   }
   if (early.brand !== undefined) {
     const brand = typeof early.brand === 'string' ? brands.get(early.brand) : null;

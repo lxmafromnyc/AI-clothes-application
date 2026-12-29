@@ -11,7 +11,11 @@
    "fixture": true, and its exports — 62 variant rows of 7 products
    (northwind-variants.csv), the same products as a structured feed
    (northwind-feed.json), and a file of broken rows, one fault each
-   (northwind-invalid.csv). Every host is on the reserved .example
+   (northwind-invalid.csv); a Shopify merchant and its exports in both of
+   Shopify's column layouts (northwind-shopify*.csv); and a Merchant
+   Center XML merchant, its feed and a feed declaring an entity
+   (northwind-xml-*.json, northwind-merchant-feed.xml,
+   northwind-xml-entity.xml). Every host is on the reserved .example
    domain. Catalogues are written to a temporary directory only.
    ========================================================= */
 
@@ -54,6 +58,7 @@ async function test(name, fn) {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fynd-merchant-'));
 const config = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 const writeJson = (name, value) => { const f = path.join(tmp, name); fs.writeFileSync(f, JSON.stringify(value)); return f; };
+const writeJsonRaw = (name, text) => { const f = path.join(tmp, name); fs.writeFileSync(f, text); return f; };
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const NOW = new Date().toISOString();
 
@@ -65,7 +70,8 @@ async function sync(name, args, env) {
   const code = await main(args.concat(['--out', files.out, '--status', files.status, '--report', files.report, '--now', NOW]), { env: env || {}, log: (l) => logs.push(l), error: (l) => errors.push(l) });
   return Object.assign({ code, logs: logs.join('\n'), errors: errors.join('\n') }, files);
 }
-const importCsv = (name, extra, cfg) => sync(name, ['--merchant', cfg || CONFIG, '--file', CSV, '--complete', '--allow-fixture'].concat(extra || []));
+/* the export, made now (--generated-at): its prices and stock are as current as it is */
+const importCsv = (name, extra, cfg) => sync(name, ['--merchant', cfg || CONFIG, '--file', CSV, '--complete', '--allow-fixture', '--generated-at', NOW].concat(extra || []));
 
 /* a fresh process, so the registry and brands load from the env given */
 function inChild(env, code) {
@@ -535,6 +541,181 @@ function inChild(env, code) {
       return { today: m.search({}).total, after: m.search({}, ${JSON.stringify(days(2))}).total, notice: m.noticeAt(${JSON.stringify(days(2))}) };`);
     assert.deepStrictEqual([e.today, e.after], [7, 0]);
     assert.ok(/authorization .* isn’t current/.test(e.notice), e.notice);
+  });
+
+  /* ---------- a Shopify export, a Merchant Center XML feed, revocation, the dry run ---------- */
+  const SHOPIFY_CONFIG = path.join(FIX, 'northwind-shopify-merchant.json');
+  const SHOPIFY_CSV = path.join(FIX, 'northwind-shopify.csv');
+  const SHOPIFY_NEW = path.join(FIX, 'northwind-shopify-new-columns.csv');
+  const XML_CONFIG = path.join(FIX, 'northwind-xml-merchant.json');
+  const XML_FEED = path.join(FIX, 'northwind-merchant-feed.xml');
+  const XML_ENTITY = path.join(FIX, 'northwind-xml-entity.xml');
+  const shopifyConfig = () => JSON.parse(fs.readFileSync(SHOPIFY_CONFIG, 'utf8'));
+  const readWith = (cfg, file, opts) => {
+    const a = createMerchantSource(cfg);
+    return read(fs.readFileSync(file, 'utf8'), a, Object.assign({ licensed: a.LICENSED, complete: true }, opts || {}));
+  };
+  const MEASUREMENT_KEYS = /chest|length|sleeve|shoulder|waist|inseam|measure/i;
+
+  await test('a Shopify export is read as Shopify writes it: one product per handle, its variants, colours, sizes, photos, sale price and tracked stock; a draft is never listed; a handle that can’t be a code is refused by its own line', () => {
+    const r = readWith(shopifyConfig(), SHOPIFY_CSV);
+    assert.strictEqual(r.header.format, 'shopify-csv');
+    assert.deepStrictEqual(r.products.map((p) => p.code), ['FIXTURE-LOOP-BACK-HOODIE', 'FIXTURE-POCKET-TEE', 'FIXTURE-ONE-SIZE-BEANIE']);
+    const hoodie = r.products[0];
+    assert.strictEqual(hoodie.url, 'https://shop.northwind.example/products/fixture-loop-back-hoodie', 'the page from the config’s productUrl and the handle');
+    assert.deepStrictEqual([hoodie.brand, hoodie.category, hoodie.line], ['FIXTURE Northwind', 'sweatshirts-hoodies', 'men']);
+    assert.deepStrictEqual(hoodie.sizes, ['S', 'M', 'L'], 'size labels as sold');
+    assert.deepStrictEqual(hoodie.colours.map((c) => c.name), ['Heather Grey', 'Navy']);
+    assert.deepStrictEqual(hoodie.images, ['https://cdn.northwind.example/files/lbh-grey.jpg', 'https://cdn.northwind.example/files/lbh-grey-back.jpg', 'https://cdn.northwind.example/files/lbh-navy.jpg']);
+    /* the navy variant's compare-at price makes 60.00 a sale price; prices vary across variants */
+    assert.deepStrictEqual(hoodie.price, { currency: 'USD', amount: 6000, was: 7200, varies: true });
+    /* tracked stock only: 4 → in stock, 0 with "deny" → out of stock, 0 with "continue" → not known */
+    assert.deepStrictEqual(hoodie.variants, [{ colour: 'HEATHERG', size: 'S', availability: 'in_stock' }, { colour: 'HEATHERG', size: 'M', availability: 'out_of_stock' }, { colour: 'HEATHERG', size: 'L', availability: 'in_stock' }]);
+    /* untracked stock is never guessed; a one-variant product has no size or colour made up */
+    assert.strictEqual(r.products[1].availability, undefined);
+    assert.deepStrictEqual([r.products[2].sizes, r.products[2].colours], [undefined, undefined]);
+    /* a draft, unpublished product: read as discontinued, never listed */
+    assert.deepStrictEqual(r.discontinued, ['FIXTURE-DRAFT-CREW']);
+    assert.strictEqual(r.header.notLive, 1);
+    assert.deepStrictEqual(r.products[1].sizes, ['S', 'M', 'L']);
+    /* the bad handle: refused, named by its line in Shopify's file (header = line 1) */
+    assert.deepStrictEqual(r.rejected, [{ row: 11, error: 'item_group_id (or id) is not the brand’s exact product ID' }]);
+    assert.ok(r.notes.some((n) => /row 11: the handle "Fixture_Bad Handle!"/.test(n)), r.notes.join('\n'));
+    /* an off-host photo is dropped, said for that product only (a photo repeated on rows is not "dropped") */
+    assert.deepStrictEqual(r.notes.filter((n) => /image off/.test(n)), ['FIXTURE-POCKET-TEE: an image off the brand’s image host, or not this product’s, was dropped']);
+    /* a feed's sizes are labels: no product carries a measurement */
+    r.products.forEach((p) => assert.ok(!Object.keys(p).some((k) => MEASUREMENT_KEYS.test(k)), JSON.stringify(Object.keys(p))));
+  });
+
+  await test('Shopify’s newer export, with its renamed columns (URL handle, SKU, Price, Product image URL…), reads into the same product', () => {
+    const legacy = readWith(shopifyConfig(), SHOPIFY_CSV).products[0];
+    const renamed = readWith(shopifyConfig(), SHOPIFY_NEW).products;
+    assert.strictEqual(renamed.length, 1);
+    assert.deepStrictEqual(renamed[0], legacy);
+  });
+
+  await test('a Shopify export is read only for a merchant whose config says so, and with a product page address; a config’s declared format refuses any other file', () => {
+    const errorOf = (fn) => { try { fn(); return null; } catch (err) { return err.reason; } };
+    /* the generic merchant (no feed.format) is never handed a Shopify file as if it were its rows */
+    assert.strictEqual(errorOf(() => readWith(config(), SHOPIFY_CSV)), 'wrong-format');
+    /* the Shopify merchant is never handed the generic rows, a Fynd feed or an XML feed */
+    assert.strictEqual(errorOf(() => readWith(shopifyConfig(), CSV)), 'wrong-format');
+    const ownFeed = readJson(FEED);
+    ownFeed.source.merchant = 'northwind-shopify-fixture';
+    assert.strictEqual(errorOf(() => readWith(shopifyConfig(), writeJson('own-feed.json', ownFeed))), 'wrong-format');
+    assert.strictEqual(errorOf(() => readWith(shopifyConfig(), XML_FEED)), 'wrong-format');
+    /* the config's own checks */
+    const bad = (change) => { const c = shopifyConfig(); change(c); return validateConfig(c).map((e) => e.field); };
+    assert.deepStrictEqual(bad((c) => { delete c.feed.productUrl; }), ['feed.productUrl']);
+    assert.deepStrictEqual(bad((c) => { c.feed.productUrl = 'https://elsewhere.example/products/{handle}'; }), ['feed.productUrl'], 'off the merchant’s page hosts');
+    assert.deepStrictEqual(bad((c) => { c.feed.productUrl = 'http://shop.northwind.example/products/{handle}'; }), ['feed.productUrl'], 'https only');
+    assert.deepStrictEqual(bad((c) => { c.feed.productUrl = 'https://shop.northwind.example/products/x?h={handle}'; }), ['feed.productUrl'], 'the handle in the path');
+    assert.deepStrictEqual(bad((c) => { c.productPages.codeInPath = false; }), ['productPages.codeInPath']);
+    assert.deepStrictEqual(bad((c) => { c.feed.format = 'magento-xml'; }), ['feed.format', 'feed.productUrl'], 'an unknown format, and a productUrl only Shopify’s may have');
+    assert.deepStrictEqual(bad((c) => { c.feed = { format: 'product-feed-rows', productUrl: 'https://shop.northwind.example/products/{handle}' }; }), ['feed.productUrl']);
+  });
+
+  await test('a Google Merchant Center XML feed is read item by item — CDATA, the five entities and character references — a nested field skipped, an off-site page refused; a DTD or entity declaration, an unknown entity, or no Google namespace refuses the whole feed', () => {
+    const cfg = JSON.parse(fs.readFileSync(XML_CONFIG, 'utf8'));
+    const r = readWith(cfg, XML_FEED);
+    assert.strictEqual(r.header.format, 'google-merchant-xml');
+    assert.deepStrictEqual(r.products.map((p) => [p.code, p.name, p.brand, p.category, p.line]), [
+      ['NW-HD-1001', 'Heavyweight Pullover Hoodie', 'FIXTURE Northwind', 'sweatshirts-hoodies', 'men'],
+      ['NW-TS-2002', 'Pocket Tee & Co. — White', 'FIXTURE Harbor Supply', 'tshirts', 'unisex']
+    ]);
+    assert.strictEqual(r.products[0].description, 'A 400 gsm cotton-blend hoodie with a lined hood.', 'from CDATA');
+    assert.deepStrictEqual(r.products[0].price, { currency: 'USD', amount: 6800, was: null }, 'never the nested <g:shipping><g:price>');
+    assert.deepStrictEqual(r.products[1].price, { currency: 'USD', amount: 2100, was: 2800 });
+    assert.deepStrictEqual(r.rejected, [{ row: 3, code: 'NW-JK-3003', error: 'no product page on the brand’s own site carrying this product’s ID', rows: [4] }]);
+    const errorOf = (body) => { try { read(body, createMerchantSource(cfg), { licensed: [] }); return null; } catch (err) { return err.reason; } };
+    assert.strictEqual(errorOf(fs.readFileSync(XML_ENTITY, 'utf8')), 'xml-dtd');
+    const xml = fs.readFileSync(XML_FEED, 'utf8');
+    assert.strictEqual(errorOf(xml.replace('Heavyweight Pullover Hoodie', 'Heavyweight &copy; Hoodie')), 'xml-entity');
+    assert.strictEqual(errorOf(xml.replace('xmlns:g="http://base.google.com/ns/1.0"', '')), 'not-merchant-xml');
+    /* an HTML page is no feed of any kind: refused as the import always has */
+    assert.strictEqual(errorOf('<html><body>not a feed</body></html>'), 'unknown-format');
+    assert.strictEqual(errorOf(xml.replace('</rss>', '').replace(/<\/item>\s*<\/channel>/, '</channel>')), 'bad-xml');
+    /* a comment never yields a field */
+    const commented = readWith(cfg, writeJsonRaw('commented.xml', xml.replace('<g:size>S</g:size>', '<!-- <g:size>XXL</g:size> --><g:size>S</g:size>')));
+    assert.deepStrictEqual(commented.products[0].sizes, ['S', 'M']);
+  });
+
+  await test('an authorization the merchant withdrew (revokedAt) is checked like an end date: refused in the config when malformed, refused by the CLI from that day (reason "revoked"), and its catalogue served to no one from then', async () => {
+    const c = config();
+    c.authorization.revokedAt = '2025-12-31';
+    assert.deepStrictEqual(validateConfig(c).map((e) => e.field), ['authorization.revokedAt'], 'withdrawn before it was granted');
+    c.authorization.revokedAt = '31/12/2026';
+    assert.deepStrictEqual(validateConfig(c).map((e) => e.field), ['authorization.revokedAt']);
+    const today = NOW.slice(0, 10);
+    const revoked = config();
+    revoked.authorization.revokedAt = today;
+    const src = createMerchantSource(revoked);
+    assert.deepStrictEqual([src.authorizedAt(NOW), /^withdrawn by the merchant on /.test(src.authorizationGap(NOW))], [false, true]);
+    const yesterday = new Date(Date.parse(NOW) - 86400000).toISOString();
+    assert.strictEqual(src.authorizedAt(yesterday), true, 'in force before the day it was withdrawn');
+    const run = await sync('revoked', ['--merchant', writeJson('cfg-revoked.json', revoked), '--file', CSV, '--complete', '--allow-fixture']);
+    assert.strictEqual(run.code, 1);
+    assert.strictEqual(readJson(run.report).reason, 'revoked');
+    assert.ok(/withdrawn/.test(run.errors), run.errors);
+    assert.ok(!fs.existsSync(run.out), 'nothing written');
+    /* a catalogue already imported is served to no one once the authorization is withdrawn */
+    const listed = await importCsv('revoke-served');
+    assert.strictEqual(listed.code, 0);
+    const later = config();
+    later.authorization.revokedAt = today;
+    const served = inChild({ FYND_TEST_MERCHANTS: writeJson('cfg-revoked-served.json', later), FYND_CATALOG_NORTHWIND_FIXTURE: listed.out }, `
+      const m = require('./api/_sizing/brands').get('northwind-fixture');
+      return { total: m.search({}).total, notice: m.noticeAt() };`);
+    assert.strictEqual(served.total, 0);
+    assert.ok(/isn’t current/.test(served.notice), served.notice);
+  });
+
+  await test('the dry run says what a sync would do, product by product — added, updated, removed with its reason — in plain lines and in the report; nothing is written', async () => {
+    const first = await sync('dry-first', ['--merchant', SHOPIFY_CONFIG, '--file', SHOPIFY_CSV, '--complete', '--allow-fixture', '--dry-run']);
+    assert.strictEqual(first.code, 0);
+    assert.ok(!fs.existsSync(first.out) && !fs.existsSync(first.status), 'a dry run writes no catalogue or status');
+    const report = readJson(first.report);
+    assert.deepStrictEqual(report.report.changes.added, ['FIXTURE-LOOP-BACK-HOODIE', 'FIXTURE-POCKET-TEE', 'FIXTURE-ONE-SIZE-BEANIE'], 'in the feed’s own order');
+    assert.strictEqual(report.written, null);
+    assert.ok(/Dry run for FIXTURE Northwind Shopify Store \(northwind-shopify-fixture\): a shopify-csv feed, complete\./.test(first.logs), first.logs);
+    assert.ok(/would add 3 \(FIXTURE-LOOP-BACK-HOODIE, FIXTURE-POCKET-TEE, FIXTURE-ONE-SIZE-BEANIE\); update 0; keep unchanged 0; remove 0/.test(first.logs), first.logs);
+    assert.ok(/rejected row 11: item_group_id/.test(first.logs));
+    assert.ok(/not live 1/.test(first.logs));
+    /* written, then the same export without the beanie (and the bad row) and with a new price: updated and removed, by name */
+    const written = await sync('dry-second', ['--merchant', SHOPIFY_CONFIG, '--file', SHOPIFY_CSV, '--complete', '--allow-fixture']);
+    assert.strictEqual(written.code, 0);
+    const changed = fs.readFileSync(SHOPIFY_CSV, 'utf8').split('\n').filter((l) => !l.startsWith('fixture-one-size-beanie') && !l.startsWith('Fixture_Bad')).join('\n').replace('NWS-PT-S,200,,,deny,manual,28.00', 'NWS-PT-S,200,,,deny,manual,26.00');
+    const next = await main(['--merchant', SHOPIFY_CONFIG, '--file', writeJsonRaw('changed.csv', changed), '--complete', '--allow-fixture', '--dry-run', '--out', written.out, '--status', written.status, '--report', path.join(tmp, 'dry-third.report.json'), '--now', NOW], { env: {}, log: () => {}, error: () => {} });
+    assert.strictEqual(next, 0);
+    const third = readJson(path.join(tmp, 'dry-third.report.json')).report;
+    assert.deepStrictEqual([third.changes.added, third.changes.updated, third.changes.removed], [[], ['FIXTURE-POCKET-TEE'], [{ code: 'FIXTURE-ONE-SIZE-BEANIE', reason: 'absent-from-complete-feed' }]]);
+    /* where the catalogue came from and under what, kept with it */
+    const cat = readJson(written.out);
+    assert.deepStrictEqual([cat.merchant, cat.feedFormat, cat.sourceName, cat.authorization.reference, cat.authorization.licensedFields], ['northwind-shopify-fixture', 'shopify-csv', 'FIXTURE Northwind Shopify Store — supplied by the merchant', 'FIXTURE test authorization for a Shopify export (not an agreement)', ['images', 'colours', 'sizes', 'price', 'stock']]);
+  });
+
+  await test('a merchant’s catalogue reaches the customer-facing path only with --write: without it the run is a dry run, says how to write it, and nothing is created there', async () => {
+    const real = config();
+    delete real.fixture;
+    const cfg = writeJson('cfg-real-held.json', real);
+    const before = fs.readdirSync(DATA).sort();
+    const logs = [];
+    const code = await main(['--merchant', cfg, '--file', CSV, '--complete', '--now', NOW], { env: {}, log: (l) => logs.push(l), error: (l) => logs.push(l) });
+    assert.strictEqual(code, 0);
+    assert.ok(/Dry run: nothing written\. To write FIXTURE Northwind Apparel's catalogue to api[\\/]_catalog[\\/]data[\\/]northwind-fixture\.json, read this report, then run again with --write\./.test(logs.join('\n')), logs.join('\n'));
+    assert.deepStrictEqual(fs.readdirSync(DATA).sort(), before, 'nothing written to api/_catalog/data');
+    assert.strictEqual(await main(['--merchant', cfg, '--file', CSV, '--dry-run', '--write'], { env: {}, log: () => {}, error: () => {} }), 2, 'one of --dry-run or --write');
+  });
+
+  await test('an export without an authorization, or whose merchant isn’t listed, is never imported or served', async () => {
+    const none = config();
+    delete none.authorization;
+    const logs = [];
+    assert.strictEqual(await main(['--merchant', writeJson('cfg-none.json', none), '--file', CSV, '--dry-run'], { env: {}, log: () => {}, error: (l) => logs.push(l) }), 2);
+    assert.ok(/authorization: Record who authorized Fynd/.test(logs.join('\n')));
+    /* a merchant not in COMMITTED (and no test merchant named) is not a brand Find Fit lists */
+    const listed = inChild({}, `return require('./api/_sizing/brands').list().map((b) => b.id);`);
+    assert.ok(!listed.includes('northwind-fixture') && !listed.includes('northwind-shopify-fixture'), listed.join(','));
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

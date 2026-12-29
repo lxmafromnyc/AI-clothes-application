@@ -1,0 +1,44 @@
+{
+  "format": "fynd-merchant",
+  "version": 1,
+  "fixture": true,
+  "about": "FIXTURE — a test merchant supplying a Google Merchant Center XML feed, for scripts/test-merchant-catalog.js. No such merchant exists; every host is on the reserved .example domain and every product is invented. Never listed for customers.",
+  "id": "northwind-xml-fixture",
+  "name": "FIXTURE Northwind Merchant Center Feed",
+  "market": "US",
+  "currency": "USD",
+  "brands": [
+    "FIXTURE Northwind",
+    "FIXTURE Harbor Supply"
+  ],
+  "productPages": {
+    "hosts": [
+      "www.northwind.example"
+    ],
+    "codeInPath": true
+  },
+  "imageHosts": [
+    "images.northwind.example"
+  ],
+  "categories": {
+    "Fleece": "sweatshirts-hoodies",
+    "Workwear": "outerwear"
+  },
+  "authorization": {
+    "grantedBy": "FIXTURE — nobody: this is test data",
+    "reference": "FIXTURE test authorization for a Merchant Center feed (not an agreement)",
+    "grantedAt": "2026-01-01",
+    "expiresAt": null,
+    "licensedFields": [
+      "images",
+      "colours",
+      "sizes",
+      "price",
+      "stock",
+      "description"
+    ]
+  },
+  "feed": {
+    "format": "google-merchant-xml"
+  }
+}

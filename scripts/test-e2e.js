@@ -3646,6 +3646,8 @@ const linkFromInbox = (pattern) => {
     page.on('request', (r) => {
       const u = new URL(r.url());
       if (u.pathname === '/api/size-recommendation' && u.searchParams.has('brand') && u.searchParams.has('q')) searches.push(`${u.searchParams.get('brand')}:${u.searchParams.get('q')}`);
+      /* the one search across brands (?catalog=1): the brands it names (every brand when none), and its words */
+      if (u.pathname === '/api/size-recommendation' && u.searchParams.get('catalog') === '1' && u.searchParams.has('q')) searches.push(`${u.searchParams.get('ids') || '*'}:${u.searchParams.get('q')}`);
       if (/[?&]check=1$/.test(r.url())) checks.push(r.postDataJSON());
       if (/[?&]compare=1/.test(r.url())) compares.push(r.url());
     });
@@ -3762,7 +3764,9 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ffr-search');
     /* the catalogue (every brand's list) and Fynd's records both answering 503: nothing to offer, said so */
-    await page.route('**/api/size-recommendation?brand=*&q=*', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'down' }) }));
+    const catalogueDown = (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'down' }) });
+    await page.route('**/api/size-recommendation?brand=*&q=*', catalogueDown);
+    await page.route('**/api/size-recommendation?catalog=1*', catalogueDown);
     await refSearchFor(page, 'hoodie');
     await page.waitForSelector('#ffr-suggest-box[data-state="error"]');
     assert.strictEqual(await page.textContent('#ffr-suggest-status'), 'Fynd’s catalog isn’t available right now.');
@@ -3773,6 +3777,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ffr-suggest-box[data-state="ready"]');
     assert.deepStrictEqual(await page.$$eval('#ffr-suggest .ff-suggest-option', (ns) => ns.map((n) => [n.dataset.from, n.dataset.code]).sort()), [['record', 'K121'], ['record', 'K124']]);
     await page.unroute('**/api/size-recommendation?brand=*&q=*');
+    await page.unroute('**/api/size-recommendation?catalog=1*');
     /* a product's check that fails: said as not known — the fields stay, and nothing says checked */
     await page.route('**/api/size-recommendation?check=1', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await refSearchFor(page, 'sweatshirt');
@@ -3783,7 +3788,8 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.inputValue('#ffr-brand'), 'UNIQLO');
     await page.unroute('**/api/size-recommendation?check=1');
     /* two searches, the first answered last: only the newer is drawn */
-    await page.route('**/api/size-recommendation?brand=uniqlo&q=sweat*', async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
+    /* the catalogue's answer for "sweat" (one request across every brand) held back */
+    await page.route('**/api/size-recommendation?catalog=1&q=sweat*', async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
     const slow = page.waitForResponse((r) => /[?&]q=sweat(&|$)/.test(r.url()));
     await refSearchFor(page, 'sweat');
     await page.waitForRequest((r) => /[?&]q=sweat(&|$)/.test(r.url()));
@@ -3793,7 +3799,7 @@ const linkFromInbox = (pattern) => {
     await slow;
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.deepStrictEqual(await refOptions(page), ['SUPIMA® Cotton T-Shirt'], 'the older answer, arriving last, is dropped');
-    await page.unroute('**/api/size-recommendation?brand=uniqlo&q=sweat*');
+    await page.unroute('**/api/size-recommendation?catalog=1&q=sweat*');
     await context.close();
     /* Fynd's brand list unreachable: no search to offer, said, and the form all the same */
     const context2 = await openContext();

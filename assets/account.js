@@ -303,6 +303,16 @@
       });
       return call(`size-recommendation?${q}`);
     },
+    /* the same search across every brand Find Fit lists (or the brand ids given), in one request:
+       only the words typed, the filters and the brand ids travel (api/size-recommendation.js ?catalog=1) */
+    catalogAll: (query, ids) => {
+      const q = new URLSearchParams({ catalog: '1' });
+      if (Array.isArray(ids) && ids.length) q.set('ids', ids.join(','));
+      Object.entries(query || {}).forEach(([k, v]) => {
+        if (['q', 'category', 'line', 'vendor', 'colour', 'size', 'inStock', 'sort', 'offset', 'limit'].includes(k) && v !== undefined && v !== null && v !== '' && v !== 'all' && v !== false && v !== 0) q.set(k, v === true ? '1' : String(v));
+      });
+      return call(`size-recommendation?${q}`);
+    },
     item: (brand, code) => call(`size-recommendation?brand=${encodeURIComponent(brand)}&item=${encodeURIComponent(code)}`),
     detail: (brand, code) => call(`size-recommendation?brand=${encodeURIComponent(brand)}&detail=${encodeURIComponent(code)}`)
   };

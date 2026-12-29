@@ -143,7 +143,8 @@ function createMerchantBrand(source) {
     };
   }
 
-  const CODE = /^[A-Z0-9][A-Z0-9-]{2,30}$/;
+  /* a merchant's product code (sources/merchant.js CODE): 3–64 characters, a Shopify handle included */
+  const CODE = /^[A-Z0-9][A-Z0-9-]{2,63}$/;
   const find = (code, now) => (typeof code === 'string' && CODE.test(code) ? served(now).byCode.get(code) || null : null);
 
   /* the product's page: what the merchant supplied, each with its
@@ -237,7 +238,10 @@ function createMerchantBrand(source) {
     }
     if (!fresh.authorized) return `${config.name}'s authorization for Fynd to list its products isn’t current, so none are shown.`;
     if (!fresh.served) return `${config.name}'s catalogue was last updated on ${day(LOADED.catalog.lastSuccessfulSync)}, too long ago to show.`;
-    if (!fresh.volatile && (licensed('price') || licensed('stock'))) return `Prices and stock aren’t shown: ${config.name}'s catalogue was last updated on ${day(LOADED.catalog.lastSuccessfulSync)}, too long ago for them to be current.`;
+    if (!fresh.volatile && (licensed('price') || licensed('stock'))) {
+      if (fresh.why === 'no-export-time') return `Prices and stock aren’t shown: ${config.name}'s export doesn’t say when it was made, so they can’t be shown as current.`;
+      return `Prices and stock aren’t shown: ${config.name}'s catalogue ${LOADED.catalog.feedGeneratedAt ? `comes from an export made on ${day(LOADED.catalog.feedGeneratedAt)}` : `was last updated on ${day(LOADED.catalog.lastSuccessfulSync)}`}, too long ago for them to be current.`;
+    }
     return null;
   }
 
