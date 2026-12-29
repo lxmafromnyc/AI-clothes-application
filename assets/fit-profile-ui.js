@@ -308,6 +308,14 @@
   /* how a garment's sleeves are attached, in the shopper's words (Schema.SLEEVE_CONSTRUCTIONS) */
   const CONSTRUCTION_WORDS = { 'set-in': 'Set-in: a seam around the top of the arm', raglan: 'Raglan: a seam from the underarm to the collar', 'drop-shoulder': 'Dropped: the shoulder seam sits down the arm' };
   const DIAGRAM_LETTER = { chestWidth: 'A', bodyLength: 'B', shoulderWidth: 'C', sleeveLength: 'D' };
+  /* The Fit Profile's other ways to measure the same garment (FitProfileSchema.ALTERNATE_MEASURES:
+     one method each, in the garment's own unit, within that method's range), each told apart from
+     the form's own measurement of the same dimension above — never one in place of the other */
+  const ALTERNATE_NOT = {
+    bodyLength: `Not the same as ${DIAGRAM_LETTER.bodyLength} · ${Schema.GARMENT_MEASURES.bodyLength.label} above, which starts at the top of the shoulder beside the collar.`,
+    sleeveLength: `Not the same as ${DIAGRAM_LETTER.sleeveLength} · ${Schema.GARMENT_MEASURES.sleeveLength.label} above, which starts at the shoulder seam: this one starts at the centre of the collar and runs across the shoulder too.`,
+    shoulderWidth: `Not the same as ${DIAGRAM_LETTER.shoulderWidth} · ${Schema.GARMENT_MEASURES.shoulderWidth.label} above, which runs seam to seam: this one is the widest part across the back, wherever the seams are.`
+  };
 
   function addGarment(id, entry, settings) {
     const list = $('garment-list');
@@ -417,6 +425,26 @@
               </div>`;
             }).join('')}
           </div>
+          <fieldset class="pref-group garment-alternates" data-field="${at}.anchor.alternates">
+            <legend>Measured another way <span class="guide-optional">optional</span></legend>
+            <p class="profile-hint">Many shops measure length and sleeves from the centre back of the collar, and shoulders across their broadest point. Add any of these, laid flat and in the same unit as above, and Fynd can compare with those shops’ charts too. Leave them blank if you like.</p>
+            <p class="profile-error"></p>
+          </fieldset>
+          <div class="compare-measure-grid garment-alternate-grid">
+            ${Schema.ALTERNATE_KEYS.map((key) => {
+              const alt = Schema.ALTERNATE_MEASURES[key];
+              return `<div class="profile-field" data-alternate="${key}">
+                <label class="profile-label" for="${p}-alt-${key}">${alt.label} <span class="sr-only" data-part="unit-name"></span></label>
+                <span class="measure">
+                  <input class="profile-input" type="text" id="${p}-alt-${key}" data-alternate-key="${key}" inputmode="decimal" maxlength="6" autocomplete="off" aria-describedby="${p}-alt-${key}-how ${p}-alt-${key}-not ${p}-alt-${key}-error">
+                  <span class="measure-unit" data-part="unit-label" aria-hidden="true">in</span>
+                </span>
+                <p class="compare-how" id="${p}-alt-${key}-how">${alt.how}</p>
+                <p class="profile-hint" id="${p}-alt-${key}-not">${ALTERNATE_NOT[key]}</p>
+                <p class="profile-error" id="${p}-alt-${key}-error"></p>
+              </div>`;
+            }).join('')}
+          </div>
           <div class="profile-field" data-field="${at}.anchor.construction">
             <label class="profile-label" for="${p}-construction">How the sleeves are attached</label>
             <span class="select-wrap"><select class="profile-input profile-select" id="${p}-construction" data-part="construction" aria-describedby="${p}-construction-hint ${p}-construction-error">
@@ -511,10 +539,17 @@
     Schema.GARMENT_MEASURE_KEYS.forEach((key) => {
       editor.querySelector(`[data-measure-key="${key}"]`).value = m && typeof m[key] === 'number' ? String(m[key]) : '';
     });
+    /* the ones taken another way, as saved (whether here, or from the Fynd extension) */
+    const alternates = Array.isArray(a.alternates) ? a.alternates : [];
+    Schema.ALTERNATE_KEYS.forEach((key) => {
+      const saved = alternates.find((x) => x && x.dimension === key && typeof x.value === 'number');
+      const input = editor.querySelector(`[data-alternate-key="${key}"]`);
+      if (input) input.value = saved ? String(saved.value) : '';
+    });
     piece(editor, 'notes').value = a.notes || '';
     /* only what the shopper said: a garment saved without an answer shows "Don't know" */
     piece(editor, 'construction').value = Schema.SLEEVE_CONSTRUCTIONS.includes(a.construction) ? a.construction : '';
-    piece(editor, 'more').open = Boolean(product || (a.likes && a.likes.length) || m || a.notes || a.construction);
+    piece(editor, 'more').open = Boolean(product || (a.likes && a.likes.length) || m || alternates.length || a.notes || a.construction);
     paintReferenceUnit(editor);
   }
 
@@ -620,10 +655,23 @@
     const unitChoice = editor.querySelector(`input[name="${p}-unit"]:checked`);
     const notes = piece(editor, 'notes').value.trim();
     const construction = piece(editor, 'construction').value;
+    /* the ones taken another way, each only as typed: its dimension and number — the schema names its one
+       method and holds it to that method's range. Each box is told its place in the list now, so an
+       error reported against "…alternates.1.value" lands on the right box (as brandSizes' rows) */
+    const alternates = [];
+    Schema.ALTERNATE_KEYS.forEach((key) => {
+      const input = editor.querySelector(`[data-alternate-key="${key}"]`);
+      const wrap = input && input.closest('[data-alternate]');
+      const v = input ? input.value.trim() : '';
+      if (!v) { if (wrap) delete wrap.dataset.field; return; }
+      if (wrap) wrap.dataset.field = `garments.${editor.dataset.garment}.anchor.alternates.${alternates.length}.value`;
+      alternates.push({ dimension: key, value: v });
+    });
     return {
       product,
       likes: likes.length ? likes : null,
       measurements: Object.keys(measures).length ? Object.assign({ unit: unitChoice ? unitChoice.value : null }, measures) : null,
+      alternates: alternates.length ? alternates : null,
       notes: notes || null,
       construction: construction || null
     };
@@ -1085,7 +1133,8 @@
     editors().forEach((editor) => {
       const g = Schema.garmentOf(editor.dataset.garment);
       const entry = g.favorite && body.garments[g.id];
-      if (entry && entry.anchor) ['product', 'likes', 'measurements', 'notes', 'construction'].forEach((k) => { if (!entry.anchor[k]) entry.anchor[k] = null; });
+      /* the ones taken another way are on this page too: emptied here, they are cleared */
+      if (entry && entry.anchor) ['product', 'likes', 'measurements', 'alternates', 'notes', 'construction'].forEach((k) => { if (!entry.anchor[k]) entry.anchor[k] = null; });
     });
     const result = await global.Account.fitProfile.save(body);
     busy(false);

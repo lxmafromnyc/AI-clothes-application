@@ -175,11 +175,19 @@ const post = (body, opts) => new Promise((resolve) => {
     assert.match(Candidate.readCandidate(item({ chestWidth: 58 }, {})).errors[0].message, /how the chart measures the chest width — or “The chart doesn’t say”/);
   });
 
-  await test('plausible values: the reference form’s own range where the item uses the form’s method, twice it for a chest all the way around, none invented for any other method', () => {
+  await test('plausible values: the reference form’s own range where the item uses the form’s method, twice it for a chest all the way around, the Fit Profile’s own range for its other methods, none invented', () => {
     const [lo, hi] = Schema.measureRange('hoodies', 'chestWidth', 'cm');
     assert.deepStrictEqual(Candidate.rangeFor('hoodies', 'chestWidth', FORM.chestWidth, 'cm'), [lo, hi]);
     assert.deepStrictEqual(Candidate.rangeFor('hoodies', 'chestWidth', 'garment-circumference', 'cm'), [lo * 2, hi * 2]);
-    assert.strictEqual(Candidate.rangeFor('hoodies', 'sleeveLength', 'center-back-to-cuff', 'in'), null);
+    /* the other ways the Fit Profile measures: exactly its own ranges (FitProfileSchema.methodRange), by sleeve length */
+    assert.deepStrictEqual(Candidate.rangeFor('hoodies', 'sleeveLength', 'center-back-to-cuff', 'in'), Schema.methodRange('hoodies', 'sleeveLength', 'center-back-to-cuff', 'in'));
+    assert.deepStrictEqual(Candidate.rangeFor('hoodies', 'sleeveLength', 'center-back-to-cuff', 'in'), [24, 46]);
+    assert.deepStrictEqual(Candidate.rangeFor('tshirts', 'sleeveLength', 'center-back-to-cuff', 'cm'), [20, 66]);
+    assert.deepStrictEqual(Candidate.rangeFor('sweatshirts', 'bodyLength', 'center-back-to-hem', 'cm'), [40, 97]);
+    assert.deepStrictEqual(Candidate.rangeFor('hoodies', 'shoulderWidth', 'broadest-part-of-shoulders', 'cm'), [30, 82]);
+    assert.deepStrictEqual(Candidate.rangeFor('tshirts', 'shoulderWidth', 'broadest-part-of-shoulders', 'in'), [12, 30]);
+    /* nothing for a method the chart doesn't state */
+    assert.strictEqual(Candidate.rangeFor('hoodies', 'sleeveLength', 'not-stated', 'cm'), null);
     /* a flat chest past the form's range: refused, with the likely mix-up said */
     const wide = Candidate.readCandidate(item({ chestWidth: hi + 10 }));
     assert.deepStrictEqual(wide.errors.map((e) => e.field), ['measurements.chestWidth']);
@@ -188,6 +196,46 @@ const post = (body, opts) => new Promise((resolve) => {
     assert.deepStrictEqual(Candidate.readCandidate(item({ chestWidth: hi + 10 }, { chestWidth: 'garment-circumference' })).errors, []);
     /* UNIQLO's centre-back sleeve (34 ¾ in) is past the form's shoulder-seam range, and is no error: it's another measurement */
     assert.deepStrictEqual(Candidate.readCandidate(item({ chestWidth: 22.25, sleeveLength: 34.75 }, { chestWidth: FORM.chestWidth, sleeveLength: 'center-back-to-cuff' }, { unit: 'in' })).errors, []);
+  });
+
+  await test('the stricter ranges for the Fit Profile’s other methods: each boundary kept, just past it refused, in both units, and every real published record value still accepted', () => {
+    const cb = { chestWidth: FORM.chestWidth, bodyLength: 'center-back-to-hem', shoulderWidth: 'broadest-part-of-shoulders', sleeveLength: 'center-back-to-cuff' };
+    const errs = (type, unit, m) => Candidate.readCandidate(item(Object.assign({ chestWidth: unit === 'cm' ? 55 : 22 }, m), cb, { type, unit })).errors.map((e) => e.field);
+    /* [type, unit, dimension]: at the boundary accepted, 0.5 past it refused */
+    const cases = [
+      ['hoodies', 'cm', 'sleeveLength'], ['hoodies', 'in', 'sleeveLength'], ['tshirts', 'cm', 'sleeveLength'], ['tshirts', 'in', 'sleeveLength'],
+      ['hoodies', 'cm', 'bodyLength'], ['tshirts', 'in', 'bodyLength'], ['sweatshirts', 'cm', 'shoulderWidth'], ['tshirts', 'in', 'shoulderWidth']
+    ];
+    cases.forEach(([type, unit, dim]) => {
+      const [min, max] = Schema.methodRange(type, dim, cb[dim], unit);
+      assert.deepStrictEqual(errs(type, unit, { [dim]: min }), [], `${type} ${dim} ${min} ${unit} kept`);
+      assert.deepStrictEqual(errs(type, unit, { [dim]: max }), [], `${type} ${dim} ${max} ${unit} kept`);
+      assert.deepStrictEqual(errs(type, unit, { [dim]: min - 0.5 }), [`measurements.${dim}`], `${type} ${dim} below ${min} ${unit} refused`);
+      assert.deepStrictEqual(errs(type, unit, { [dim]: max + 0.5 }), [`measurements.${dim}`], `${type} ${dim} above ${max} ${unit} refused`);
+    });
+    /* centimetres and inches say the same range: each inch bound within an inch's rounding of its centimetre bound */
+    ['hoodies', 'tshirts'].forEach((type) => ['bodyLength', 'sleeveLength', 'shoulderWidth'].forEach((dim) => {
+      const inch = Schema.methodRange(type, dim, cb[dim], 'in');
+      const cm = Schema.methodRange(type, dim, cb[dim], 'cm');
+      inch.forEach((v, i) => assert.ok(Math.abs(v * 2.54 - cm[i]) <= 2.54, `${type} ${dim}: ${v} in ≈ ${cm[i]} cm`));
+    }));
+    /* a seam sleeve's value said to be from the centre back, far short of it: refused, not compared as something else */
+    assert.deepStrictEqual(errs('hoodies', 'cm', { sleeveLength: 45 }), ['measurements.sleeveLength']);
+    /* every finished-garment value Fynd's own records publish, by the method each states: still accepted as a chart */
+    const records = sizing.all().filter((r) => r.charts && r.charts.garment && Candidate.TYPES.includes(r.category));
+    assert.ok(records.length >= 9, 'the published garment records are all read');
+    records.forEach((r) => {
+      const g = r.charts.garment;
+      const dims = Object.keys(g.dimensions).filter((d) => Candidate.DIMS.includes(d));
+      const sizes = (Array.isArray(g.sizes) ? g.sizes : Object.entries(g.sizes).map(([size, v]) => Object.assign({ size }, v))).map((s) => {
+        const from = s.measurements || s.values || s;
+        const measurements = {};
+        dims.forEach((d) => { const v = from[d] && typeof from[d] === 'object' ? from[d].value : from[d]; if (typeof v === 'number') measurements[d] = v; });
+        return { size: String(s.size || s.label), measurements };
+      }).filter((s) => Object.keys(s.measurements).length);
+      const chart = { measures: 'finished-garment', type: r.category, unit: r.units, methods: Object.assign({ registry: 1 }, Object.fromEntries(dims.map((d) => [d, g.dimensions[d].method]))), sizes };
+      assert.deepStrictEqual(Candidate.readChart(chart).errors, [], r.id);
+    });
   });
 
   await test('the methods offered are exactly the canonical registry’s, for every dimension, in its own ids', () => {

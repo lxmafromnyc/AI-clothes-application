@@ -2560,6 +2560,24 @@
 
   refresh();
   loadAnchors();
+  /* Back to this tab from another (the fit profile opened beside it, say): the account and its saved
+     garments read again, so a garment saved or measured there meanwhile is the one compared next —
+     never the profile this page read before. A page loaded afresh reads them as it opens (above) */
+  let hiddenSince = false;
+  async function onReturn() {
+    const account = global.Account;
+    if (!account || typeof account.load !== 'function') return;
+    const was = signedIn;
+    try { await account.load(); } catch (err) { return; }
+    const st = account.state();
+    const now = Boolean(st && st.signedIn);
+    /* signed out before and after: nothing on a profile to read again, and this visit's garment stays as it is */
+    if (now || now !== was) refresh();
+  }
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'hidden') { hiddenSince = true; return; }
+    if (doc.visibilityState === 'visible' && hiddenSince) { hiddenSince = false; onReturn(); }
+  });
   global.FindFitReference = {
     /* the garment a comparison uses: { source: 'saved', type, garment, isDefault } or { source: 'visit', type, garment, how } */
     choice: () => {

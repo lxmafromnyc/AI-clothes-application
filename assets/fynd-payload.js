@@ -71,7 +71,9 @@
      page; none, but the page links to or opens a size guide that wasn't read; or a size table the
      extension saw but doesn't send (a body chart, or one that doesn't itself say what it measures,
      its unit or how) */
-  const CHART_ABSENT = ['none-on-page', 'guide-not-open', 'not-sendable'];
+  /* 'several-charts': the page has more than one chart Find Fit could take and the shopper chose none
+     (extension/sidepanel.js): none is chosen for them */
+  const CHART_ABSENT = ['none-on-page', 'guide-not-open', 'not-sendable', 'several-charts'];
   const TRACKING = /^(utm_[a-z]+|gclid|fbclid|msclkid|mc_[a-z]+|ref|ref_src|_ga|igshid|srsltid)$/i;
   const SIZE_WORDS = /\bsize|sizing|measurement|fit guide\b/i;
   /* one press of Send to Find Fit: an id the extension makes for each transfer, so Find Fit takes each
@@ -423,14 +425,25 @@
      chart itself — its caption and its column headings, or for the unit the
      size guide's own CM / IN switch (the side panel's rule, extension/extract.js
      grounding). A caption written at software counts for nothing. Each as the
-     shopper would read it; [] when the chart itself says all of it. */
-  function nearbyOnly(c) {
+     shopper would read it; [] when the chart itself says all of it.
+     { methods: false }: only what it measures and its unit — how each column is
+     measured left for the shopper to say from the retailer's own guide (Find Fit's
+     item card), never filled in here. */
+  /* How each column is measured as the chart itself says (its headings, and its caption's "laid flat"
+     for a width), never text near it: one entry per column, null where it says nothing */
+  function ownMethods(c) {
+    if (!Tables || !c || !Array.isArray(c.columns)) return [];
+    const caption = c.caption && Reading && !Reading.aimedAtSoftware(c.caption) ? c.caption : '';
+    return Tables.methodsOf(c.columns, caption) || c.columns.map(() => null);
+  }
+  function nearbyOnly(c, opts) {
     if (!Reading) return ['The chart can’t be checked here.'];
     const caption = c.caption && !Reading.aimedAtSoftware(c.caption) ? c.caption : '';
     const own = `${caption} ${c.columns.join(' ')}`;
     const out = [];
     if (Tables.kindOf(own, c.columns) !== 'finished-garment') out.push('The chart’s own caption and headings don’t say these are the garment’s measurements; only text near it does.');
     if (Tables.unitOf(own) !== c.unit && c.unitFrom !== 'selected-control') out.push('The chart itself doesn’t give its unit; only text near it does.');
+    if (opts && opts.methods === false) return out;
     const methods = Tables.methodsOf(c.columns, caption) || [];
     c.columns.forEach((h, i) => {
       const dim = Reading.dimOf(h);
@@ -446,15 +459,30 @@
      own words state, and a number for at least one size — and every one of
      those said by the chart itself, never only by text near it (nearbyOnly). */
   function readyForFindFit(p) {
+    if (!confirmableInFindFit(p)) return false;
+    const c = p.chart;
+    const cols = c.columns.map((h, i) => ({ i, dim: Reading.dimOf(h), words: `${h} ${(c.methods && c.methods[i]) || ''}` })).filter((x) => x.dim);
+    if (!cols.every((x) => Reading.methodSaid(x.dim, x.words))) return false;
+    return !nearbyOnly(c).length;
+  }
+
+  /* A garment chart Find Fit may set out for the shopper to finish, before any comparison: what
+     readyForFindFit asks, except how each column is measured — the chart itself (its caption and
+     headings, never only text near it) says these are the garment's own measurements and gives its
+     unit, the chest is among them, each named once, with a number for at least one size. A column
+     whose method the chart doesn't state stays not-stated: Find Fit's item card asks the shopper
+     what the retailer's own guide says (no answer chosen for them, "The guide doesn't say" always
+     there), and a column left unsaid is never compared. A body chart, or one that doesn't itself
+     say what it measures, is never one: no answer makes it the garment's. */
+  function confirmableInFindFit(p) {
     if (importable(p).error || !Reading) return false;
     const c = p.chart;
     if (c.measures !== 'finished-garment' || (c.unit !== 'cm' && c.unit !== 'in')) return false;
-    const cols = c.columns.map((h, i) => ({ i, dim: Reading.dimOf(h), words: `${h} ${(c.methods && c.methods[i]) || ''}` })).filter((x) => x.dim);
+    const cols = c.columns.map((h, i) => ({ i, dim: Reading.dimOf(h) })).filter((x) => x.dim);
     if (!cols.some((x) => x.dim === 'chestWidth') || new Set(cols.map((x) => x.dim)).size !== cols.length) return false;
-    if (!cols.every((x) => Reading.methodSaid(x.dim, x.words))) return false;
-    if (nearbyOnly(c).length) return false;
+    if (nearbyOnly(c, { methods: false }).length) return false;
     return c.rows.some((r) => cols.some((x) => typeof Reading.parseCell(r.values[x.i]).value === 'number'));
   }
 
-  return { VERSION, KIND, MAX_ENCODED, CHART_ABSENT, GARMENT_KIND, MAX_GARMENT_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, encodeGarment, decodeGarment, toChart, notesFor, importable, productOnly, readyForFindFit, nearbyOnly };
+  return { VERSION, KIND, MAX_ENCODED, CHART_ABSENT, GARMENT_KIND, MAX_GARMENT_ENCODED, pageUrl, productPage, candidates, build, validate, encode, decode, encodeGarment, decodeGarment, toChart, notesFor, importable, productOnly, readyForFindFit, confirmableInFindFit, ownMethods, nearbyOnly };
 });

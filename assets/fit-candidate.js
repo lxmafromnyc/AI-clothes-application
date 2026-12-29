@@ -26,8 +26,11 @@
    Plausible values: where a value is measured the way the reference form
    measures it, it must fall in that form's own range for the type
    (FitProfileSchema.measureRange); a chest all the way around, in twice
-   that range — the registry's stated factor. Any other method is checked
-   only as a positive number: Fynd has no range of its own for it.
+   that range — the registry's stated factor. A length or sleeve from the
+   centre back, or shoulders at their broadest, falls in the range the Fit
+   Profile allows the shopper's own garment measured that way
+   (FitProfileSchema.methodRange). Any other method is checked only as a
+   positive number: Fynd has no range of its own for it.
    ========================================================= */
 
 (function (global) {
@@ -96,14 +99,15 @@
 
   /* the plausible range for one value as its method measures it, or null:
      the reference form's own range where the method is the form's, twice
-     it for a chest all the way around, none otherwise */
+     it for a chest all the way around, and the Fit Profile's own range for
+     the other ways its guide measures (FitProfileSchema.methodRange:
+     length and sleeve from the centre back, shoulders at their broadest,
+     by the garment's sleeve length). None otherwise */
   function rangeFor(type, dim, method, unit) {
-    const form = Schema.GARMENT_MEASURES[dim].method;
     const r = Schema.measureRange(type, dim, unit);
     if (!r) return null;
-    if (method === form) return r;
     if (dim === 'chestWidth' && method === 'garment-circumference') return [r[0] * 2, r[1] * 2];
-    return null;
+    return Schema.methodRange(type, dim, method, unit);
   }
 
   const CONSTRUCTIONS = ['set-in', 'raglan', 'drop-shoulder'];

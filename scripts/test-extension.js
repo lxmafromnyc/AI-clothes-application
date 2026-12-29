@@ -415,6 +415,35 @@ const raw = (tables, extra) => Object.assign({
     assert.strictEqual(ready((p) => { p.page.url = 'https://shop.example.test/'; }), false, 'a home page');
   });
 
+  await test('Find Fit may take a chart that itself says it measures the finished garment with its methods still unsaid (confirmableInFindFit) — never generic headings alone, a body chart, or one only text near it calls the garment’s; no method filled in', () => {
+    const at = (rows, caption, before) => Payload.validate(Payload.build(handRaw({ tables: [{ rows, caption, before: before || '', visible: true }] }), 0)).payload;
+    const plain = [['Size', 'Chest', 'Length', 'Sleeve'], ['S', '54', '68', '80'], ['M', '57', '70', '82']];
+    /* the chart's own caption says it is the product's measurements, and its unit; not how each is taken */
+    const said = at(plain, 'Product measurements (cm)');
+    assert.strictEqual(said.chart.measures, 'finished-garment');
+    assert.strictEqual(Payload.confirmableInFindFit(said), true);
+    assert.strictEqual(Payload.readyForFindFit(said), false, 'its methods are still the shopper’s to say');
+    assert.deepStrictEqual(Payload.ownMethods(said.chart), said.chart.columns.map(() => null), 'no method is read from a generic heading');
+    /* generic "Size / Chest / Length" headings and nothing else: never the garment's */
+    const bare = at(plain, '');
+    assert.ok(!bare || !bare.chart || bare.chart.measures !== 'finished-garment');
+    assert.strictEqual(Boolean(bare) && Payload.confirmableInFindFit(bare), false, 'generic headings alone');
+    /* "garment" only in text near the table: never */
+    assert.strictEqual(Payload.confirmableInFindFit(at(plain, null, 'Garment measurements (cm)')), false, 'only nearby');
+    /* a body chart: never, whatever is answered later */
+    const body = at([['Size', 'Chest', 'Waist'], ['S', '86-91', '71-76'], ['M', '96-101', '81-86']], 'Body measurements (cm)');
+    assert.strictEqual(Payload.confirmableInFindFit(body), false, 'a body chart');
+    /* no chest, or no unit: never */
+    assert.strictEqual(Payload.confirmableInFindFit(at([['Size', 'Length', 'Sleeve'], ['S', '68', '80'], ['M', '70', '82']], 'Product measurements (cm)')), false, 'no chest');
+    assert.strictEqual(Payload.confirmableInFindFit(at(plain, 'Product measurements')), false, 'no unit');
+    /* a chart ready to compare is one Find Fit may take too */
+    assert.strictEqual(Payload.confirmableInFindFit(Payload.validate(Payload.build(handRaw(), 0)).payload), true);
+    /* a heading's own method words are the chart's; text near it isn't */
+    const flatNear = at([['Size', 'Chest width', 'Length (from high point of shoulder)'], ['S', '54', '68'], ['M', '57', '70']], 'Garment measurements (cm)', 'Each garment is laid flat.');
+    assert.strictEqual(Payload.confirmableInFindFit(flatNear), true);
+    assert.deepStrictEqual(Payload.ownMethods(flatNear.chart), [null, 'high point of shoulder']);
+  });
+
   await test('only what the chart itself says: "garment", its unit and each method from its caption and headings (or the guide’s own unit switch) — never from text near the table alone', () => {
     /* the same words as a caption, or only in a heading above the table */
     const at = (caption, before, unitSwitch) => Payload.validate(Payload.build(handRaw({ tables: [Object.assign({}, handRaw().tables[0], { caption, before, unitSwitch })] }), 0)).payload;
@@ -539,7 +568,7 @@ const raw = (tables, extra) => Object.assign({
     assert.ok(kept && !('futureField' in kept) && !('futureProductField' in kept.product));
     /* still v1 only: another version is refused whole */
     assert.ok(Payload.decode(Payload.encode(Object.assign({}, named, { v: 2 }))).error);
-    assert.deepStrictEqual(Payload.CHART_ABSENT, ['none-on-page', 'guide-not-open', 'not-sendable']);
+    assert.deepStrictEqual(Payload.CHART_ABSENT, ['none-on-page', 'guide-not-open', 'not-sendable', 'several-charts']);
   });
 
   await test('a transfer id: optional, 16–64 base64url characters, kept through encode → decode; anything else refused; an older payload without one still reads', () => {

@@ -3082,8 +3082,9 @@ const openFallbacks = (target) => target.addInitScript(() => {
       await page.click('#profile-save');
       await page.waitForSelector('#profile-form-error.show');
       await audit('a favourite with every detail open, a measurement refused, and the diagram');
-      /* each measurement says how to take it */
-      assert.strictEqual(await page.$$eval('#card-tshirts .compare-how', (ns) => ns.length), 4);
+      /* each measurement says how to take it: the four laid flat, and the three measured another way */
+      assert.strictEqual(await page.$$eval('#card-tshirts .compare-how', (ns) => ns.length), 7);
+      assert.strictEqual(await page.$$eval('#card-tshirts [data-alternate] .compare-how', (ns) => ns.length), 3);
       assert.match(await page.textContent('#card-hoodies .garment-status'), /Ready to compare sizes/);
       await page.close();
     }
