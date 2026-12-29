@@ -85,6 +85,9 @@
     comparing: false,
     result: null,
     lastProblem: null,
+    /* the shopper's own word that a page Fynd can't tell is one product (pageIs uncertain) is the product they
+       mean: asked before it is sent to Find Fit, and let go with every new read */
+    identityConfirmed: false,
     /* how the review in hand was read: 'deterministic', 'ai', 'ai-insufficient', 'ai-unavailable', 'skipped', 'manual' */
     path: null,
     aiProblem: null,
@@ -119,8 +122,17 @@
     VIEWS.forEach((v) => { const n = $(`v-${v}`); if (n) n.hidden = !(v === view || (TOGETHER[view] || []).includes(v)); });
     /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
     $('product-actions').hidden = view !== 'product';
-    /* the product shown (on its own, with its charts, or with the chart in hand): Send to Find Fit as it now stands */
-    if (view === 'product' || view === 'measure' || view === 'review') syncFindFit();
+    placeFindFit();
+    /* the product shown (on its own, with its charts, or with the chart in hand), or a page that only
+       names one (name-only): Send to Find Fit as it now stands */
+    if (view === 'product' || view === 'measure' || view === 'review' || view === 'problem') syncFindFit();
+  }
+  /* the one Send to Find Fit block: under the product, or under the problem card when the page
+     names a product and no more (name-only) */
+  function placeFindFit() {
+    const block = $('findfit');
+    const home = state.view === 'problem' ? $('v-problem') : $('v-product');
+    if (block && home && block.parentNode !== home) home.append(block);
   }
   const safeHost = (u) => { try { return new URL(u).host; } catch (err) { return null; } };
   function note(step, err, extra) {
@@ -147,13 +159,17 @@
     'no-tab': ['No page to read', 'Open a clothing product page in this window and click Fynd.'],
     unknown: ['Fynd couldn’t read this page', 'Reload the page and click Fynd again. If it keeps happening, the technical details say what Chrome reported.'],
     'empty-result': ['Fynd couldn’t read this page', 'The page didn’t answer. It may still be loading: wait a moment and read it again.'],
-    'no-product': ['No product found on this page', 'Fynd couldn’t find a product here — its name, brand or sizes. Open the product’s own page, or enter the product by hand.']
+    'no-product': ['No product found on this page', 'Fynd couldn’t find a product here — its name, brand or sizes. Open the product’s own page, or enter the product by hand.'],
+    /* a name and a product page address, and nothing else Fynd reads sizing by: sendable as a product alone */
+    'name-only': ['Fynd can’t read this product’s sizing here', 'This product page gives no brand, sizes or product data, so Fynd can’t read its sizing in this panel. You can still send it to Find Fit, or enter the product by hand.'],
+    /* a name and an address, and nothing that says whether the page is one product or not: sendable only once the shopper confirms it */
+    uncertain: ['Fynd can’t tell whether this page is one product', 'This page names something, but nothing on it says it is one specific product rather than a category, a search or an article, so Fynd can’t read its sizing here. If it is the product you mean, you can confirm that and send it to Find Fit, or enter the product by hand.']
   };
   function problem(kind, entry) {
     const [title, text] = PROBLEMS[kind] || PROBLEMS.unknown;
     $('problem-title').textContent = title;
     $('problem-text').textContent = text;
-    $('problem-manual').hidden = kind !== 'no-product';
+    $('problem-manual').hidden = !['no-product', 'name-only', 'uncertain'].includes(kind);
     $('problem-details').hidden = !entry;
     $('problem-diag').textContent = entry ? JSON.stringify(entry, null, 2) : '';
     state.lastProblem = kind;
@@ -197,6 +213,7 @@
     /* another product: nothing chosen for the last one carries over (the same one, read again, keeps its kind) */
     if (!before || before.url !== state.product.url || before.name !== state.product.name) { state.type = null; state.referenceType = null; }
     state.review = null;
+    state.identityConfirmed = false;
     state.chartIndex = null;
     state.path = null;
     state.aiProblem = null;
@@ -207,7 +224,8 @@
        ended, or began, since the last read is never taken from what the panel last knew */
     state.profileState = 'unknown';
     state.result = null;
-    if (!state.product.found) { problem('no-product'); return; }
+    /* nothing to read sizing by: still a product to send when the page names one (productOnlyPayload) */
+    if (!state.product.found) { problem(!productOnlyPayload() ? 'no-product' : state.product.pageIs === 'uncertain' ? 'uncertain' : 'name-only'); return; }
     drawProduct();
     advance();
   }
@@ -548,6 +566,14 @@
      tab already open, else a new one (handoff.js), each press with its own transfer id. */
   let toSend = null;
   let sending = false;
+  /* the product alone, as its page names it (FyndPayload.build with no chart), when Find Fit may
+     take it (productOnly: an https product page, a name the page gives it) — else null */
+  function productOnlyPayload() {
+    const p = state.product;
+    if (!P || !SITE || !state.raw || !p || !(p.found || p.identified)) return null;
+    const bare = P.validate(P.build(state.raw, null));
+    return bare.payload && !P.productOnly(bare.payload).error ? bare.payload : null;
+  }
   /* several Find Fit tabs open, none traced to the product: the press's own transfer, held for the shopper's choice */
   let choosing = null;
   function syncFindFit() {
@@ -556,14 +582,16 @@
     choosing = null;
     $('review-findfit-choose').hidden = true;
     const r = state.review;
-    if (P && SITE && state.raw && state.product && state.product.found) {
+    /* a page that only names a product (name-only): the product alone, never a chart */
+    const nameOnly = state.view === 'problem';
+    if (nameOnly ? ['name-only', 'uncertain'].includes(state.lastProblem) : Boolean(P && SITE && state.raw && state.product && state.product.found)) {
       if (state.view === 'review' && r && r.source === 'page-table' && r.interpretedBy !== 'ai' && typeof state.chartIndex === 'number') {
         const checked = P.validate(P.build(state.raw, state.chartIndex));
         if (checked.payload && P.readyForFindFit(checked.payload) && P.encode(checked.payload).length <= P.MAX_ENCODED) toSend = { payload: checked.payload, chart: true };
       }
       if (!toSend) {
-        const bare = P.validate(P.build(state.raw, null));
-        if (bare.payload && !P.productOnly(bare.payload).error) toSend = { payload: bare.payload, chart: false };
+        const bare = productOnlyPayload();
+        if (bare) toSend = { payload: bare, chart: false };
       }
     }
     const charts = state.charts ? state.charts.list.length + (state.charts.unread || []).length : 0;
@@ -573,7 +601,21 @@
         : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${charts ? 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.' : 'No size chart was found on this page, so none goes with it.'} Nothing is compared until Find Fit has a chart it can use. Nothing is saved.`;
     $('review-findfit-row').hidden = !toSend;
     $('review-findfit-note').hidden = !toSend;
+    syncConfirm();
     $('review-share-row').hidden = !shareBody();
+  }
+  /* A page Fynd can't tell is one product (extract.js pageIs uncertain): nothing goes to Find Fit until the
+     shopper ticks that it is the product they mean — said plainly, with its name as the page gives it.
+     A page that plainly isn't one product never gets this far (no Send at all) */
+  const mustConfirm = () => Boolean(toSend && state.product && state.product.pageIs === 'uncertain');
+  function syncConfirm() {
+    const ask = mustConfirm();
+    $('review-findfit-confirm-row').hidden = !ask;
+    $('review-findfit-confirm').checked = ask && state.identityConfirmed;
+    $('review-findfit-confirm-label').textContent = ask ? `This page is one specific product: “${(toSend.payload.product && toSend.payload.product.name) || toSend.payload.page.title}”` : '';
+    $('review-findfit').disabled = ask && !state.identityConfirmed;
+    /* why Send waits, for a screen reader too: the confirmation's own words */
+    if (ask) $('review-findfit').setAttribute('aria-describedby', 'review-findfit-confirm-note'); else $('review-findfit').removeAttribute('aria-describedby');
   }
   /* each press its own transfer: 16 random bytes, base64url */
   function transferId() {
@@ -594,6 +636,8 @@
   }
   async function sendToFindFit() {
     if (!toSend || sending) return;
+    /* never without the shopper's word, where Fynd can't tell it is one product */
+    if (mustConfirm() && !state.identityConfirmed) return;
     choosing = null;
     $('review-findfit-choose').hidden = true;
     const text = P.encode(Object.assign({}, toSend.payload, { id: transferId() }));
@@ -621,6 +665,8 @@
   async function sendChosen(toNew) {
     const Handoff = typeof FyndHandoff !== 'undefined' ? FyndHandoff : null;
     if (!choosing || sending || !Handoff) return;
+    /* the held transfer goes only while the shopper's word still stands, where Fynd can't tell it is one product */
+    if (mustConfirm() && !state.identityConfirmed) { choosing = null; $('review-findfit-choose').hidden = true; return; }
     const { text, tabId } = choosing;
     choosing = null;
     $('review-findfit-choose').hidden = true;
@@ -1310,6 +1356,12 @@
   $('review-reread').addEventListener('click', () => read({ how: 'retry' }));
   /* the shopper's own press: the product (and its chart, where it can go) to Find Fit, in its address fragment */
   $('review-findfit').addEventListener('click', sendToFindFit);
+  $('review-findfit-confirm').addEventListener('change', (e) => {
+    state.identityConfirmed = Boolean(e.target.checked);
+    /* the shopper's word taken back: a transfer held for their choice of tab is let go with it */
+    if (!state.identityConfirmed) { choosing = null; $('review-findfit-choose').hidden = true; }
+    syncConfirm();
+  });
   $('review-findfit-last').addEventListener('click', () => sendChosen(false));
   $('review-findfit-new').addEventListener('click', () => sendChosen(true));
   $('review-share').addEventListener('click', openShare);

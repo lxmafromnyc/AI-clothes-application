@@ -9,12 +9,15 @@
 
    It reads, as plain text and within fixed limits:
      * the page's address, its canonical address and title
-     * the product's name, brand, code and sizes from the page's own
-       structured data (JSON-LD), or its og: tags and main heading
+     * the product's name, brand, code, category and sizes from the page's
+       own structured data (JSON-LD), or its og: tags and main heading
      * the address of the product's photo, as the page names it (its
        og:image, else its JSON-LD Product image), https only — read as
        text, never fetched
      * a fit the page states under a "Fit" label
+     * what kind of page it says it is: its og:type, whether it has
+       product: meta tags or schema.org Product microdata, and the types
+       its JSON-LD declares
      * up to 12 tables (<table>, or ARIA role="table"/"grid" built from
        other elements): their cells, caption and the words just before
        them (in a tabbed size guide, its tab's name), whether each is in
@@ -60,7 +63,7 @@ function fyndCollect() {
   /* ---- the product, from the page's own structured data ---- */
   /* `from` says where each part came from: the page's structured data
      (JSON-LD), its meta tags, its visible heading or its size picker */
-  const product = { name: null, brand: null, code: null, sku: null, color: null, url: null, sizes: [], variants: [], from: {} };
+  const product = { name: null, brand: null, code: null, sku: null, color: null, category: null, url: null, sizes: [], variants: [], from: {} };
   let fit = null;
   const isProduct = (o) => o && typeof o === 'object' && /Product/.test([].concat(o['@type'] || []).join(' '));
   const str = (v) => (typeof v === 'string' || typeof v === 'number' ? fold(v, 160) || null : null);
@@ -74,6 +77,19 @@ function fyndCollect() {
     if (x && x.length <= 20 && !product.sizes.includes(x)) { product.sizes.push(x); product.from.sizes = product.from.sizes || from; }
   };
   let ldImage = null;
+  /* every type the page's structured data declares at its top (Product, CollectionPage, Article…), and how many
+     products and product groups it declares there — never one nested in a list — for what kind of page it is */
+  const ldTypes = [];
+  let ldProducts = 0;
+  let ldGroups = 0;
+  /* what a top-level item says is its main entity (a WebPage's mainEntity): its types, and how many products there
+     — one level down only, and only for what kind of page this is */
+  const mainTypes = [];
+  let mainProducts = 0;
+  /* a product of its own, by its exact type — never a ProductCollection, which is a list */
+  const OWN_PRODUCT = /^(Product|ProductGroup|ProductModel|IndividualProduct|SomeProducts)$/;
+  const typesOf = (o) => (o && typeof o === 'object' ? [].concat(o['@type'] || []).filter((t) => typeof t === 'string') : []);
+  const ownProduct = (o) => typesOf(o).some((t) => OWN_PRODUCT.test(t));
   const scripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).slice(0, 20);
   for (const s of scripts) {
     const raw = s.textContent || '';
@@ -81,6 +97,20 @@ function fyndCollect() {
     let data;
     try { data = JSON.parse(raw); } catch (err) { continue; }
     const items = [].concat(data && data['@graph'] ? data['@graph'] : data);
+    items.forEach((o) => [].concat((o && typeof o === 'object' && o['@type']) || []).forEach((t) => {
+      const x = typeof t === 'string' ? fold(t, 40) : '';
+      if (x && ldTypes.length < 20 && !ldTypes.includes(x)) ldTypes.push(x);
+    }));
+    items.forEach((o) => {
+      if (ownProduct(o)) {
+        ldProducts += 1;
+        if (typesOf(o).includes('ProductGroup')) ldGroups += 1;
+      }
+      [].concat((o && typeof o === 'object' && o.mainEntity) || []).slice(0, 5).forEach((m) => {
+        typesOf(m).forEach((t) => { const x = fold(t, 40); if (x && mainTypes.length < 10 && !mainTypes.includes(x)) mainTypes.push(x); });
+        if (ownProduct(m)) mainProducts += 1;
+      });
+    });
     const found = items.find(isProduct);
     if (!found) continue;
     if (!product.name && str(found.name)) { product.name = str(found.name); product.from.name = 'json-ld'; }
@@ -88,6 +118,8 @@ function fyndCollect() {
     product.code = product.code || str(found.productGroupID) || str(found.productID) || str(found.sku) || str(found.mpn);
     product.sku = product.sku || str(found.sku);
     product.color = product.color || str(found.color);
+    /* the category its structured data names, as text (a string, or a thing with a name): shown, never sizing */
+    product.category = product.category || [].concat(found.category || []).map(named).find(Boolean) || null;
     product.url = product.url || (typeof found.url === 'string' ? webUrl(found.url) : null);
     /* the Product's own photo, as its structured data names it: an address, never fetched */
     const pic = [].concat(found.image || []).map((x) => (x && typeof x === 'object' ? x.url || x.contentUrl : x)).find((x) => typeof x === 'string');
@@ -384,8 +416,29 @@ function fyndCollect() {
     if (words && GUIDE_WORDS.test(words) && !guideButtons.includes(words)) guideButtons.push(words);
   }
 
+  /* ---- what kind of page this is, as the page itself says: its og:type, whether it carries
+     product: meta tags (product:price:amount…) or schema.org Product microdata, and the types its
+     structured data declares. Read for one thing only: whether a page that names something and
+     nothing more is a product page (extract.js pageIs), never a category, search or article ---- */
+  /* schema.org Product microdata: each item not inside another (a variant inside its product counts once) */
+  const PRODUCT_ITEM = '[itemtype*="schema.org/Product" i]';
+  const microdataProducts = Array.from(document.querySelectorAll(PRODUCT_ITEM)).slice(0, 40)
+    .filter((el) => !(el.parentElement && el.parentElement.closest(PRODUCT_ITEM))).length;
+  const pageKind = {
+    ogType: meta('meta[property="og:type"]').slice(0, 40) || null,
+    productMeta: Boolean(document.querySelector('meta[property^="product:"]')),
+    microdata: microdataProducts > 0,
+    microdataProducts: Math.min(microdataProducts, 20),
+    ldTypes,
+    ldProducts: Math.min(ldProducts, 20),
+    ldGroups: Math.min(ldGroups, 20),
+    mainTypes,
+    mainProducts: Math.min(mainProducts, 20)
+  };
+
   const canonical = document.querySelector('link[rel="canonical"]');
   return {
+    pageKind,
     url: location.href,
     canonical: canonical ? webUrl(canonical.getAttribute('href')) : null,
     title: fold(document.title, 160) || null,

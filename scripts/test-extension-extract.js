@@ -158,8 +158,102 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     const article = X.detectProduct({ url: 'https://journal.example.test/wool', product: { name: 'How to care for wool', sizes: [], from: { name: 'heading' } } });
     assert.strictEqual(article.found, false, 'a heading alone is not a product');
     assert.deepStrictEqual(article.missing, ['brand', 'sizes']);
+    /* nor does anything say what kind of page it is: not known, sent only once the shopper confirms it (sidepanel.js) */
+    assert.deepStrictEqual([article.pageIs, article.found], ['uncertain', false], 'a heading alone: not read here, never sent on its own');
     assert.strictEqual(X.detectProduct(null).found, false);
+    assert.strictEqual(X.detectProduct(null).identified, false);
     assert.strictEqual(X.detectProduct({ product: { name: 'Illustrative Oxford Shirt', from: { name: 'json-ld' } } }).type, null, 'a kind Fynd doesn’t compare is left for the shopper to choose');
+  });
+
+  await test('what kind of page it is (pageIs), three ways, from what the page itself says: one product (sent as it is), plainly not one (never sent, whatever product data it also holds), or not known (uncertain: sent only once the shopper confirms it)', () => {
+    const page = (url, kind, extra) => X.detectProduct(Object.assign({ url, title: 'Illustrative Loop-Back Hoodie | Shop', product: Object.assign({ name: 'Illustrative Loop-Back Hoodie', sizes: [], from: { name: 'meta' } }, extra || {}), pageKind: kind }));
+    const PRODUCT_URL = 'https://shop.example.test/products/loop-back-hoodie';
+    const fromLd = { brand: 'Illustrative Brand', sizes: ['S', 'M', 'L'], from: { name: 'json-ld', brand: 'json-ld', sizes: 'json-ld' } };
+    const is = (p) => [p.pageIs, p.found, p.identified];
+    /* confirmed products: one Product or ProductGroup at the top of its structured data, og:type product, product: meta tags, one Product microdata item */
+    const products = [
+      ['one Product in its structured data', PRODUCT_URL, { ldTypes: ['Product'], ldProducts: 1, ldGroups: 0 }, fromLd],
+      ['a ProductGroup with its variants beside it', PRODUCT_URL, { ldTypes: ['ProductGroup', 'Product'], ldProducts: 3, ldGroups: 1 }, fromLd],
+      ['a product page with a related-products list', PRODUCT_URL, { ldTypes: ['Product', 'ItemList', 'BreadcrumbList'], ldProducts: 1, ldGroups: 0 }, fromLd],
+      ['og:type product', PRODUCT_URL, { ogType: 'product', ldTypes: [], ldProducts: 0 }],
+      ['og:product', PRODUCT_URL, { ogType: 'og:product', ldTypes: [] }],
+      ['product: meta tags', 'https://shop.example.test/p/12345', { ogType: 'website', productMeta: true, ldTypes: ['WebSite'] }],
+      ['one Product microdata item', 'https://shop.example.test/item/12345', { ldTypes: [], microdataProducts: 1 }],
+      ['a Shopify product inside a collection path', 'https://shop.example.test/collections/hoodies/products/loop-back-hoodie', { ogType: 'product', ldTypes: [] }]
+    ];
+    for (const [what, url, kind, extra] of products) assert.strictEqual(page(url, kind, extra).pageIs, 'product', what);
+    assert.deepStrictEqual(is(page(PRODUCT_URL, { ogType: 'product', ldTypes: [] })), ['product', false, true], 'a name alone, said to be a product page: sent alone, nothing to read here');
+    assert.deepStrictEqual(is(page(PRODUCT_URL, { ldTypes: ['Product'], ldProducts: 1 }, fromLd)), ['product', true, true], 'the existing reading');
+    /* confirmed non-products: never sent, never read, whatever else the page carries */
+    const notProducts = [
+      ['a collection page', 'https://shop.example.test/men/hoodies', { ogType: 'website', ldTypes: ['CollectionPage'] }, null, 'collectionpage'],
+      ['a collection page holding Products at the top of its structured data, og:type product and product: meta', 'https://shop.example.test/men/hoodies', { ogType: 'product', productMeta: true, ldTypes: ['CollectionPage', 'Product'], ldProducts: 2 }, fromLd, 'collectionpage'],
+      ['a category whose only structured data is a list with Products nested in it, and og:type product', 'https://shop.example.test/men/hoodies', { ogType: 'product', ldTypes: ['ItemList'], ldProducts: 0, microdataProducts: 2 }, null, 'list'],
+      ['several Products at the top and no group', 'https://shop.example.test/men/hoodies', { ldTypes: ['Product'], ldProducts: 4 }, fromLd, 'list'],
+      ['several product groups', 'https://shop.example.test/men/hoodies', { ldTypes: ['ProductGroup'], ldProducts: 2, ldGroups: 2 }, fromLd, 'list'],
+      ['Product microdata tiles and nothing else', 'https://shop.example.test/men/hoodies', { ldTypes: [], microdataProducts: 12 }, null, 'list'],
+      ['an article with one Product, og:type product and product: meta', 'https://shop.example.test/style-notes/how-to-layer', { ogType: 'product', productMeta: true, ldTypes: ['BlogPosting', 'Product'], ldProducts: 1 }, fromLd, 'blogposting'],
+      ['an article by og:type, with Product microdata', 'https://shop.example.test/style-notes/how-to-layer', { ogType: 'article', microdataProducts: 1, ldTypes: [] }, null, 'article'],
+      ['search results by type', 'https://shop.example.test/results', { ogType: 'product', ldTypes: ['SearchResultsPage'] }, null, 'searchresultspage'],
+      ['search results by query, whatever og:type says', 'https://shop.example.test/find?q=hoodie', { ogType: 'product', ldTypes: [] }, null, 'search'],
+      ['search results by path', 'https://shop.example.test/search/hoodie', { ogType: 'product', ldTypes: [] }, null, 'search'],
+      ['an article by path', 'https://shop.example.test/blogs/journal/how-to-wash-a-hoodie', { ogType: 'product', ldTypes: [] }, null, 'article'],
+      ['a collection by path', 'https://shop.example.test/collections/hoodies', { ldTypes: [] }, null, 'collection'],
+      ['a home page', 'https://shop.example.test/', { ogType: 'product', ldTypes: [] }, null, 'home-page'],
+      ['a home page in a market', 'https://shop.example.test/en-gb/', { ogType: 'product', ldTypes: [] }, null, 'home-page'],
+      ['a home page under /home', 'https://shop.example.test/en-gb/home', { ogType: 'product', ldTypes: [] }, null, 'home-page'],
+      ['a home page at index.html', 'https://shop.example.test/index.html', { ogType: 'website', ldTypes: ['WebSite'] }, null, 'home-page']
+    ];
+    for (const [what, url, kind, extra, why] of notProducts) {
+      const p = page(url, kind, extra);
+      assert.deepStrictEqual([p.pageIs, p.pageWhy, p.found, p.identified], ['not-product', why, false, false], what);
+    }
+    /* uncertain: a name and a product-like address, and nothing that says either way */
+    const uncertain = [
+      ['a title and a heading only', PRODUCT_URL, { ogType: 'website', ldTypes: ['WebSite'] }],
+      ['no word of what the page is', PRODUCT_URL, { ldTypes: [] }],
+      ['an older reading with no pageKind', PRODUCT_URL, undefined],
+      ['a heading and a brand meta tag, nothing else', 'https://shop.example.test/loop-back-hoodie', { ogType: 'website', ldTypes: [] }, { brand: 'Illustrative Brand', from: { name: 'heading', brand: 'meta' } }]
+    ];
+    for (const [what, url, kind, extra] of uncertain) assert.strictEqual(page(url, kind, extra).pageIs, 'uncertain', what);
+    assert.deepStrictEqual(is(page(PRODUCT_URL, { ldTypes: [] })), ['uncertain', false, true], 'sendable alone, only once confirmed (sidepanel.js)');
+    assert.deepStrictEqual(is(page('https://shop.example.test/loop-back-hoodie', { ldTypes: [] }, { brand: 'Illustrative Brand', from: { name: 'heading', brand: 'meta' } })), ['uncertain', true, true], 'readable here as before, sent only once confirmed');
+    /* nothing to say without a name and an address */
+    assert.deepStrictEqual([X.detectProduct({ product: { name: 'Illustrative Pocket Tee', from: { name: 'heading' } }, pageKind: { ogType: 'product' } }).pageIs, X.detectProduct({ url: PRODUCT_URL, product: { name: null, sizes: ['S'] }, pageKind: { ogType: 'product' } }).pageIs], [null, null]);
+    assert.strictEqual(X.detectProduct(null).identified, false);
+  });
+
+  await test('conflicting signals: a page’s own product outweighs its address’s words, its address’s words outweigh an og:type alone, and a list declared anywhere — as a ProductCollection, or as the page’s main entity — is never a product', () => {
+    const page = (url, kind, extra) => X.detectProduct(Object.assign({ url, title: 'Illustrative Loop-Back Hoodie | Shop', product: Object.assign({ name: 'Illustrative Loop-Back Hoodie', sizes: [], from: { name: 'meta' } }, extra || {}), pageKind: kind }));
+    const fromLd = { brand: 'Illustrative Brand', sizes: ['S', 'M', 'L'], from: { name: 'json-ld', brand: 'json-ld', sizes: 'json-ld' } };
+    const ONE = { ldTypes: ['Product'], ldProducts: 1, ldGroups: 0 };
+    /* a product of the page's own, at an address whose words look like a list, an article or a search: still the product, still read */
+    for (const url of ['https://shop.example.test/category/hoodies/loop-back-hoodie', 'https://shop.example.test/shop-all/loop-back-hoodie-123',
+      'https://shop.example.test/journal/loop-back-hoodie', 'https://shop.example.test/products/loop-back-hoodie?q=hoodie', 'https://shop.example.test/p/loop-back-hoodie-123?searchTerm=hoodie']) {
+      const p = page(url, ONE, fromLd);
+      assert.deepStrictEqual([p.pageIs, p.found, p.identified], ['product', true, true], url);
+    }
+    assert.strictEqual(page('https://shop.example.test/category/hoodies/loop-back-hoodie', { ldTypes: [], microdataProducts: 1 }).pageIs, 'product', 'one Product microdata item: its own product');
+    assert.strictEqual(page('https://shop.example.test/category/hoodies/loop-back-hoodie', { ldTypes: ['WebPage'], mainTypes: ['Product'], mainProducts: 1 }).pageIs, 'product', 'its main entity is one Product');
+    /* the same words over an og:type or product: tags alone: not a product */
+    for (const [url, why] of [['https://shop.example.test/category/hoodies', 'collection'], ['https://shop.example.test/journal/how-to-layer', 'article'], ['https://shop.example.test/find?q=hoodie', 'search']]) {
+      assert.deepStrictEqual([page(url, { ogType: 'product', productMeta: true, ldTypes: [] }).pageIs, page(url, { ogType: 'product', ldTypes: [] }).pageWhy], ['not-product', why], url);
+    }
+    /* no product of its own outweighs a search path, a home page, or what the page declares it is */
+    assert.strictEqual(page('https://shop.example.test/search/hoodie', ONE, fromLd).pageWhy, 'search');
+    assert.strictEqual(page('https://shop.example.test/en-gb/home', ONE, fromLd).pageWhy, 'home-page');
+    assert.strictEqual(page('https://shop.example.test/style-notes/how-to-layer', { ogType: 'product', ldTypes: ['BlogPosting', 'Product'], ldProducts: 1 }, fromLd).pageWhy, 'blogposting');
+    /* a ProductCollection is a list, never the product (collect.js counts only a product's own types) */
+    const collection = page('https://shop.example.test/edits/fleece', { ogType: 'website', ldTypes: ['ProductCollection'], ldProducts: 0 }, fromLd);
+    assert.deepStrictEqual([collection.pageIs, collection.pageWhy, collection.found, collection.identified], ['not-product', 'list', false, false]);
+    /* a list or a collection as the page's main entity, whatever og:type says */
+    for (const [mainTypes, why] of [[['ItemList'], 'list'], [['CollectionPage'], 'collectionpage'], [['OfferCatalog'], 'list'], [['SearchResultsPage'], 'searchresultspage']]) {
+      const p = page('https://shop.example.test/women/sweatshirts', { ogType: 'product', productMeta: true, ldTypes: ['WebPage'], mainTypes, mainProducts: 0 });
+      assert.deepStrictEqual([p.pageIs, p.pageWhy, p.identified], ['not-product', why, false], mainTypes[0]);
+    }
+    /* a genuine product group, and a product page with a related-products list, stay products */
+    assert.strictEqual(page('https://shop.example.test/products/loop-back-hoodie', { ldTypes: ['ProductGroup', 'Product'], ldProducts: 3, ldGroups: 1 }, fromLd).pageIs, 'product');
+    assert.strictEqual(page('https://shop.example.test/products/loop-back-hoodie', { ldTypes: ['Product', 'ItemList'], ldProducts: 1 }, fromLd).pageIs, 'product');
   });
 
   await test('the kind of garment only from the product’s own name; the address only a plain web page', () => {

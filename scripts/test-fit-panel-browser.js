@@ -673,7 +673,151 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.click('#problem-manual');
     await view(panel, 'product');
     assert.strictEqual(await panel.inputValue('#p-name'), '');
+    /* no https product page of its own: nothing to send either */
+    assert.strictEqual(await panel.isHidden('#review-findfit-row'), true);
     await close();
+  });
+
+  await test('pages that plainly aren’t one product — a collection page, a category whose only structured data is a list of nested Products (with og:type product and Product microdata tiles), an article carrying one Product, og:type product and product: tags, a ProductCollection, a page whose main entity is a list — no product found, nothing to send or confirm, never a product made from them', async () => {
+    const kindOf = (page) => page.evaluate(`(function(){ ${fs.readFileSync(path.join(REPO, 'extension', 'collect.js'), 'utf8')}; return fyndCollect().pageKind; })()`);
+    const want = {
+      'name-only-category.html': { ogType: 'website', productMeta: false, microdata: false, microdataProducts: 0, ldTypes: ['CollectionPage'], ldProducts: 0, ldGroups: 0, mainTypes: [], mainProducts: 0 },
+      'category-nested-products.html': { ogType: 'product', productMeta: false, microdata: true, microdataProducts: 2, ldTypes: ['ItemList'], ldProducts: 0, ldGroups: 0, mainTypes: [], mainProducts: 0 },
+      'article-product-meta.html': { ogType: 'product', productMeta: true, microdata: false, microdataProducts: 0, ldTypes: ['BlogPosting', 'Product'], ldProducts: 1, ldGroups: 0, mainTypes: [], mainProducts: 0 },
+      /* a ProductCollection is a list, not a product of the page's own (it is counted as none) */
+      'product-collection.html': { ogType: 'website', productMeta: false, microdata: false, microdataProducts: 0, ldTypes: ['ProductCollection'], ldProducts: 0, ldGroups: 0, mainTypes: [], mainProducts: 0 },
+      /* a list declared one level down, as the page's main entity */
+      'category-main-entity.html': { ogType: 'product', productMeta: false, microdata: false, microdataProducts: 0, ldTypes: ['WebPage'], ldProducts: 0, ldGroups: 0, mainTypes: ['ItemList'], mainProducts: 0 }
+    };
+    for (const [file, kind] of Object.entries(want)) {
+      const { shop, panel, close } = await open(file);
+      await view(panel, 'problem');
+      assert.strictEqual(await text(panel, '#problem-title'), 'No product found on this page', file);
+      assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, `${file}: nothing to send`);
+      assert.strictEqual(await panel.isHidden('#review-findfit-confirm-row'), true, `${file}: nothing to confirm`);
+      /* what the page says of itself, as collect.js reads it */
+      assert.deepStrictEqual(await kindOf(shop), kind, file);
+      await close();
+    }
+  });
+
+  await test('a product page with one Product of its own, kept under a /category/ address: read as the product it is, sent without a tick — an address’s words never outweigh the page’s own product', async () => {
+    const { shop, panel, close } = await open('product-category-path.html');
+    await settle(panel);
+    assert.notStrictEqual(await panel.evaluate(() => document.body.dataset.view), 'problem', 'read, not refused');
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Loop-Back Hoodie');
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-product');
+    assert.deepStrictEqual([await panel.isVisible('#review-findfit'), await panel.isHidden('#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, true, false]);
+    const kind = await shop.evaluate(`(function(){ ${fs.readFileSync(path.join(REPO, 'extension', 'collect.js'), 'utf8')}; return fyndCollect().pageKind; })()`);
+    assert.deepStrictEqual([kind.ldTypes, kind.ldProducts], [['Product'], 1]);
+    await close();
+  });
+
+  await test('a product page that names its product and says nothing of what kind of page it is: never sent on its own — Fynd says it can’t tell, Send waits for the shopper’s tick, and only then hands the product alone; a new read asks again', async () => {
+    const P = require('../assets/fynd-payload.js');
+    const { panel, close } = await open('title-only-product.html');
+    await view(panel, 'problem');
+    assert.strictEqual(await text(panel, '#problem-title'), 'Fynd can’t tell whether this page is one product');
+    assert.match(await text(panel, '#problem-text'), /nothing on it says it is one specific product rather than a category, a search or an article/);
+    assert.strictEqual(await panel.isHidden('#problem-manual'), false, 'hand entry still offered');
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    /* the confirmation, said plainly, with the page's own name for it; Send waits for it */
+    assert.strictEqual(await panel.isVisible('#review-findfit-confirm-row'), true);
+    assert.strictEqual(await text(panel, '#review-findfit-confirm-note'), 'Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.');
+    assert.strictEqual(await text(panel, '#review-findfit-confirm-label'), 'This page is one specific product: “Illustrative Ribbed Crew Sweatshirt”');
+    assert.deepStrictEqual([await panel.isChecked('#review-findfit-confirm'), await panel.isDisabled('#review-findfit')], [false, true], 'nothing ticked, nothing to press');
+    await panel.evaluate(() => {
+      const create = chrome.tabs.create.bind(chrome.tabs);
+      window.handedOn = [];
+      chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
+    });
+    /* a press by script, past the disabled button: still nothing sent */
+    await panel.evaluate(() => { const b = document.getElementById('review-findfit'); b.disabled = false; b.click(); b.disabled = true; });
+    await panel.waitForTimeout(300);
+    assert.deepStrictEqual(await panel.evaluate(() => window.handedOn), [], 'nothing sent unconfirmed');
+    /* the shopper's tick: then, and only then, the product alone */
+    await panel.check('#review-findfit-confirm');
+    assert.strictEqual(await panel.isDisabled('#review-findfit'), false);
+    const before = asked.length;
+    const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
+    await opened.close();
+    const handed = await panel.evaluate(() => window.handedOn);
+    assert.strictEqual(handed.length, 1, 'one tab, on one press');
+    const m = /#fynd-chart=([A-Za-z0-9_-]+)$/.exec(handed[0]);
+    const p = m && P.decode(m[1]).payload;
+    assert.ok(p && !P.productOnly(p).error && P.importable(p).error === 'no-chart', 'a product-only transfer, no chart');
+    assert.deepStrictEqual([p.chart, p.chartAbsent, p.page.url, p.product.name, p.product.imageUrl], [null, 'none-on-page', 'https://shop.example.test/products/ribbed-crew-sweatshirt', 'Illustrative Ribbed Crew Sweatshirt', 'https://img.shop.example.test/ribbed-crew.jpg']);
+    assert.strictEqual(asked.length, before, 'the press itself asked nothing of any server');
+    /* the confirmation's words, for a screen reader: on the box, and on Send while it waits */
+    assert.deepStrictEqual([await panel.getAttribute('#review-findfit-confirm', 'aria-describedby'), await panel.getAttribute('#review-findfit', 'aria-describedby')], ['review-findfit-confirm-note', 'review-findfit-confirm-note']);
+    /* several Find Fit tabs open (handoff.js, stood in for): the press is held for the shopper's choice of tab —
+       and taking the tick back lets it go: neither choice can send it then */
+    await panel.evaluate(() => {
+      window.choseTab = [];
+      FyndHandoff.send = async () => ({ how: 'ambiguous', choices: [4242, 4343] });
+      FyndHandoff.sendTo = async (c, site, text, tabId) => { window.choseTab.push(['tab', tabId]); return { how: 'chosen', tabId }; };
+      FyndHandoff.openNew = async () => { window.choseTab.push(['new']); return { how: 'new-tab', tabId: 1 }; };
+    });
+    await panel.click('#review-findfit');
+    await panel.waitForSelector('#review-findfit-choose:not([hidden])');
+    await panel.uncheck('#review-findfit-confirm');
+    assert.deepStrictEqual([await panel.isHidden('#review-findfit-choose'), await panel.isDisabled('#review-findfit')], [true, true], 'the held transfer let go with the tick');
+    /* pressed by script anyway, past the hidden choice */
+    await panel.evaluate(() => { document.getElementById('review-findfit-choose').hidden = false; document.getElementById('review-findfit-last').click(); document.getElementById('review-findfit-new').click(); });
+    await panel.waitForTimeout(300);
+    assert.deepStrictEqual(await panel.evaluate(() => window.choseTab), [], 'nothing sent once the tick is taken back');
+    /* ticked again: the shopper's choice of tab sends it, once */
+    await panel.evaluate(() => { document.getElementById('review-findfit-choose').hidden = true; });
+    await panel.check('#review-findfit-confirm');
+    await panel.click('#review-findfit');
+    await panel.waitForSelector('#review-findfit-choose:not([hidden])');
+    await panel.click('#review-findfit-last');
+    await panel.waitForFunction(() => window.choseTab.length === 1);
+    assert.deepStrictEqual(await panel.evaluate(() => window.choseTab), [['tab', 4242]]);
+    /* a new read of the page: the tick is let go, asked again */
+    await panel.click('#problem-retry');
+    await view(panel, 'problem');
+    assert.deepStrictEqual([await panel.isChecked('#review-findfit-confirm'), await panel.isDisabled('#review-findfit')], [false, true], 'asked again');
+    await close();
+  });
+
+  await test('a product page that says it is one (og:type product) and names its product and nothing else: its sizing can’t be read here, but Send to Find Fit hands the product alone at once, with why no chart came, nothing asked of any server', async () => {
+    const P = require('../assets/fynd-payload.js');
+    const { panel, close } = await open('name-only-product.html');
+    await view(panel, 'problem');
+    assert.strictEqual(await text(panel, '#problem-title'), 'Fynd can’t read this product’s sizing here');
+    assert.strictEqual(await panel.isHidden('#problem-manual'), false, 'hand entry still offered');
+    /* the one Send block, under this card */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    assert.strictEqual(await panel.isVisible('#review-findfit'), true);
+    assert.match(await text(panel, '#review-findfit-note'), /^Sends this product as its page names it .* No size chart was found on this page, so none goes with it\./);
+    /* the page says it is a product page (og:type product): nothing to confirm */
+    assert.deepStrictEqual([await panel.isHidden('#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, false]);
+    await panel.evaluate(() => {
+      const create = chrome.tabs.create.bind(chrome.tabs);
+      window.handedOn = [];
+      chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
+    });
+    const before = asked.length;
+    const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
+    await opened.close();
+    const handed = await panel.evaluate(() => window.handedOn);
+    assert.strictEqual(handed.length, 1, 'one tab, on one press');
+    const m = /#fynd-chart=([A-Za-z0-9_-]+)$/.exec(handed[0]);
+    const p = m && P.decode(m[1]).payload;
+    assert.ok(p && !P.productOnly(p).error, 'a product-only transfer');
+    assert.deepStrictEqual([p.chart, p.chartAbsent, p.page.url, p.product.name, p.product.brand, p.product.imageUrl, p.retailer],
+      [null, 'none-on-page', 'https://shop.example.test/products/loop-back-hoodie', 'Illustrative Loop-Back Hoodie', null, 'https://img.shop.example.test/loop-back-hoodie.jpg', 'Illustrative Shop']);
+    assert.strictEqual(asked.length, before, 'the press itself asked nothing of any server');
+    /* read again: the same card; and a page Fynd can read has the block back under the product */
+    await panel.click('#problem-retry');
+    await view(panel, 'problem');
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    await close();
+    const { panel: next, close: closeNext } = await open('variants-hoodie.html');
+    await settle(next);
+    assert.strictEqual(await next.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-product');
+    await closeNext();
   });
 
   section('the shopper’s saved garments');

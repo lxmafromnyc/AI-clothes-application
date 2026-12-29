@@ -2417,6 +2417,44 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
+    await test('a product from the extension with no chart says why none came (its chartAbsent, else the general words) and shows the colour its page names; a chart pasted for it keeps its photo, shop and colour — the chart still the shopper’s own, never the page’s', async () => {
+      const raw = extRaw({ tables: [], guideButtons: ['Size guide'], product: Object.assign({}, extRaw().product, { color: 'Navy', category: 'Hoodies' }) });
+      const bare = Payload.build(raw, null);
+      assert.strictEqual(bare.chartAbsent, 'guide-not-open');
+      let page = await openPage(null, `index.html#fynd-chart=${Payload.encode(bare)}`);
+      await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card', { state: 'attached' });
+      assert.strictEqual(await page.textContent('#ffi-card-title'), 'No size chart came with this product');
+      assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'The Fynd extension read this product from its page in your browser. The page has a size guide that wasn’t open when it was read: open the size guide on the product page, then press the Fynd icon again.');
+      assert.match(await page.textContent('#ffi-head .ffi-meta'), /^at Illustrative Shop · .*Navy$/);
+      assert.strictEqual(await page.getAttribute('#ffi-head .ffi-media img', 'src'), EXT_IMG);
+      /* a chart pasted for it: the shopper's own numbers, under the product as its page named it */
+      await page.click('#ffi-found .ffi-paste-chart');
+      await page.waitForSelector('#ffi-chart-text', { state: 'visible' });
+      await page.fill('#ffi-chart-text', 'Garment measurements (laid flat, inches)\nSize\tChest width\tBody length (from centre back)\tSleeve length (from centre back)\nS\t22.25\t25.5\t33.75\nM\t23.5\t26.75\t34.75\nL\t25\t28\t35.75');
+      await page.click('#ffi-chart-go');
+      await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
+      assert.strictEqual(await page.textContent('#ffi-head .ffi-provenance'), 'Shopper-imported chart — pasted by you, not verified by Fynd');
+      assert.strictEqual(await page.textContent('#ffi-head .ffi-name'), 'Harbour Fleece Hoodie');
+      assert.strictEqual(await page.getAttribute('#ffi-head .ffi-media img', 'src'), EXT_IMG, 'its photo kept');
+      assert.match(await page.textContent('#ffi-head .ffi-meta'), /^at Illustrative Shop · .*Navy$/, 'its shop and colour kept');
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.basis()), 'paste', 'the chart is the shopper’s paste');
+      assert.deepStrictEqual(page.errors, []);
+      await page.context().close();
+      /* each reason in its own words; a payload that doesn't say (an older extension) keeps the general words */
+      const cases = [
+        [Payload.build(extRaw({ tables: [] }), null), 'The Fynd extension read this product from its page in your browser and found no size table on it. If the page has a size guide, open it and press the Fynd icon again.'],
+        [Payload.build(extRaw(), null), 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, in which unit, or how each measurement is taken.'],
+        [Object.assign(Payload.build(extRaw(), null), { chartAbsent: undefined }), 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.']
+      ];
+      for (const [p, said] of cases) {
+        page = await openPage(null, `index.html#fynd-chart=${Payload.encode(p)}`);
+        await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card', { state: 'attached' });
+        assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), said, p.chartAbsent || 'unsaid');
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
     await test('a product from the extension whose page Fynd holds an unreviewed record of: the handoff reaches the record lookup, the record stays held — never verified, nothing compared, no size — and its stored measurements are refused as a chart', async () => {
       const zara = require('../api/_sizing/records').byId('zara-00761810-basic-heavyweight-hoodie-us');
       assert.deepStrictEqual([zara.verification.status, require('../api/_sizing/schema').isVerified(zara)], ['unverified', false], 'the record as it stands: not approved');
