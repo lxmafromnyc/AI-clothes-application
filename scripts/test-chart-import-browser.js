@@ -369,8 +369,11 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.waitForSelector('#ffi-found[data-state="incomplete"]', { state: 'attached' });
       await garment(page);
       await page.waitForSelector('#ffi-found[data-state="incomplete"]');
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)),
-        ['The chart doesn’t say how “Chest” is measured.', 'The chart doesn’t say how “Length” is measured.']);
+      /* its own words say it is the garment's, in cm: how each is measured is the shopper's to say from the
+         retailer's guide, one row each — nothing chosen for them, nothing compared before they answer */
+      assert.deepStrictEqual(await page.$$eval('#ffi-methods select', (ss) => ss.map((x) => [x.dataset.dim, x.value])), [['chestWidth', ''], ['bodyLength', '']]);
+      assert.strictEqual(await page.isDisabled('#ffi-methods-use'), true);
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), []);
       assert.deepStrictEqual(await matched(page, '#ffi-next, #ffi-confirm'), []);
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
       assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no form to fill in what it doesn’t say');
@@ -403,7 +406,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.fill('#ffi-link', SHOP);
       await page.press('#ffi-link', 'Enter');
       await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here']);
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Paste its size chart']);
       assert.deepStrictEqual(page.posted, [], 'nothing compared for a page Fynd couldn’t read');
       await page.click('#ffi-found .ffi-paste-chart');
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffi-chart-text');
@@ -547,7 +550,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
     console.log('\na garment kept by its label (today: nothing approved): a chart brought in is never compared, and the ways to a measured garment are said');
 
     /* the one line said in place of a size, beside a garment kept by its label in this visit */
-    const LABEL_ONLY_SAID = 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Measure your garment in the Fynd extension and press Use in Find Fit, or save it with its measurements on your fit profile.';
+    const LABEL_ONLY_SAID = 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. A chart from another shop needs your garment’s chest, its length, and its sleeve from the centre back or its shoulders at the broadest point. Save your garment with them on your fit profile (under “Measured another way”), or measure it in the Fynd extension. This item stays here meanwhile.';
     /* every comparison or estimate the page asks of the server */
     const sizingAsks = (page) => {
       const asked = [];

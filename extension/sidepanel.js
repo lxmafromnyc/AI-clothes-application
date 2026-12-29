@@ -584,21 +584,36 @@
     const r = state.review;
     /* a page that only names a product (name-only): the product alone, never a chart */
     const nameOnly = state.view === 'problem';
+    /* the chart list on show, with more than one chart Find Fit could take: none chosen for the shopper */
+    let several = false;
     if (nameOnly ? ['name-only', 'uncertain'].includes(state.lastProblem) : Boolean(P && SITE && state.raw && state.product && state.product.found)) {
+      /* a chart as the page gives it, that Find Fit can set out (FyndPayload.confirmableInFindFit): ready to
+         compare once ticked there (readyForFindFit), or with how some columns are measured still to be
+         said by the shopper from the retailer's own guide — never filled in here */
+      const sendable = (i) => {
+        const checked = P.validate(P.build(state.raw, i));
+        return checked.payload && P.confirmableInFindFit(checked.payload) && P.encode(checked.payload).length <= P.MAX_ENCODED ? checked.payload : null;
+      };
       if (state.view === 'review' && r && r.source === 'page-table' && r.interpretedBy !== 'ai' && typeof state.chartIndex === 'number') {
-        const checked = P.validate(P.build(state.raw, state.chartIndex));
-        if (checked.payload && P.readyForFindFit(checked.payload) && P.encode(checked.payload).length <= P.MAX_ENCODED) toSend = { payload: checked.payload, chart: true };
+        const payload = sendable(state.chartIndex);
+        if (payload) toSend = { payload, chart: true, ready: P.readyForFindFit(payload) };
+      } else if (state.view === 'measure' && state.charts && state.charts.list.length) {
+        /* the chart list, before Use chart: the one chart Find Fit could take goes with the product —
+           only when exactly one could; with several, the shopper picks one first */
+        const fits = state.charts.list.map((c, i) => sendable(i)).filter(Boolean);
+        if (fits.length === 1) toSend = { payload: fits[0], chart: true, ready: P.readyForFindFit(fits[0]) };
+        several = fits.length > 1;
       }
       if (!toSend) {
         const bare = productOnlyPayload();
-        if (bare) toSend = { payload: bare, chart: false };
+        if (bare) toSend = { payload: several ? Object.assign({}, bare, { chartAbsent: 'several-charts' }) : bare, chart: false };
       }
     }
     const charts = state.charts ? state.charts.list.length + (state.charts.unread || []).length : 0;
     $('review-findfit-note').textContent = !toSend ? ''
       : toSend.chart
-        ? 'Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared. Corrections made here aren’t carried over. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.'
-        : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${charts ? 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.' : 'No size chart was found on this page, so none goes with it.'} Nothing is compared until Find Fit has a chart it can use. Nothing is saved.`;
+        ? `Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared.${toSend.ready ? '' : ' The chart doesn’t say how some measurements are taken: Find Fit asks you what the retailer’s own size guide says, and leaves out any it doesn’t say.'} Corrections made here aren’t carried over. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.`
+        : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${several ? 'No chart goes with it: this page has more than one chart Find Fit could use — choose one and press Use chart to send it with the product.' : charts ? 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.' : 'No size chart was found on this page, so none goes with it.'} Nothing is compared until Find Fit has a chart it can use. Nothing is saved.`;
     $('review-findfit-row').hidden = !toSend;
     $('review-findfit-note').hidden = !toSend;
     syncConfirm();

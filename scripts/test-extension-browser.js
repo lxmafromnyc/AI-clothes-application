@@ -693,7 +693,7 @@ async function launch(extDir) {
       /* the page's size guide is behind a button it hadn't pressed: the payload says so (chartAbsent) */
       assert.strictEqual(await ff.textContent('#ffi-found .ffi-card-reason'), 'The Fynd extension read this product from its page in your browser. The page has a size guide that wasn’t open when it was read: open the size guide on the product page, then press the Fynd icon again.');
       assert.strictEqual(await ff.getAttribute('#ffi-found .ffi-open', 'href'), URL1, 'the product’s own page');
-      assert.deepStrictEqual(await ff.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here'], 'the existing fallback');
+      assert.deepStrictEqual(await ff.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Paste its size chart'], 'the existing fallback, first: every shopper can paste');
       assert.deepStrictEqual(await matched(ff, '#ffi-found .ffi-card-hint, #ffi-confirm'), [], 'never “tap the Fynd icon” as if nothing was tried, nothing to tick');
       assert.strictEqual(lookups(URL1), 1, 'its link looked up once');
       assert.strictEqual(await ff.evaluate(() => window.FindFitItem.ready()), false, 'nothing to compare');
@@ -757,11 +757,14 @@ async function launch(extDir) {
 
       assert.deepStrictEqual(compares, [], 'nothing compared: no product here carried measurements');
       assert.strictEqual(await ff.evaluate(() => window.__sameDocument), 'yes', 'never reloaded');
-      /* a reload brings nothing back: the fragment was taken out each time */
+      /* a reload (Back to Find Fit from the fit profile, say) keeps the item in hand for the visit, as it was —
+         never imported again from a fragment (each was taken out of the address), never looked up again */
       await ff.reload();
       await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       await ff.waitForTimeout(500);
-      assert.deepStrictEqual([await ff.evaluate(() => window.FindFitItem.state()), await ff.$('#ffi-import-error'), lookups(URL2)], ['none', null, 2], 'nothing imported again (the one more lookup is the last press, before the reload)');
+      assert.deepStrictEqual([await ff.evaluate(() => window.FindFitItem.state()), await ff.$('#ffi-import-error'), lookups(URL2), await ff.evaluate(() => location.hash)], ['unavailable', null, 2, ''], 'the item kept, nothing imported or looked up again (the one more lookup is the last press, before the reload)');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Harbour Zip Hoodie', 'the same product, as its page named it');
+      assert.deepStrictEqual(compares, [], 'and still nothing compared');
     } finally {
       for (const p of pages) await p.close().catch(() => {});
       await context.unroute(notHere, outside);
@@ -818,6 +821,167 @@ async function launch(extDir) {
       await ff.waitForTimeout(300);
       assert.deepStrictEqual(compares, [], 'nothing compared before the tick');
       assert.strictEqual(lookups('https://shop.example.test/products/harbour-fleece-hoodie'), 0, 'a chart sent is the item: no lookup of its own');
+    } finally {
+      for (const pg of pages) await pg.close().catch(() => {});
+      await context.unroute(notHere, outside);
+    }
+  });
+
+  /* a garment measured by the shopper, with its sleeve also from the centre back (the Fit Profile's own other method) */
+  const VISIT_CB = { type: 'hoodies', garment: { favorite: 'perfect', line: null, anchor: { brand: null, size: 'M', measurements: { unit: 'cm', chestWidth: 58, shoulderWidth: 50, bodyLength: 68, sleeveLength: 62 }, alternates: [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }] } } };
+  const METHODS_BY_SHOPPER = 'Measurement methods selected by you from the retailer’s information. Not independently verified by Fynd.';
+
+  await test('a product chart that doesn’t say how it is measured, sent before step 1 is done: said waiting in step 1; no method chosen for the shopper; nothing compared until they answer; “The guide doesn’t say” leaves that measurement out (too few: no size); their own answers give a size, said to be theirs — never Fynd’s verification', async () => {
+    const outside = (route) => route.abort();
+    const notHere = (u) => !String(u).startsWith(site) && !/^(chrome|chrome-extension|data|blob|about):/.test(String(u));
+    await context.route(notHere, outside);
+    const pages = [];
+    try {
+      const ff = await context.newPage();
+      pages.push(ff);
+      await ff.goto(`${site}/`);
+      /* no garment at all yet: nothing kept on this device by an earlier test (cleared once the page has
+         settled, so its own restoring of a kept garment can't write it back) */
+      await ff.waitForSelector('#ff-reference');
+      await ff.waitForTimeout(600);
+      await ff.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference');
+      await ff.waitForTimeout(600);
+      assert.strictEqual(await ff.evaluate(() => JSON.stringify(window.FindFitReference.choice())), 'null', 'step 1: no garment');
+      const compares = [];
+      ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push({ url: r.url(), body: r.postDataJSON() }); });
+      const helper = await context.newPage();
+      pages.push(helper);
+      await helper.goto(`chrome-extension://${id}/sidepanel.html`);
+      const [shop] = await Promise.all([context.waitForEvent('page'), helper.evaluate((u) => chrome.tabs.create({ url: u }), `${site}/fixtures/send-methods-unstated.html`)]);
+      pages.push(shop);
+      await shop.waitForLoadState('domcontentloaded');
+      const panel = await panelFor(shop);
+      pages.push(panel);
+      if (await panel.evaluate(() => document.body.dataset.view) === 'product') await panel.click('#confirm-product');
+      await panel.waitForFunction(() => ['measure', 'review'].includes(document.body.dataset.view));
+      if (await panel.evaluate(() => document.body.dataset.view) === 'measure') await panel.click('#use-chart');
+      await panel.waitForFunction(() => document.body.dataset.view === 'review');
+      /* the chart goes, with how its columns are measured left for the shopper to say */
+      assert.match(await panel.textContent('#review-findfit-note'), /^Sends this product and its chart, as read from the page, to Find Fit/);
+      assert.match(await panel.textContent('#review-findfit-note'), /The chart doesn’t say how some measurements are taken: Find Fit asks you what the retailer’s own size guide says, and leaves out any it doesn’t say\./);
+      await press(panel, SENT_TO_OPEN);
+      const p = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec((await panel.evaluate(() => window.sent))[0].url)[1]).payload;
+      assert.deepStrictEqual([Payload.confirmableInFindFit(p), Payload.readyForFindFit(p)], [true, false]);
+      assert.deepStrictEqual(Payload.ownMethods(p.chart), [null, null, null], 'nothing read from the headings Chest, Length, Sleeve');
+
+      /* step 1 isn't done: the item waits, said where the shopper is */
+      await ff.waitForFunction(() => window.FindFitItem.state() === 'incomplete');
+      assert.strictEqual(await ff.isHidden('#ff-step-target'), true, 'step 2 still closed');
+      assert.strictEqual(await ff.isVisible('#ff-item-waiting'), true);
+      assert.match(await ff.textContent('#ff-item-waiting'), /^The item you brought from Illustrative Shop is waiting in step 2\. Choose your garment above, then press Next to compare it\.$/);
+      assert.strictEqual(await ff.evaluate(() => window.FindFitItem.methodsWanted()), true);
+
+      /* a measured garment kept for the visit (the page reloads with it): the item is still there, as it was */
+      await ff.evaluate((v) => sessionStorage.setItem('fynd:find-fit:reference', JSON.stringify(v)), VISIT_CB);
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      await ff.waitForFunction(() => window.FindFitItem.state() === 'incomplete');
+      assert.match(await ff.textContent('#ff-item-waiting'), /Press Next to compare it with your garment\.$/);
+      await ff.click('#ff-next');
+      await ff.waitForSelector('#ff-step-target:not([hidden])');
+      assert.strictEqual(await ff.isHidden('#ff-item-waiting'), true, 'said only while step 2 is closed');
+      assert.strictEqual(await ff.textContent('#ffi-card-title'), 'How is this chart measured?');
+      assert.strictEqual(await ff.textContent('#ffi-head .ffi-name'), 'Plain Loop Hoodie', 'the product kept with its chart');
+      /* one row per column, nothing chosen for the shopper, "The guide doesn't say" always offered */
+      assert.deepStrictEqual(await ff.$$eval('#ffi-methods select', (ss) => ss.map((x) => [x.dataset.dim, x.value])), [['chestWidth', ''], ['bodyLength', ''], ['sleeveLength', '']]);
+      for (const dim of ['chestWidth', 'bodyLength', 'sleeveLength']) {
+        const options = await ff.$$eval(`#ffi-method-${dim} option`, (os) => os.map((o) => o.textContent));
+        assert.strictEqual(options[0], 'Choose…');
+        assert.ok(options.includes('The guide doesn’t say'), dim);
+      }
+      assert.strictEqual(await ff.isDisabled('#ffi-methods-use'), true, 'nothing to use until every column is answered');
+      await ff.waitForTimeout(300);
+      assert.deepStrictEqual(compares, [], 'nothing compared, nothing asked');
+      assert.strictEqual(await ff.isVisible('#fit-compare'), false, 'no result while the shopper answers');
+
+      /* the sleeve's method not in the guide: left out — two measurements alike is too few, so no size */
+      await ff.selectOption('#ffi-method-chestWidth', 'flat-width-armpit-to-armpit');
+      await ff.selectOption('#ffi-method-bodyLength', 'high-point-shoulder-to-hem');
+      await ff.selectOption('#ffi-method-sleeveLength', 'not-stated');
+      await ff.click('#ffi-methods-use');
+      await ff.waitForSelector('#ffi-found[data-state="assisted"]');
+      assert.strictEqual(await ff.textContent('#ffi-found .ffi-methods-by'), `${METHODS_BY_SHOPPER} Change`);
+      assert.strictEqual(await ff.isChecked('#ffi-confirm'), false, 'a page’s chart is still the shopper’s to tick');
+      await ff.waitForTimeout(300);
+      assert.deepStrictEqual(compares, [], 'nothing compared before the tick');
+      await ff.check('#ffi-confirm');
+      await ff.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])', { timeout: 15000 });
+      assert.strictEqual(compares.length, 1);
+      assert.deepStrictEqual(compares[0].body.chart.methods, { registry: 1, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', sleeveLength: 'not-stated' });
+      assert.strictEqual(await ff.$('#fit-compare .fit-compare-recommended'), null, 'no size from two measurements');
+      assert.strictEqual(await ff.textContent('#fit-compare [data-basis="shopper-methods"]'), METHODS_BY_SHOPPER);
+
+      /* Change: the shopper's own answers shown again, the sleeve now as the guide gives it — a size, said to rest on their answers */
+      await ff.click('#ffi-found .ffi-methods-change');
+      await ff.waitForSelector('#ffi-methods');
+      assert.deepStrictEqual(await ff.$$eval('#ffi-methods select', (ss) => ss.map((x) => x.value)), ['flat-width-armpit-to-armpit', 'high-point-shoulder-to-hem', 'not-stated'], 'their own answers, nothing else');
+      await ff.selectOption('#ffi-method-sleeveLength', 'center-back-to-cuff');
+      await ff.click('#ffi-methods-use');
+      await ff.waitForFunction(() => document.getElementById('fit-compare').dataset.verdict === 'recommended', null, { timeout: 15000 });
+      assert.match(await ff.textContent('#fit-compare .fit-compare-recommended'), /Recommended size: M/);
+      assert.match(await ff.textContent('#fit-compare'), /Reliability: medium/, 'the existing limit for imported data');
+      assert.strictEqual(compares.length, 2, 'compared again with the new answers');
+      assert.deepStrictEqual(compares[1].body.chart.methods, { registry: 1, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', sleeveLength: 'center-back-to-cuff' });
+      assert.strictEqual(await ff.getAttribute('#fit-compare .ff-basis:not(.ff-basis-methods)', 'data-basis'), 'page-confirmed', 'the product page’s chart, confirmed by the shopper — not verified by Fynd');
+      assert.strictEqual(await ff.textContent('#fit-compare [data-basis="shopper-methods"]'), METHODS_BY_SHOPPER);
+      assert.doesNotMatch(await ff.textContent('#fit-compare'), /(?<!not |independently )verified by Fynd|Fynd-reviewed|checked by Fynd/i, 'never called Fynd’s');
+    } finally {
+      for (const pg of pages) await pg.close().catch(() => {});
+      await context.unroute(notHere, outside);
+    }
+  });
+
+  await test('the chart list, before Use chart: one chart Find Fit could take goes with the product; with more than one, none is chosen for the shopper — the product goes alone, said why there', async () => {
+    const outside = (route) => route.abort();
+    const notHere = (u) => !String(u).startsWith(site) && !/^(chrome|chrome-extension|data|blob|about):/.test(String(u));
+    await context.route(notHere, outside);
+    const pages = [];
+    try {
+      const ff = await context.newPage();
+      pages.push(ff);
+      await ff.goto(`${site}/`);
+      await ff.evaluate((v) => sessionStorage.setItem('fynd:find-fit:reference', JSON.stringify(v)), VISIT_CB);
+      await ff.reload();
+      await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+      const helper = await context.newPage();
+      pages.push(helper);
+      await helper.goto(`chrome-extension://${id}/sidepanel.html`);
+      const onList = async (fixture) => {
+        const [shop] = await Promise.all([context.waitForEvent('page'), helper.evaluate((u) => chrome.tabs.create({ url: u }), `${site}/fixtures/${fixture}`)]);
+        pages.push(shop);
+        await shop.waitForLoadState('domcontentloaded');
+        const panel = await panelFor(shop);
+        pages.push(panel);
+        if (await panel.evaluate(() => document.body.dataset.view) === 'product') await panel.click('#confirm-product');
+        await panel.waitForFunction(() => ['measure', 'review'].includes(document.body.dataset.view));
+        assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'measure', `${fixture}: the chart list, nothing chosen yet`);
+        return panel;
+      };
+      /* a body chart beside one product chart: only the product chart could go — it goes */
+      const one = await onList('send-garment-and-body.html');
+      assert.match(await one.textContent('#review-findfit-note'), /^Sends this product and its chart, as read from the page, to Find Fit/);
+      await press(one, SENT_TO_OPEN);
+      const p1 = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec((await one.evaluate(() => window.sent))[0].url)[1]).payload;
+      assert.ok(p1.chart, 'the one chart Find Fit could take');
+      assert.strictEqual(p1.chart.measures, 'finished-garment', 'never the body chart');
+      assert.strictEqual(Payload.confirmableInFindFit(p1), true);
+      await ff.waitForFunction(() => document.querySelector('#ffi-head .ffi-name') && document.querySelector('#ffi-head .ffi-name').textContent === 'Duo Chart Hoodie');
+      /* two product charts: neither chosen for the shopper */
+      const two = await onList('send-two-garment-charts.html');
+      assert.match(await two.textContent('#review-findfit-note'), /No chart goes with it: this page has more than one chart Find Fit could use — choose one and press Use chart to send it with the product\./);
+      await press(two, SENT_TO_OPEN);
+      const p2 = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec((await two.evaluate(() => window.sent))[0].url)[1]).payload;
+      assert.deepStrictEqual([p2.chart, p2.chartAbsent], [null, 'several-charts']);
+      await ff.waitForFunction(() => document.querySelector('#ffi-head .ffi-name') && document.querySelector('#ffi-head .ffi-name').textContent === 'Twin Fit Hoodie' && document.querySelector('#ffi-found .ffi-card-reason'));
+      assert.match(await ff.textContent('#ffi-found .ffi-card-reason'), /found more than one size chart on this product’s page, and Fynd doesn’t choose between them for you/);
+      assert.strictEqual(await ff.evaluate(() => window.FindFitItem.ready()), false, 'nothing to compare');
     } finally {
       for (const pg of pages) await pg.close().catch(() => {});
       await context.unroute(notHere, outside);

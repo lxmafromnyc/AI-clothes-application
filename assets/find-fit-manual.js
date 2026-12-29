@@ -327,8 +327,37 @@
   }
   /* whether the garment kept may open the item step: a reference garment, or a label */
   const opens = (ref) => Boolean(ref.ok || ref.label);
+  /* An item already in step 2 — sent by the Fynd extension into this tab, or kept from before this
+     page reloaded (assets/find-fit-item.js remember) — while step 2 is closed: said in step 1, where the
+     shopper is, so it is never waiting out of sight */
+  const itemWaitingBox = $('ff-item-waiting');
+  const WAITING_STATES = ['assisted', 'incomplete', 'body-only', 'unavailable'];
+  const itemWaiting = () => Boolean(Item() && WAITING_STATES.includes(Item().state()));
+  function drawWaiting(ref) {
+    if (!itemWaitingBox) return;
+    const show = !stepTwo && itemWaiting();
+    let text = '';
+    if (show) {
+      const p = (Item().product && Item().product()) || {};
+      const from = p.retailer || p.brandSaid || null;
+      text = `The item you brought${from ? ` from ${from}` : ''} is waiting in step 2. ${opens(ref) ? 'Press Next to compare it with your garment.' : 'Choose your garment above, then press Next to compare it.'}`;
+    }
+    if (itemWaitingBox.textContent !== text) itemWaitingBox.textContent = text;
+    itemWaitingBox.hidden = !show;
+  }
+  /* step 2 was open when this page last went (the fit profile, and Back to Find Fit): opened again by
+     itself once the garment can open it and the item is still there — never over a change the shopper made */
+  const STEP_KEY = 'fynd:find-fit:step';
+  let resumeTwo = false;
+  try { resumeTwo = global.sessionStorage.getItem(STEP_KEY) === '2'; } catch (err) { resumeTwo = false; }
   function stepsFor() {
     const ref = referenceState();
+    if (resumeTwo && (shopperChanged || stepTwo)) resumeTwo = false;
+    if (resumeTwo && ref.why !== 'checking' && opens(ref) && itemWaiting()) {
+      resumeTwo = false;
+      stepTwo = true;
+      global.setTimeout(maybeCompare, 0);
+    }
     /* a saved garment of another kind than the item (mismatch) keeps step 2: the item is what changed */
     /* while Fynd's check of a newly chosen product is on its way, nothing is decided yet: the
        shopper's change is kept until it answers (a closet switch, a pick kept before its check) */
@@ -364,6 +393,9 @@
     }
     drawAgainst(ref);
     drawTypeCopy();
+    drawWaiting(ref);
+    /* kept for this tab, so a return from the fit profile can open it again (resumeTwo) */
+    if (!resumeTwo) { try { if (stepTwo) global.sessionStorage.setItem(STEP_KEY, '2'); else global.sessionStorage.removeItem(STEP_KEY); } catch (err) { /* this page only */ } }
     form.dataset.step = stepTwo ? '2' : '1';
     /* the unit choice follows: never left inside a hidden step */
     if (was !== form.dataset.step && Item() && Item().syncStrip) Item().syncStrip();
@@ -563,7 +595,8 @@
   /* an item whose lookup answered but that can't be compared garment to garment (no checked
      garment chart, a body chart only, a chart that can't be read): said to have no size available */
   const UNSUPPORTED = ['unavailable', 'body-only', 'incomplete'];
-  const itemUnsupported = () => usingLink() && UNSUPPORTED.includes(linkState());
+  /* never while the item waits for the shopper's answers on how its chart is measured: those rows are the one next step */
+  const itemUnsupported = () => usingLink() && UNSUPPORTED.includes(linkState()) && !(Item() && Item().methodsWanted && Item().methodsWanted());
   function compareKey() {
     const item = Item();
     /* an item with nothing to compare (no source) is still one product: its record, else its page */
@@ -572,7 +605,9 @@
     const ref = global.FindFitReference && global.FindFitReference.choice ? global.FindFitReference.choice() : null;
     if (!id || !ref || !ref.garment) return null;
     const a = ref.garment.anchor || {};
-    const garment = ref.source === 'saved' ? ['saved', ref.type]
+    /* a saved garment by its kind and what it now holds: measurements saved on the fit profile since
+       (read again on the way back to this tab) are another comparison, never the last one's answer */
+    const garment = ref.source === 'saved' ? ['saved', ref.type, a.size || null, a.measurements || null, a.alternates || null]
       : ['visit', ref.type, a.product ? (a.product.url || a.product.name || null) : null, a.brand || null, a.size || null, a.measurements || null, a.alternates || null];
     return JSON.stringify([id, item.version ? item.version() : null, item.type(), garment]);
   }
@@ -666,10 +701,32 @@
   const ESTIMATE_SAYS = {
     'no-record': 'Fynd doesn’t have size information for the exact garment you own, so it can’t estimate a size from its label.'
   };
+  /* What a chart from another shop needs of the garment, said plainly: an imported chart is compared
+     on the chest, the length, and the sleeve from the centre back or the shoulders at their broadest —
+     never a seam measurement, since how its sleeves are attached isn't known (assets/fit-candidate.js
+     readChart). The fit profile page records them under "Measured another way" (assets/fit-profile-ui.js),
+     and the Fynd extension with a garment kept in it. Said once, in the result */
   const LABEL_ONLY_CHART = {
-    visit: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Measure your garment in the Fynd extension and press Use in Find Fit, or save it with its measurements on your fit profile.',
-    saved: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. Add your garment’s measurements on your fit profile.'
+    visit: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. A chart from another shop needs your garment’s chest, its length, and its sleeve from the centre back or its shoulders at the broadest point. Save your garment with them on your fit profile (under “Measured another way”), or measure it in the Fynd extension. This item stays here meanwhile.',
+    saved: 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. A chart from another shop needs your garment’s chest, its length, and its sleeve from the centre back or its shoulders at the broadest point. Add them to your garment on your fit profile, under “Measured another way”. This item stays here meanwhile.'
   };
+  /* said with every answer about a chart whose methods the shopper's answers set (FindFitItem.methodsBy) */
+  const methodsNote = (item) => (item && typeof item.methodsBy === 'function' && item.methodsBy() === 'shopper' ? item.METHODS_BY_SHOPPER : null);
+  /* The measurements the server says would let the two garments be compared, taken the way this chart
+     takes them (api/_sizing/select-measurements.js request, the comparison's measurementRequest): named
+     here, and where each can be recorded — never asked for on this page, never estimated. Null when none */
+  function measureMoreWhy(got, ref) {
+    const ask = got && got.ok && got.data && got.data.measurementRequest;
+    const dims = ask && Array.isArray(ask.dimensions) ? ask.dimensions.filter((d) => d && typeof d.label === 'string') : [];
+    if (!dims.length) return null;
+    const names = dims.map((d) => d.label.toLowerCase());
+    const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    const them = names.length < 2 ? 'it' : 'them';
+    const where = ref && ref.source === 'saved'
+      ? ` Add ${them} to your garment on your fit profile, under “Measured another way”. This item stays here meanwhile.`
+      : ` Add ${them} to your garment in the Fynd extension and press Use in Find Fit again, or save your garment with ${them} on your fit profile.`;
+    return `These garments don’t share enough measurements taken the same way yet. Your garment’s ${list} — measured the way this chart measures — would let Fynd compare them.${where}`;
+  }
   function whyNoSize(o) {
     const item = Item();
     const state = linkState();
@@ -826,7 +883,7 @@
         }
         const differ = chartsDiffer(early);
         const detail = !differ && early && Array.isArray(early.reasons) && early.reasons[0] && typeof early.reasons[0].message === 'string' ? early.reasons[0].message : null;
-        const shown = global.FitCompare.showEstimate(target ? est : null, compare, Object.assign({ owned: refState.label || null, why, detail, tip: tipFor(item) }, differ));
+        const shown = global.FitCompare.showEstimate(target ? est : null, compare, Object.assign({ owned: refState.label || null, why, detail, tip: tipFor(item), methodsNote: methodsNote(item) }, differ));
         if (shown === 'error') { if (item.showChart) item.showChart({ open: true, size: null }); failedKey = key || ''; result.dataset.state = 'error'; metrics.completed('error'); return; }
         /* no recommended size: the item's own published chart opened to read — and an estimate's
            own size (the server's OK decision, as FitCompare checked it) marked on it */
@@ -866,7 +923,8 @@
          nothing to measure — the item and its store link stay where they are */
       const decided = got.data && got.data.decision;
       if (!(decided && decided.outcome === 'OK' && got.data.resultType === 'garment-comparison')) {
-        global.FitCompare.showEstimate(null, compare, { why: whyNoSize({ decision: decided, kind: 'garment' }) });
+        const more = decided && decided.outcome === 'INSUFFICIENT_DATA' ? measureMoreWhy(got, ref) : null;
+        global.FitCompare.showEstimate(null, compare, { why: more || whyNoSize({ decision: decided, kind: 'garment' }), methodsNote: methodsNote(item) });
         if (item.showChart) item.showChart({ open: true, size: null });
         result.dataset.state = 'done';
         metrics.completed(outcomeOf(decided && decided.outcome === 'NO_MATCH' ? 'no-match' : 'insufficient'));
@@ -874,7 +932,7 @@
         if (global.FindFitSave) global.FindFitSave.offer();
         return;
       }
-      global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null });
+      global.FitCompare.showAnswer(got, compare, { unsaved: ref.source === 'visit' ? reference : null, basis: typeof item.basis === 'function' ? item.basis() : null, methodsNote: methodsNote(item) });
       if (item.showChart) item.showChart({ open: false, size: null });
       offerFeedback(got, {
         productId: src.mode === 'record' ? src.productId : null,

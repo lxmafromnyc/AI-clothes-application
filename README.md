@@ -2285,7 +2285,15 @@ words, and no shopper has to step through them to shop:
    Sized as. For the three tops, folded under "Its product and measurements":
    the product's name or link, what makes its fit good, and its four
    measurements laid flat — with the diagram and how to take each — in inches or
-   centimetres, and notes. **Remove this reference** clears the piece, its answer
+   centimetres, then **Measured another way** (optional): its length and its
+   sleeve from the centre back of the collar, and its shoulders at the broadest
+   point (`FitProfileSchema.ALTERNATE_MEASURES`, one method each, saved as
+   `anchor.alternates` in the card's own unit, within that method's range
+   `methodRange`). Each says where it starts and ends and how it differs from
+   the seam measurement above (`fit-profile-ui.js` `ALTERNATE_NOT`). None is
+   needed to save. Saved only with the garment's own measurements; emptied here,
+   they are cleared; not sent by an older page, they are kept
+   (`api/_fit-profile.js` `carryAlternates`). Then notes. **Remove this reference** clears the piece, its answer
    and its details on save, and leaves how the type should fit.
 3. **"How do you like your T-shirts to fit?"** — Tight / Slim, True to Size,
    Relaxed / Oversized, with the type's own wording.
@@ -3864,8 +3872,10 @@ product it reads on an https product page that isn't a shop's home page, with a
 name the page gives it. The chart goes with it only when
 `FyndPayload.readyForFindFit` holds (see below). Otherwise the product goes
 alone, with no chart (`FyndPayload.productOnly`): a product whose chart can't go
-(none on the page, a body chart, one that doesn't say how it measures) is still
-a product. Whether a page is one product at all is decided three ways
+(none on the page, a body chart, one that doesn't itself say it measures the
+garment or in which unit) is still a product. A garment chart that doesn't say
+how its columns are measured goes too (`FyndPayload.confirmableInFindFit`), and
+Find Fit asks the shopper (*how an imported chart is measured*, below). Whether a page is one product at all is decided three ways
 (`extract.js` `pageIdentity`, from what the page itself says, read by
 `collect.js` `pageKind`, and its address; nothing is guessed from its words or
 its look):
@@ -4620,7 +4630,10 @@ chart".
 that doesn't say what it measures, the unit, a method for any measurement, or
 the chest is set out as "Fynd read the chart you pasted, but can't compare it
 reliably:", with one line per problem. A method comes only from the chart's own
-headings and caption (`chart-reading.js` `methodSaid`); it is never guessed.
+headings and caption (`chart-reading.js` `methodSaid`); it is never guessed. A
+chart whose own words say it is the garment's, in a stated unit, with a chest,
+but not how each column is measured, asks the shopper instead (see *how an
+imported chart is measured*, below).
 Prose, or anything that isn't a size table, is said so beside the box, and
 nothing changes. A garment chart with everything stated is compared at once:
 the shopper supplied it, as with hand entry, so there is no "These match the
@@ -4635,8 +4648,9 @@ column heading. The server reads it with `FitCandidate.readChart`, and
 for hand entry: shopper-entered, never verified, its reliability held to
 medium. A seam-measured sleeve or shoulder on a chart of unknown construction
 is not compared. The engine, its weights, the records, approvals and the W1/W2
-rules are unchanged. The pasted chart lives only in the page's memory: nothing
-is stored, and nothing is sent anywhere but the comparison.
+rules are unchanged. The pasted chart is kept only for the visit, in this tab's
+sessionStorage (`fynd:find-fit:item`, below), and nothing is sent anywhere but
+the comparison.
 
 *The tick path* is unchanged: it stays for charts read from a product page (the
 extension's handover, the server's own reading). A Fynd record nobody has
@@ -4658,6 +4672,113 @@ Not built yet: carrying a pasted chart that can't be compared into the hand-entr
 form with its values filled in; reading a chart pasted as an image or a PDF;
 a chart whose sizes are in more than one column (EU and US side by side) is read
 by its first size column only, as everywhere else.
+
+### Find Fit: how an imported chart is measured, said by the shopper
+
+Most retailer charts head their columns "Chest", "Length", "Sleeve" and say
+nowhere how each is taken. Fynd never guesses a method, so such a chart used to
+stop at "can't be read reliably". Now, for a chart the shopper brought (pasted,
+or sent by the extension) whose **own words** say it measures the finished
+garment, in a stated unit, with a chest column, the item card asks.
+
+*What is asked.* `find-fit-item.js` `fromAnswer` lists each column whose method
+the chart doesn't state (`methodsAsk`), and `methodRows` shows one choice per
+column: "How is “Chest” measured?". The options are the registry's methods for
+that measurement (`FitCandidate.METHODS`) and **The guide doesn't say**. None is
+chosen for the shopper: every row starts at "Choose…", and only their own
+earlier answers are shown again (Change). The card asks them to choose what the
+retailer's chart or its how-to-measure guide says, and links the product page.
+**Use these** reads the chart again with the answers (`applyMethods`). Nothing
+is compared until then (`methodsWanted`: no result is drawn while it waits).
+
+*The rules that stay.* A body chart is never asked about, and no answer makes
+it the garment's. Neither is a chart that only text near the table calls the
+garment's (`nearbyOnly(c, { methods: false })`), nor generic headings with no
+words at all (`kindOf` gives not-stated, and the card says so). A method
+stated only near the table isn't the chart's own (`FyndPayload.ownMethods`): it
+is asked, never taken. **The guide doesn't say** sends that column as
+`not-stated`, which the engine never compares. A chest left unsaid stops the
+chart, because every comparison needs one. Everything after is unchanged: at
+least three measurements taken alike, the chest among them; seam measurements
+not compared without the product's own construction; units; plausible ranges.
+The chart is still shopper-entered and never verified, its reliability held at
+medium by the engine.
+
+*What is said.* On the card, and with every answer about that chart (OK, no
+match, too few), the result says: **Measurement methods selected by you from
+the retailer's information. Not independently verified by Fynd.**
+(`FindFitItem.methodsBy`, `fit-compare.js` `data-basis="shopper-methods"`).
+Nothing is saved on the server: the answers are the item's, for the visit.
+
+*Plausible ranges.* `FitCandidate.rangeFor` now also checks a length or sleeve
+from the centre back and shoulders at their broadest, against the Fit Profile's
+own ranges for a garment measured that way (`FitProfileSchema.methodRange`, by
+sleeve length; inch and centimetre bounds agree). A value outside is refused.
+Every finished-garment value in Fynd's records stays accepted
+(`test-find-fit-manual`). A hoodie or sweatshirt with short sleeves falls
+outside the long-sleeve range, as it already did for the form's own method.
+
+*From the extension.* Send to Find Fit sends such a chart with the product
+(`confirmableInFindFit`), and says the shopper will be asked. On the chart
+list, before Use chart, the one chart Find Fit could take goes with the product
+only when exactly one could. With more than one, none is chosen: the product
+goes alone, `chartAbsent: 'several-charts'`, and both the panel and Find Fit
+say to pick one. An extension older than this site, or a site older than this
+extension, reads `several-charts` as an unreadable payload.
+
+*Kept for the visit, and the fit profile and back.* The item (its product, the
+chart it brought, the shopper's method answers, its kind and its tick) is kept
+in this tab's sessionStorage (`fynd:find-fit:item`, `remember`/`restore`), and
+whether step 2 was open (`fynd:find-fit:step`). Back to Find Fit (a reload)
+restores it without a new lookup or import, and step 2 opens again once the
+garment can open it. Only states the shopper brought or looked up are kept,
+never Fynd's checked record (`automatic`), which is looked up again. Back to an
+already open Find Fit tab, the account and the fit profile are read again
+(`find-fit-reference.js`, on `visibilitychange`). A saved garment's comparison
+key includes its measurements and alternates, so measurements saved meanwhile
+are compared, never the last answer reused. An item that arrives while step 1
+isn't done (the extension, or a restore) is said in step 1
+(`#ff-item-waiting`).
+
+*What a recommendation needs (honest limits).* With `approvals.json` empty, a
+garment kept by its label alone never gets a size against an outside chart:
+the result says what such a chart needs, never an estimate. A garment saved on
+the **fit profile page** with only its four seam-based measurements shares **at
+most two** with an imported chart (chest and length), because seam measurements
+aren't compared there. The result names what would help, from the server's own
+`measurementRequest`, and where to add it: the card's **Measured another way**
+(length or sleeve from the centre back, shoulders at the broadest point), or the
+Fynd extension. With one of those matching how the chart measures, a signed-in
+shopper's saved garment can share three, chest among them, and the engine
+decides. Checked against the engine: each of the three alone gives three alike
+when the chart measures it that way; a length measured another way than the
+chart's, a seam sleeve on the chart, or a chest the chart doesn't explain gives
+too few.
+
+Tests: `test-extension` (`confirmableInFindFit`, `ownMethods`, `several-charts`),
+`test-find-fit-manual` (the stricter ranges at every boundary, both units, real
+records kept), `test-extension-browser` (a chart with unstated methods sent
+before step 1: the waiting notice, rows with nothing chosen, nothing compared
+before the answers and the tick, "The guide doesn't say" leaving the sleeve
+out (too few, no size), the answers giving size M with the note; the chart list
+sending its one eligible chart and never choosing between two), and
+`test-e2e` (real accounts: a pasted chart's methods answered, a garment kept by
+its label, the fit profile page saved and Back to Find Fit, the item and
+answers restored, step 2 reopened, the saved measurements compared (too few,
+named); then from another tab the sleeve from the centre back added on the fit
+profile page's own form, the tab shown again, and size M; the sleeve updated
+there, compared again on the new number; the item's sleeve answered as from the
+shoulder seam, too few. Headless Chromium doesn't hide tabs, so the test
+dispatches the visibility change itself. The card itself: none, one and all
+three saved and kept across a reload, a value out of range and one without the
+garment's own measurements refused, emptied and cleared, another saved garment
+untouched. Also: generic headings and body charts never made comparable). All run on invented fixtures.
+None is real retailer verification.
+
+Not built yet: a link from Find Fit's result straight to the card's Measured
+another way; converting those values when the card's unit is switched (as for
+its other measurements, none are converted); reading a how-to-measure diagram
+or image; telling the shopper which retailer words would settle a method.
 
 ### Find Fit: the item entered by hand
 

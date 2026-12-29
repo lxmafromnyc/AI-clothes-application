@@ -136,6 +136,9 @@
         <!-- a garment kept that can't be the reference yet: what it still needs, while the Next
              bar is hidden (assets/find-fit-manual.js, stepsFor) -->
         <p class="ff-ref-need" id="ff-ref-need" role="status" aria-live="polite" hidden></p>
+        <!-- an item already in step 2 (sent by the Fynd extension, or kept from before) while step 1
+             isn't done: said here, where the shopper is (assets/find-fit-manual.js, stepsFor) -->
+        <p class="ff-item-waiting" id="ff-item-waiting" role="status" aria-live="polite" hidden></p>
         <p class="form-error ffr-error" id="ff-garment-error" role="alert"></p>
         <!-- step 1 done: Next opens the item step, only once the garment can be the reference (its own measurements, or an exact product Fynd holds checked measurements for: assets/find-fit-manual.js, FindFitReference.usable) — the card's one primary action, at its foot -->
         <div class="ff-next-step" id="ff-next-step" hidden>

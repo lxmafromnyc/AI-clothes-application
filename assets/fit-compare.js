@@ -179,7 +179,7 @@
        has its own renderer, showEstimate) is never read as a comparison */
     const type = got && got.ok && got.data && typeof got.data === 'object' ? got.data.resultType : undefined;
     if (type !== undefined && type !== 'garment-comparison') { showEstimate(null, compare, { storeUrl: o.storeUrl || null }); return; }
-    drawAnswer(got, compare, { verdict: true, unsaved: o.unsaved || null, profileHref: 'fit-profile.html?from=find-fit', lines: [], candidate: Boolean(o.single), everySize: !o.single, basis: o.basis || null });
+    drawAnswer(got, compare, { verdict: true, unsaved: o.unsaved || null, profileHref: 'fit-profile.html?from=find-fit', lines: [], candidate: Boolean(o.single), everySize: !o.single, basis: o.basis || null, methodsNote: typeof o.methodsNote === 'string' ? o.methodsNote : null });
   }
   /* every size the engine set beside the reference: its signed difference per
      compared measurement, the ones within tolerance marked — figures only, the
@@ -231,7 +231,7 @@
       view.candidate = Boolean(o.candidate);
       const lead = outcome === 'no-recommendation'
         ? [el('p', 'fit-compare-fallback', NOT_ENOUGH), ...(decided.messages.length ? decided.messages : [WITHHELD]).map((t) => el('p', null, t))]
-        : recommendation(c, verdict, view, decided, o.basis || null);
+        : recommendation(c, verdict, view, decided, o.basis || null, o.methodsNote || null);
       const rest = [];
       /* a reliability belongs to a recommendation: none is said without one */
       if (c.reliability && view.recommended) rest.push(`Reliability: ${c.reliability}.`);
@@ -718,7 +718,7 @@
      recommendation. Either way: the reference, how that size differs,
      each measurement it misses (c.tradeoffs), and its signed
      differences folded away. */
-  function recommendation(c, verdict, view, decided, basis) {
+  function recommendation(c, verdict, view, decided, basis, methodsNote) {
     const recommended = view.recommended;
     const size = view.size;
     const row = (c.sizes || []).find((s) => s.size === size);
@@ -773,6 +773,8 @@
       const label = el('p', 'ff-basis', b.words);
       label.dataset.basis = b.id;
       nodes.push(label);
+      /* how the item's chart is measured was the shopper's own answer (Find Fit's method rows): said under the basis */
+      if (methodsNote) { const m = el('p', 'ff-basis ff-basis-methods', methodsNote); m.dataset.basis = 'shopper-methods'; nodes.push(m); }
       if (compared.length) nodes.push(breakdown(c, compared, row, size));
     }
     nodes.push(el('p', `fit-compare-reference${verdict ? ' ff-fold' : ''}`, `Compared with: ${referenceWords(c.reference)}.`));
@@ -966,8 +968,11 @@
       const tip = typeof o.tip === 'string' && o.tip ? el('p', 'ff-unavailable-tip', o.tip) : null;
       /* ctx.detail: why these two charts give no preliminary estimate either (the server's own words) */
       const detail = typeof o.detail === 'string' && o.detail && o.detail !== o.why ? el('p', 'ff-unavailable-detail', o.detail) : null;
+      /* ctx.methodsNote: how the item's chart is measured was the shopper's own answer — said so */
+      const methods = typeof o.methodsNote === 'string' && o.methodsNote ? el('p', 'ff-basis ff-basis-methods', o.methodsNote) : null;
+      if (methods) methods.dataset.basis = 'shopper-methods';
       /* ctx.title: what the item's own guide can still be used for, where the caller knows (chartsDiffer) */
-      done([el('h3', 'fit-compare-title', typeof o.title === 'string' && o.title ? o.title : UNAVAILABLE), why, detail, tip, store], 'estimate-unavailable');
+      done([el('h3', 'fit-compare-title', typeof o.title === 'string' && o.title ? o.title : UNAVAILABLE), why, detail, tip, methods, store], 'estimate-unavailable');
       return 'unavailable';
     }
     const owned = est.owned && typeof est.owned === 'object' ? est.owned : (o.owned || {});

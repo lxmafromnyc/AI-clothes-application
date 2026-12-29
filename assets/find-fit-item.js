@@ -120,7 +120,7 @@
       retailer: h.from === 'page' ? words(h.retailer, 80) : null,
       /* the colour the page names, and why no chart came with it (FyndPayload CHART_ABSENT): Send to Find Fit only */
       color: h.from === 'page' ? words(h.color, 40) : null,
-      chartAbsent: h.from === 'page' && ['none-on-page', 'guide-not-open', 'not-sendable'].includes(h.chartAbsent) ? h.chartAbsent : null,
+      chartAbsent: h.from === 'page' && ['none-on-page', 'guide-not-open', 'not-sendable', 'several-charts'].includes(h.chartAbsent) ? h.chartAbsent : null,
       /* a shop's listing (Search shops) is not Fynd's list, and neither is the product's own page as the
          Fynd extension read it in the shopper's browser (Send to Find Fit): each said apart on the card */
       from: h.from === 'listing' ? 'listing' : h.from === 'page' ? 'page' : 'list' } : null;
@@ -144,7 +144,36 @@
   const kindOf = (product) => (product && product.nameFrom === 'preview' ? null : guessType(product && product.name));
 
   function changed(by) {
+    remember();
     try { doc.dispatchEvent(new global.CustomEvent('fynd:item-change', { detail: { type: item ? item.type : null, state, by: by || 'page' } })); } catch (err) { /* no events here */ }
+  }
+  /* ---------- the item kept for this visit ----------
+     The item as it stands — its product, the chart it brought, the shopper's answers for how the
+     chart is measured, its kind and its tick — kept in this tab's sessionStorage, as the garment in
+     step 1 is (assets/find-fit-reference.js), so a visit to the fit profile and back (Back to Find Fit
+     reloads this page) finds it where it was. Nothing new is read or looked up for it, and it is never
+     sent anywhere but in the comparison it is used for. Only an item the shopper brought or looked
+     up: never Fynd's checked record (automatic), which is looked up again by its link. Gone when the
+     item is changed or cleared, or the tab closes. */
+  const ITEM_KEY = 'fynd:find-fit:item';
+  const RESTORABLE = ['assisted', 'incomplete', 'body-only', 'unavailable'];
+  function remember() {
+    try {
+      if (!item || !RESTORABLE.includes(state) || !global.sessionStorage) { if (global.sessionStorage) global.sessionStorage.removeItem(ITEM_KEY); return; }
+      global.sessionStorage.setItem(ITEM_KEY, JSON.stringify({ v: 1, state, item, askedUrl, hint }));
+    } catch (err) { /* kept in this page only */ }
+  }
+  function restore() {
+    let kept = null;
+    try { kept = JSON.parse(global.sessionStorage.getItem(ITEM_KEY) || 'null'); } catch (err) { kept = null; }
+    if (!kept || kept.v !== 1 || !RESTORABLE.includes(kept.state) || !kept.item || typeof kept.item !== 'object' || kept.item.state !== kept.state) return false;
+    item = kept.item;
+    askedUrl = typeof kept.askedUrl === 'string' ? kept.askedUrl : null;
+    hint = kept.hint && typeof kept.hint === 'object' ? kept.hint : null;
+    if (askedUrl) linkInput.value = askedUrl;
+    linkOpen = false;
+    set(kept.state, 'page');
+    return true;
   }
   /* Check link says when it is at work: busy, and said so, while the chart is looked up */
   const GO_TEXT = go.textContent;
@@ -207,7 +236,16 @@
     };
     return product;
   }
-  function fromAnswer(c, url) {
+  /* How a chart the shopper brought is measured, where the chart itself doesn't say: the shopper's own
+     answer for each such column, from the retailer's chart or its how-to-measure guide (the method
+     rows on the item's card) — never filled in, never guessed from a heading, a name or a shop. Only
+     for a chart the shopper pasted or the Fynd extension read, and only once that chart itself says it
+     measures the finished garment: a body chart, or one that doesn't say, is never made the garment's.
+     "The guide doesn't say" (not-stated) leaves that column out of the comparison (the engine never
+     compares an unstated method). Nothing here makes the chart checked or verified */
+  const ASKABLE = ['shopper-paste', 'browser-extension'];
+  const choiceOf = (dim, id) => (Candidate.METHODS[dim] && Candidate.METHODS[dim].some((m) => m.id === id) ? id : null);
+  function fromAnswer(c, url, chosen) {
     const product = productOf(c, url);
     const charts = Array.isArray(c.charts) ? c.charts : [];
     const garment = charts.find((x) => x.measures === 'finished-garment');
@@ -217,7 +255,7 @@
     const recordId = c.from === 'fynd-record' && typeof c.productId === 'string' && /^[a-z0-9-]{1,120}$/.test(c.productId) ? c.productId : null;
     const base = { product, recordId, answer: c, sizes: Array.isArray(c.sizes) ? c.sizes : [], type, typeFrom: TYPES.includes(c.category) ? 'record' : type ? 'name' : null, checked: false };
     if (c.status === 'unavailable' || !charts.length) return Object.assign(base, { state: 'unavailable', note: c.note || null, reason: typeof c.reason === 'string' ? c.reason : null });
-    if (!garment && charts.some((x) => x.measures === 'not-stated')) return Object.assign(base, { state: 'incomplete', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'] });
+    if (!garment && charts.some((x) => x.measures === 'not-stated')) return Object.assign(base, { state: 'incomplete', why: ['The chart doesn’t say whether it measures the garment or the body.'], measuresUnsaid: true });
     /* body-only: the lookup's own answer is kept as it came, to show (SizeChart.render) — never
        read into garment measurements, never a source to compare (no `source`) */
     if (!garment) return Object.assign(base, { state: 'body-only', why: [], bodyChart: c, chartOpen: false });
@@ -239,11 +277,24 @@
       return { i, header, dim, method };
     }).filter((x) => x.dim);
     const why = [];
+    /* the columns whose method the chart doesn't state */
+    const unsaid = columns.filter((x) => !x.method || x.method === 'not-stated');
+    const askable = ASKABLE.includes(c.from);
     if (!unit) why.push('The chart doesn’t say whether it is in centimetres or inches.');
-    columns.filter((x) => !x.method || x.method === 'not-stated').forEach((x) => why.push(`The chart doesn’t say how “${x.header}” is measured.`));
+    if (!askable) unsaid.forEach((x) => why.push(`The chart doesn’t say how “${x.header}” is measured.`));
     if (!columns.some((x) => x.dim === 'chestWidth')) why.push('The chart has no chest measurement, which every comparison needs.');
     if (new Set(columns.map((x) => x.dim)).size !== columns.length) why.push('The chart names a measurement twice.');
     if (why.length) return Object.assign(base, { state: 'incomplete', why });
+    /* the shopper's answers for those columns: each one theirs, or still to give */
+    const answers = chosen && typeof chosen === 'object' ? chosen : {};
+    const ask = unsaid.map((x) => ({ dim: x.dim, header: String(x.header).slice(0, 60), choice: choiceOf(x.dim, answers[x.dim]) }));
+    if (ask.some((a) => !a.choice)) return Object.assign(base, { state: 'incomplete', why: [], methodsAsk: ask });
+    ask.forEach((a) => { columns.find((x) => x.dim === a.dim).method = a.choice; });
+    /* how the chest is measured is what every comparison rests on: unsaid, nothing can be compared */
+    if (ask.some((a) => a.dim === 'chestWidth' && a.choice === 'not-stated')) {
+      return Object.assign(base, { state: 'incomplete', methodsAsk: ask, why: ['Without how the chest is measured, Fynd can’t compare this chart: every comparison needs the chest.'] });
+    }
+    const methodsBy = ask.length ? 'shopper' : null;
     /* a chart the shopper pasted is their own numbers (chart-paste.js): never a page's table */
     const origin = c.from === 'fynd-record' ? 'fynd-record' : c.from === 'shopper-paste' ? 'shopper' : 'page-table';
     const methods = Object.assign({ registry: Candidate.REGISTRY }, Object.fromEntries(columns.map((x) => [x.dim, x.method])));
@@ -260,7 +311,26 @@
     }).filter((s) => Object.keys(s.measurements).length);
     if (!sizes.length) return Object.assign(base, { state: 'incomplete', why: ['No size in the chart has a measurement Fynd can read.'] });
     const chart = { measures: 'finished-garment', brand: product.brand, name: product.name, url: /^https?:/.test(url) ? url : null, unit, methods, sizes };
-    return Object.assign(base, { state: 'assisted', origin, source: { mode: 'chart', chart }, unit, summary: summarise(garment, columns), retrievedAt: garment.retrievedAt || null });
+    return Object.assign(base, { state: 'assisted', origin, source: { mode: 'chart', chart }, unit, summary: summarise(garment, columns), retrievedAt: garment.retrievedAt || null },
+      methodsBy ? { methodsAsk: ask, methodsBy } : {});
+  }
+  /* The shopper's answers for how the chart's columns are measured (the method rows): the same chart
+     read again with them, the item's identity and the shopper's other choices (its kind, its tick)
+     kept as they were. answers null: the rows shown again, with the shopper's own earlier answers */
+  function applyMethods(answers) {
+    if (!item || !item.answer) return;
+    const was = item;
+    const next = fromAnswer(was.answer, was.answerUrl || null, answers);
+    if (!answers) { delete next.methodsBy; next.state = 'incomplete'; next.why = []; next.source = undefined; next.summary = undefined; }
+    item = Object.assign(next, {
+      product: was.product, type: was.type || next.type, typeFrom: was.type ? was.typeFrom : next.typeFrom, typeOpen: was.typeOpen,
+      importedFrom: was.importedFrom, pasteId: was.pasteId, answerUrl: was.answerUrl || null,
+      /* a pasted chart is the shopper's own numbers (nothing to tick); a page's chart keeps its tick */
+      checked: was.importedFrom === 'paste' ? next.state === 'assisted' : Boolean(was.checked),
+      detailsOpen: was.importedFrom === 'paste' && next.state === 'assisted' ? true : was.detailsOpen
+    });
+    if (!answers) item.methodsAsk = (was.methodsAsk || []).map((a) => Object.assign({}, a));
+    set(item.state, 'shopper');
   }
   /* what was found, in a line: the measurements and how each is taken */
   function summarise(garment, columns) {
@@ -1023,6 +1093,53 @@
     t.append(cap, thead, tbody);
     return t;
   }
+  /* How each column the chart doesn't explain is measured, as the shopper reads it in the retailer's
+     own chart or how-to-measure guide: one choice per column, none chosen for them (only their own
+     earlier answer, shown again), "The guide doesn't say" always there. Use these reads the chart
+     again with the answers (applyMethods); nothing is compared before then */
+  const GUIDE_SILENT = 'The guide doesn’t say';
+  function methodRows() {
+    const wrap = el('div', 'ffi-methods');
+    wrap.id = 'ffi-methods';
+    const asks = item.methodsAsk || [];
+    const answers = {};
+    const all = () => asks.every((a) => choiceOf(a.dim, answers[a.dim]));
+    const use = el('button', 'btn btn-primary ffi-methods-use', 'Use these');
+    use.type = 'button';
+    use.id = 'ffi-methods-use';
+    asks.forEach((a) => {
+      const id = `ffi-method-${a.dim}`;
+      const row = el('div', 'ffi-type ffi-method');
+      const label = el('label', 'profile-label', `How is “${a.header}” measured?`);
+      label.htmlFor = id;
+      const s = el('select', 'profile-input profile-select');
+      s.id = id;
+      s.dataset.dim = a.dim;
+      [['', 'Choose…']].concat(Candidate.METHODS[a.dim].map((m) => [m.id, m.id === 'not-stated' ? GUIDE_SILENT : m.label]))
+        .forEach(([v, t]) => { const o = el('option', null, t); o.value = v; s.append(o); });
+      s.value = a.choice || '';
+      answers[a.dim] = a.choice || '';
+      s.addEventListener('change', () => {
+        answers[a.dim] = s.value;
+        /* kept on the item as the shopper's own, so a visit to the fit profile and back keeps it */
+        a.choice = choiceOf(a.dim, s.value);
+        use.disabled = !all();
+        remember();
+      });
+      const w = el('span', 'select-wrap');
+      w.append(s);
+      row.append(label, w);
+      wrap.append(row);
+    });
+    use.disabled = !all();
+    use.addEventListener('click', () => { if (!all()) return; metrics.manualInput('ffi-methods'); applyMethods(Object.assign({}, answers)); });
+    const actions = el('div', 'ffi-card-actions');
+    actions.append(use);
+    wrap.append(actions);
+    return wrap;
+  }
+  /* said wherever the shopper's own answers set how the chart is measured: theirs, never Fynd's */
+  const METHODS_BY_SHOPPER = 'Measurement methods selected by you from the retailer’s information. Not independently verified by Fynd.';
   function typeChooser() {
     const wrap = el('div', 'ffi-type');
     const label = el('label', 'profile-label', 'What kind of garment is it?');
@@ -1171,6 +1288,7 @@
     /* only when there is no guide to draw, whose own heading would name it: why it can't be set beside
        the garment is said once, in the result (find-fit-manual.js) */
     if (state === 'body-only') return 'Body-size chart';
+    if (state === 'incomplete' && item.methodsAsk) return 'The chart says these are the garment’s own measurements, but not how each one is taken. Choose what the retailer’s chart or its how-to-measure guide says — Fynd won’t guess. Any the guide doesn’t give are left out of the comparison.';
     if (state === 'incomplete' && item.importedFrom === 'paste') return 'Fynd read the chart you pasted, but can’t compare it reliably:';
     if (state === 'incomplete') return 'Fynd found a chart for this product, but can’t read it reliably enough to compare:';
     /* the server's note leads with its reason (api/_sizing/chart.js REASONS) */
@@ -1183,7 +1301,8 @@
     unsaid: 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.',
     'none-on-page': 'The Fynd extension read this product from its page in your browser and found no size table on it. If the page has a size guide, open it and press the Fynd icon again.',
     'guide-not-open': 'The Fynd extension read this product from its page in your browser. The page has a size guide that wasn’t open when it was read: open the size guide on the product page, then press the Fynd icon again.',
-    'not-sendable': 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, in which unit, or how each measurement is taken.'
+    'not-sendable': 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, or in which unit.',
+    'several-charts': 'The Fynd extension found more than one size chart on this product’s page, and Fynd doesn’t choose between them for you. Pick the one you mean in the extension and press Use chart, then send it again — or copy that chart and paste it here.'
   };
   function statusCard() {
     const card = el('section', 'ffi-card');
@@ -1201,6 +1320,7 @@
     const fromPage = state === 'unavailable' && item.product.provenance === 'page';
     const title = el('h3', 'ffi-card-title', state === 'body-only' ? (brand ? `${brand} body-size chart` : 'Body-size chart')
       : state === 'incomplete' && item.held ? `${item.product.recordBrand ? `${item.product.recordBrand}’s` : 'The brand’s'} published size chart`
+        : state === 'incomplete' && item.methodsAsk ? 'How is this chart measured?'
         : state === 'incomplete' ? 'Size chart found, but it can’t be read reliably'
         : fromPage ? 'No size chart came with this product'
         : notFetched ? 'We don’t have this product’s size chart yet'
@@ -1209,7 +1329,7 @@
     const reason = el('p', 'ffi-status ffi-card-reason', fromPage
       ? FROM_PAGE_SAYS[item.product.chartAbsent] || FROM_PAGE_SAYS.unsaid
       : notFetched
-      ? (page ? 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.' : 'Fynd doesn’t hold this product’s size chart yet.')
+      ? (page ? 'Fynd doesn’t read this shop’s pages itself, so it has no size chart for this product yet.' : 'Fynd doesn’t hold this product’s size chart yet.')
       : reasonOf());
     reason.dataset.state = state;
     /* a body-size guide names itself (guideHeading), and is the whole card; a label only where there is none to draw */
@@ -1228,10 +1348,36 @@
       card.replaceChildren(...chartViewer(full.draw, full.id, full.label, [`View ${full.name}`, `Hide ${full.name}`]));
       return card;
     }
+    /* a garment chart the shopper brought whose methods it doesn't state: the shopper's answers, one row
+       per column, then Use these — and the product page, to read the retailer's own guide. Nothing else */
+    if (state === 'incomplete' && item.methodsAsk && !item.held) {
+      card.append(methodRows());
+      if ((item.why || []).length) {
+        const ul = el('ul', 'ffi-why');
+        item.why.forEach((t) => ul.append(el('li', null, t)));
+        card.append(ul);
+      }
+      if (page) {
+        const site = new URL(page).hostname.replace(/^www\./, '');
+        const line = el('p', 'ffi-card-alt');
+        const open = el('a', 'guide-link ffi-open', `Open the product page on ${site} ↗`);
+        open.href = page;
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+        line.append(doc.createTextNode('Its size guide is there: '), open);
+        card.append(line);
+      }
+      return card;
+    }
     if (state === 'incomplete' && !item.held) {
       const ul = el('ul', 'ffi-why');
       (item.why || []).forEach((t) => ul.append(el('li', null, t)));
       card.append(ul);
+      /* a pasted chart that doesn't itself say what it measures: the words copied with it are what
+         Fynd reads (chart-paste.js), so the way on is to copy them too — never a guess */
+      if (item.importedFrom === 'paste' && item.measuresUnsaid) {
+        card.append(el('p', 'ffi-card-hint ffi-paste-hint', 'Copy the chart again together with its title and any “how to measure” notes beside it, then paste it here: Fynd reads those words to tell whether it measures the garment or the body. If the retailer doesn’t say, Fynd can’t compare it.'));
+      }
     }
     /* the existing hand entry and the Paste Size Chart box, offered only where the page has them:
        Find Fit has the paste box (shopper-supplied, never verified) and no hand entry */
@@ -1293,13 +1439,30 @@
       const site = new URL(page).hostname.replace(/^www\./, '');
       const siteName = site.charAt(0).toUpperCase() + site.slice(1);
       const actions = el('div', 'ffi-card-actions');
-      const open = el('a', 'btn btn-primary ffi-open', `Open on ${siteName} ↗`);
+      /* Fynd can't read this page itself (never fetched, or the extension sent no chart): pasting its
+         chart works for every shopper, so it leads; the extension, which not every shopper has, is the
+         other way, said once */
+      const pasteFirst = (notFetched || fromPage) && Boolean($('ffi-chart-paste')) && !pasteRefused();
+      if (pasteFirst) {
+        const b = el('button', 'btn btn-primary ffi-paste-chart', 'Paste its size chart');
+        b.type = 'button';
+        b.addEventListener('click', () => openChartPaste(true));
+        actions.append(b);
+      }
+      const open = el('a', `btn ${pasteFirst ? 'btn-secondary' : 'btn-primary'} ffi-open`, `Open on ${siteName} ↗`);
       open.href = page;
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
       open.setAttribute('aria-label', `Open on ${siteName} (opens in a new tab)`);
       actions.append(open);
       card.append(actions);
+      if (pasteFirst) {
+        /* the extension already read the page (fromPage): its reason says what happened, the button what to do */
+        if (!fromPage) card.append(el('p', 'ffi-card-hint', 'Copy the size chart from the product page — its headings and every size — and paste it here. Have the Fynd extension? Press its icon on the product page instead.'));
+        const byHand = quiet(null, 'Or enter the garment measurements manually');
+        if (byHand) card.append(byHand);
+        return card;
+      }
       if (!notFetched && !fromPage) card.append(el('p', 'ffi-card-hint', 'Then tap the Fynd icon in your browser toolbar on that page to try reading its size chart.'));
       [pasteLine(null, 'Or copy its size chart and paste it here'), quiet(null, 'Or enter the garment measurements manually')].forEach((n) => { if (n) card.append(n); });
       return card;
@@ -1440,13 +1603,25 @@
         status.textContent = 'Fynd holds this product’s checked garment measurements for every size. Nothing to enter: it compares every size with your garment.';
       } else {
         status.textContent = item.importedFrom === 'paste'
-            ? 'You pasted this chart, so Fynd compares it as your own numbers, each measured as the chart’s headings say. Fynd hasn’t checked it against the product page.'
+            ? `You pasted this chart, so Fynd compares it as your own numbers, each measured as ${item.methodsBy === 'shopper' ? 'you said the retailer gives it' : 'the chart’s headings say'}. Fynd hasn’t checked it against the product page.`
           : item.importedFrom === 'extension'
             ? 'Fynd cannot confirm that these measurements came from the product page. Confirm they match the published size chart before comparing.'
             : 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.';
       }
       status.dataset.state = state;
-      card.push(status, nextStep());
+      card.push(status);
+      /* how the chart is measured, where the shopper's answers said it: said so, with a way to change them */
+      if (state === 'assisted' && item.methodsBy === 'shopper') {
+        const by = el('p', 'ffr-hint ffi-methods-by', `${METHODS_BY_SHOPPER} `);
+        by.dataset.basis = 'shopper-methods';
+        const change = el('button', 'link-btn ffi-methods-change', 'Change');
+        change.type = 'button';
+        change.setAttribute('aria-label', 'Change how each measurement is taken');
+        change.addEventListener('click', () => applyMethods(null));
+        by.append(change);
+        card.push(by);
+      }
+      card.push(nextStep());
     } else card.push(statusCard());
     if ((state === 'automatic' || state === 'assisted') && item.summary) {
       const d = el('details', 'ffi-details');
@@ -1733,6 +1908,11 @@
        shopper pasted and Fynd read as their own (origin 'shopper'); never a record's */
     basis: () => (item && item.source && item.source.mode === 'chart' && item.importedFrom === 'paste' && item.origin === 'shopper' ? 'paste' : null),
     sizes: () => (item ? item.sizes : []),
+    /* 'shopper' when the shopper's answers set how some of the chart's columns are measured (methodRows) */
+    methodsBy: () => (item && item.state === 'assisted' && item.methodsBy === 'shopper' ? 'shopper' : null),
+    /* the item waits for the shopper's answers on how its chart is measured (methodRows), with nothing else wrong */
+    methodsWanted: () => Boolean(item && item.state === 'incomplete' && item.methodsAsk && !(item.why || []).length),
+    METHODS_BY_SHOPPER,
     /* a record Fynd holds that no one has checked yet: shown as published, never compared */
     held: () => Boolean(item && item.held),
     showChart,
@@ -1753,7 +1933,9 @@
       return item.product && item.product.canonical ? `url:${item.product.canonical}` : null;
     },
     /* which data the item was read from: a newer read of the same product is another comparison */
-    version: () => (item && item.source ? [item.source.mode, item.origin || 'record', item.retrievedAt || null, item.checked ? 'confirmed' : 'as-found'].join('|') : null),
+    version: () => (item && item.source ? [item.source.mode, item.origin || 'record', item.retrievedAt || null, item.checked ? 'confirmed' : 'as-found',
+      /* the shopper's answers for how it is measured, changed: another comparison */
+      item.methodsBy === 'shopper' && item.source.chart ? JSON.stringify(item.source.chart.methods) : ''].join('|') : null),
     /* For the two-measurement preview (assets/find-fit-preview.js): the item's
        chest width and body length per size, each with the method its chart
        states — only while the item may be compared (ready(): a checked
@@ -2031,7 +2213,12 @@
       ask += 1;
       setHint(null);
       shutPaste();
-      item = fromAnswer(P.toChart(p), url);
+      const answer = P.toChart(p);
+      /* how each column is measured only as the chart itself says (never text near it): anything
+         else is the shopper's to say from the retailer's guide, or left out (fromAnswer) */
+      if (answer.charts[0] && typeof P.ownMethods === 'function') answer.charts[0].methods = P.ownMethods(p.chart);
+      item = fromAnswer(answer, url);
+      item.answerUrl = url;
       /* what the page itself said of the product, and where it came from */
       Object.assign(item.product, {
         name: (item.product.nameFrom !== 'preview' && item.product.name) || p.page.title || item.product.name || null,
@@ -2043,8 +2230,10 @@
       if (!item.type) { item.type = kindOf(item.product); item.typeFrom = item.type ? 'name' : null; }
       /* a garment chart only as the chart itself says it: whatever rests on text near
          the table alone (FyndPayload.nearbyOnly) leaves it to be entered, not confirmed */
-      const nearby = item.state === 'assisted' && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart) : [];
-      if (nearby.length) item = Object.assign(item, { state: 'incomplete', why: nearby, source: undefined, summary: undefined });
+      /* what it measures and its unit only as the chart itself says them: never made the garment's
+         by text near it, nor by any answer of the shopper's */
+      const nearby = (item.state === 'assisted' || item.methodsAsk) && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart, { methods: false }) : [];
+      if (nearby.length) item = Object.assign(item, { state: 'incomplete', why: nearby, methodsAsk: null, methodsBy: null, source: undefined, summary: undefined });
       item.importedFrom = 'extension';
       dropCustom();
       askedUrl = url;
@@ -2063,4 +2252,6 @@
   const fromExtension = typeof global.FyndChartFragment === 'string' ? global.FyndChartFragment : null;
   try { delete global.FyndChartFragment; } catch (err) { global.FyndChartFragment = undefined; }
   if (fromExtension !== null) takeFragment(fromExtension, 'page');
+  /* else the item this tab had, as it was left (a visit to the fit profile and back) */
+  else restore();
 })(typeof window !== 'undefined' ? window : globalThis);

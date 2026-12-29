@@ -2835,7 +2835,7 @@ const linkFromInbox = (pattern) => {
     /* never fetched: said plainly (the server's reason kept as the card's data-reason), the product's own page — no hand entry */
     assert.strictEqual(await page.getAttribute('#ffi-found .ffi-card', 'data-reason'), 'unreviewed');
     assert.strictEqual(await page.textContent('#ffi-found .ffi-card-title'), 'We don’t have this product’s size chart yet');
-    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Fynd doesn’t read this shop’s pages itself, so it has no size chart for this product yet.');
     assert.strictEqual(await page.textContent('#ffi-found .ffi-open'), 'Open on Shop.example.com ↗');
     assert.strictEqual(await page.getAttribute('#ffi-found .ffi-open', 'href'), 'https://shop.example.com/products/plain-hoodie');
     assert.strictEqual(await formCount(page), 0, 'no hand entry offered in its place');
@@ -3191,7 +3191,8 @@ const linkFromInbox = (pattern) => {
     assert.doesNotMatch(await page.textContent('#fit-compare'), /Reliability|Recommended|Too few measurements|Enter more/);
     assert.strictEqual(got.decision.outcome, 'INSUFFICIENT_DATA');
     /* why, from the server's own decision, in one plain sentence — not repeated on the item's card */
-    assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'These garments don’t share enough measurements taken the same way for a reliable size recommendation.');
+    /* and, from the server's own measurementRequest, what measured this chart's way would let them be compared — named, never asked for on this page */
+    assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'These garments don’t share enough measurements taken the same way yet. Your garment’s length from the centre back, sleeve from the centre back and shoulders at the broadest point — measured the way this chart measures — would let Fynd compare them. Add them to your garment in the Fynd extension and press Use in Find Fit again, or save your garment with them on your fit profile.');
     assert.ok(!/share enough measurements/.test(await page.textContent('#ffi-found')));
     /* the item's measurements, as read from its page, opened by themselves — no size picked out on them */
     assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), true);
@@ -4302,6 +4303,264 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
+  /* ---------- an outside product, its chart's methods said by the shopper, and the fit profile and back ---------- */
+  const METHODS_BY_SHOPPER = 'Measurement methods selected by you from the retailer’s information. Not independently verified by Fynd.';
+  /* a hoodie chart whose own words say it is the product's measurements and its unit, but not how each is taken */
+  const PLAIN_CHART = 'Product measurements (cm)\nSize\tChest\tLength\tSleeve\nS\t55\t66\t81\nM\t58\t68\t84\nL\t61\t70\t87';
+
+  await test('an outside product, its chart pasted, how it is measured said by the shopper; a garment kept by its label, then the fit profile and back: the item, its chart and the shopper’s answers kept; the profile read again; the newly saved measurements — and, from another tab on the fit profile page, one more measured another way, then updated — are the ones compared; incompatible methods give no size', () => asChecked([], async () => {
+    const context = await openContext({ byHand: false });
+    const page = await signedIn(context, 'rita@e2e.test');
+    const compares = [];
+    page.on('request', (r) => { if (/[?&]compare=1/.test(r.url())) compares.push(r.postDataJSON()); });
+    const answers = [];
+    page.on('response', async (r) => { if (/[?&]compare=1/.test(r.url())) { try { answers.push(await r.json()); } catch (err) { answers.push(null); } } });
+    /* each comparison's answer, once it has been read */
+    const answer = async (i) => { for (let n = 0; n < 80 && !answers[i]; n += 1) await page.waitForTimeout(100); assert.ok(answers[i], `answer ${i}`); return answers[i]; };
+    await open(page, 'index.html');
+    /* step 1, as any shopper does it: the exact garment owned, found by search and picked in the size on its label (no measurement) */
+    await pickOwned(page, 'uniqlo hoodie', 'E475378-000', 'M');
+    await pressUse(page);
+    await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
+    await toItem(page);
+    /* an outside shop Fynd doesn't read: pasting its chart leads, every shopper can */
+    await openLinkBox(page);
+    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-loop-hoodie');
+    await page.click('#ffi-link-go');
+    await itemFound(page);
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Fynd doesn’t read this shop’s pages itself, so it has no size chart for this product yet.');
+    assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card-actions .btn', (bs) => bs.map((b) => [b.textContent, b.classList.contains('btn-primary')])), [['Paste its size chart', true], ['Open on Shop.example.com ↗', false]]);
+    await page.click('#ffi-found .ffi-paste-chart');
+    await page.waitForSelector('#ffi-chart-text', { state: 'visible' });
+    await page.fill('#ffi-chart-text', PLAIN_CHART);
+    await page.click('#ffi-chart-go');
+    await page.waitForSelector('#ffi-methods');
+    /* nothing chosen for the shopper; nothing compared while they answer */
+    assert.deepStrictEqual(await page.$$eval('#ffi-methods select', (ss) => ss.map((x) => x.value)), ['', '', '']);
+    await page.selectOption('#ffi-method-chestWidth', 'flat-width-armpit-to-armpit');
+    await page.selectOption('#ffi-method-bodyLength', 'high-point-shoulder-to-hem');
+    await page.selectOption('#ffi-method-sleeveLength', 'center-back-to-cuff');
+    await page.click('#ffi-methods-use');
+    await page.waitForSelector('#ffi-found[data-state="assisted"]');
+    await page.selectOption('#ffi-type', 'hoodies');
+    /* a size on a label is no measurement: said plainly, and what a chart from another shop needs */
+    const LABEL_SAID = 'This item’s chart can only be compared with your garment’s own measurements, and a size on a label isn’t one. A chart from another shop needs your garment’s chest, its length, and its sleeve from the centre back or its shoulders at the broadest point. Save your garment with them on your fit profile (under “Measured another way”), or measure it in the Fynd extension. This item stays here meanwhile.';
+    await page.waitForFunction((said) => { const n = document.querySelector('#fit-compare .ff-unavailable-why'); return Boolean(n && n.textContent === said); }, LABEL_SAID, { timeout: 15000 });
+    assert.strictEqual(await page.textContent('#fit-compare [data-basis="shopper-methods"]'), METHODS_BY_SHOPPER);
+    assert.deepStrictEqual(compares, [], 'a label is never compared garment to garment');
+
+    /* to the fit profile, in this tab: the hoodie measured flat and saved */
+    await open(page, 'fit-profile.html?for=hoodies&from=find-fit');
+    await page.waitForSelector('#card-hoodies');
+    await page.check('input[name="g-hoodies-favorite"][value="perfect"]');
+    await page.selectOption('#g-hoodies-brand', 'UNIQLO');
+    await page.selectOption('#g-hoodies-size', 'M');
+    await page.click('#card-hoodies .garment-more-summary');
+    await page.check('input[name="g-hoodies-unit"][value="cm"]');
+    await page.fill('#g-hoodies-m-chestWidth', '58');
+    await page.fill('#g-hoodies-m-bodyLength', '68');
+    await page.fill('#g-hoodies-m-shoulderWidth', '50');
+    await page.fill('#g-hoodies-m-sleeveLength', '62');
+    await saveAndWait(page);
+    assert.deepStrictEqual((await savedProfile('rita@e2e.test')).garments.hoodies.anchor.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: 62, bodyLength: 68 });
+    await page.click('#profile-return-link');
+    await page.waitForURL(/index\.html/);
+
+    /* back: the item, its chart and the shopper's answers as they were — step 2 open again by itself — and the
+       saved garment, read again, compared: on the measurements just saved */
+    await page.waitForSelector('#ffi-found[data-state="assisted"]', { state: 'attached' });
+    await page.waitForSelector('#ff-step-target:not([hidden])');
+    assert.strictEqual(await page.textContent('#ffi-found .ffi-methods-by'), `${METHODS_BY_SHOPPER} Change`);
+    assert.deepStrictEqual(await page.evaluate(() => [window.FindFitReference.choice().source, window.FindFitItem.type(), window.FindFitItem.basis()]), ['saved', 'hoodies', 'paste']);
+    await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])', { timeout: 15000 });
+    assert.strictEqual(compares.length, 1);
+    assert.deepStrictEqual([compares[0].referenceType, compares[0].reference], ['hoodies', undefined], 'the saved garment, read by the server itself');
+    assert.deepStrictEqual(compares[0].chart.methods, { registry: 1, chestWidth: 'flat-width-armpit-to-armpit', bodyLength: 'high-point-shoulder-to-hem', sleeveLength: 'center-back-to-cuff' }, 'the shopper’s answers kept');
+    assert.strictEqual((await answer(0)).decision.outcome, 'INSUFFICIENT_DATA', 'chest and length alike are too few');
+    assert.deepStrictEqual((await answer(0)).comparison.dimensionsShared, ['chestWidth', 'bodyLength']);
+    assert.strictEqual(await page.textContent('#fit-compare .ff-unavailable-why'), 'These garments don’t share enough measurements taken the same way yet. Your garment’s sleeve from the centre back — measured the way this chart measures — would let Fynd compare them. Add it to your garment on your fit profile, under “Measured another way”. This item stays here meanwhile.');
+    assert.strictEqual(await page.$('#fit-compare .fit-compare-recommended'), null, 'no size from too few');
+
+    /* from another tab, on the fit profile page itself: the sleeve from the centre back added under "Measured another
+       way" and saved — then back to this tab, where the profile is read again and the new measurement compared */
+    const switchBack = () => page.evaluate(() => {
+      /* headless Chromium doesn't hide a tab behind another: the switch as the page sees it, hidden then shown */
+      const say = (st) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => st }); document.dispatchEvent(new Event('visibilitychange')); };
+      say('hidden');
+      say('visible');
+    });
+    const other = await context.newPage();
+    await open(other, 'fit-profile.html?for=hoodies&from=find-fit');
+    await other.waitForSelector('#card-hoodies');
+    assert.strictEqual(await other.inputValue('#g-hoodies-m-chestWidth'), '58', 'the garment as saved');
+    await other.fill('#g-hoodies-alt-sleeveLength', '84');
+    await saveAndWait(other);
+    assert.deepStrictEqual((await savedProfile('rita@e2e.test')).garments.hoodies.anchor.alternates, [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
+    await page.bringToFront();
+    await switchBack();
+    await page.waitForFunction(() => document.getElementById('fit-compare').dataset.verdict === 'recommended', null, { timeout: 15000 });
+    assert.strictEqual(compares.length, 2, 'compared again, on the profile as it now is');
+    assert.deepStrictEqual((await answer(1)).comparison.dimensionsCompared.slice().sort(), ['bodyLength', 'chestWidth', 'sleeveLength'], 'three measured alike, chest among them, the sleeve from the centre back');
+    assert.match(await page.textContent('#fit-compare .fit-compare-recommended'), /Recommended size: M/);
+    assert.strictEqual(await page.getAttribute('#fit-compare .ff-basis:not(.ff-basis-methods)', 'data-basis'), 'shopper-paste');
+    assert.strictEqual(await page.textContent('#fit-compare [data-basis="shopper-methods"]'), METHODS_BY_SHOPPER);
+    assert.match(await page.textContent('#fit-compare'), /Reliability: medium/);
+
+    /* the measurement updated there: a fresh comparison, on the new number (chart M 84 against 79) */
+    await other.bringToFront();
+    await other.fill('#g-hoodies-alt-sleeveLength', '79');
+    await saveAndWait(other);
+    await page.bringToFront();
+    await switchBack();
+    for (let i = 0; i < 60 && compares.length < 3; i += 1) await page.waitForTimeout(250);
+    assert.strictEqual(compares.length, 3, 'compared again after the update');
+    await page.waitForFunction(() => !['loading', ''].includes(document.getElementById('fit-compare').dataset.verdict || ''), null, { timeout: 15000 });
+    const m = (await answer(2)).comparison.sizes.find((x) => x.size === 'M');
+    assert.strictEqual(m.dimensions.sleeveLength.difference, 5, 'the server compared the sleeve just saved');
+
+    /* the item's sleeve said to be from the shoulder seam: a seam measurement is never compared without the item's
+       construction, so only chest and length are alike — too few, no size, whatever the profile holds */
+    await page.click('#ffi-found .ffi-methods-change');
+    await page.waitForSelector('#ffi-methods');
+    await page.selectOption('#ffi-method-sleeveLength', 'shoulder-seam-to-cuff');
+    await page.click('#ffi-methods-use');
+    await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])', { timeout: 15000 });
+    assert.strictEqual(compares.length, 4);
+    assert.strictEqual((await answer(3)).decision.outcome, 'INSUFFICIENT_DATA', 'incompatible methods: no size');
+    assert.deepStrictEqual((await answer(3)).comparison.dimensionsShared, ['chestWidth', 'bodyLength']);
+    assert.strictEqual(await page.$('#fit-compare .fit-compare-recommended'), null);
+    await other.close();
+    await context.close();
+  }));
+
+  await test('the fit profile’s garment card takes three measurements taken another way — length and sleeve from the centre back, shoulders at the broadest point — all optional, each told apart from the seam ones; none, one or all three saved through the form and kept across a reload; out of range or without the garment’s own measurements refused; emptied, cleared; other saved garments untouched', async () => {
+    const context = await openContext({ byHand: false });
+    const page = await signedIn(context, 'alma@e2e.test');
+    /* a T-shirt saved before: it must come through every save below as it was */
+    const user = await users.byEmail('alma@e2e.test');
+    const TEE = { favorite: 'perfect', anchor: { brand: 'Nike', size: 'L', measurements: { unit: 'in', chestWidth: 21, bodyLength: 28, shoulderWidth: 18, sleeveLength: 8 } } };
+    assert.deepStrictEqual((await fitProfiles.save(user.id, { schemaVersion: 7, garments: { tshirts: TEE } })).errors, []);
+    const teeNow = async () => (await savedProfile('alma@e2e.test')).garments.tshirts.anchor;
+    const teeBefore = await teeNow();
+    const hoodie = async () => (await savedProfile('alma@e2e.test')).garments.hoodies.anchor;
+    const ALT = ['bodyLength', 'sleeveLength', 'shoulderWidth'];
+    const altValues = () => Promise.all(ALT.map((k) => page.inputValue(`#g-hoodies-alt-${k}`)));
+    const toCard = async () => {
+      await open(page, 'fit-profile.html?for=hoodies');
+      await page.waitForSelector('#card-hoodies');
+    };
+
+    await toCard();
+    await page.check('input[name="g-hoodies-favorite"][value="perfect"]');
+    await page.selectOption('#g-hoodies-brand', 'UNIQLO');
+    await page.selectOption('#g-hoodies-size', 'M');
+    await page.click('#card-hoodies .garment-more-summary');
+    await page.check('input[name="g-hoodies-unit"][value="cm"]');
+    for (const [k, v] of [['chestWidth', '58'], ['bodyLength', '68'], ['shoulderWidth', '50'], ['sleeveLength', '62']]) await page.fill(`#g-hoodies-m-${k}`, v);
+    /* easy to find, beside the seam ones: optional, in the card's own unit, each with where it starts and ends,
+       and what it is not */
+    assert.match(await page.textContent('#card-hoodies .garment-alternates legend'), /^Measured another way\s*optional$/);
+    assert.deepStrictEqual(await page.$$eval('#card-hoodies [data-alternate] .profile-label', (ls) => ls.map((l) => l.textContent.replace(/\s+/g, ' ').trim())),
+      ['Length from the centre back in centimetres', 'Sleeve from the centre back in centimetres', 'Shoulders at the broadest point in centimetres']);
+    assert.deepStrictEqual(await page.$$eval('#card-hoodies [data-alternate] .measure-unit', (ns) => ns.map((n) => n.textContent)), ['cm', 'cm', 'cm']);
+    assert.match(await page.textContent('#g-hoodies-alt-sleeveLength-how'), /centre of the back of the neck, across the shoulder and down the sleeve to the end of the cuff/);
+    assert.match(await page.textContent('#g-hoodies-alt-sleeveLength-not'), /^Not the same as D · Sleeve above, which starts at the shoulder seam/);
+    assert.match(await page.textContent('#g-hoodies-alt-shoulderWidth-not'), /^Not the same as C · Shoulders above, which runs seam to seam/);
+    assert.match(await page.textContent('#g-hoodies-alt-bodyLength-not'), /^Not the same as B · Length above, which starts at the top of the shoulder/);
+    assert.deepStrictEqual(await altValues(), ['', '', '']);
+
+    /* none of them: the garment saves as ever */
+    await saveAndWait(page);
+    let a = await hoodie();
+    assert.deepStrictEqual(a.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: 62, bodyLength: 68 });
+    assert.ok(!a.alternates, 'nothing taken another way');
+    assert.deepStrictEqual(await teeNow(), teeBefore);
+
+    /* one: the sleeve from the centre back, saved, and there after a reload */
+    await toCard();
+    await page.fill('#g-hoodies-alt-sleeveLength', '84');
+    await saveAndWait(page);
+    a = await hoodie();
+    assert.deepStrictEqual(a.alternates, [{ dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 }]);
+    assert.deepStrictEqual(a.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: 62, bodyLength: 68 }, 'the seam sleeve kept apart, as it was');
+    await page.reload();
+    await page.waitForSelector('#card-hoodies');
+    assert.strictEqual(await page.evaluate(() => document.querySelector('#card-hoodies [data-part="more"]').open), true, 'opened: it holds them');
+    assert.deepStrictEqual(await altValues(), ['', '84', '']);
+
+    /* all three */
+    await page.fill('#g-hoodies-alt-bodyLength', '66');
+    await page.fill('#g-hoodies-alt-shoulderWidth', '55');
+    await saveAndWait(page);
+    assert.deepStrictEqual((await hoodie()).alternates, [
+      { dimension: 'bodyLength', method: 'center-back-to-hem', value: 66 },
+      { dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 84 },
+      { dimension: 'shoulderWidth', method: 'broadest-part-of-shoulders', value: 55 }]);
+    await page.reload();
+    await page.waitForSelector('#card-hoodies');
+    assert.deepStrictEqual(await altValues(), ['66', '84', '55']);
+
+    /* outside the range the Fit Profile allows that method: said under that box, nothing saved */
+    await page.fill('#g-hoodies-alt-shoulderWidth', '200');
+    await page.click('#profile-save');
+    await page.waitForFunction(() => document.getElementById('g-hoodies-alt-shoulderWidth-error').textContent !== '');
+    assert.strictEqual(await page.textContent('#g-hoodies-alt-shoulderWidth-error'), 'Shoulders at the broadest point should be between 30 and 82 cm for a hoodie.');
+    assert.strictEqual(await page.getAttribute('#g-hoodies-alt-shoulderWidth', 'aria-invalid'), 'true');
+    assert.strictEqual((await hoodie()).alternates[2].value, 55, 'nothing saved');
+
+    /* never without the garment's own measurements, laid flat */
+    await page.fill('#g-hoodies-alt-shoulderWidth', '55');
+    for (const k of ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength']) await page.fill(`#g-hoodies-m-${k}`, '');
+    await page.click('#profile-save');
+    await page.waitForFunction(() => document.querySelector('#card-hoodies .garment-alternates .profile-error').textContent !== '');
+    assert.strictEqual(await page.textContent('#card-hoodies .garment-alternates .profile-error'), 'Add the garment’s own measurements, laid flat, before any taken another way.');
+    assert.strictEqual((await hoodie()).alternates.length, 3, 'nothing saved');
+
+    /* emptied: cleared — the garment's own measurements as they were */
+    await page.reload();
+    await page.waitForSelector('#card-hoodies');
+    for (const k of ALT) await page.fill(`#g-hoodies-alt-${k}`, '');
+    await saveAndWait(page);
+    a = await hoodie();
+    assert.ok(!a.alternates, 'cleared');
+    assert.deepStrictEqual(a.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: 62, bodyLength: 68 });
+    assert.deepStrictEqual(await teeNow(), teeBefore, 'the T-shirt saved before, untouched by every save');
+    await context.close();
+  });
+
+  await test('a pasted chart is never made comparable by guessing: generic “Size / Chest / Length” headings stay apart, with no method to choose and the way on said; a body chart stays a body chart; nothing compared', () => asChecked([], async () => {
+    const context = await openContext({ byHand: false });
+    const page = await context.newPage();
+    const compares = [];
+    page.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
+    await open(page, 'index.html');
+    await describe(page, MY_HOODIE);
+    await toItem(page);
+    await openLinkBox(page);
+    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-loop-hoodie');
+    await page.click('#ffi-link-go');
+    await itemFound(page);
+    const pasteIn = async (text) => {
+      await page.click('#ffi-found .ffi-paste-chart');
+      await page.waitForSelector('#ffi-chart-text', { state: 'visible' });
+      await page.fill('#ffi-chart-text', text);
+      await page.click('#ffi-chart-go');
+    };
+    /* headings alone: nothing says whether the numbers are the garment's or the body's */
+    await pasteIn('Size\tChest\tLength\nS\t55\t66\nM\t58\t68\nL\t61\t70');
+    await page.waitForSelector('#ffi-found[data-state="incomplete"]');
+    assert.strictEqual(await page.$('#ffi-methods'), null, 'no method to choose: it isn’t the garment’s by its own words');
+    assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-why li', (ls) => ls.map((l) => l.textContent)), ['The chart doesn’t say whether it measures the garment or the body.']);
+    assert.match(await page.textContent('#ffi-found .ffi-paste-hint'), /^Copy the chart again together with its title and any “how to measure” notes beside it/);
+    /* a body chart: a body chart, never set beside the garment */
+    await pasteIn('Body measurements (cm)\nSize\tChest\tWaist\nS\t86-91\t71-76\nM\t96-101\t81-86');
+    await page.waitForSelector('#ffi-found[data-state="body-only"]');
+    assert.strictEqual(await page.$('#ffi-methods'), null);
+    await page.waitForTimeout(300);
+    assert.deepStrictEqual(compares, [], 'nothing compared');
+    await context.close();
+  }));
+
   await test('no size without the decision, on the real pages: a label-only hoodie is a body-size estimate on the search page, never "your size"; an exact product is; and Compare names an overruled size only as closest, with no reliability', () => asChecked(UQ_PAIR.concat(['zara-00761810-basic-heavyweight-hoodie-us']), async () => {
     const context = await openContext();
     const page = await signedIn(context, 'lena@e2e.test');
@@ -4478,7 +4737,9 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await value('#g-tshirts-product'), 'https://www.uniqlo.com/us/en/products/E455365-000/00');
     assert.deepStrictEqual(await page.$$eval('input[name="g-tshirts-likes"]:checked', (ns) => ns.map((n) => n.value)), ['shoulders', 'length']);
     assert.deepStrictEqual(await Promise.all(['chestWidth', 'shoulderWidth', 'sleeveLength', 'bodyLength'].map((k) => value(`#g-tshirts-m-${k}`))), ['20', '17', '8', '28']);
-    assert.strictEqual(await page.$$eval('#card-tshirts .compare-how', (ns) => ns.length), 4, 'each measurement says how to take it');
+    /* the four laid flat, and the three measured another way */
+    assert.strictEqual(await page.$$eval('#card-tshirts .compare-how', (ns) => ns.length), 7, 'each measurement says how to take it');
+    assert.strictEqual(await page.$$eval('#card-tshirts [data-alternate] .compare-how', (ns) => ns.length), 3);
     assert.strictEqual(await value('#g-tshirts-notes'), 'roomy in the body');
     assert.strictEqual(await checked('input[name="g-tshirts-zones"][value="sleeves-short"]'), true);
     assert.match(await page.textContent('#card-tshirts .garment-status'), /Ready to compare sizes with your reference/);

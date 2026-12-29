@@ -494,7 +494,10 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
     });
 
     /* a page Fynd never fetched: the way on, said without the server's policy words */
-    const EXT_SAID = 'Open the product page and tap the Fynd icon in your browser toolbar to try reading its size chart.';
+    /* a shop Fynd doesn't read: said plainly; pasting its chart leads (every shopper can), the extension the other way */
+    const EXT_SAID = 'Fynd doesn’t read this shop’s pages itself, so it has no size chart for this product yet.';
+    const PASTE_HINT = 'Copy the size chart from the product page — its headings and every size — and paste it here. Have the Fynd extension? Press its icon on the product page instead.';
+    const PASTE_FIRST = [['btn btn-primary ffi-paste-chart', 'Paste its size chart']];
     await test('an item with no garment measurements says a size chart is needed — nothing guessed, nothing compared', async () => {
       const page = await openPage();
       hits.length = 0;
@@ -933,11 +936,11 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await serveAnswers(page);
       const cases = [
         /* never fetched: said plainly, the server's policy reason kept only as the card's data-reason */
-        ['https://www.uniqlo.com/us/en/products/E429066-000/00', { state: 'unavailable', reason: 'unreviewed', title: 'We don’t have this product’s size chart yet', said: EXT_SAID, why: [], open: 'https://www.uniqlo.com/us/en/products/E429066-000/00', openSays: opens('Uniqlo.com'), hint: null }],
+        ['https://www.uniqlo.com/us/en/products/E429066-000/00', { state: 'unavailable', reason: 'unreviewed', title: 'We don’t have this product’s size chart yet', said: EXT_SAID, why: [], open: 'https://www.uniqlo.com/us/en/products/E429066-000/00', openSays: opens('Uniqlo.com'), hint: PASTE_HINT }],
         [`${SHOP}/script-page`, { state: 'unavailable', reason: 'needs-script', said: 'This page builds its content with JavaScript after it loads, which Fynd doesn’t run, so no size table was in what it received.', why: [], open: `${SHOP}/script-page` }],
         /* a body chart Fynd holds: no product-page button, no extension step; one quiet hand-entry line */
         [`${SHOP}/body-only`, { state: 'body-only', reason: 'body-only', title: null, said: BODY_SAID, why: [], open: null, openSays: null, byHand: BY_HAND_BODY, hint: null }],
-        [`${SHOP}/unlabelled`, { state: 'incomplete', reason: 'incomplete', title: 'Size chart found, but it can’t be read reliably', said: 'Fynd found a chart for this product, but can’t read it reliably enough to compare:', why: ['The page’s chart doesn’t say whether it measures the garment or the body.'], open: `${SHOP}/unlabelled` }],
+        [`${SHOP}/unlabelled`, { state: 'incomplete', reason: 'incomplete', title: 'Size chart found, but it can’t be read reliably', said: 'Fynd found a chart for this product, but can’t read it reliably enough to compare:', why: ['The chart doesn’t say whether it measures the garment or the body.'], open: `${SHOP}/unlabelled` }],
         [`${SHOP}/lookup-fails`, { state: 'error', reason: 'lookup-failed', said: 'Fynd couldn’t look up this link just now. Try again in a moment.', why: [], open: `${SHOP}/lookup-fails` }]
       ];
       for (const [url, want] of cases) {
@@ -959,7 +962,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         /* no way to enter measurements by hand; the retailer's own chart may be pasted (the shopper's,
            never verified), but not under a body-size guide, which is information only */
         assert.deepStrictEqual(await matched(page, '#ffi-found .ffi-by-hand, #ff-manual'), [], url);
-        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), want.state === 'body-only' ? [] : [['link-btn ffi-paste-chart', 'Or copy its size chart and paste it here']], url);
+        assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), want.state === 'body-only' ? [] : want.reason === 'unreviewed' ? PASTE_FIRST : [['link-btn ffi-paste-chart', 'Or copy its size chart and paste it here']], url);
       }
       /* the body-only chart is the brand's, but never shown as the garment's: nothing compared */
       assert.deepStrictEqual(hits.filter((h) => /compare=1|candidate=1/.test(h)), []);
@@ -1972,7 +1975,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.getAttribute('#ffi-found .ffi-card', 'data-reason'), 'unreviewed');
       assert.deepStrictEqual([await page.getAttribute('#ffi-head .ffi-store', 'href'), await page.getAttribute('#ffi-found .ffi-open', 'href')],
         ['https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD', 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD']);
-      assert.deepStrictEqual(await card(page).then((c) => [c.title, c.said, c.openSays, c.byHand, c.hint]), ['We don’t have this product’s size chart yet', EXT_SAID, opens('Nike.com'), BY_HAND_OR, null]);
+      assert.deepStrictEqual(await card(page).then((c) => [c.title, c.said, c.openSays, c.byHand, c.hint]), ['We don’t have this product’s size chart yet', EXT_SAID, opens('Nike.com'), BY_HAND_OR, PASTE_HINT]);
       assert.notStrictEqual(await page.textContent('#ffi-head .ffi-provenance'), 'Unverified chart');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
@@ -1993,8 +1996,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await store.close();
       /* no way to type the item's measurements instead: Find Fit is search and pick only */
       assert.deepStrictEqual(await matched(page, '#ff-manual, #ffc-form, #ffi-found .ffi-by-hand'), []);
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), [['link-btn ffi-paste-chart', 'Or copy its size chart and paste it here']]);
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card-actions a, #ffi-found .ffi-card-actions button', (ns) => ns.map((n) => n.className)), ['btn btn-primary ffi-open']);
+      /* pasting its chart is the card's one primary action; the product's own page beside it */
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), PASTE_FIRST);
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card-actions a, #ffi-found .ffi-card-actions button', (ns) => ns.map((n) => n.className)), ['btn btn-primary ffi-paste-chart', 'btn btn-secondary ffi-open']);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -2381,17 +2385,16 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(targets.length && targets.every((s) => s === 'shopper-entered'), JSON.stringify(targets));
       assert.ok(!/"verification":"verified"|"dataStatus":"verified"/.test(JSON.stringify(got)));
       await page.waitForSelector('#fit-compare:not([hidden]):not([data-verdict="loading"]) .fit-compare-title');
-      /* nothing of the product or its chart was written to any of the browser's stores */
+      /* the product and its chart kept only for this visit, in this tab (find-fit-item.js remember: sessionStorage
+         fynd:find-fit:item) — never on the device (localStorage), never in IndexedDB, never the fragment itself */
       const writes = await page.evaluate(() => window.storeWrites);
       assert.ok(writes.every(([where]) => where !== 'indexedDB'), JSON.stringify(writes));
-      assert.ok(!writes.some(([, k, v]) => /Harbour|IB-HFH|harbour-fleece|fynd-chart|Illustrative Brand/i.test(`${k} ${v}`)), JSON.stringify(writes));
-      /* a reload has nothing to read: no item, no fragment */
+      assert.ok(!writes.some(([where, k, v]) => /Harbour|IB-HFH|harbour-fleece|fynd-chart|Illustrative Brand/i.test(`${k} ${v}`) && !(where === 'session' && k === 'fynd:find-fit:item')), JSON.stringify(writes));
+      assert.ok(!writes.some(([, , v]) => /fynd-chart=/.test(v)), 'never the fragment');
+      /* a reload (Back to Find Fit from the fit profile, say) finds the item as it was: never imported or looked up again */
       await page.reload({ waitUntil: 'domcontentloaded' });
-      /* the garment kept for the visit is read again: Next, and step 2 is empty */
-      await toItem(page);
-      await page.waitForSelector('#ffq-input');
-      assert.strictEqual(await page.isHidden('#ffi-found'), true);
-      assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
+      await page.waitForFunction(() => window.FindFitItem && window.FindFitItem.state() === 'assisted');
+      assert.strictEqual(await page.evaluate(() => location.hash), '', 'no fragment to take again');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -2407,7 +2410,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.strictEqual(await page.textContent('#ffi-card-title'), 'No size chart came with this product');
       assert.strictEqual(hits.filter((h) => h === `/api/size-recommendation?chart=${encodeURIComponent(bare.page.url)}`).length, 1, 'its link looked up once');
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false);
-      assert.deepStrictEqual(await page.evaluate(() => window.storeWrites.filter((w) => !/^fynd:test:|^fynd:find-fit:reference$/.test(w[1]))), [], 'nothing of it stored');
+      /* only the item kept for this visit, in this tab (find-fit-item.js remember), and nothing else */
+      assert.deepStrictEqual(await page.evaluate(() => window.storeWrites.filter((w) => !/^fynd:test:|^fynd:find-fit:(reference|item|step)$/.test(w[1]))), [], 'nothing of it stored but the visit’s own item');
       /* the same transfer again, after load: let go */
       await page.evaluate((t) => { location.hash = `#fynd-chart=${t}`; }, Payload.encode(bare));
       await page.waitForFunction(() => location.hash === '');
@@ -2443,7 +2447,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* each reason in its own words; a payload that doesn't say (an older extension) keeps the general words */
       const cases = [
         [Payload.build(extRaw({ tables: [] }), null), 'The Fynd extension read this product from its page in your browser and found no size table on it. If the page has a size guide, open it and press the Fynd icon again.'],
-        [Payload.build(extRaw(), null), 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, in which unit, or how each measurement is taken.'],
+        [Payload.build(extRaw(), null), 'The Fynd extension found a size table on this product’s page, but not one Find Fit can compare with your garment: it measures the body, or doesn’t itself say that it measures the garment, or in which unit.'],
         [Object.assign(Payload.build(extRaw(), null), { chartAbsent: undefined }), 'The Fynd extension read this product from its page in your browser, but found no size chart Find Fit can use. If the page has a size guide, open it and press the Fynd icon again.']
       ];
       for (const [p, said] of cases) {
@@ -2542,7 +2546,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const cases = [
         [tampered((p) => { p.chart = body; }), 'body-only', BODY_SAID],
         [tampered((p) => { p.chart = unsaid; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
-        [tampered((p) => { p.chart.columns[2] = 'Sleeve length'; p.chart.methods[2] = null; }), 'incomplete', 'Size chart found, but it can’t be read reliably'],
+        /* a garment chart missing a method: how it is measured is the shopper's to say (methodRows), never compared before */
+        [tampered((p) => { p.chart.columns[2] = 'Sleeve length'; p.chart.methods[2] = null; }), 'incomplete', 'How is this chart measured?'],
         /* "garment" and its unit said only by text near the table (no caption of its own): never confirmed as found */
         [tampered((p) => { delete p.chart.caption; }), 'incomplete', 'Size chart found, but it can’t be read reliably', [
           'The chart’s own caption and headings don’t say these are the garment’s measurements; only text near it does.',
@@ -3055,7 +3060,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state] .ffi-card');
       const missing = await actions(page);
       assert.deepStrictEqual([missing.said, missing.open, missing.byHand, missing.live], [EXT_SAID, true, BY_HAND_OR, null]);
-      assert.deepStrictEqual(missing.primary.map((x) => x[0]), ['A'], 'the product page is its one primary action');
+      assert.deepStrictEqual(missing.primary.map((x) => x[0]), ['BUTTON'], 'pasting its chart is its one primary action (the product page beside it)');
       assert.strictEqual(await page.$('#ffi-stored-chart-toggle'), null);
       /* D. a body-size guide only (Nike FN3886): the guide to view, no extension step, never compared */
       await pasteLink(page, RECORDS.byId('nike-fn3886-club-fleece-crew-us').product.url);
@@ -3753,8 +3758,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
       /* a link that gives no chart: nothing to type in its place */
       assert.deepStrictEqual(await matched(page, '#ffi-found .ffi-by-hand, #ff-manual, #ffc-form, #ffc-next, input[name="ff-unit"], #ff-step-target input[data-measure]'), []);
-      /* only the retailer's own chart, pasted by the shopper, offered quietly */
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), [['link-btn ffi-paste-chart', 'Or copy its size chart and paste it here']]);
+      /* only the retailer's own chart, pasted by the shopper: the one way every shopper has, so it leads */
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => [b.className, b.textContent])), PASTE_FIRST);
       assert.deepStrictEqual(await builderNow(page), HIDDEN);
       assert.notStrictEqual(await page.evaluate(() => window.FindFitItem.state()), 'manual');
       /* the result: no size, one neutral line, the product page as it is */
@@ -4435,8 +4440,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.deepStrictEqual([got.type, got.ready], ['hoodies', true], JSON.stringify(got));
       assert.strictEqual(lookups(), before, 'no lookup for the name, only the comparison');
       assert.ok(!hits.some((h) => /nike(%20|\+| )wool/i.test(h)), 'the name is never sent');
-      const kept = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
-      assert.ok(!/wool hoodie/i.test(kept), 'nothing stored with the name');
+      /* the named item is kept only for this visit, in this tab (the same as a garment named in step 1), never on the device */
+      const kept = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage).filter(([k]) => k !== 'fynd:find-fit:item')]));
+      assert.ok(!/wool hoodie/i.test(kept), 'nothing stored with the name but the visit’s own item');
       /* the same item, a body-only paste: kept as named, never comparable */
       await page.evaluate(() => window.FindFitItem.openChartPaste(true));
       await pasteChart(page, PASTED_BODY);
@@ -4574,7 +4580,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('step 2, open search: Use “…” anyway with Fynd’s matches showing keeps the exact words as the item’s name and opens Paste Size Chart; a chart pasted stays the shopper’s own; nothing looked up for the name, nothing kept past a reload', async () => {
+    await test('step 2, open search: Use “…” anyway with Fynd’s matches showing keeps the exact words as the item’s name and opens Paste Size Chart; a chart pasted stays the shopper’s own; nothing looked up for the name; past a reload kept only for the visit, in this tab', async () => {
       const page = await openPage();
       /* pressed before the pause (the clock held) */
       await hold(page);
@@ -4595,13 +4601,15 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       assert.ok(/^paste:\d+$/.test(got.identity), got.identity);
       assert.strictEqual(hits.filter((h) => sizingCall(h) === 'lookup' || sizingCall(h) === 'estimate').length, before, 'no lookup or estimate for the name');
       assert.ok(!hits.some((h) => /uniqlo(%20|\+| )hoodie(%20|\+| )m/i.test(h)), 'the name is never sent');
-      /* a reload: the named item and its chart are gone, and nothing was stored with them */
+      /* a reload (Back to Find Fit from the fit profile, say): the named item and its chart kept for the visit, in this tab
+         only — never on the device; the words it was named by are not searched or looked up again */
       await page.reload({ waitUntil: 'domcontentloaded' });
       await toItem(page);
-      await page.waitForSelector('#ffq-input', { state: 'visible' });
-      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.custom(), window.FindFitItem.product() && window.FindFitItem.product().provenance, document.getElementById('ffi-chart-paste').hidden, document.getElementById('ffi-chart-for').hidden]), [null, null, true, true]);
-      const kept = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
-      assert.ok(!/uniqlo hoodie m/i.test(kept), 'nothing stored with the name');
+      await page.waitForFunction(() => window.FindFitItem && window.FindFitItem.state() === 'assisted');
+      assert.deepStrictEqual(await page.evaluate(() => [window.FindFitItem.custom(), window.FindFitItem.product().name, window.FindFitItem.product().provenance, window.FindFitItem.basis(), document.getElementById('ffi-chart-paste').hidden]), [null, 'uniqlo hoodie m', 'paste', 'paste', true]);
+      const kept = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage).filter(([k]) => k !== 'fynd:find-fit:item')]));
+      assert.ok(!/uniqlo hoodie m/i.test(kept), 'nothing stored with the name but the visit’s own item');
+      assert.ok(!hits.some((h) => /uniqlo(%20|\+| )hoodie(%20|\+| )m/i.test(h)), 'the name is never sent, after the reload either');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -5575,9 +5583,9 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffq-clip-go');
       await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
       assert.deepStrictEqual([await reads(), chartLookups(LINK), (await pill()).shown], [n + 1, 1, false]);
-      /* the existing lookup's own answer and fallback: the shop's page, its quiet Paste Size Chart */
+      /* the existing lookup's own answer and fallback: the shop's page, and Paste Size Chart first */
       assert.strictEqual(await page.getAttribute('#ffi-head .ffi-store', 'href'), LINK);
-      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Or copy its size chart and paste it here']);
+      assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Paste its size chart']);
       /* the words searched stay, and the search with them: the link is never kept as the words, and no link box is opened for it */
       assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ffq-input').value, document.getElementById('ffi-paste').hidden, document.getElementById('ffq').hidden, document.getElementById('ffi-link').value]),
         ['nike tech fleece', true, false, LINK], 'the words kept, the search not swapped for the link box');
