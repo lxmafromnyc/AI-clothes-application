@@ -26,7 +26,8 @@ chrome.action.onClicked.addListener((tab) => {
   const kept = chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
   opening
     .then(() => kept)
-    .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id, pressId: pressed.id }))
+    /* every open panel hears this; only the panel of the window it was made in reads it (sidepanel.js inThisWindow) */
+    .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id, windowId: tab.windowId, pressId: pressed.id }))
     /* no panel listening yet: it reads fyndPressed as it starts */
     .catch((err) => { if (!/Receiving end does not exist/.test(String(err && err.message))) console.warn('[Fynd] opening the Fit panel failed', err); });
 });

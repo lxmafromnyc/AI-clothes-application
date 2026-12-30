@@ -5450,6 +5450,14 @@ The extension reads; Fynd's server compares. In short:
     `chrome.storage.session`), and the read claims it as it starts
     (`fyndPressUsed`). A panel reopened, the same press said twice, **Read
     the page again** and any redraw compare nothing on their own.
+  - **The window:** every open panel hears every press, so each press
+    carries the clicked tab's `windowId`. A panel takes a press only when
+    it was made in its own window (`inThisWindow`), which it learns from
+    `chrome.windows.getCurrent()` called in the panel. That names the
+    window the side panel is drawn in, which may not be the focused or
+    last-focused one. A panel in another window reads nothing and
+    compares nothing for it. If the window can't be known, the panel takes
+    no press; its **Read this page** still works.
   - **The chart:** Fynd chose it and read it on its own (`advance`). It is a
     finished-garment chart, with no AI reading, and `X.isAutomatic` holds:
     every mapped column's method and the unit are the chart's own, and

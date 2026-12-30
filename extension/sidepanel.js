@@ -201,12 +201,20 @@
   const PRESS_FRESH_MS = 60000;
   const claimed = new Set();
   const fired = new Set();
+  /* The window this panel is drawn in. A side panel belongs to one browser window, and chrome.windows.getCurrent(),
+     called from the panel, names that window — not the focused or last-focused one, which may be another window's.
+     A press is this panel's only when it was made in this window (background.js keeps the clicked tab's windowId):
+     a press in another window is that window's panel's, never read or compared here. Not known (the call failed):
+     no press is taken here; the panel's own Read this page still works. */
+  const ownWindow = chrome.windows.getCurrent().then((w) => (w && typeof w.id === 'number' ? w.id : null), () => null);
+  const inThisWindow = async (windowId) => typeof windowId === 'number' && windowId === await ownWindow;
   async function freshPress(tabId, pressId) {
     let pressed = null;
     try { pressed = (await chrome.storage.session.get('fyndPressed')).fyndPressed; } catch (err) { return null; }
     if (!pressed || typeof pressed.id !== 'string' || !pressed.id || typeof pressed.at !== 'number') return null;
     const age = Date.now() - pressed.at;
     if (age < 0 || age > PRESS_FRESH_MS || pressed.tabId !== tabId) return null;
+    if (!(await inThisWindow(pressed.windowId))) return null;
     /* a message names the press it is for: only that one, as kept */
     if (pressId !== undefined && pressId !== pressed.id) return null;
     return pressed;
@@ -1509,8 +1517,11 @@
 
   /* a press on Fynd's toolbar button, with the panel already open */
   /* a newer press reads its page even while a comparison is on its way: that comparison's answer is then dropped (compare) */
+  /* every open panel hears every press (runtime messages reach all of the extension's pages): only the panel of the
+     window it was made in reads it — another window's panel reads nothing and compares nothing for it */
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === 'fynd:read') read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null });
+    if (!msg || msg.type !== 'fynd:read') return;
+    inThisWindow(msg.windowId).then((mine) => { if (mine) read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null }); });
   });
 
   (async () => {
@@ -1519,6 +1530,6 @@
        but compares on its own only for a press no panel has claimed yet: claimPress) */
     let pressed = null;
     try { pressed = (await chrome.storage.session.get('fyndPressed')).fyndPressed; } catch (err) { note('read the toolbar press', err); }
-    if (fixedTab || (pressed && Date.now() - pressed.at < PRESS_FRESH_MS)) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar', pressId: pressed && typeof pressed.id === 'string' ? pressed.id : null });
+    if (fixedTab || (pressed && Date.now() - pressed.at < PRESS_FRESH_MS && await inThisWindow(pressed.windowId))) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar', pressId: pressed && typeof pressed.id === 'string' ? pressed.id : null });
   })();
 })();

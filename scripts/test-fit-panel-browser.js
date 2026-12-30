@@ -1460,12 +1460,25 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   const compares = () => hits.filter((h) => h.method === 'POST' && h.path === '/api/size-recommendation' && h.search === '?compare=1&candidate=1');
   const worker = async () => context.serviceWorkers()[0] || context.waitForEvent('serviceworker');
   async function forgetPresses() { await (await worker()).evaluate(() => chrome.storage.session.remove(['fyndPressed', 'fyndPressUsed'])); }
-  async function keepPress(tabId, at) {
-    return (await worker()).evaluate(({ tabId, at }) => { const id = crypto.randomUUID(); return chrome.storage.session.set({ fyndPressed: { tabId, windowId: 1, at: at || Date.now(), id } }).then(() => id); }, { tabId, at: at || null });
+  /* the window a press is made in is the pressed tab's, as Chrome gives it to onClicked (a tab that doesn't exist:
+     the browser's first window); opts.windowId: a press made in another window */
+  async function keepPress(tabId, at, windowId) {
+    return (await worker()).evaluate(async ({ tabId, at, windowId }) => {
+      const id = crypto.randomUUID();
+      const w = windowId || (await chrome.tabs.get(tabId).then((t) => t.windowId, () => null)) || (await chrome.windows.getAll())[0].id;
+      await chrome.storage.session.set({ fyndPressed: { tabId, windowId: w, at: at || Date.now(), id } });
+      return id;
+    }, { tabId, at: at || null, windowId: windowId || null });
   }
-  /* the message background.js sends an open panel for a press */
-  async function say(tabId, pressId) { await (await worker()).evaluate(({ tabId, pressId }) => chrome.runtime.sendMessage({ type: 'fynd:read', tabId, pressId }).catch(() => null), { tabId, pressId }); }
-  async function press(tabId) { const id = await keepPress(tabId); await say(tabId, id); return id; }
+  /* the message background.js sends every open panel for a press: its tab, its window and its id, as kept */
+  async function say(tabId, pressId) {
+    await (await worker()).evaluate(async ({ tabId, pressId }) => {
+      const kept = (await chrome.storage.session.get('fyndPressed')).fyndPressed;
+      const windowId = kept && kept.id === pressId ? kept.windowId : await chrome.tabs.get(tabId).then((t) => t.windowId, () => null);
+      return chrome.runtime.sendMessage({ type: 'fynd:read', tabId, windowId, pressId }).catch(() => null);
+    }, { tabId, pressId });
+  }
+  async function press(tabId, windowId) { const id = await keepPress(tabId, null, windowId); await say(tabId, id); return id; }
   /* a garment kept in this browser that this chart can compare: chest flat, length from the shoulder, sleeve from the centre back */
   const KEPT = { favorite: 'perfect', anchor: { brand: 'Kept Brand', size: 'M', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50 }, alternates: [{ dimension: 'sleeveLength', value: 84 }] } };
   const keepGuest = (panel, garment) => panel.evaluate((g) => (g ? window.FyndReferences.save(chrome.storage.local, 'hoodies', g) : chrome.storage.local.remove('fyndGuestGarments')), garment || null);
@@ -1711,6 +1724,57 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(compares().length - start, 2, 'one retry, one request');
     assert.strictEqual(await panel.getAttribute('#result-with', 'data-auto'), 'false', 'the retry was the shopper’s');
     await close();
+    await forgetPresses();
+  });
+
+  await test('two panels in two windows hear every press: only the panel of the window the press was made in reads it and compares — one request per press, none from the other window’s panel, and a press said again compares nothing more', async () => {
+    await context.clearCookies();
+    await forgetPresses();
+    const start = compares().length;
+    /* window 1: the shop's page and a panel */
+    const shop = await context.newPage();
+    await shop.goto(`${SHOP}/shop/variants-hoodie.html`);
+    const one = await context.newPage();
+    await one.goto(`${EXT_ORIGIN}/sidepanel.html`);
+    await keepGuest(one, KEPT);
+    const tabOf = (u) => one.evaluate((url) => chrome.tabs.query({}).then((ts) => { const t = ts.find((x) => x.url === url); return t ? [t.id, t.windowId] : null; }), u);
+    const [tab1, w1] = await tabOf(shop.url());
+    /* window 2: its own shop page and its own panel */
+    const opened = context.waitForEvent('page');
+    const w2 = await one.evaluate((url) => chrome.windows.create({ url, focused: false }).then((w) => w.id), `${SHOP}/shop/variants-hoodie.html?window=2`);
+    const shop2 = await opened;
+    await shop2.waitForLoadState('load');
+    const openedPanel = context.waitForEvent('page');
+    await one.evaluate(({ windowId, url }) => chrome.tabs.create({ windowId, url, active: false }), { windowId: w2, url: `${EXT_ORIGIN}/sidepanel.html` });
+    const two = await openedPanel;
+    await two.waitForLoadState('load');
+    const [tab2] = await tabOf(shop2.url());
+    assert.notStrictEqual(w1, w2);
+    assert.deepStrictEqual(await Promise.all([one, two].map((p) => p.evaluate(() => chrome.windows.getCurrent().then((w) => w.id)))), [w1, w2], 'each panel names its own window');
+    await Promise.all([one, two].map((p) => p.evaluate(() => { document.getElementById('p-name').value = '(not read)'; })));
+    /* a press in window 1: window 1's panel compares; window 2's reads nothing */
+    await press(tab1);
+    await view(one, 'results');
+    await one.waitForTimeout(1200);
+    assert.strictEqual(compares().length - start, 1, 'one press, one request');
+    assert.deepStrictEqual([await two.inputValue('#p-name'), await two.evaluate(() => document.body.dataset.view)], ['(not read)', 'start'], 'window 2’s panel never read the page');
+    /* a press in window 2: window 2's panel compares; window 1's result stands untouched */
+    await one.evaluate(() => { document.getElementById('result-size').textContent = '(window 1’s result)'; });
+    const second = await press(tab2);
+    await view(two, 'results');
+    await two.waitForTimeout(1200);
+    assert.strictEqual(compares().length - start, 2, 'one more press, one more request');
+    assert.deepStrictEqual([await one.textContent('#result-size'), await one.evaluate(() => document.body.dataset.view)], ['(window 1’s result)', 'results'], 'window 1’s panel untouched');
+    assert.strictEqual(await text(two, '#result-size'), 'L');
+    /* window 2's press said again (both panels hear it): window 2's panel reads its page again and compares nothing; window 1's ignores it */
+    await readAgainBy(two, () => say(tab2, second));
+    await quiet(two);
+    assert.strictEqual(compares().length - start, 2, 'the same press said again compares nothing');
+    assert.strictEqual(await one.textContent('#result-size'), '(window 1’s result)');
+    await keepGuest(one, null);
+    await one.evaluate((windowId) => chrome.windows.remove(windowId), w2).catch(() => {});
+    await one.close();
+    await shop.close();
     await forgetPresses();
   });
 

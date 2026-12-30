@@ -80,6 +80,8 @@ const fitFeedback = require('../api/_fit-feedback');
 const REPO = path.join(__dirname, '..');
 const EXT = path.join(REPO, 'extension');
 const SHOP = path.join(__dirname, 'fixtures/fit-panel/shop');
+/* the extension panel's own invented pages too: variants-hoodie.html, whose garment chart Fynd reads on its own */
+const PANEL_SHOP = path.join(__dirname, 'fixtures/extension-panel');
 const XINPUT = path.join(__dirname, 'real-chrome/xinput.py');
 const CHROME = process.env.CHROME_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
 const LIVE = process.argv.includes('--live') ? process.argv.slice(process.argv.indexOf('--live') + 1) : null;
@@ -121,7 +123,7 @@ const extensionId = () => {
 function serve() {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    const file = u.pathname.startsWith('/shop/') ? path.join(SHOP, path.basename(u.pathname)) : null;
+    const file = u.pathname.startsWith('/shop/') ? [SHOP, PANEL_SHOP].map((d) => path.join(d, path.basename(u.pathname))).find((f) => fs.existsSync(f)) || null : null;
     if (!file || !fs.existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found'); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     fs.createReadStream(file).pipe(res);
@@ -610,6 +612,284 @@ async function launch(display, port, apiPort) {
     assert.strictEqual(await panel.$$eval('input[name="reference"]', (ns) => ns.length), 0);
     assert.strictEqual(await panel.isDisabled('#compare'), true, 'no garment, no comparison');
     shot('11-signed-out');
+  });
+
+  console.log('\none real click, compared on its own');
+
+  /* The shopper's hoodie, kept in this browser: test-fit-panel-browser.js's HOODIE (Owned Brand, size L, set-in),
+     with the centre-back sleeve it is measured by there. Saved through the panel's own references.js, checked by the
+     Fit Profile's rules. Beside variants-hoodie.html's chart, Fynd's handler compares chest, length and the
+     centre-back sleeve (the seam-to-seam shoulder stays out, the product's construction unknown), and its decision is
+     OK, size L. Nothing about the press is written here: only Fynd's toolbar button, clicked, makes one. */
+  const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 }, alternates: [{ dimension: 'sleeveLength', value: 84 }] } };
+  /* counted where Fynd's API receives them (serveApi), never in the panel */
+  const comparisons = () => apiHits.filter((h) => h.method === 'POST' && h.path === '/api/size-recommendation?compare=1&candidate=1');
+  const calls = (since) => apiHits.slice(since).filter((h) => h.method !== 'OPTIONS').map((h) => [h.method, h.path, h.status]);
+  /* every page Chrome has open: a Fynd website tab would be one on Fynd's own origin */
+  const pageTargets = async () => (await (await fetch(`http://127.0.0.1:${debug}/json/list`)).json()).filter((t) => t.type === 'page').map((t) => t.url);
+  /* the shopper's presses of Compare, counted (the test never presses it): the comparison must come without one */
+  const compareClicks = () => panel.evaluate(() => window.fyndTestCompareClicks || 0);
+
+  await test('one real click on a page whose garment chart Fynd reads on its own: the panel compares with the saved hoodie by itself — one request reaches Fynd’s API, size L is shown in the panel beside “Owned Brand hoodie, size L”, with no Compare press and no Fynd tab', async () => {
+    const saved = await panel.evaluate((g) => window.FyndReferences.save(chrome.storage.local, 'hoodies', g).then((r) => ({ ok: r.ok, errors: r.errors })), HOODIE_KEPT);
+    assert.deepStrictEqual(saved, { ok: true, errors: [] });
+    await panel.evaluate(() => { window.fyndTestCompareClicks = 0; document.getElementById('compare').addEventListener('click', () => { window.fyndTestCompareClicks += 1; }); });
+    await shop.goto(local('/shop/variants-hoodie.html'));
+    await tabSettled('variants-hoodie');
+    const since = apiHits.length;
+    const pagesBefore = await pageTargets();
+    await clickFynd();
+    await view('results', 20000);
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Heavyweight Hoodie');
+    assert.strictEqual(await panel.textContent('#result-title'), 'The size that meets Fynd’s comparison criteria');
+    assert.strictEqual(await panel.textContent('#result-size'), 'L');
+    assert.deepStrictEqual(await panel.$$eval('#result-table tr[data-size]', (ns) => ns.map((r) => [r.dataset.size, r.dataset.pick || ''])), [['S', ''], ['M', ''], ['L', 'recommended'], ['XL', '']]);
+    assert.match(await panel.textContent('#result-with'), /^Compared with your Owned Brand hoodie, size L, saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there\. Fynd compared it automatically when you clicked Fynd/);
+    assert.strictEqual(await panel.getAttribute('#result-with', 'data-auto'), 'true');
+    /* a moment more: nothing else follows */
+    await sleep(1500);
+    /* at Fynd's API: the garments asked for (signed out: none on a profile), then the one comparison */
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401], ['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
+    const sent = comparisons().slice(-1)[0];
+    assert.strictEqual(sent.origin, `chrome-extension://${id}`);
+    assert.deepStrictEqual(Object.keys(sent.body).sort(), ['chart', 'reference']);
+    assert.deepStrictEqual([sent.body.chart.measures, sent.body.chart.unit, sent.body.chart.type, sent.body.chart.sizes.length, sent.body.chart.url], ['finished-garment', 'cm', 'hoodies', 4, 'https://shop.example.test/products/heavyweight-hoodie']);
+    assert.deepStrictEqual([sent.body.reference.type, sent.body.reference.garment.anchor.brand, sent.body.reference.garment.anchor.size], ['hoodies', 'Owned Brand', 'L']);
+    assert.strictEqual(await compareClicks(), 0, 'no Compare press');
+    const pagesAfter = await pageTargets();
+    assert.deepStrictEqual(pagesAfter.filter((u) => !pagesBefore.includes(u)), [], 'no new tab');
+    assert.ok(!pagesAfter.some((u) => u.startsWith(API)), `a Fynd website tab: ${pagesAfter.join(', ')}`);
+    shot('12-one-click-result');
+  });
+
+  await test('a second real click on the same page: exactly one more request, and the result drawn again for this click — never the last one left standing', async () => {
+    const since = apiHits.length;
+    const before = comparisons().length;
+    /* what the last click drew, marked: only a new comparison draws the size again */
+    await panel.evaluate(() => { document.getElementById('result-size').textContent = '(the last click’s result)'; });
+    await clickFynd();
+    await panel.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent === 'L', null, { timeout: 20000 })
+      .catch(async (err) => { throw new Error(`no new result (${err.message.split('\n')[0]})\n        ${await diagnose('second-click')}`); });
+    await sleep(1500);
+    assert.strictEqual(comparisons().length - before, 1);
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401], ['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
+    assert.strictEqual(await panel.getAttribute('#result-with', 'data-auto'), 'true');
+    assert.strictEqual(await compareClicks(), 0, 'no Compare press');
+    shot('13-second-click');
+  });
+
+  await test('then another product, clicked: its body chart is never compared — no request, and the hoodie’s result is gone', async () => {
+    const before = comparisons().length;
+    await shop.goto(local('/shop/body-only.html'));
+    await tabSettled('body-only after the hoodie');
+    await clickFynd();
+    await view('measure');
+    await sleep(1500);
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Relaxed Tee');
+    assert.strictEqual(await panel.isHidden('#v-results'), true);
+    assert.strictEqual(comparisons().length - before, 0);
+    await panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
+    shot('14-other-product');
+  });
+
+  console.log('\ntwo Chrome windows, each with its own Fynd panel');
+
+  /* Two windows side by side, 700 px wide each. xinput.py looks for Fynd's toolbar button in the right half of the
+     screen only, so the window on the right is the one a click reaches; the windows swap places to click the other.
+     background.js's own record of each press (fyndPressed.windowId: the clicked tab's window, as Chrome gives it to
+     onClicked) says which window a click was made in, and every click is checked against it. Each panel is told
+     apart by a name the test gives it (window.fyndTestPanel), never by the window it says it is in: that is what is
+     being tested. */
+  const HALF = 700;
+  const place = (windowId, left, width) => panel.evaluate(({ windowId, left, width }) => chrome.windows.update(windowId, { left, top: 0, width, height: 900 }), { windowId, left, width: width || HALF });
+  const keptPress = () => panel.evaluate(async () => (await chrome.storage.session.get('fyndPressed')).fyndPressed || null);
+  const tabReady = async (tabId, label) => {
+    const until = Date.now() + 15000;
+    let calm = 0;
+    let last = null;
+    while (Date.now() < until) {
+      last = await panel.evaluate((id) => chrome.tabs.get(id).then((t) => t.status, () => null), tabId);
+      calm = last === 'complete' ? calm + 1 : 0;
+      if (calm >= 2) return;
+      await sleep(100);
+    }
+    throw new Error(`the tab never finished loading ${label} (Chrome says: ${last})`);
+  };
+  const win = { A: null, B: null };
+  const tab = { A: null, B: null };
+  let panelB = null;
+  const requestsB = [];
+  /* a real click on Fynd's toolbar button in that window: it is put on the right, the other on the left */
+  const clickIn = async (which) => {
+    const other = which === 'A' ? 'B' : 'A';
+    await place(win[other], 0);
+    await place(win[which], HALF);
+    await sleep(800);
+    await clickFynd();
+    const got = await keptPress();
+    if (!got || got.windowId !== win[which]) throw new Error(`the click was made in window ${got && got.windowId}, not window ${which} (${win[which]}) (screen: ${shot(`wrong-window-${Date.now()}`)})`);
+    return got;
+  };
+  /* the second window's panel: the side panel page that isn't the first's */
+  const findPanelB = async () => {
+    for (let i = 0; i < 40; i++) {
+      const again = await chromium.connectOverCDP(`http://127.0.0.1:${debug}`);
+      for (const p of again.contexts()[0].pages()) {
+        if (!p.url().startsWith(panelUrl)) continue;
+        const name = await p.evaluate(() => window.fyndTestPanel || null).catch(() => 'gone');
+        if (name === null) { await p.evaluate(() => { window.fyndTestPanel = 'B'; }); return p; }
+      }
+      await sleep(250);
+    }
+    throw new Error(`the second window’s side panel never opened\n        ${await diagnose('panel-b')}`);
+  };
+  const viewOf = (p) => p.evaluate(() => document.body.dataset.view);
+  /* one comparison request, at Fynd's API: this page's chart, beside the shopper's hoodie */
+  const comparedHoodie = (hit) => {
+    assert.deepStrictEqual([hit.status, hit.origin, hit.body.chart.url, hit.body.chart.measures, hit.body.reference.type, hit.body.reference.garment.anchor.brand, hit.body.reference.garment.anchor.size],
+      [200, `chrome-extension://${id}`, 'https://shop.example.test/products/heavyweight-hoodie', 'finished-garment', 'hoodies', 'Owned Brand', 'L']);
+  };
+
+  await test('a second Chrome window, its Fynd panel opened by a real click there: that panel reads its own page — the first window’s panel reads nothing and asks Fynd nothing', async () => {
+    assert.deepStrictEqual(await panel.evaluate((g) => window.FyndReferences.save(chrome.storage.local, 'hoodies', g).then((r) => r.ok), HOODIE_KEPT), true);
+    await panel.evaluate(() => { window.fyndTestPanel = 'A'; });
+    /* window A: the one the last click was made in, as background.js recorded it */
+    const last = await keptPress();
+    win.A = last.windowId;
+    tab.A = last.tabId;
+    const made = await panel.evaluate(({ url, left }) => chrome.windows.create({ url, left, top: 0, width: 700, height: 900, focused: true })
+      .then((w) => (w.tabs && w.tabs[0] ? { win: w.id, tab: w.tabs[0].id } : chrome.tabs.query({ windowId: w.id }).then((ts) => ({ win: w.id, tab: ts[0].id })))), { url: local('/shop/no-chart.html'), left: HALF });
+    win.B = made.win;
+    tab.B = made.tab;
+    assert.notStrictEqual(win.A, win.B);
+    await tabReady(tab.B, 'in window B');
+    await panel.evaluate(() => { document.getElementById('p-name').value = '(window A’s panel, untouched)'; });
+    const viewA = await viewOf(panel);
+    const asked = requests.length;
+    const since = apiHits.length;
+    await clickIn('B');
+    panelB = await findPanelB();
+    panelB.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) requestsB.push(r.url()); });
+    await panelB.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 15000 });
+    assert.strictEqual(await panelB.inputValue('#p-name'), 'Pocket Tee');
+    await sleep(1500);
+    assert.deepStrictEqual([await panel.inputValue('#p-name'), await viewOf(panel)], ['(window A’s panel, untouched)', viewA], 'window A’s panel never read window B’s page');
+    assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
+    assert.deepStrictEqual(calls(since), [], 'a page with no chart: nothing asked of Fynd');
+    shot('15-two-windows');
+  });
+
+  await test('scenario A — a real click in window A, both panels open: window A’s panel compares once, size L beside the saved hoodie; window B’s panel reads nothing and sends nothing', async () => {
+    await shop.goto(local('/shop/variants-hoodie.html'));
+    await tabReady(tab.A, 'variants-hoodie in window A');
+    await panelB.evaluate(() => { document.getElementById('p-name').value = '(window B’s panel, untouched)'; });
+    const viewB = await viewOf(panelB);
+    const askedB = requestsB.length;
+    const before = comparisons().length;
+    const since = apiHits.length;
+    await clickIn('A');
+    await view('results', 20000);
+    assert.strictEqual(await panel.textContent('#result-size'), 'L');
+    assert.match(await panel.textContent('#result-with'), /^Compared with your Owned Brand hoodie, size L, saved in this browser.*Fynd compared it automatically when you clicked Fynd/);
+    await sleep(1500);
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401], ['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
+    assert.strictEqual(comparisons().length - before, 1, 'one click, one comparison');
+    comparedHoodie(comparisons().slice(-1)[0]);
+    assert.deepStrictEqual([await panelB.inputValue('#p-name'), await viewOf(panelB)], ['(window B’s panel, untouched)', viewB], 'window B’s panel never read the page');
+    assert.strictEqual(requestsB.length, askedB, 'window B’s panel asked nothing');
+    assert.strictEqual(await compareClicks(), 0, 'no Compare press');
+    shot('16-scenario-a');
+  });
+
+  await test('scenario B — a real click in window B: window B’s panel compares once, size L; window A’s result stands untouched and it asks nothing', async () => {
+    await panel.evaluate((args) => chrome.tabs.update(args.tab, { url: args.url }), { tab: tab.B, url: local('/shop/variants-hoodie.html') });
+    await tabReady(tab.B, 'variants-hoodie in window B');
+    await panel.evaluate(() => { document.getElementById('result-size').textContent = '(window A’s result, untouched)'; });
+    const asked = requests.length;
+    const before = comparisons().length;
+    const since = apiHits.length;
+    await clickIn('B');
+    await panelB.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent === 'L', null, { timeout: 20000 })
+      .catch(async (err) => { throw new Error(`window B’s panel showed no result (${err.message.split('\n')[0]})\n        ${await diagnose('scenario-b')}`); });
+    assert.match(await panelB.textContent('#result-with'), /^Compared with your Owned Brand hoodie, size L, saved in this browser.*Fynd compared it automatically/);
+    await sleep(1500);
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401], ['POST', '/api/size-recommendation?compare=1&candidate=1', 200]]);
+    assert.strictEqual(comparisons().length - before, 1, 'one click, one comparison');
+    comparedHoodie(comparisons().slice(-1)[0]);
+    assert.deepStrictEqual([await panel.textContent('#result-size'), await viewOf(panel)], ['(window A’s result, untouched)', 'results'], 'window A’s panel untouched');
+    assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
+    shot('17-scenario-b');
+  });
+
+  await test('scenario C — window B’s press delivered a second time, exactly as background.js sent it: window B’s panel reads its page again and compares nothing; the same message heard in window A is ignored there', async () => {
+    const kept = await keptPress();
+    assert.strictEqual(kept.windowId, win.B);
+    const message = { type: 'fynd:read', tabId: kept.tabId, windowId: kept.windowId, pressId: kept.id };
+    const before = comparisons().length;
+    const since = apiHits.length;
+    const asked = requests.length;
+    /* Chrome sends a press once; a second delivery is the same message sent again. A page never hears its own
+       message, so window A's panel sends it, and every other page of the extension hears it: window B's panel */
+    await panelB.evaluate(() => { document.getElementById('p-name').value = '(before the second delivery)'; });
+    await panel.evaluate((m) => chrome.runtime.sendMessage(m).catch(() => null), message);
+    await panelB.waitForFunction(() => document.getElementById('p-name').value === 'Illustrative Heavyweight Hoodie', null, { timeout: 15000 });
+    await panelB.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 15000 });
+    await sleep(1500);
+    assert.strictEqual(comparisons().length - before, 0, 'the same press, delivered again, compares nothing');
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401]], 'only the garments asked for again');
+    assert.strictEqual(await panelB.isDisabled('#compare'), false, 'Compare is the shopper’s to press');
+    /* and sent from window B's panel, heard by window A's: a press made in window B, never window A's */
+    await panel.evaluate(() => { document.getElementById('p-name').value = '(window A’s panel, untouched)'; });
+    await panelB.evaluate((m) => chrome.runtime.sendMessage(m).catch(() => null), message);
+    await sleep(2000);
+    assert.deepStrictEqual([await panel.inputValue('#p-name'), await panel.textContent('#result-size')], ['(window A’s panel, untouched)', '(window A’s result, untouched)']);
+    assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
+    assert.strictEqual(comparisons().length - before, 0);
+    shot('18-scenario-c');
+  });
+
+  await test('scenario D — two real clicks in quick succession in window B: at most one comparison per click, every one of this page beside the saved hoodie, and the result left standing is the latest, never replaced by an older answer', async () => {
+    await panelB.evaluate(() => { document.getElementById('result-size').textContent = '(before these clicks)'; });
+    const before = comparisons().length;
+    const asked = requests.length;
+    await place(win.A, 0);
+    await place(win.B, HALF);
+    await sleep(800);
+    await clickFynd();
+    await clickFynd();
+    const last = await keptPress();
+    assert.strictEqual(last.windowId, win.B, 'both clicks in window B');
+    await panelB.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent === 'L', null, { timeout: 20000 })
+      .catch(async (err) => { throw new Error(`no result after two clicks (${err.message.split('\n')[0]})\n        ${await diagnose('scenario-d')}`); });
+    /* long enough for any answer to the first click to arrive: it must not replace the result */
+    await sleep(3000);
+    const made = comparisons().slice(before);
+    assert.ok(made.length >= 1 && made.length <= 2, `two clicks made ${made.length} comparisons`);
+    made.forEach(comparedHoodie);
+    assert.deepStrictEqual([await viewOf(panelB), await panelB.textContent('#result-size'), await panelB.getAttribute('#result-with', 'data-auto')], ['results', 'L', 'true']);
+    assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
+    assert.strictEqual(await panel.textContent('#result-size'), '(window A’s result, untouched)');
+    shot('19-scenario-d');
+  });
+
+  await test('scenario D — a product switch in window A, clicked: its body chart is never compared and the hoodie’s result is gone there; window B’s result stands', async () => {
+    await shop.goto(local('/shop/body-only.html'));
+    await tabReady(tab.A, 'body-only in window A');
+    const before = comparisons().length;
+    const askedB = requestsB.length;
+    await clickIn('A');
+    await view('measure');
+    await sleep(1500);
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Relaxed Tee');
+    assert.strictEqual(await panel.isHidden('#v-results'), true);
+    assert.strictEqual(comparisons().length - before, 0);
+    assert.deepStrictEqual([await viewOf(panelB), await panelB.textContent('#result-size')], ['results', 'L'], 'window B’s result stands');
+    assert.strictEqual(requestsB.length, askedB, 'window B’s panel asked nothing');
+    shot('20-switch');
+    /* back to one window, as the rest of the run expects */
+    await panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
+    await panel.evaluate((w) => chrome.windows.remove(w), win.B).catch(() => {});
+    await place(win.A, 0, 1400);
   });
 
   await test('the panel asked nothing of any host but Fynd’s API, and nothing failed in the console', async () => {
