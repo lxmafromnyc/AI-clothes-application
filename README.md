@@ -159,6 +159,8 @@ scripts/test-stripe.js         offline test of payments and subscriptions
 scripts/test-auth.js           offline test of accounts, sessions and OAuth
 scripts/test-e2e.js            the whole sign-in flow, shopping, and the fit profile in a real browser
 scripts/test-cross-origin.js   the Pages copy calling the API across origins, in a real browser
+scripts/test-site-move-browser.js  the Pages copy handing each visit to Vercel, and the Step 1 carry
+assets/site-move.js     first on every page: the move from the Pages copy to Vercel
 scripts/test-ui.js             browser test of the interface: the search, the fit profile, palette and contrast
 assets/attachments.js          drag-and-drop and file picker for the search box
 assets/account.js       talks to the account and billing endpoints
@@ -207,9 +209,12 @@ call into the frontend** — a key in client JavaScript is a key anyone can take
 
 ### Deploying to production
 
-The live setup is: **GitHub Pages (site) → Vercel (interpreter) → OpenAI**. Pages
-serves static files only and cannot run the function, which is why the two are
-split. Run these from the repository root.
+The live setup was: **GitHub Pages (site) → Vercel (interpreter) → OpenAI**. Pages
+serves static files only and cannot run the function, which is why the two were
+split. Vercel now serves the whole site as well as the functions, and is Fynd's
+one address: the Pages copy hands every visit over to it (see
+[One address: the move from GitHub Pages to Vercel](#one-address-the-move-from-github-pages-to-vercel)).
+Run these from the repository root.
 
 **1. Deploy the function.** No `vercel.json` is needed — Vercel treats `api/*.js`
 as serverless functions and serves the rest as static files, which is exactly
@@ -446,6 +451,107 @@ send the Pages copy's account and pricing links to the Vercel copy. A
 `Partitioned` (CHIPS) cookie would cover email sign-in in Chrome with
 third-party cookies blocked, but not Google sign-in, and Safari's support for it
 has come and gone between releases.
+
+### One address: the move from GitHub Pages to Vercel
+
+The two copies are different origins, so each has its own sessionStorage and
+localStorage, and the Fynd extension only ever opens and finds Find Fit on
+Vercel (`extension/config.js`, its one host permission). A shopper who chose
+their Step 1 garment on the Pages copy lost it when the extension sent a product
+to a new Vercel tab. So Vercel is the one address, and the Pages copy hands each
+visit over to it.
+
+`assets/site-move.js` is the first script on all nine pages. On the Pages copy
+(that exact host, under `/AI-clothes-application`) it calls `location.replace`
+with the same page on Vercel, so the Pages address is not left in the tab's
+history:
+
+```
+https://lxmafromnyc.github.io/AI-clothes-application/<page>?<query>#<fragment>
+  → https://ai-clothes-application.vercel.app/<page>?<query>#<fragment>
+```
+
+It keeps the path, the whole query (`?checkout=success`, `?for=…&from=find-fit`)
+and the fragment (`#guide`, `#fynd-chart=…`, `#fynd-garment=…`, any other).
+Everywhere else (Vercel, a local server, a test server) it moves nothing.
+Static files are not redirected.
+
+**The one-time carry.** Before moving, it reads this tab's Step 1 garment
+(`fynd:find-fit:reference`, and what its card needs from
+`fynd:find-fit:reference-pick`: link, name, brand) and the device's remembered
+garments (`fynd_closet_v2`), and carries them **in the fragment only**, never
+the query: `#fynd-carry=<base64url JSON>`, with the original fragment kept after
+it as `.<fragment>`. That way a chart or garment from the extension and the Step
+1 garment both arrive. The carry is at most 16,000 characters. When it is
+longer, remembered garments are left out first, one at a time, and the garment
+itself only if it alone doesn't fit. Whatever was left out is recorded in the
+carry (`omitted: { reference, closet }`), and Find Fit tells the shopper; it
+never says everything came when it didn't.
+
+On arrival, site-move.js moves the carry into this tab's sessionStorage
+(`fynd:find-fit:carry`) and takes it out of the address with `replaceState`,
+putting the original fragment back for the page's own scripts. Find Fit
+(`assets/find-fit-reference.js`, `readCarry`) checks every field and refuses the
+whole carry when anything is malformed, oversized or unexpected:
+
+- the garment goes through the fit profile's own validator (`checked`);
+- the pick's link must be its garment's own link;
+- each remembered garment goes through the closet's own validator
+  (`closetItem`): https links, letter sizes, at most three.
+
+Nothing carried says what Fynd holds for a product: no record id, size list or
+check answer is taken from the carry.
+
+Nothing is offered until the account is known. While Find Fit is still reading
+who is signed in and their fit profile, the offer waits, so a profile answer
+that arrives late can't change what the offer meant. A profile that can't be
+read leaves the carry unoffered.
+
+Find Fit then makes two separate offers. Neither is used without the shopper's
+choice, and a link made elsewhere is offered the same way, never used:
+
+| Offer | What it does |
+| --- | --- |
+| **Continue with this garment** / Not now | Makes the carried garment, exactly as it was, this visit's garment. A garment the shopper measured (chest and at least two more), or one named without a link, is used at once. A garment known only by its product stays pending ("Checking this garment with Fynd…") until Fynd confirms the exact product and that its size is among the sizes the product's record lists (`validateItem`, the closet's own check). It then carries Fynd's own answer of what it holds, so it can be compared only if Fynd holds checked measurements for it. If Fynd can't confirm it, it isn't restored, the garment in use stays exactly as it was, and the shopper is told why. If Fynd can't be reached, nothing changes and Continue can be tried again. An answer that arrives after the shopper chose, changed or removed a garment is let go. Not now uses nothing and offers nothing again. While garments saved on the fit profile are in use, it is shown and not used. |
+| **Add them** / No thanks | Adds the remembered garments this browser doesn't already hold, while there's room (three). Nothing held here is changed or overwritten, and the default stays. Added to an empty closet, none is made the default, so none is used on a later visit until the shopper chooses one. Each added garment is marked as not yet checked here (`validatedAt: null`), so it is checked with Fynd again before it is used. Accepting the garment and declining these, or the other way round, changes only what was accepted. |
+
+**What doesn't move.** The Step 2 item, query and step aren't carried: the item
+is found again by its link. Garments saved on the fit profile are on the server
+and need no carry. Garments saved in the extension stay in the extension. A
+Pages tab opened before the move keeps its old document and still reaches the
+API, because the Pages origin stays on the CORS allow-list
+(`test-cross-origin` drives exactly such tabs). Its next page moves.
+
+**Sign-in after the move.** In Chrome and Edge, a sign-in made on the Pages copy
+holds on Vercel: its cookie already belongs to the Vercel host. In Firefox, that
+cookie was kept for the Pages site alone, so the shopper signs in once more on
+Vercel. Safari, Brave and Incognito never held a Pages sign-in.
+
+**Return links issued on the Pages copy.**
+
+- **Stripe checkout:** `success_url` and `cancel_url` carry the project path
+  (`…/AI-clothes-application/pricing.html?checkout=…`), so they land on the
+  Pages copy and are moved with the query kept.
+- **Email verification and Google sign-in:** they return to the recorded site
+  origin plus `/account.html`, which on the Pages copy is
+  `https://lxmafromnyc.github.io/account.html`. That is outside the project
+  path and answers 404 (seen live on 2026-12-29). The move can't reach that
+  address, so those links stay as broken as they already were. Flows started
+  after the move begin on Vercel and return there.
+
+**Not yet verified in production:**
+
+- The Pages-to-Vercel redirect itself has not been checked on the real GitHub
+  Pages and Vercel sites.
+- Stripe checkout returns, and email verification and Google sign-in started on
+  Vercel, still need live end-to-end checks.
+- None of the return flows above has been checked against the live deployment.
+- A Pages tab opened before the move keeps running the old code until it
+  reloads or goes to another page.
+
+`scripts/test-site-move-browser.js` covers all of this in Chromium, with both
+production hostnames served from this checkout. It is a fixture, not live
+verification.
 
 ### How a request flows
 
