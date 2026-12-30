@@ -17,11 +17,14 @@
 
 'use strict';
 
+/* FyndRetailers.match: the one place that says whether an address is a shop's product page (retailers.js) */
+importScripts('retailers.js');
+
 /* Each press has its own random id. The panel compares on its own at most once per press id
    (sidepanel.js autoCompare), and only for the press it was given — never for a panel reopened, a
-   page read again or a redraw. The id is kept with the press, before the panel is told of it. */
-chrome.action.onClicked.addListener((tab) => {
-  const opening = chrome.sidePanel.open({ windowId: tab.windowId });
+   page read again or a redraw. The id is kept with the press, before the panel is told of it.
+   `opening` is the panel's sidePanel.open(), already called in the click itself. */
+function keepPress(tab, opening) {
   const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now(), id: crypto.randomUUID() };
   const kept = chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
   opening
@@ -30,6 +33,122 @@ chrome.action.onClicked.addListener((tab) => {
     .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id, windowId: tab.windowId, pressId: pressed.id }))
     /* no panel listening yet: it reads fyndPressed as it starts */
     .catch((err) => { if (!/Receiving end does not exist/.test(String(err && err.message))) console.warn('[Fynd] opening the Fit panel failed', err); });
+}
+chrome.action.onClicked.addListener((tab) => {
+  const opening = chrome.sidePanel.open({ windowId: tab.windowId });
+  keepPress(tab, opening);
+});
+
+/* ---------- the on-page "Check Fit with Fynd" button: UNIQLO US only, and only once the shopper allows it ----------
+   The manifest asks for nothing on UNIQLO at install: https://www.uniqlo.com/* is an optional host permission,
+   requested only when the shopper presses "Add the button on UNIQLO" in the Fit panel (sidepanel.js), and taken
+   back with "Turn off" there or on chrome://extensions. While it is granted, and only then, onpage.js (with
+   retailers.js) is registered for that origin: it adds the button on a UNIQLO product page and reads nothing.
+   Whether it is registered follows the permission, whenever it changes and whenever the worker starts. */
+const PAGE_ORIGIN = 'https://www.uniqlo.com';
+const PAGE_ORIGINS = [`${PAGE_ORIGIN}/*`];
+const PAGE_SCRIPT = { id: 'fynd-onpage-uniqlo', matches: PAGE_ORIGINS, js: ['retailers.js', 'onpage.js'], runAt: 'document_idle', allFrames: false, persistAcrossSessions: true };
+/* whether Fynd may be on UNIQLO, as last known: true, false, or null while the worker hasn't looked since it started
+   (every start: Chrome stops an idle worker and starts it again for the next event, a press included). It only lets a
+   press be refused at once; a press is never taken on it alone — Chrome is asked again for every one (below). A
+   permission change counts it (pageSeq), so an answer Chrome gave before that change is never kept over it. */
+let pageAllowed = null;
+let pageSeq = 0;
+const mentionsPage = (p) => Boolean(p && Array.isArray(p.origins) && p.origins.some((o) => PAGE_ORIGINS.includes(o)));
+/* Every open tab is told; only a tab where onpage.js runs hears it (the others' "no receiving end" is let go). No
+   host access is needed to tell it, so this reaches pages Fynd may no longer read. */
+async function tellPages(type) {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch (err) { tabs = []; }
+  return Promise.all(tabs.filter((t) => typeof t.id === 'number').map((t) => chrome.tabs.sendMessage(t.id, { type }).then(() => true, () => false)));
+}
+/* allowed again: pages still open on UNIQLO get the button back without a reload — said to the script already there,
+   or the script run for the first time in a page opened while Fynd wasn't allowed (never twice: onpage.js) */
+async function restorePages() {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: PAGE_ORIGINS }); } catch (err) { tabs = []; }
+  await Promise.all(tabs.filter((t) => typeof t.id === 'number').map((t) => chrome.tabs.sendMessage(t.id, { type: 'fynd:page-on' })
+    .catch(() => chrome.scripting.executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js }).catch(() => {}))));
+}
+/* One look at a time: each waits for the one before it to finish, registering or unregistering included, and only
+   then asks Chrome. So the last look always sees Chrome's permission as it is now and the script as the earlier ones
+   left it — a registration begun while Fynd was allowed can never land after the unregistering that followed it being
+   taken back (or the other way round), and the script ends as the permission is. */
+let syncing = Promise.resolve();
+function syncPageButton() {
+  const run = syncing.then(syncPageButtonOnce);
+  syncing = run.catch(() => {});
+  return run;
+}
+async function syncPageButtonOnce() {
+  const seq = pageSeq;
+  let granted = false;
+  try { granted = await chrome.permissions.contains({ origins: PAGE_ORIGINS }); } catch (err) { granted = false; }
+  if (seq === pageSeq) pageAllowed = granted;
+  let registered = [];
+  try { registered = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPT.id] }); } catch (err) { registered = []; }
+  if (granted && !registered.length) await chrome.scripting.registerContentScripts([PAGE_SCRIPT]).catch((err) => console.warn('[Fynd] could not add the UNIQLO button', err));
+  if (!granted && registered.length) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPT.id] }).catch((err) => console.warn('[Fynd] could not remove the UNIQLO button', err));
+}
+/* taken back: known at once (no press is taken from now on), every open page told to take its button away, and the
+   script unregistered; given again: registered, and the pages still open told */
+chrome.permissions.onRemoved.addListener((p) => {
+  if (mentionsPage(p)) { pageSeq += 1; pageAllowed = false; tellPages('fynd:page-off'); }
+  syncPageButton();
+});
+chrome.permissions.onAdded.addListener((p) => {
+  if (mentionsPage(p)) { pageSeq += 1; pageAllowed = true; syncPageButton().then(restorePages); return; }
+  syncPageButton();
+});
+chrome.runtime.onInstalled.addListener(() => { syncPageButton(); });
+chrome.runtime.onStartup.addListener(() => { syncPageButton(); });
+syncPageButton();
+
+/* A press of the on-page button: the shopper's click, carried from onpage.js. The tab and the address are Chrome's
+   (sender), never the page's: this extension's own content script, in a tab's top frame, on a UNIQLO product page
+   as FyndRetailers.match reads it. sidePanel.open() is called first, before anything is awaited, so it is still in
+   the shopper's click; then the press is kept and said to the panel exactly as for the toolbar button. */
+chrome.runtime.onMessage.addListener((msg, sender, answer) => {
+  if (!msg || !sender || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return undefined;
+  /* the button's page, back in view, asking whether Fynd is still allowed there */
+  if (msg.type === 'fynd:page-allowed') {
+    chrome.permissions.contains({ origins: PAGE_ORIGINS }).then((ok) => answer({ allowed: ok }), () => answer({ allowed: false }));
+    return true;
+  }
+  if (msg.type !== 'fynd:page-press') return undefined;
+  /* taken back: a button left on a page that missed being told opens nothing, and is told again */
+  if (pageAllowed === false) { chrome.tabs.sendMessage(sender.tab.id, { type: 'fynd:page-off' }).catch(() => {}); return undefined; }
+  const tab = sender.tab;
+  if (!tab || typeof tab.id !== 'number' || typeof tab.windowId !== 'number') return;
+  let url = null;
+  try { url = new URL(sender.url); } catch (err) { return; }
+  const known = url.origin === PAGE_ORIGIN ? FyndRetailers.match(url.href) : null;
+  if (!known || known.retailer.id !== 'uniqlo-us' || !known.product) return undefined;
+  const opening = chrome.sidePanel.open({ tabId: tab.id });
+  /* Chrome can't be asked whether Fynd is still allowed without waiting for its answer, and the panel can't wait: it
+     opens in the click or never. So the panel opens first, and every press is then checked with Chrome — after the
+     worker has just started (pageAllowed null), and when it believes Fynd allowed too. Still in the click, before
+     anything is awaited, the panel is told it was opened by the page's button (fyndPagePress: that tab, its window,
+     a time — no address, and no press: nothing reads or compares on it). A panel starting on it asks Chrome too, and
+     until a press for it is kept reads no earlier press (sidepanel.js pagePressFirst).
+     Allowed: the press is kept and said to the panel, exactly as for the toolbar. Not allowed (or Chrome didn't
+     answer): nothing is kept, read or compared; the page is told to take its button away, and the panel says Fynd's
+     access to UNIQLO is off (fynd:page-refused) — never that it is reading. */
+  const seq = pageSeq;
+  chrome.storage.session.set({ fyndPagePress: { tabId: tab.id, windowId: tab.windowId, at: Date.now() } }).catch(() => {});
+  const refuse = () => {
+    chrome.tabs.sendMessage(tab.id, { type: 'fynd:page-off' }).catch(() => {});
+    opening
+      .then(() => chrome.runtime.sendMessage({ type: 'fynd:page-refused', tabId: tab.id, windowId: tab.windowId }))
+      /* no panel listening yet: it finds fyndPagePress as it starts, and asks Chrome itself */
+      .catch(() => {});
+  };
+  chrome.permissions.contains({ origins: PAGE_ORIGINS }).then((ok) => {
+    if (seq === pageSeq) pageAllowed = ok;
+    if (ok === true) keepPress(tab, opening);
+    else refuse();
+  }, refuse);
+  return undefined;
 });
 
 /* Which tab opened which, as Chrome says it the moment a tab is made: for Send to Find Fit

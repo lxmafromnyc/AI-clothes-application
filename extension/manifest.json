@@ -35,6 +35,9 @@
   "host_permissions": [
     "https://ai-clothes-application.vercel.app/*"
   ],
+  "optional_host_permissions": [
+    "https://www.uniqlo.com/*"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
   }
