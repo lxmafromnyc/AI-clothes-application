@@ -696,12 +696,18 @@ async function launch(display, port, apiPort) {
 
   /* Two windows side by side, 700 px wide each. xinput.py looks for Fynd's toolbar button in the right half of the
      screen only, so the window on the right is the one a click reaches; the windows swap places to click the other.
-     background.js's own record of each press (fyndPressed.windowId: the clicked tab's window, as Chrome gives it to
-     onClicked) says which window a click was made in, and every click is checked against it. Each panel is told
-     apart by a name the test gives it (window.fyndTestPanel), never by the window it says it is in: that is what is
-     being tested. */
+     Chrome moves a window, and draws a new one, in its own time (it maps a window seconds before it paints into it,
+     as launch() says), so nothing is clicked after a fixed wait: Fynd's button is looked for until it is drawn
+     inside the intended window's toolbar, at the same place twice running, with the other window clear of the right
+     half, and only then is it clicked — a real X11 click there, which is what makes Chrome fire action.onClicked.
+     background.js's own record of each press (fyndPressed: the clicked tab and its window, as Chrome gives them to
+     onClicked) then says which window the click was made in, and every click is checked against it. Each panel is
+     told apart by a name the test gives it (window.fyndTestPanel), and each is checked to name its own window. */
   const HALF = 700;
+  /* xinput.py looks for the button no lower than this below the top of the screen (its toolbar band) */
+  const TOOLBAR = 110;
   const place = (windowId, left, width) => panel.evaluate(({ windowId, left, width }) => chrome.windows.update(windowId, { left, top: 0, width, height: 900 }), { windowId, left, width: width || HALF });
+  const boundsOf = (windowId) => panel.evaluate((id) => chrome.windows.get(id).then((w) => ({ left: w.left, top: w.top, width: w.width, height: w.height }), () => null), windowId);
   const keptPress = () => panel.evaluate(async () => (await chrome.storage.session.get('fyndPressed')).fyndPressed || null);
   const tabReady = async (tabId, label) => {
     const until = Date.now() + 15000;
@@ -719,17 +725,51 @@ async function launch(display, port, apiPort) {
   const tab = { A: null, B: null };
   let panelB = null;
   const requestsB = [];
-  /* a real click on Fynd's toolbar button in that window: it is put on the right, the other on the left */
-  const clickIn = async (which) => {
+  /* the last press each window's click made, as background.js recorded it */
+  const pressOf = { A: null, B: null };
+  /* why the two windows and their panels couldn't be set up: every scenario then fails saying so, never on a missing panel */
+  let setupFailed = 'the two-window setup didn’t run';
+  const guard = () => { if (setupFailed) throw new Error(`the two-window setup failed, so this scenario couldn’t run: ${setupFailed}`); };
+  /* window `which` on the right, the other on the left; then where Fynd's button is drawn inside that window's toolbar */
+  const ready = async (which) => {
     const other = which === 'A' ? 'B' : 'A';
     await place(win[other], 0);
     await place(win[which], HALF);
-    await sleep(800);
-    await clickFynd();
-    const got = await keptPress();
-    if (!got || got.windowId !== win[which]) throw new Error(`the click was made in window ${got && got.windowId}, not window ${which} (${win[which]}) (screen: ${shot(`wrong-window-${Date.now()}`)})`);
+    const until = Date.now() + 20000;
+    let last = null;
+    let seen = 'nothing looked for';
+    let bounds = null;
+    let otherBounds = null;
+    while (Date.now() < until) {
+      bounds = await boundsOf(win[which]);
+      otherBounds = await boundsOf(win[other]);
+      let found = 'none';
+      try { found = xinput(display, 'find'); } catch (err) { found = String(err.stdout || '').trim() || 'none'; }
+      const m = /^(\d+) (\d+)$/.exec(found);
+      const x = m ? Number(m[1]) : null;
+      const y = m ? Number(m[2]) : null;
+      const placed = Boolean(bounds && otherBounds) && Math.abs(bounds.left - HALF) <= 8 && otherBounds.left + otherBounds.width <= HALF + 8;
+      const inside = placed && m !== null && x >= bounds.left && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + TOOLBAR;
+      if (inside && found === last) return { x, y };
+      last = inside ? found : null;
+      seen = found;
+      await sleep(250);
+    }
+    throw new Error(`Fynd’s toolbar button was never drawn inside window ${which}’s toolbar (window ${which}: ${JSON.stringify(bounds)}; window ${other}: ${JSON.stringify(otherBounds)}; last found: ${seen}; screen: ${shot(`no-button-${which}-${Date.now()}`)})`);
+  };
+  /* one real click there, and background.js's record that the press reached Fynd — made in that window */
+  const clickAt = async (which, at) => {
+    const before = await pressedAt();
+    xinput(display, 'click', String(at.x), String(at.y));
+    const until = Date.now() + 10000;
+    let got = await keptPress();
+    while ((!got || got.at <= before) && Date.now() < until) { await sleep(100); got = await keptPress(); }
+    if (!got || got.at <= before) throw new Error(`Fynd never received the click at ${at.x} ${at.y} in window ${which}\n        ${await diagnose(`click-${which}`)}`);
+    if (got.windowId !== win[which]) throw new Error(`the click was made in window ${got.windowId}, not window ${which} (${win[which]}) (screen: ${shot(`wrong-window-${Date.now()}`)})`);
+    pressOf[which] = got;
     return got;
   };
+  const clickIn = async (which) => clickAt(which, await ready(which));
   /* the second window's panel: the side panel page that isn't the first's */
   const findPanelB = async () => {
     for (let i = 0; i < 40; i++) {
@@ -750,26 +790,38 @@ async function launch(display, port, apiPort) {
       [200, `chrome-extension://${id}`, 'https://shop.example.test/products/heavyweight-hoodie', 'finished-garment', 'hoodies', 'Owned Brand', 'L']);
   };
 
-  await test('a second Chrome window, its Fynd panel opened by a real click there: that panel reads its own page — the first window’s panel reads nothing and asks Fynd nothing', async () => {
-    assert.deepStrictEqual(await panel.evaluate((g) => window.FyndReferences.save(chrome.storage.local, 'hoodies', g).then((r) => r.ok), HOODIE_KEPT), true);
-    await panel.evaluate(() => { window.fyndTestPanel = 'A'; });
-    /* window A: the one the last click was made in, as background.js recorded it */
-    const last = await keptPress();
-    win.A = last.windowId;
-    tab.A = last.tabId;
-    const made = await panel.evaluate(({ url, left }) => chrome.windows.create({ url, left, top: 0, width: 700, height: 900, focused: true })
-      .then((w) => (w.tabs && w.tabs[0] ? { win: w.id, tab: w.tabs[0].id } : chrome.tabs.query({ windowId: w.id }).then((ts) => ({ win: w.id, tab: ts[0].id })))), { url: local('/shop/no-chart.html'), left: HALF });
-    win.B = made.win;
-    tab.B = made.tab;
-    assert.notStrictEqual(win.A, win.B);
-    await tabReady(tab.B, 'in window B');
-    await panel.evaluate(() => { document.getElementById('p-name').value = '(window A’s panel, untouched)'; });
-    const viewA = await viewOf(panel);
-    const asked = requests.length;
-    const since = apiHits.length;
-    await clickIn('B');
-    panelB = await findPanelB();
-    panelB.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) requestsB.push(r.url()); });
+  await test('two Chrome windows, each with its own Fynd side panel opened by a real click on its own toolbar: each panel names its own window; the second window’s panel reads its own page — the first’s reads nothing and asks Fynd nothing', async () => {
+    let viewA;
+    let asked;
+    let since;
+    try {
+      assert.deepStrictEqual(await panel.evaluate((g) => window.FyndReferences.save(chrome.storage.local, 'hoodies', g).then((r) => r.ok), HOODIE_KEPT), true);
+      await panel.evaluate(() => { window.fyndTestPanel = 'A'; });
+      /* window A: the one the last click was made in, as background.js recorded it */
+      const last = await keptPress();
+      win.A = last.windowId;
+      tab.A = last.tabId;
+      const made = await panel.evaluate(({ url, left }) => chrome.windows.create({ url, left, top: 0, width: 700, height: 900, focused: true })
+        .then((w) => (w.tabs && w.tabs[0] ? { win: w.id, tab: w.tabs[0].id } : chrome.tabs.query({ windowId: w.id }).then((ts) => ({ win: w.id, tab: ts[0].id })))), { url: local('/shop/no-chart.html'), left: HALF });
+      win.B = made.win;
+      tab.B = made.tab;
+      assert.notStrictEqual(win.A, win.B);
+      await tabReady(tab.B, 'in window B');
+      await panel.evaluate(() => { document.getElementById('p-name').value = '(window A’s panel, untouched)'; });
+      viewA = await viewOf(panel);
+      asked = requests.length;
+      since = apiHits.length;
+      await clickIn('B');
+      panelB = await findPanelB();
+      panelB.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) requestsB.push(r.url()); });
+      /* each panel in the window it is drawn in, as each says itself */
+      const own = await Promise.all([panel, panelB].map((p) => p.evaluate(() => chrome.windows.getCurrent().then((w) => w.id))));
+      assert.deepStrictEqual(own, [win.A, win.B], `the panels name windows ${own.join(' and ')}, not A (${win.A}) and B (${win.B})`);
+      setupFailed = null;
+    } catch (err) {
+      setupFailed = String(err && err.message || err).split('\n')[0];
+      throw err;
+    }
     await panelB.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 15000 });
     assert.strictEqual(await panelB.inputValue('#p-name'), 'Pocket Tee');
     await sleep(1500);
@@ -780,6 +832,7 @@ async function launch(display, port, apiPort) {
   });
 
   await test('scenario A — a real click in window A, both panels open: window A’s panel compares once, size L beside the saved hoodie; window B’s panel reads nothing and sends nothing', async () => {
+    guard();
     await shop.goto(local('/shop/variants-hoodie.html'));
     await tabReady(tab.A, 'variants-hoodie in window A');
     await panelB.evaluate(() => { document.getElementById('p-name').value = '(window B’s panel, untouched)'; });
@@ -802,6 +855,8 @@ async function launch(display, port, apiPort) {
   });
 
   await test('scenario B — a real click in window B: window B’s panel compares once, size L; window A’s result stands untouched and it asks nothing', async () => {
+    guard();
+    pressOf.B = null;
     await panel.evaluate((args) => chrome.tabs.update(args.tab, { url: args.url }), { tab: tab.B, url: local('/shop/variants-hoodie.html') });
     await tabReady(tab.B, 'variants-hoodie in window B');
     await panel.evaluate(() => { document.getElementById('result-size').textContent = '(window A’s result, untouched)'; });
@@ -821,9 +876,12 @@ async function launch(display, port, apiPort) {
     shot('17-scenario-b');
   });
 
-  await test('scenario C — window B’s press delivered a second time, exactly as background.js sent it: window B’s panel reads its page again and compares nothing; the same message heard in window A is ignored there', async () => {
+  await test('scenario C — window B’s press delivered a second time, exactly as background.js sent it: window B’s panel reads its page again and compares nothing, the press record stays as it was, and the same message heard in window A is ignored there', async () => {
+    guard();
+    if (!pressOf.B) throw new Error('scenario B’s click in window B never reached Fynd, so there is no window B press to deliver again');
+    /* the press to deliver again: the one scenario B's click made, as background.js recorded it */
     const kept = await keptPress();
-    assert.strictEqual(kept.windowId, win.B);
+    assert.deepStrictEqual([kept.id, kept.windowId, kept.tabId], [pressOf.B.id, win.B, tab.B], 'the last press is scenario B’s click in window B');
     const message = { type: 'fynd:read', tabId: kept.tabId, windowId: kept.windowId, pressId: kept.id };
     const before = comparisons().length;
     const since = apiHits.length;
@@ -845,20 +903,20 @@ async function launch(display, port, apiPort) {
     assert.deepStrictEqual([await panel.inputValue('#p-name'), await panel.textContent('#result-size')], ['(window A’s panel, untouched)', '(window A’s result, untouched)']);
     assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
     assert.strictEqual(comparisons().length - before, 0);
+    /* delivering it again changed nothing about the press itself */
+    assert.deepStrictEqual(await keptPress(), kept, 'the press record is unchanged');
     shot('18-scenario-c');
   });
 
   await test('scenario D — two real clicks in quick succession in window B: at most one comparison per click, every one of this page beside the saved hoodie, and the result left standing is the latest, never replaced by an older answer', async () => {
+    guard();
     await panelB.evaluate(() => { document.getElementById('result-size').textContent = '(before these clicks)'; });
     const before = comparisons().length;
     const asked = requests.length;
-    await place(win.A, 0);
-    await place(win.B, HALF);
-    await sleep(800);
-    await clickFynd();
-    await clickFynd();
-    const last = await keptPress();
-    assert.strictEqual(last.windowId, win.B, 'both clicks in window B');
+    const at = await ready('B');
+    const first = await clickAt('B', at);
+    const second = await clickAt('B', at);
+    assert.notStrictEqual(first.id, second.id, 'two presses, each its own');
     await panelB.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent === 'L', null, { timeout: 20000 })
       .catch(async (err) => { throw new Error(`no result after two clicks (${err.message.split('\n')[0]})\n        ${await diagnose('scenario-d')}`); });
     /* long enough for any answer to the first click to arrive: it must not replace the result */
@@ -873,6 +931,7 @@ async function launch(display, port, apiPort) {
   });
 
   await test('scenario D — a product switch in window A, clicked: its body chart is never compared and the hoodie’s result is gone there; window B’s result stands', async () => {
+    guard();
     await shop.goto(local('/shop/body-only.html'));
     await tabReady(tab.A, 'body-only in window A');
     const before = comparisons().length;
@@ -886,11 +945,12 @@ async function launch(display, port, apiPort) {
     assert.deepStrictEqual([await viewOf(panelB), await panelB.textContent('#result-size')], ['results', 'L'], 'window B’s result stands');
     assert.strictEqual(requestsB.length, askedB, 'window B’s panel asked nothing');
     shot('20-switch');
-    /* back to one window, as the rest of the run expects */
-    await panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
-    await panel.evaluate((w) => chrome.windows.remove(w), win.B).catch(() => {});
-    await place(win.A, 0, 1400);
   });
+
+  /* back to one window, as the rest of the run expects, whatever happened above */
+  await panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments')).catch(() => {});
+  if (win.B) await panel.evaluate((w) => chrome.windows.remove(w), win.B).catch(() => {});
+  if (win.A) await place(win.A, 0, 1400).catch(() => {});
 
   await test('the panel asked nothing of any host but Fynd’s API, and nothing failed in the console', async () => {
     const off = requests.filter((u) => !u.startsWith(`${API}/api/fit-profile`) && u !== `${API}/api/account` && !u.startsWith(`${API}/api/size-recommendation?compare=1&candidate=1`) && u !== `${API}/api/size-recommendation?metrics=1`);
