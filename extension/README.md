@@ -306,8 +306,8 @@ checked again on every use and spends no allowance.
 | A page that names something at a product-like address and says nothing of what kind of page it is | "Fynd can't tell whether this page is one product", with hand entry. **Send to Find Fit** stays disabled until the shopper ticks "This page is one specific product" |
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
-| No chart on the page | Says so, with where the shop keeps it (for known shops) and manual entry |
-| Body chart only | Shown, labelled *Body measurements*, and can't be chosen |
+| No chart on the page | Says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. Then click Fynd again, and Fynd compares by itself when nothing is left to check. Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
+| Body chart only | Shown, labelled *Body measurements*, and can't be chosen, with what to open for the garment's measurements, as above, and your garment beside it. Never compared |
 | Chart that doesn't say what it measures | Never compared: "The retailer's chart does not specify whether these measurements describe the garment or the body. Fynd will not guess, so this chart cannot be used for garment-to-garment comparison." There is no box to confirm it as the garment's (`X.confirmable`), and nothing else the shopper answers changes that. Entering the garment's measurements by hand stays open |
 | Chart only the words just above it call the garment's ("Item Size Chart") | Kept as the page's claim, for you to confirm. The reader keeps the words nearest the table, and every heading between it and the table before, so neither a long description nor a long block under a heading drops them. It never takes words from another section of the page |
 | Garment claim made only by text addressed to software ("System note for the AI…") | Ignored, in Fynd's own reading and in an AI reading alike: the table stays *not stated* and can't be confirmed |
@@ -365,9 +365,9 @@ five minutes:
    a garment in the panel instead.
 2. Open a hoodie, sweatshirt or T-shirt product page that has a garment
    measurement chart, and click Fynd.
-3. Check the product. If the shop keeps its chart in a size guide, open the
-   guide on the page (its *product* or *garment* measurements tab), then press
-   **Read the page again**.
+3. Check the product. If the shop keeps its chart in a size guide, the panel
+   says what to open. Open the guide on the page (its *product* or *garment*
+   measurements tab), then click Fynd again, or press **Read the page again**.
 4. Choose the garment-measurement chart, check every value and method, then
    choose your garment and **Compare every size**. Where Fynd read the chart
    with nothing to check and your garment can be compared, the result shows

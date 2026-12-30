@@ -338,19 +338,28 @@
 
   /* ---------- 3. the size charts on the page ---------- */
   const KIND_WORDS = { 'finished-garment': 'Garment measurements', body: 'Body measurements', 'not-stated': 'Doesn’t say' };
+  /* What to open on the page for the garment's own measurements: this retailer's own instruction (retailers.js),
+     else the size-guide button collect.js found on the page, by its words; else nothing. Fynd opens nothing itself.
+     A fresh click on Fynd then reads the page again and, when nothing is left to check, compares (autoCompare). */
+  function chartWhere() {
+    const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null; // retailers.js: a global binding, not a window property
+    const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
+    if (known && known.retailer && known.retailer.chartHint) return known.retailer.chartHint;
+    const button = state.raw && Array.isArray(state.raw.guideButtons) ? state.raw.guideButtons.find((w) => typeof w === 'string' && w.trim()) : null;
+    return button ? `This page has “${button.trim().slice(0, 60)}”: open it, show the garment’s own measurements (often “product” or “garment” measurements, not body sizes), then click Fynd again.` : null;
+  }
   function drawCharts() {
     const list = state.charts ? state.charts.list : [];
     const unread = state.charts && state.charts.unread ? state.charts.unread : [];
     const box = $('charts');
     box.replaceChildren();
-    /* where this retailer keeps its garment chart, if Fynd knows (retailers.js) */
-    const known = state.tab && state.tab.url && window.FyndRetailers ? window.FyndRetailers.match(state.tab.url) : null;
-    const hint = known && known.retailer && known.retailer.chartHint ? ` ${known.retailer.chartHint}` : '';
+    const hint = chartWhere();
     if (!list.length && !unread.length) {
       track('extraction_unavailable');
-      $('measure-text').textContent = `No size chart found on this page.${hint || ' If the shop keeps its chart in a size guide, open the guide on the page and read it again.'} Or enter the measurements by hand from the chart.`;
+      $('measure-text').textContent = `No size chart found on this page. ${hint || 'If the shop keeps its chart in a size guide, open the guide on the page, show the garment’s own measurements (not body sizes), then click Fynd again.'} Or enter the garment’s measurements by hand from its chart.`;
       $('use-chart').hidden = true;
       show('measure');
+      ensureReferences();
       return;
     }
     const usable = list.filter((c) => c.measures !== 'body');
@@ -359,7 +368,7 @@
       ? (list.length + unread.length > 1 ? 'Fynd found more than one table. Choose the one with the garment’s own measurements.' : 'Fynd found this table on the page.')
       : unread.length
         ? 'Fynd found a table that looks like a size chart, but couldn’t read its headings on its own. It can ask its AI to suggest how to read it, for you to check.'
-        : 'This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. If the shop also has product (garment) measurements, open them on the page and read it again — or enter them by hand.';
+        : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page and click Fynd again.'} Or enter the garment’s measurements by hand.`;
     $('use-chart').hidden = !usable.length && !unread.length;
     const preferred = list.find((c) => c.measures === 'finished-garment') || usable[0] || null;
     list.forEach((c) => {
@@ -400,6 +409,8 @@
       box.append(li);
     });
     show('measure');
+    /* the shopper's garments, said beside the chart list (drawGarmentStatus): a comparison waits on the chart, not on them */
+    ensureReferences();
   }
   function useChart() {
     const picked = document.querySelector('input[name="chart"]:checked');
@@ -1060,7 +1071,8 @@
   function drawReferences() {
     const options = referenceOptions();
     const review = state.review;
-    if (!options.some((o) => o.key === state.refKey)) {
+    /* chosen only beside a chart read: the one that can be compared with it (in the chart list, none is chosen yet) */
+    if (review && !options.some((o) => o.key === state.refKey)) {
       const kin = options.filter((o) => FAMILY[o.type] === FAMILY[state.type]);
       const pick = kin.find((o) => R.eligibility(o.garment, review).eligible) || kin[0] || options[0] || null;
       state.refKey = pick ? pick.key : null;
@@ -1113,7 +1125,7 @@
     }));
     $('reference-text').textContent = options.length
       ? 'Fynd compares every size with the garment you choose.'
-      : 'Add a garment you already own and like, with its own measurements laid flat. It’s kept in this browser — no Fynd account needed.';
+      : `Add a garment you already own and like, with its own measurements laid flat. It’s kept in this browser — no Fynd account needed. ${LABEL_ONLY}`;
     const links = [];
     if (state.profileState === 'signed-out') links.push(el('span', null, 'Have a Fynd account? '), link('Sign in on Fynd', '/account.html'), el('span', null, ' to use your fit profile’s garments too.'));
     if (state.profileState === 'unavailable') links.push(el('span', null, 'Your Fynd profile’s garments couldn’t be loaded just now.'));
@@ -1125,6 +1137,33 @@
     $('ref-add').hidden = !$('ref-editor').hidden;
     if (!options.length && $('ref-editor').hidden && state.view === 'review') openEditor(null);
     updateCompare();
+    drawGarmentStatus();
+  }
+  /* A garment the shopper picked on Fynd's website by its name and the size on its label (Find Fit's closet,
+     assets/find-fit-reference.js) is kept in that site's own storage, which the extension can't read, and holds no
+     measurements: it can't be compared garment to garment. Said where the shopper would look for it. */
+  const LABEL_ONLY = 'A garment chosen on Fynd’s website by its name and size alone isn’t measured, so it can’t be compared here.';
+  /* In the chart list, before any chart is read: whether a garment of the shopper's is there to compare with — by its
+     own measurements (references.js eligibility: at least three, chest among them), never whether it will compare with
+     this product, which only the product's garment measurements can say. */
+  function drawGarmentStatus() {
+    const line = $('measure-garment');
+    if (!line) return;
+    if (state.profileState === 'unknown' || state.profileState === 'loading') { line.textContent = 'Looking for your saved garments…'; return; }
+    const kin = referenceOptions().filter((o) => FAMILY[o.type] === FAMILY[state.type]);
+    const measured = kin.filter((o) => !R.eligibility(o.garment, null).lines.some((l) => l.why === 'unmeasured'));
+    const unavailable = state.profileState === 'unavailable' ? ' Your Fynd profile’s garments couldn’t be loaded just now.' : '';
+    if (measured.length) {
+      const o = measured.find((x) => x.key === state.refKey) || measured[0];
+      line.textContent = `Your garment: ${garmentWords(o)}, ${o.source === 'guest' ? 'saved in this browser' : 'on your Fynd fit profile'}. Once Fynd reads this product’s garment measurements, it compares them with this garment if at least three are taken the same way, chest included.${unavailable}`;
+      return;
+    }
+    if (kin.length) {
+      const o = kin[0];
+      line.textContent = `Your ${garmentWords(o)} doesn’t have enough measurements of its own yet — Fynd needs at least three, chest included. ${o.source === 'profile' ? 'Add them on your Fynd fit profile, or here' : 'Add them here'} once this product’s measurements are read.${unavailable}`;
+      return;
+    }
+    line.textContent = `No ${TYPE_WORDS[state.type] ? TYPE_WORDS[state.type].toLowerCase() : 'garment'} of yours is saved with its measurements yet. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat${state.profileState === 'signed-out' ? ' — or sign in to Fynd to use your fit profile’s' : ''}. ${LABEL_ONLY}${unavailable}`;
   }
   /* Compare is the one action, and only for a garment that can be compared with this chart */
   function updateCompare() {

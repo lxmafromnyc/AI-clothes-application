@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Illustrative Guide Hoodie | Illustrative Outfitters</title>
+<meta property="og:site_name" content="Illustrative Outfitters">
+<link rel="canonical" href="https://shop.example.test/products/guide-hoodie">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ProductGroup","name":"Illustrative Guide Hoodie","brand":{"@type":"Brand","name":"Illustrative Outfitters"},"productGroupID":"FIX-HOOD-2","color":"Navy",
+"hasVariant":[
+ {"@type":"Product","sku":"FIX-HOOD-2-S","size":"S","color":"Navy","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}},
+ {"@type":"Product","sku":"FIX-HOOD-2-M","size":"M","color":"Navy","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}},
+ {"@type":"Product","sku":"FIX-HOOD-2-L","size":"L","color":"Navy","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}},
+ {"@type":"Product","sku":"FIX-HOOD-2-XL","size":"XL","color":"Navy","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}
+]}</script></head>
+<body><p class="fixture-banner">FIXTURE — invented for Fynd’s extension tests. Not a real retailer’s page; no real product or measurement.</p>
+<h1>Illustrative Guide Hoodie</h1>
+<p><button type="button" id="open-guide">Size guide</button> <button type="button">Add to bag</button></p>
+<!-- the size guide is built only when it is opened, as many shops do: before that, the page holds no chart -->
+<dialog id="guide" aria-label="Size guide"></dialog>
+<template id="guide-content">
+<h2>Garment measurements</h2>
+<p>Measured laid flat, in centimetres.</p>
+<table><caption>Product size (cm)</caption>
+<tr><th>Size</th><th>Chest (½)</th><th>Shoulder (seam to seam)</th><th>Length (HPS)</th><th>Sleeve (centre back)</th></tr>
+<tr><td>S</td><td>53</td><td>45</td><td>64</td><td>81</td></tr>
+<tr><td>M</td><td>55.5</td><td>47.5</td><td>66</td><td>82.5</td></tr>
+<tr><td>L</td><td>58</td><td>50</td><td>68</td><td>84</td></tr>
+<tr><td>XL</td><td>60.5</td><td>52.5</td><td>70</td><td>85.5</td></tr>
+</table>
+<p><button type="button" id="close-guide">Close</button></p>
+</template>
+<script>
+ const g = document.getElementById('guide');
+ document.getElementById('open-guide').onclick = () => {
+  if (!g.firstElementChild) {
+   g.append(document.getElementById('guide-content').content.cloneNode(true));
+   document.getElementById('close-guide').onclick = () => g.close();
+  }
+  g.showModal();
+ };
+</script>
+</body></html>

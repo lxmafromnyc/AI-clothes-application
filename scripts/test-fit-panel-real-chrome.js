@@ -470,7 +470,10 @@ async function launch(display, port, apiPort) {
 
   await test('the size guide is closed: no chart found, and the panel says to open it on the page', async () => {
     await view('measure');
-    assert.match(await panel.textContent('#measure-text'), /No size chart found on this page\. If the shop keeps its chart in a size guide, open the guide on the page and read it again\./);
+    /* the page's own size-guide button, named, and what to do with it; and the shopper's garment, said beside it */
+    assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Fynd again\./);
+    await panel.waitForFunction(() => /^Your garment: Owned Brand t-shirt, size L, on your Fynd fit profile\./.test(document.getElementById('measure-garment').textContent), null, { timeout: 10000 })
+      .catch(async () => { throw new Error(`the garment line says “${await panel.textContent('#measure-garment')}”`); });
     shot('02-guide-closed');
   });
 
@@ -851,7 +854,8 @@ async function launch(display, port, apiPort) {
     await sleep(1500);
     assert.deepStrictEqual([await panel.inputValue('#p-name'), await viewOf(panel)], ['(window A’s panel, untouched)', viewA], 'window A’s panel never read window B’s page');
     assert.strictEqual(requests.length, asked, 'window A’s panel asked nothing');
-    assert.deepStrictEqual(calls(since), [], 'a page with no chart: nothing asked of Fynd');
+    /* a page with no chart: only the shopper's garments asked for (signed out: none on a profile), never a comparison */
+    assert.deepStrictEqual(calls(since), [['GET', '/api/fit-profile', 401]], 'a page with no chart: only the garments asked for');
     shot('15-two-windows');
   });
 

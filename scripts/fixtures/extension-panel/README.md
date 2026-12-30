@@ -11,6 +11,9 @@ retailer's page, and none of their measurements is a real product's.
   measured from the centre back: a chart read from a page never takes the
   shopper's answer for how its sleeves are attached, so a sleeve from the
   shoulder seam would never be compared, and its seam-to-seam shoulders aren't.
+- `guide-hoodie.html`: the same garment chart as `variants-hoodie.html`, but
+  inside a size guide built only when its "Size guide" button is pressed, as
+  many shops do. Before that, the page holds no chart.
 - `html-only-tee.html`: no structured data. The name, brand and sizes come
   from what the page shows. Its chart has an ambiguous value (`21-22`) and a
   blank.

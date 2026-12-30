@@ -176,7 +176,9 @@ function copy(api, testHosts) {
     /* the test copy only: this machine's shops (?tab= reads them without a press) and its Fynd */
     manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*'];
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    fs.writeFileSync(path.join(dir, 'config.js'), `const FYND_SITE = '${api}';\nconst FYND_API = FYND_SITE;\nconst FYND_API_TIMEOUT_MS = 1500;\nconst FYND_AI_TIMEOUT_MS = 4000;\n`);
+    /* a shop page served under the API's host (localhost) is taken for UNIQLO's (retailers.js extraHosts), for its own
+       instruction; every other page is served as 127.0.0.1, a shop Fynd doesn't know */
+    fs.writeFileSync(path.join(dir, 'config.js'), `const FYND_SITE = '${api}';\nconst FYND_API = FYND_SITE;\nconst FYND_API_TIMEOUT_MS = 1500;\nconst FYND_AI_TIMEOUT_MS = 4000;\nconst FYND_RETAILER_HOSTS = { 'uniqlo-us': ['${new URL(api).host}'] };\n`);
   }
   return dir;
 }
@@ -1488,7 +1490,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const o = opts || {};
     await forgetPresses();
     const shop = await context.newPage();
-    await shop.goto(`${SHOP}/shop/${file}`);
+    /* opts.host: the page served under another host (API: taken for UNIQLO's in the test copy) */
+    await shop.goto(`${o.host || SHOP}/shop/${file}`);
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
     panel.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) asked.push(r.url()); });
@@ -1775,6 +1778,75 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await one.evaluate((windowId) => chrome.windows.remove(windowId), w2).catch(() => {});
     await one.close();
     await shop.close();
+    await forgetPresses();
+  });
+
+  section('a product Fynd identifies but can’t compare yet: one clear next step, never a dead end');
+
+  /* the panel's own words beside the chart list: whether a garment is there to compare with (drawGarmentStatus) */
+  const garmentLine = async (panel, re) => {
+    await panel.waitForFunction((src) => new RegExp(src).test(document.getElementById('measure-garment').textContent), re.source, { timeout: 8000 })
+      .catch(async () => { throw new Error(`#measure-garment says “${await text(panel, '#measure-garment')}”, not ${re}`); });
+  };
+
+  await test('its chart behind the page’s “Size guide” button: the panel names that button and says a fresh click compares, with the saved garment shown ready — then, the guide opened on the page and Fynd clicked again, one comparison, size L, in the panel, no other tab', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const tabsBefore = context.pages().length;
+    const { shop, panel, tabId, close } = await openPressed('guide-hoodie.html');
+    await view(panel, 'measure');
+    assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Guide Hoodie');
+    assert.match(await text(panel, '#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Fynd again\. Or enter the garment’s measurements by hand from its chart\.$/);
+    await garmentLine(panel, /^Your garment: Owned Brand hoodie, size L, on your Fynd fit profile\. Once Fynd reads this product’s garment measurements, it compares them with this garment if at least three are taken the same way, chest included\.$/);
+    assert.strictEqual(await panel.isHidden('#use-chart'), true);
+    await panel.waitForTimeout(600);
+    assert.strictEqual(compares().length - start, 0, 'no chart: nothing compared');
+    /* the shopper does what it says: opens the guide on the page (Fynd opened nothing), then clicks Fynd */
+    await shop.click('#open-guide');
+    await press(tabId);
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.strictEqual(await panel.getAttribute('#result-with', 'data-auto'), 'true');
+    await panel.waitForTimeout(800);
+    assert.strictEqual(compares().length - start, 1, 'one click, one comparison');
+    assert.strictEqual(compares().slice(-1)[0].body.chart.url, 'https://shop.example.test/products/guide-hoodie');
+    assert.strictEqual(context.pages().length, tabsBefore + 2, 'only the shop’s page and the panel: no Fynd tab');
+    await close();
+  });
+
+  await test('a shop Fynd knows (UNIQLO’s, mapped to this machine for the test) with only its body chart on the page: said for what it is, with that shop’s own instruction for its garment chart — and no comparison', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { panel, close } = await openPressed('body-chart.html', { host: API });
+    await view(panel, 'measure');
+    assert.match(await text(panel, '#measure-text'), /^This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment\. Open “Size guide” on the page and choose its Product Size tab, then click Fynd again\. Or enter the garment’s measurements by hand\.$/);
+    assert.strictEqual(await panel.isDisabled('input[name="chart"]'), true, 'a body chart can’t be chosen');
+    await garmentLine(panel, /^Your garment: Owned Brand hoodie, size L/);
+    await panel.waitForTimeout(800);
+    assert.strictEqual(compares().length - start, 0, 'a body chart is never compared');
+    await close();
+  });
+
+  await test('no measured garment yet: a garment on the profile with too few measurements is named, with where to add them; none at all says what Fynd will ask for — and that one picked on Fynd’s website by name and size isn’t measured — beside the chart list and on the one page', async () => {
+    /* signed in, the profile's hoodie with two measurements only */
+    await signIn({ hoodies: { unit: 'cm', chestWidth: 58, bodyLength: 68 } });
+    let { panel, close } = await openPressed('body-chart.html');
+    await view(panel, 'measure');
+    await garmentLine(panel, /^Your Owned Brand hoodie, size L doesn’t have enough measurements of its own yet — Fynd needs at least three, chest included\. Add them on your Fynd fit profile, or here once this product’s measurements are read\.$/);
+    await close();
+    /* signed out, nothing kept in this browser */
+    await context.clearCookies();
+    ({ panel, close } = await openPressed('body-chart.html'));
+    await view(panel, 'measure');
+    await garmentLine(panel, /^No hoodie of yours is saved with its measurements yet\. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat — or sign in to Fynd to use your fit profile’s\. A garment chosen on Fynd’s website by its name and size alone isn’t measured, so it can’t be compared here\.$/);
+    await close();
+    /* and on the one page, where the garment is asked for */
+    ({ panel, close } = await openPressed('variants-hoodie.html'));
+    await view(panel, 'review');
+    await panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.match(await text(panel, '#reference-text'), /kept in this browser — no Fynd account needed\. A garment chosen on Fynd’s website by its name and size alone isn’t measured, so it can’t be compared here\.$/);
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'no garment, no comparison');
+    await close();
     await forgetPresses();
   });
 
