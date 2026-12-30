@@ -694,12 +694,12 @@ async function launch(display, port, apiPort) {
 
   console.log('\ntwo Chrome windows, each with its own Fynd panel');
 
-  /* Two windows side by side, 700 px wide each. xinput.py looks for Fynd's toolbar button in the right half of the
-     screen only, so the window on the right is the one a click reaches; the windows swap places to click the other.
-     Chrome moves a window, and draws a new one, in its own time (it maps a window seconds before it paints into it,
-     as launch() says), so nothing is clicked after a fixed wait: Fynd's button is looked for until it is drawn
-     inside the intended window's toolbar, at the same place twice running, with the other window clear of the right
-     half, and only then is it clicked — a real X11 click there, which is what makes Chrome fire action.onClicked.
+  /* Two windows side by side, each asked for 700 px (Chrome may keep one wider: see ready). xinput.py looks for Fynd's
+     toolbar button in the right half of the screen only, so the window at the right edge is the one a click reaches;
+     the windows swap places to click the other. Chrome moves a window, and draws a new one, in its own time (it maps a
+     window seconds before it paints into it, as launch() says), so nothing is clicked after a fixed wait: Fynd's
+     button is looked for until it is drawn inside the intended window's toolbar, at the same place twice running,
+     and only then is it clicked — a real X11 click there, which is what makes Chrome fire action.onClicked.
      background.js's own record of each press (fyndPressed: the clicked tab and its window, as Chrome gives them to
      onClicked) then says which window the click was made in, and every click is checked against it. Each panel is
      told apart by a name the test gives it (window.fyndTestPanel), and each is checked to name its own window. */
@@ -727,15 +727,31 @@ async function launch(display, port, apiPort) {
   const requestsB = [];
   /* the last press each window's click made, as background.js recorded it */
   const pressOf = { A: null, B: null };
-  /* why the two windows and their panels couldn't be set up: every scenario then fails saying so, never on a missing panel */
+  /* why the two windows and their panels couldn't be set up: every scenario then fails saying so — as not run because
+     of the setup, never as a failure of its own, and never on a missing panel */
   let setupFailed = 'the two-window setup didn’t run';
-  const guard = () => { if (setupFailed) throw new Error(`the two-window setup failed, so this scenario couldn’t run: ${setupFailed}`); };
-  /* window `which` on the right, the other on the left; then where Fynd's button is drawn inside that window's toolbar */
+  const guard = () => { if (setupFailed) throw new Error(`not run: the two-window setup failed (${setupFailed})`); };
+  /* the screen's own width, as xinput.py sees it (the Xvfb screen launch starts) */
+  let SCREEN = 0;
+  try { SCREEN = Number((/^(\d+)x\d+/.exec(xinput(display, 'describe')) || [])[1]) || 0; } catch (err) { SCREEN = 0; }
+  /* Window `which` at the screen's right edge and the other at its left edge, each asked for HALF wide. Chrome keeps a
+     window no narrower than its own minimum: in CI run 52814507936, window A, its side panel open, stayed 784 px wide
+     when asked for 700, so its right edge was at 784, not 700. So nothing here assumes the width asked for. The window
+     to click is put flush with the screen's right edge at whatever width Chrome gives it, which keeps its Fynd button
+     (149 px in from its right edge in that run) inside the right half xinput.py searches; the other goes to the left
+     edge. A button found counts only inside the window to click's toolbar and right of the other window's right edge
+     (never the other window's own button, nor a part of the window to click that the other covers), and only at the
+     same place on two looks running. */
   const ready = async (which) => {
     const other = which === 'A' ? 'B' : 'A';
-    await place(win[other], 0);
-    await place(win[which], HALF);
+    if (!SCREEN) throw new Error(`window placement failed: the screen’s width couldn’t be read (${xinput(display, 'describe')})`);
+    await place(win[other], 0, HALF);
+    await place(win[which], SCREEN - HALF, HALF);
     const until = Date.now() + 20000;
+    /* how far it got, for the failure: placed as asked, the button found inside the window, the button found steady */
+    let placedOnce = false;
+    let insideOnce = false;
+    const insideAt = [];
     let last = null;
     let seen = 'nothing looked for';
     let bounds = null;
@@ -743,19 +759,27 @@ async function launch(display, port, apiPort) {
     while (Date.now() < until) {
       bounds = await boundsOf(win[which]);
       otherBounds = await boundsOf(win[other]);
+      if (!bounds || !otherBounds) { last = null; await sleep(250); continue; }
+      /* not flush with the right edge (wider than asked, or not moved yet): put it there, at the width Chrome gives it */
+      if (Math.abs(bounds.left + bounds.width - SCREEN) > 8) { await place(win[which], SCREEN - bounds.width, bounds.width); last = null; await sleep(250); continue; }
+      if (Math.abs(otherBounds.left) > 8) { await place(win[other], 0, HALF); last = null; await sleep(250); continue; }
+      placedOnce = true;
       let found = 'none';
       try { found = xinput(display, 'find'); } catch (err) { found = String(err.stdout || '').trim() || 'none'; }
       const m = /^(\d+) (\d+)$/.exec(found);
       const x = m ? Number(m[1]) : null;
       const y = m ? Number(m[2]) : null;
-      const placed = Boolean(bounds && otherBounds) && Math.abs(bounds.left - HALF) <= 8 && otherBounds.left + otherBounds.width <= HALF + 8;
-      const inside = placed && m !== null && x >= bounds.left && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + TOOLBAR;
+      const inside = m !== null && x >= Math.max(bounds.left, otherBounds.left + otherBounds.width) && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + TOOLBAR;
+      if (inside) { insideOnce = true; insideAt.push(found); }
       if (inside && found === last) return { x, y };
       last = inside ? found : null;
       seen = found;
       await sleep(250);
     }
-    throw new Error(`Fynd’s toolbar button was never drawn inside window ${which}’s toolbar (window ${which}: ${JSON.stringify(bounds)}; window ${other}: ${JSON.stringify(otherBounds)}; last found: ${seen}; screen: ${shot(`no-button-${which}-${Date.now()}`)})`);
+    const where = `window ${which}: ${JSON.stringify(bounds)}; window ${other}: ${JSON.stringify(otherBounds)}; screen ${SCREEN} px wide; last found: ${seen}; screen: ${shot(`no-button-${which}-${Date.now()}`)}`;
+    if (!placedOnce) throw new Error(`window placement failed: window ${which} never sat flush with the screen’s right edge with window ${other} at its left edge (${where})`);
+    if (!insideOnce) throw new Error(`icon location failed: Fynd’s button was never found inside window ${which}’s toolbar, right of window ${other} (${where})`);
+    throw new Error(`icon stability failed: Fynd’s button was found inside window ${which}’s toolbar (${insideAt.slice(-6).join(', ')}) but never at the same place twice running (${where})`);
   };
   /* one real click there, and background.js's record that the press reached Fynd — made in that window */
   const clickAt = async (which, at) => {
