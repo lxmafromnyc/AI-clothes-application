@@ -29,7 +29,13 @@
                     this chart's, chest among them (references.js
                     eligibility); otherwise the panel says what to
                     measure. Never a garment or a value made up.
-     5  results     one request for every size (api.js compareChart): the
+     5  results     one request for every size (api.js compareChart), made
+                    on the shopper's Compare — or, for a fresh toolbar
+                    press only, on its own (autoCompare), once, when the
+                    chart was chosen and read by Fynd with nothing to
+                    check (X.isAutomatic, no review problem), the product
+                    is one product as its page says, the garments are
+                    known and the one chosen can be compared: the
                     server's comparison and decision, drawn as they are —
                     a recommended size only when the decision is OK, the
                     closest only when it is NO_MATCH, and for
@@ -82,7 +88,13 @@
     editing: null,
     comparedWith: null,
     referenceType: null,
-    comparing: false,
+    /* the comparison in flight, by its number (0: none); each one numbered, so an answer to an older one is dropped */
+    comparing: 0,
+    compareAsk: 0,
+    /* the one automatic comparison a fresh toolbar press may make, until it is made or the shopper acts (autoCompare) */
+    auto: null,
+    /* whether the result on show was compared automatically */
+    autoResult: false,
     result: null,
     lastProblem: null,
     /* the shopper's own word that a page Fynd can't tell is one product (pageIs uncertain) is the product they
@@ -181,9 +193,49 @@
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     return tab || null;
   }
+  /* ---------- a fresh press of Fynd's toolbar button: the only thing that lets the panel compare on its own ----------
+     background.js keeps each press, with its own random id, in session memory. A read may compare on its own
+     only for a press made in the last minute, on the tab it reads, and only once: the press is claimed in session
+     memory as the read starts, so a panel reopened (or a second panel) never compares for it again, and this panel
+     compares for it at most once (fired), however often the page is read or the panel redrawn. */
+  const PRESS_FRESH_MS = 60000;
+  const claimed = new Set();
+  const fired = new Set();
+  /* The window this panel is drawn in. A side panel belongs to one browser window, and chrome.windows.getCurrent(),
+     called from the panel, names that window — not the focused or last-focused one, which may be another window's.
+     A press is this panel's only when it was made in this window (background.js keeps the clicked tab's windowId):
+     a press in another window is that window's panel's, never read or compared here. Not known (the call failed):
+     no press is taken here; the panel's own Read this page still works. */
+  const ownWindow = chrome.windows.getCurrent().then((w) => (w && typeof w.id === 'number' ? w.id : null), () => null);
+  const inThisWindow = async (windowId) => typeof windowId === 'number' && windowId === await ownWindow;
+  async function freshPress(tabId, pressId) {
+    let pressed = null;
+    try { pressed = (await chrome.storage.session.get('fyndPressed')).fyndPressed; } catch (err) { return null; }
+    if (!pressed || typeof pressed.id !== 'string' || !pressed.id || typeof pressed.at !== 'number') return null;
+    const age = Date.now() - pressed.at;
+    if (age < 0 || age > PRESS_FRESH_MS || pressed.tabId !== tabId) return null;
+    if (!(await inThisWindow(pressed.windowId))) return null;
+    /* a message names the press it is for: only that one, as kept */
+    if (pressId !== undefined && pressId !== pressed.id) return null;
+    return pressed;
+  }
+  async function claimPress(press) {
+    if (!press || fired.has(press.id)) return null;
+    if (claimed.has(press.id)) return press.id;
+    try {
+      if ((await chrome.storage.session.get('fyndPressUsed')).fyndPressUsed === press.id) return null;
+      await chrome.storage.session.set({ fyndPressUsed: press.id });
+    } catch (err) { return null; }
+    claimed.add(press.id);
+    return press.id;
+  }
+
   async function read(opts) {
     const o = opts || {};
     const ticket = ++state.reading;
+    /* a new read: no automatic comparison is owed for an earlier one, and an answer still on its way to an earlier comparison is not this page's */
+    state.auto = null;
+    state.comparing = 0;
     if (o.how !== 'retry') { touched.clear(); openedAt = Date.now(); track('session_start', 'candidate_started'); }
     /* a new read: what was said of the last product's send, and any choice it asked for, are not this one's */
     $('review-findfit-status').textContent = '';
@@ -194,6 +246,9 @@
     try { tab = await targetTab(o.tabId); } catch (err) { note('find the tab', err); }
     if (ticket !== state.reading) return;
     if (!tab) { problem('no-tab'); return; }
+    /* only a toolbar press, fresh, for this tab: a read the shopper asked for in the panel compares only on their Compare */
+    const pressId = o.how === 'toolbar' ? await claimPress(await freshPress(tab.id, o.pressId)) : null;
+    if (ticket !== state.reading) return;
     let results = null;
     try {
       results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fyndCollect });
@@ -227,17 +282,19 @@
     /* nothing to read sizing by: still a product to send when the page names one (productOnlyPayload) */
     if (!state.product.found) { problem(!productOnlyPayload() ? 'no-product' : state.product.pageIs === 'uncertain' ? 'uncertain' : 'name-only'); return; }
     drawProduct();
-    advance();
+    /* the kind of garment as the product's own name says it, never one the shopper chose for an earlier read */
+    advance(pressId && state.type && state.type === state.product.type ? { pressId, ticket } : null);
   }
-  /* straight on to the chart: the kind of garment is known, and one garment chart is clearly the one open */
-  function advance() {
+  /* straight on to the chart: the kind of garment is known, and one garment chart is clearly the one open.
+     auto: this read's claim on a fresh toolbar press — kept only for a chart Fynd chose and read on its own */
+  function advance(auto) {
     if (!state.type) { show('product'); return; }
     const c = state.charts;
     const first = c && c.list[0];
     /* only when Fynd's own reading is enough: asking its AI sends the table's text, so that waits for the shopper's choice */
     const tables = (state.raw && state.raw.tables) || [];
     if (c && c.confident && first && first.measures === 'finished-garment' && !(c.unread || []).length
-      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex]), tables[first.rawIndex]).length) { useChartAt(first); return; }
+      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex]), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
     drawCharts();
   }
 
@@ -359,7 +416,7 @@
     if (!chart || chart.measures === 'body') return;
     useChartAt(chart);
   }
-  function useChartAt(chart) {
+  function useChartAt(chart, auto) {
     const tables = (state.raw && state.raw.tables) || [];
     state.chartIndex = chart.index;
     const review = X.startReview(chart, state.product, tables[chart.rawIndex]);
@@ -369,6 +426,9 @@
     state.review = review;
     state.path = 'deterministic';
     state.aiProblem = null;
+    /* compared on its own only once the garments are known (ensureReferences → autoCompare), and only a reading
+       that needs no one's check (X.isAutomatic); anything else waits for the shopper's Compare */
+    state.auto = auto && X.isAutomatic(review) ? Object.assign({ review }, auto) : null;
     track(X.isAutomatic(review) ? 'extraction_automatic' : 'extraction_assisted');
     drawReview();
   }
@@ -969,7 +1029,34 @@
     if (got.ok) { state.garments = (got.data.profile && got.data.profile.garments) || {}; state.profileState = 'signed-in'; }
     else { state.garments = {}; state.profileState = got.problem.kind === 'sign-in' ? 'signed-out' : 'unavailable'; }
     drawReferences();
+    /* every garment the shopper could choose is now known: the one place an automatic comparison is considered */
+    autoCompare();
   }
+
+  /* The comparison a fresh toolbar press asked for, without a second press — made only when nothing is left for the
+     shopper to check or choose, by the same rules the Compare button follows (never looser), and at most once per
+     press. Anything short of that leaves the one page as it is, with Compare. Considered once per read: the
+     claim is let go here whatever happens, and any action of the shopper's in the panel lets it go too. */
+  function autoCompare() {
+    const a = state.auto;
+    state.auto = null;
+    if (!a || a.ticket !== state.reading || !claimed.has(a.pressId) || fired.has(a.pressId)) return;
+    /* the reading this read made, unchanged, on the one page — Fynd's own, from the chart it chose */
+    if (state.view !== 'review' || state.review !== a.review || state.path !== 'deterministic' || state.comparing) return;
+    if (!X.isAutomatic(state.review) || X.reviewProblems(state.review, state.type).length) return;
+    /* one product, as the page says it is (never a page Fynd can't tell is one) */
+    if (!state.product || !state.product.found || state.product.pageIs !== 'product' || state.type !== state.product.type) return;
+    /* the garments known: signed in, or signed out with this browser's own — never while loading, or when the profile couldn't be read */
+    if (state.profileState !== 'signed-in' && state.profileState !== 'signed-out') return;
+    /* (the garment editor may be open on its own, from before the profile answered: typing in it is the shopper's own action, which lets the claim go) */
+    const o = selectedReference();
+    if (!o || FAMILY[o.type] !== FAMILY[state.type] || !R.eligibility(o.garment, state.review).eligible) return;
+    if (updateCompare().length || $('compare').disabled) return;
+    fired.add(a.pressId);
+    compare({ auto: true });
+  }
+  /* the shopper's own action in the panel, before Fynd compared on its own: from then on, comparing is theirs to press */
+  ['input', 'change', 'click'].forEach((type) => document.addEventListener(type, (e) => { if (e.isTrusted) state.auto = null; }, true));
   function drawReferences() {
     const options = referenceOptions();
     const review = state.review;
@@ -1158,20 +1245,32 @@
   }
 
   /* ---------- 6. the comparison: one request, every size ---------- */
-  async function compare() {
+  /* the garment as the shopper saved it: its brand, kind and the size on its label */
+  function garmentWords(o) {
+    const a = o.garment.anchor;
+    return `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`;
+  }
+  /* opts.auto: asked by autoCompare for a fresh toolbar press, not by the shopper's Compare */
+  async function compare(opts) {
     if (state.comparing) return;
     /* never a request that can't succeed: a garment without three comparable measurements, chest among them, stays here */
     if (updateCompare().length || $('compare').disabled) return;
+    const auto = Boolean(opts && opts.auto === true);
     const o = selectedReference();
     state.referenceType = o.type;
     state.comparedWith = o;
     const chart = X.buildChart(state.review, state.product, state.type);
-    state.comparing = true;
+    /* this comparison's number, and the read it is for: an answer that comes after a newer one of either is dropped */
+    const ask = ++state.compareAsk;
+    const ticket = state.reading;
+    state.comparing = ask;
     track('candidate_ready', 'candidate_ready_extension', 'comparison_started', 'reference_ready', o.source === 'guest' ? 'reference_ready_manual' : 'reference_ready_saved');
-    $('comparing-text').textContent = `Comparing ${chart.sizes.length} size${chart.sizes.length === 1 ? '' : 's'} with your ${TYPE_WORDS[o.type].toLowerCase()} on Fynd…`;
+    $('comparing-text').textContent = `${auto ? 'Checking this product with your saved garment. ' : ''}Comparing ${chart.sizes.length} size${chart.sizes.length === 1 ? '' : 's'} with your ${garmentWords(o)} on Fynd…`;
     show('comparing');
     let got;
-    try { got = await (o.source === 'guest' ? API.compareChart(chart, null, R.reference(o.type, o.garment)) : API.compareChart(chart, o.type)); } finally { state.comparing = false; }
+    try { got = await (o.source === 'guest' ? API.compareChart(chart, null, R.reference(o.type, o.garment)) : API.compareChart(chart, o.type)); } finally { if (state.comparing === ask) state.comparing = 0; }
+    if (ask !== state.compareAsk || ticket !== state.reading) return;
+    state.autoResult = auto;
     if (!got.ok) { compareError(got.problem); track('result_error'); return; }
     state.result = got.data;
     drawResults(got.data);
@@ -1215,6 +1314,10 @@
     $('result-size').textContent = ok ? d.size : noMatch ? `Closest: ${d.closest} — not a recommendation` : '';
     const messages = ok ? [c.summary].filter((t) => typeof t === 'string') : (Array.isArray(d.messages) && d.messages.length ? d.messages : ['Fynd doesn’t have enough comparable measurements to suggest a size.']);
     $('result-messages').replaceChildren(...messages.map((t) => el('p', null, t)));
+    /* which garment this is beside, said where the size is — and, compared on the toolbar press alone, that it was */
+    const w = state.comparedWith;
+    $('result-with').textContent = w ? `Compared with your ${garmentWords(w)}, ${w.source === 'guest' ? 'saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there' : 'on your Fynd fit profile'}.${state.autoResult ? ' Fynd compared it automatically when you clicked Fynd, as nothing on this page’s chart needed your check. To compare with another garment, change it below.' : ''}` : '';
+    $('result-with').dataset.auto = String(Boolean(state.autoResult));
     drawMeasureMore(data);
     /* every size, as the engine set it beside the garment: never a pick the decision didn't make */
     const table = $('result-table');
@@ -1413,15 +1516,20 @@
   $('error-back').addEventListener('click', drawReview);
 
   /* a press on Fynd's toolbar button, with the panel already open */
+  /* a newer press reads its page even while a comparison is on its way: that comparison's answer is then dropped (compare) */
+  /* every open panel hears every press (runtime messages reach all of the extension's pages): only the panel of the
+     window it was made in reads it — another window's panel reads nothing and compares nothing for it */
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === 'fynd:read' && !state.comparing) read({ tabId: msg.tabId, how: 'toolbar' });
+    if (!msg || msg.type !== 'fynd:read') return;
+    inThisWindow(msg.windowId).then((mine) => { if (mine) read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null }); });
   });
 
   (async () => {
     show('start');
-    /* opened by a toolbar press: read the tab it was pressed on */
+    /* opened by a toolbar press: read the tab it was pressed on (a panel reopened within the minute reads it too,
+       but compares on its own only for a press no panel has claimed yet: claimPress) */
     let pressed = null;
     try { pressed = (await chrome.storage.session.get('fyndPressed')).fyndPressed; } catch (err) { note('read the toolbar press', err); }
-    if (fixedTab || (pressed && Date.now() - pressed.at < 60000)) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar' });
+    if (fixedTab || (pressed && Date.now() - pressed.at < PRESS_FRESH_MS && await inThisWindow(pressed.windowId))) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar', pressId: pressed && typeof pressed.id === 'string' ? pressed.id : null });
   })();
 })();

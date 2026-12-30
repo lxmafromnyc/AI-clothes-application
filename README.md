@@ -5440,6 +5440,48 @@ The extension reads; Fynd's server compares. In short:
   The answer is the server's: OK (a size), NO_MATCH (the closest, never
   called a recommendation) or INSUFFICIENT_DATA (why, measurement by
   measurement).
+- **Compared on the press alone** (`autoCompare` in
+  `extension/sidepanel.js`): the toolbar press is the shopper's request for a
+  fit check, so the panel makes that one request without a second press of
+  **Compare every size**, but only when the shopper would have nothing left
+  to do. Every condition must hold:
+  - **The press:** a fresh toolbar press (under a minute old) for the tab
+    being read. Each press has its own random id (`background.js`, kept in
+    `chrome.storage.session`), and the read claims it as it starts
+    (`fyndPressUsed`). A panel reopened, the same press said twice, **Read
+    the page again** and any redraw compare nothing on their own.
+  - **The window:** every open panel hears every press, so each press
+    carries the clicked tab's `windowId`. A panel takes a press only when
+    it was made in its own window (`inThisWindow`), which it learns from
+    `chrome.windows.getCurrent()` called in the panel. That names the
+    window the side panel is drawn in, which may not be the focused or
+    last-focused one. A panel in another window reads nothing and
+    compares nothing for it. If the window can't be known, the panel takes
+    no press; its **Read this page** still works.
+  - **The chart:** Fynd chose it and read it on its own (`advance`). It is a
+    finished-garment chart, with no AI reading, and `X.isAutomatic` holds:
+    every mapped column's method and the unit are the chart's own, and
+    nothing was marked to check. `X.reviewProblems` lists nothing.
+  - **The product:** one product, as its page says (`pageIs: product`), of
+    the kind its own name gives.
+  - **The garment:** the profile has answered (signed in, or signed out
+    with garments saved in this browser; never while loading or when it
+    couldn't be read). The garment picked is of the same family, and
+    `eligibility` holds: three measurements taken the chart's way, chest
+    included.
+  - **The shopper:** hasn't acted in the panel since the read started.
+
+  Anything short of that leaves the one page as it is, with Compare. The
+  rules are the button's own, never looser. One press makes at most one
+  automatic request. Each comparison is numbered and tied to its read, so an
+  answer that arrives after a newer press or comparison is dropped. A press
+  while a comparison is on its way reads its page again. A failure shows the
+  usual error, and **Try again** is the shopper's, one request at a time.
+  The result names the garment it was set beside (brand, kind, label size)
+  and where it is kept. For a garment saved in this browser, it says its
+  measurements went to Fynd for that comparison only. It also says the
+  comparison was made automatically. A shopper with no garment that can be
+  compared still measures one first: no catalogue product stands in for it.
 - **Never verified:** every value from the page or the shopper is
   `shopper-entered`, with its source (`page-table` or `shopper`), its column
   heading and whether it was corrected, so reliability is at most medium.

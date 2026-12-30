@@ -43,6 +43,18 @@ product, its measurements, your garment, and **Compare**. It goes through:
    says what's missing and lets you measure it. A measurement from a seam
    (shoulders seam to seam, sleeve from the shoulder seam) never counts,
    because a page never says how its product's sleeves are attached.
+
+   **Compared on your click alone.** Fynd can compare without you pressing
+   **Compare**, once per click of Fynd's toolbar button. That happens only
+   when the click is fresh and Fynd chose and read the chart on its own:
+   - garment measurements, every method and the unit stated by the chart,
+     nothing marked to check, and no AI reading;
+   - the page is one product;
+   - your garments have loaded and the one picked can be compared.
+
+   Anything else waits for **Compare**. Reopening the panel, **Read the page
+   again** and redraws never compare on their own. The result names the
+   garment it was set beside, and says it was compared automatically.
 5. **Results.** **Fynd's server** compares every size with that garment in
    **one request**, using the same engine and decision rules as Find Fit on
    the site. The size comes first, and every size's differences sit behind a
@@ -357,7 +369,9 @@ five minutes:
    guide on the page (its *product* or *garment* measurements tab), then press
    **Read the page again**.
 4. Choose the garment-measurement chart, check every value and method, then
-   choose your garment and **Compare every size**.
+   choose your garment and **Compare every size**. Where Fynd read the chart
+   with nothing to check and your garment can be compared, the result shows
+   straight after the click, without this step.
 5. If anything fails, send back:
    - a screenshot of the panel;
    - anything under **Technical details**;
