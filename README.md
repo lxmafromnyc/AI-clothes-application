@@ -5482,6 +5482,30 @@ The extension reads; Fynd's server compares. In short:
   measurements went to Fynd for that comparison only. It also says the
   comparison was made automatically. A shopper with no garment that can be
   compared still measures one first: no catalogue product stands in for it.
+- **No garment chart on the page yet** (`drawCharts`): most shops keep the
+  garment chart in a size guide that is built only when opened, or show body
+  sizes only. The panel stops on the chart list and never compares then. It
+  says what to open:
+  - for a shop Fynd knows, that shop's own instruction (`retailers.js`
+    `chartHint`; read through the script's global binding, since
+    `window.FyndRetailers` is never set);
+  - else the page's own size-guide button, by its words (`collect.js`
+    `guideButtons`);
+  - else a size guide in general.
+
+  It then asks the shopper to click Fynd again, which reads the page and
+  compares by itself when nothing is left to check. Fynd opens nothing on the
+  page itself. Beside it (`drawGarmentStatus`), the shopper's garments are
+  loaded as on the one page:
+  - the measured one Fynd will check this product against (compared only
+    if at least three measurements are taken the same way, chest included);
+  - one with too few measurements, and where to add them;
+  - or none yet, and what Fynd will ask for.
+
+  A garment chosen on Fynd's website by name and size alone (Find Fit's
+  closet, `fynd_closet_v2` in that site's own storage) isn't measured. The
+  extension can't read it, and couldn't compare it, so the panel says so and
+  doesn't look for it.
 - **Never verified:** every value from the page or the shopper is
   `shopper-entered`, with its source (`page-table` or `shopper`), its column
   heading and whether it was corrected, so reliability is at most medium.

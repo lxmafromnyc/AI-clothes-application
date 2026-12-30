@@ -35,7 +35,7 @@ const FyndRetailers = (function () {
         const m = /\/us\/en\/products\/(E\d{6}-\d{3})(?:\/\d{2})?\/?$/.exec(url.pathname);
         return m ? { code: m[1], canonical: `https://www.uniqlo.com/us/en/products/${m[1]}/00` } : null;
       },
-      chartHint: 'Open “Size guide” on the page and choose its Product Size tab, then press Read this page.'
+      chartHint: 'Open “Size guide” on the page and choose its Product Size tab, then click Fynd again.'
     },
     {
       id: 'zara-us',
@@ -48,7 +48,7 @@ const FyndRetailers = (function () {
         const m = /^\/us\/en\/[^/]*-p(\d{8})\.html$/.exec(url.pathname);
         return m ? { code: m[1], canonical: `https://www.zara.com${url.pathname}` } : null;
       },
-      chartHint: 'Zara shows “Product measurements” under the size selector: open it, switch it to inches if you like, then press Read this page.'
+      chartHint: 'Zara shows “Product measurements” under the size selector: open it, switch it to inches if you like, then click Fynd again.'
     },
     {
       id: 'hm-us',
