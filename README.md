@@ -5356,8 +5356,48 @@ permissions, what is sent and the tests are in
 The extension reads; Fynd's server compares. In short:
 
 - **When it reads the page:** only after the shopper clicks Fynd's toolbar
-  button on it (`activeTab`). No retailer site is granted at install, and none
-  is asked for later.
+  button on it (`activeTab`), or Fynd's on-page button on a UNIQLO product
+  page. No retailer site is granted at install.
+- **The on-page button on UNIQLO (optional, a prototype):**
+  - **The permission:** `https://www.uniqlo.com/*` is the manifest's one
+    `optional_host_permissions` entry. It's asked for only when the shopper
+    presses **Add the button on UNIQLO** in the panel, which is offered beside
+    a UNIQLO page Fynd has read.
+  - **The button:** while the permission is granted, `background.js`
+    registers `onpage.js` for that origin (`scripting.registerContentScripts`)
+    and takes it away when the permission goes. The script reads nothing. On
+    a page `FyndRetailers.match` takes for a UNIQLO product it shows one
+    button, fixed in a corner, in a closed shadow root.
+  - **A real click** sends the worker an empty message. The worker checks
+    Chrome's `sender`: this extension, a top frame, a UNIQLO product address.
+    It calls `sidePanel.open({ tabId })` before anything is awaited, then keeps
+    and announces the press exactly as for the toolbar. The panel reads,
+    isolates by window and compares by itself under the same rules.
+  - **Turning it off:** in the panel, or by removing the site access on
+    `chrome://extensions`. The worker unregisters the script and tells every
+    open tab, so pages already open take their button away without a reload.
+    From then on it refuses any press. A page that missed being told asks
+    again when it comes back into view.
+  - **A click on a button left behind, reaching a worker Chrome has just
+    restarted:** the panel has to open in the click, before Chrome can be
+    asked whether Fynd is still allowed.
+    - A worker that **knows** access was taken back refuses the press at
+      once, without asking Chrome again.
+    - A worker that doesn't know yet, or **believes** access is still on,
+      opens the panel and asks Chrome before it accepts the press. If access
+      is off, no press is kept, nothing is read or compared, the button
+      goes, and the panel says Fynd's access to UNIQLO is off. A panel opened
+      that way reads no earlier press.
+    - Access **given back** but not yet heard by the worker: a click may be
+      refused, and its button removed, until `permissions.onAdded` reaches
+      the worker and the button returns.
+
+    This contains the race rather than removing it: such a click can still
+    open the panel. The registered script follows the permission one change
+    at a time, so a quick revoke-and-grant always ends as Chrome's
+    permission is.
+
+  No other shop is asked for. Details are in `extension/README.md`.
 - **What it reads, in the browser:**
   - the product: structured data first (name, brand, variants, sizes,
     availability, colour), then what the page shows;

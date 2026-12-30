@@ -125,7 +125,7 @@
     if (text !== undefined && text !== null) n.textContent = String(text);
     return n;
   }
-  const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared'];
+  const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared', 'pageoff'];
   /* one page: once the chart is read, the product, its measurements and your garment show together */
   const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'] };
   function show(view) {
@@ -262,6 +262,7 @@
     const raw = results && results[0] && results[0].result;
     if (!raw || typeof raw !== 'object') { problem('empty-result', note('read the page', 'the page returned nothing', { host: safeHost(tab.url) })); return; }
     state.tab = tab;
+    drawPageButton();
     state.raw = raw;
     const before = state.product;
     state.product = X.detectProduct(raw);
@@ -1555,20 +1556,102 @@
   $('error-back').addEventListener('click', drawReview);
 
   /* a press on Fynd's toolbar button, with the panel already open */
+  /* ---------- the on-page "Check Fit with Fynd" button on UNIQLO (background.js, onpage.js) ----------
+     Off until the shopper presses "Add the button on UNIQLO" here: that press, and only that, asks Chrome for the
+     optional permission on https://www.uniqlo.com (Chrome shows its own prompt). Turned off here, or on
+     chrome://extensions, the permission goes and background.js stops adding the button. Offered only beside a
+     UNIQLO page Fynd has read, and shown while it is on, so it can be turned off. The toolbar button works the same
+     whether it is on, off or refused. */
+  const PAGE_BUTTON = { origins: ['https://www.uniqlo.com/*'] };
+  let pageButtonOn = false;
+  const onUniqlo = () => {
+    const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
+    const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
+    return Boolean(known && known.retailer && known.retailer.id === 'uniqlo-us');
+  };
+  function drawPageButton() {
+    const box = $('pagebutton');
+    if (!box) return;
+    box.hidden = !(pageButtonOn || onUniqlo() || state.view === 'pageoff');
+    $('pagebutton-text').textContent = pageButtonOn
+      ? 'The “Check Fit with Fynd” button is on for UNIQLO product pages. Open or reload one to see it in the page’s corner, and click it to check that product here.'
+      : 'Fynd can add a “Check Fit with Fynd” button to UNIQLO product pages, so one click there opens this panel for that product. Chrome will ask to let Fynd read and change pages on www.uniqlo.com: Fynd uses that only to show its button there, and reads a product only when you click it or Fynd’s toolbar button. Nothing is added on any other site.';
+    $('pagebutton-toggle').textContent = pageButtonOn ? 'Turn off the button on UNIQLO' : 'Add the button on UNIQLO';
+  }
+  async function refreshPageButton() {
+    try { pageButtonOn = await chrome.permissions.contains(PAGE_BUTTON); } catch (err) { pageButtonOn = false; }
+    drawPageButton();
+  }
+  /* chrome.permissions.request/remove are called first thing in the press, as Chrome asks */
+  function togglePageButton() {
+    const status = $('pagebutton-status');
+    status.textContent = '';
+    const asking = pageButtonOn ? chrome.permissions.remove(PAGE_BUTTON) : chrome.permissions.request(PAGE_BUTTON);
+    const turningOn = !pageButtonOn;
+    Promise.resolve(asking).then((done) => {
+      status.textContent = turningOn
+        ? (done ? 'On. Open or reload a UNIQLO product page to see the button.' : 'Not turned on: Chrome’s permission wasn’t given. Fynd’s toolbar button still works on UNIQLO.')
+        : (done ? 'Turned off. Fynd no longer adds its button on UNIQLO; its toolbar button still works there.' : 'Fynd couldn’t turn it off just now. You can also remove its access to www.uniqlo.com on chrome://extensions.');
+    }, (err) => { note('the UNIQLO button', err); status.textContent = 'Chrome didn’t answer. Try again.'; })
+      .then(refreshPageButton);
+  }
+  $('pagebutton-toggle').addEventListener('click', togglePageButton);
+  if (chrome.permissions && chrome.permissions.onAdded) {
+    chrome.permissions.onAdded.addListener(refreshPageButton);
+    chrome.permissions.onRemoved.addListener(refreshPageButton);
+  }
+  refreshPageButton();
+
   /* a newer press reads its page even while a comparison is on its way: that comparison's answer is then dropped (compare) */
   /* every open panel hears every press (runtime messages reach all of the extension's pages): only the panel of the
      window it was made in reads it — another window's panel reads nothing and compares nothing for it */
   chrome.runtime.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== 'fynd:read') return;
-    inThisWindow(msg.windowId).then((mine) => { if (mine) read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null }); });
+    if (!msg || (msg.type !== 'fynd:read' && msg.type !== 'fynd:page-refused')) return;
+    inThisWindow(msg.windowId).then((mine) => {
+      if (!mine) return;
+      if (msg.type === 'fynd:page-refused') pageOff();
+      else read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null });
+    });
   });
+
+  /* ---------- a click on Fynd's button left on a UNIQLO page after its access there was taken back ----------
+     background.js opens the panel in the click (Chrome allows it then or never) and only then hears from Chrome
+     whether Fynd is still allowed on UNIQLO. Not allowed: it keeps no press, reads nothing and compares nothing, and
+     the panel says so here — that Fynd's access to UNIQLO is off, never that it is reading. Anything this panel was
+     reading or comparing is dropped (a new ticket), as for any newer press. The toolbar button works as ever. */
+  function pageOff() {
+    state.reading += 1;
+    state.auto = null;
+    state.comparing = 0;
+    show('pageoff');
+    refreshPageButton();
+  }
+  /* A panel opened by the page's button starts before background.js knows whether Fynd is still allowed there. The
+     worker marks the click (fyndPagePress) in the click itself, before it asks Chrome; a press it keeps for that
+     click comes later. So while that mark is this window's latest, the panel reads no earlier press: it asks Chrome
+     itself, says Fynd's access is off when it is, and otherwise waits for the press the worker is keeping (fynd:read
+     — heard by the listener above, added before this looks; or found here, kept before it is said). */
+  async function pagePressFirst(mark, pressed) {
+    if (!mark || typeof mark.at !== 'number') return false;
+    const age = Date.now() - mark.at;
+    if (age < 0 || age > PRESS_FRESH_MS) return false;
+    if (pressed && typeof pressed.at === 'number' && pressed.at >= mark.at) return false;
+    return inThisWindow(mark.windowId);
+  }
 
   (async () => {
     show('start');
     /* opened by a toolbar press: read the tab it was pressed on (a panel reopened within the minute reads it too,
        but compares on its own only for a press no panel has claimed yet: claimPress) */
     let pressed = null;
-    try { pressed = (await chrome.storage.session.get('fyndPressed')).fyndPressed; } catch (err) { note('read the toolbar press', err); }
+    let mark = null;
+    try { ({ fyndPressed: pressed, fyndPagePress: mark } = await chrome.storage.session.get(['fyndPressed', 'fyndPagePress'])); } catch (err) { note('read the toolbar press', err); }
+    if (!fixedTab && await pagePressFirst(mark, pressed)) {
+      let allowed = false;
+      try { allowed = await chrome.permissions.contains(PAGE_BUTTON); } catch (err) { allowed = false; }
+      if (!allowed) pageOff();
+      return;
+    }
     if (fixedTab || (pressed && Date.now() - pressed.at < PRESS_FRESH_MS && await inThisWindow(pressed.windowId))) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar', pressId: pressed && typeof pressed.id === 'string' ? pressed.id : null });
   })();
 })();

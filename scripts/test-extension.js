@@ -57,7 +57,7 @@ const raw = (tables, extra) => Object.assign({
 (async () => {
   section('what the extension may do');
 
-  await test('Manifest V3 with only what the Fit panel needs: Fynd’s own API the one host, no content scripts, a background worker that only opens the panel', () => {
+  await test('Manifest V3 with only what the Fit panel needs: Fynd’s own API the one host at install, UNIQLO US the one optional host, no declared content scripts, a background worker that opens the panel', () => {
     const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
     assert.strictEqual(m.manifest_version, 3);
     /* activeTab + scripting: read a page only after the toolbar press;
@@ -65,7 +65,8 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(m.permissions, ['activeTab', 'scripting', 'sidePanel', 'storage']);
     /* one host at install: Fynd's own API, for the saved garments and the comparison — no shop's */
     assert.deepStrictEqual(m.host_permissions, ['https://ai-clothes-application.vercel.app/*']);
-    assert.strictEqual(m.optional_host_permissions, undefined, 'no site is ever asked for: a page is read only on a toolbar press');
+    /* one shop's site, and only on the shopper's press of "Add the button on UNIQLO" in the panel: for the on-page button */
+    assert.deepStrictEqual(m.optional_host_permissions, ['https://www.uniqlo.com/*'], 'UNIQLO US alone: never another shop, a wildcard or <all_urls>');
     assert.strictEqual(m.optional_permissions, undefined);
     /* the key pins the extension's ID, the one origin api/_cors.js lets in */
     const crypto = require('crypto');
@@ -85,13 +86,15 @@ const raw = (tables, extra) => Object.assign({
     assert.match(m.content_security_policy.extension_pages, /script-src 'self'/);
     Object.values(m.icons).forEach((f) => assert.ok(fs.existsSync(path.join(EXT, f)), f));
     const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8');
-    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|executeScript|storage\.local|permissions\.request/.test(bg), 'the worker reads nothing and fetches nothing');
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|storage\.local|permissions\.request/.test(bg), 'the worker reads nothing and fetches nothing');
+    /* the one script the worker runs in a page: the UNIQLO button's own (retailers.js + onpage.js), when Fynd is allowed again */
+    assert.deepStrictEqual(bg.match(/executeScript\([^)]*\)/g), ['executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js })']);
     /* sidePanel.open is the first thing in the click, before any await */
     assert.match(bg, /onClicked\.addListener\(\(tab\) => \{\s*const opening = chrome\.sidePanel\.open\(/);
   });
 
   await test('the popup and the page collector make no request and run nothing they read', () => {
-    for (const f of ['popup.js', 'collect.js', 'config.js', 'retailers.js']) {
+    for (const f of ['popup.js', 'collect.js', 'config.js', 'retailers.js', 'onpage.js']) {
       const src = fs.readFileSync(path.join(EXT, f), 'utf8');
       assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|insertAdjacentHTML|document\.write/.test(src), f);
     }
@@ -114,7 +117,9 @@ const raw = (tables, extra) => Object.assign({
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|chrome\.|storage\.sync|localStorage/.test(refs), 'references.js: no network, no store of its own — only the one it is handed');
     assert.deepStrictEqual(refs.match(/storage\.(get|set)\(/g).sort(), ['storage.get(', 'storage.set(', 'storage.set('], 'read and written under its one key');
     assert.match(refs, /const KEY = 'fyndGuestGarments';/);
-    assert.ok(!/permissions\.request/.test(src), 'no site access asked for');
+    /* site access asked for once: UNIQLO US alone, for the on-page button, on the shopper's press of "Add the button on UNIQLO" */
+    assert.deepStrictEqual(code.match(/permissions\.request\([^)]*\)/g), ['permissions.request(PAGE_BUTTON)'], 'one request for site access');
+    assert.match(src, /const PAGE_BUTTON = \{ origins: \['https:\/\/www\.uniqlo\.com\/\*'\] \};/);
     /* api.js: the only fetch in the extension, to FYND_API, existing endpoints only — the
        account (for the CSRF token) and the fit profile's feedback are the site's own */
     const api = fs.readFileSync(path.join(EXT, 'api.js'), 'utf8');
@@ -744,7 +749,328 @@ const raw = (tables, extra) => Object.assign({
     const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.match(bg, /chrome\.tabs\.onCreated\.addListener\(\(tab\) => \{\s*if \(!tab \|\| typeof tab\.id !== 'number' \|\| typeof tab\.openerTabId !== 'number'\) return;\s*chrome\.storage\.session\.set\(\{ \[`opener:\$\{tab\.id\}`\]: tab\.openerTabId \}\)/);
     assert.match(bg, /chrome\.tabs\.onRemoved\.addListener\(\(tabId\) => \{\s*chrome\.storage\.session\.remove\(`opener:\$\{tabId\}`\)/);
-    assert.ok(!/\.url\b|\.title\b|pendingUrl/.test(bg.replace(/tab\.windowId|tab\.id/g, '')), 'no address or title kept');
+    /* the one address read, the on-page button's sender, is checked and never kept: a press keeps a tab, a window, a time and an id */
+    assert.ok(!/\.url\b|\.title\b|pendingUrl/.test(bg.replace(/tab\.windowId|tab\.id/g, '').replace('new URL(sender.url)', '')), 'no address or title kept');
+    assert.match(bg, /const pressed = \{ tabId: tab\.id, windowId: tab\.windowId, at: Date\.now\(\), id: crypto\.randomUUID\(\) \};/);
+  });
+
+  section('the on-page button on UNIQLO (background.js, with Chrome’s APIs stubbed)');
+
+  /* background.js in a sandbox of its own: every Chrome call it makes is recorded, every listener it adds kept. This is
+     the worker's own wiring, not Chrome: whether Chrome lets a click open the panel is test-onpage-button's (Chromium) */
+  const vm = require('vm');
+  const UNIQLO = ['https://www.uniqlo.com/*'];
+  function worker(opts) {
+    const o = opts || {};
+    const calls = [];
+    const listeners = {};
+    const on = (name) => ({ addListener: (fn) => { (listeners[name] = listeners[name] || []).push(fn); } });
+    let registered = o.registered ? [{ id: 'fynd-onpage-uniqlo' }] : [];
+    let granted = Boolean(o.granted);
+    let failing = false;
+    /* o.holdContains: Chrome's answers wait, each as it was when asked, until released one by one (releaseFirst) */
+    let held = o.holdContains ? [] : null;
+    let n = 0;
+    const scripting = [];
+    const change = (apply) => { if (!o.holdScripting) { apply(); return Promise.resolve(); } return new Promise((r) => scripting.push(() => { apply(); r(); })); };
+    const chrome = {
+      runtime: { id: 'fynd-test-id', onInstalled: on('installed'), onStartup: on('startup'), onMessage: on('message'), sendMessage: (m) => { calls.push(['sendMessage', m]); return Promise.resolve(); } },
+      action: { onClicked: on('clicked') },
+      sidePanel: { open: (a) => { calls.push(['open', a]); return Promise.resolve(); } },
+      storage: { session: { set: (v) => { calls.push(['session.set', v]); return Promise.resolve(); }, remove: () => Promise.resolve() } },
+      tabs: {
+        onCreated: on('tabCreated'), onRemoved: on('tabRemoved'),
+        /* open tabs: o.tabs ([{ id, url }]); a uniqlo url filter as Chrome applies it; o.listening: the ids where onpage.js runs */
+        query: (q) => Promise.resolve((o.tabs || []).filter((t) => !q || !q.url || /^https:\/\/www\.uniqlo\.com\//.test(t.url))),
+        sendMessage: (id, m) => { calls.push(['tabMessage', id, m]); return (o.listening || []).includes(id) ? Promise.resolve() : Promise.reject(new Error('Receiving end does not exist.')); }
+      },
+      permissions: {
+        contains: (p) => {
+          if (failing) return Promise.reject(new Error('Chrome did not answer'));
+          const answer = granted && JSON.stringify(p.origins) === JSON.stringify(UNIQLO);
+          return held ? new Promise((r) => held.push(() => r(answer))) : Promise.resolve(answer);
+        },
+        onAdded: on('permAdded'), onRemoved: on('permRemoved')
+      },
+      scripting: {
+        getRegisteredContentScripts: (f) => Promise.resolve(registered.filter((x) => !f || !f.ids || f.ids.includes(x.id))),
+        /* o.holdScripting: each registration change takes effect only when released (releaseScripting), in the order the test picks */
+        registerContentScripts: (list) => { calls.push(['register', list]); return change(() => { registered = list.map((x) => ({ id: x.id })); }); },
+        unregisterContentScripts: (f) => { calls.push(['unregister', f]); return change(() => { registered = []; }); },
+        executeScript: (x) => { calls.push(['executeScript', x]); return Promise.resolve([]); }
+      }
+    };
+    const sandbox = { chrome, console: { warn() {} }, crypto: { randomUUID: () => { n += 1; return `press-${n}`; } }, URL, Date, Promise };
+    sandbox.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), sandbox);
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), sandbox);
+    return { calls, listeners, grant: (v) => { granted = v; }, failContains: (v) => { failing = v; }, releaseFirst: () => { const f = held && held.shift(); if (f) f(); }, releaseScripting: (i) => { const [f] = scripting.splice(i || 0, 1); if (f) f(); }, heldScripting: () => scripting.length, registered: () => registered.slice() };
+  }
+  const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const fire = async (w, name) => { (w.listeners[name] || []).forEach((fn) => fn()); await settle(); await settle(); };
+  const PRODUCT = 'https://www.uniqlo.com/us/en/products/E475378-000/00?colorDisplayCode=09';
+  const sender = (extra) => Object.assign({ id: 'fynd-test-id', frameId: 0, url: PRODUCT, tab: { id: 7, windowId: 3 } }, extra || {});
+  const press = (w, msg, from) => { w.listeners.message.forEach((fn) => fn(msg, from)); };
+
+  await test('not allowed on UNIQLO: nothing is registered, and anything left registered is taken away', async () => {
+    const w = worker({ granted: false });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'register')), []);
+    const stale = worker({ granted: false, registered: true });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(stale.calls.filter((c) => c[0] === 'unregister')), [['unregister', { ids: ['fynd-onpage-uniqlo'] }]]);
+    assert.deepStrictEqual(plain(stale.registered()), []);
+  });
+
+  await test('allowed: the button’s script is registered for https://www.uniqlo.com/* alone, top frames only — taken away when the permission goes, back when it is given again, never twice', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    const reg = w.calls.filter((c) => c[0] === 'register');
+    assert.strictEqual(reg.length, 1);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(reg[0][1])), [{ id: 'fynd-onpage-uniqlo', matches: UNIQLO, js: ['retailers.js', 'onpage.js'], runAt: 'document_idle', allFrames: false, persistAcrossSessions: true }]);
+    /* the worker starting again with it registered: nothing more */
+    await fire(w, 'startup');
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'register').length, 1, 'registered once');
+    w.grant(false);
+    await fire(w, 'permRemoved');
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'unregister')), [['unregister', { ids: ['fynd-onpage-uniqlo'] }]]);
+    assert.deepStrictEqual(plain(w.registered()), []);
+    w.grant(true);
+    await fire(w, 'permAdded');
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'register').length, 2);
+  });
+
+  /* registration changes finishing out of order: Chrome's register/unregister calls held, then let go in the worst order */
+  await test('allowed, then taken back while the registration is still on its way: the unregistering waits for it, and the script ends unregistered, as the permission is', async () => {
+    const w = worker({ granted: false, holdScripting: true });
+    await settle(); await settle();
+    w.grant(true);
+    w.listeners.permAdded.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle();
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'register').length, 1, 'registration begun');
+    assert.strictEqual(w.heldScripting(), 1, 'and not finished');
+    w.grant(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle();
+    /* the stale registration finishes only now, after the revocation */
+    w.releaseScripting(0);
+    for (let i = 0; i < 4; i++) { await settle(); w.releaseScripting(0); }
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.registered()), [], 'revocation wins: nothing registered');
+    assert.strictEqual(w.heldScripting(), 0);
+    /* given again: restored */
+    w.grant(true);
+    w.listeners.permAdded.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    for (let i = 0; i < 4; i++) { await settle(); w.releaseScripting(0); }
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.registered()), [{ id: 'fynd-onpage-uniqlo' }], 're-grant restores it');
+  });
+
+  await test('taken back, then given again while the unregistering is still on its way: the registration waits for it, and the script ends registered, as the permission is — once', async () => {
+    const w = worker({ granted: true, holdScripting: true });
+    await settle(); await settle();
+    w.releaseScripting(0);
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.registered()), [{ id: 'fynd-onpage-uniqlo' }], 'registered at start');
+    w.grant(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle();
+    assert.strictEqual(w.heldScripting(), 1, 'unregistering begun, not finished');
+    w.grant(true);
+    w.listeners.permAdded.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle();
+    for (let i = 0; i < 4; i++) { w.releaseScripting(0); await settle(); await settle(); }
+    assert.deepStrictEqual(plain(w.registered()), [{ id: 'fynd-onpage-uniqlo' }], 're-grant wins: registered');
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'register').length, 2, 'registered again exactly once');
+  });
+
+  await test('a press of the on-page button: the panel opened in the click itself for Chrome’s own tab (never the page’s word), then the press kept — that tab, its window, a time, its own id — and said to the panel as fynd:read', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    const before = w.calls.length;
+    press(w, { type: 'fynd:page-press', tabId: 999, windowId: 999 }, sender());
+    /* before anything is awaited */
+    assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { tabId: 7 }]);
+    await settle(); await settle();
+    /* the click marked first, still in the click: that tab, its window, a time — no address, and no press */
+    const mark = w.calls.slice(before)[1];
+    assert.deepStrictEqual([mark[0], Object.keys(mark[1]), Object.keys(mark[1].fyndPagePress).sort(), mark[1].fyndPagePress.tabId, mark[1].fyndPagePress.windowId], ['session.set', ['fyndPagePress'], ['at', 'tabId', 'windowId'], 7, 3]);
+    const kept = w.calls.slice(before).find((c) => c[0] === 'session.set' && c[1].fyndPressed)[1].fyndPressed;
+    assert.deepStrictEqual(Object.keys(kept).sort(), ['at', 'id', 'tabId', 'windowId']);
+    assert.deepStrictEqual([kept.tabId, kept.windowId, typeof kept.at, kept.id], [7, 3, 'number', 'press-1']);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.calls.slice(before).find((c) => c[0] === 'sendMessage')[1])), { type: 'fynd:read', tabId: 7, windowId: 3, pressId: 'press-1' });
+    /* a second press: its own id */
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'session.set' && c[1].fyndPressed).pop()[1].fyndPressed.id, 'press-2');
+  });
+
+  await test('a press from anywhere else opens nothing: another shop, http, a look-alike host, a UNIQLO page that isn’t a product, a frame, another extension, no tab, another message', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    const cases = [
+      sender({ url: 'https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html' }),
+      sender({ url: 'http://www.uniqlo.com/us/en/products/E475378-000/00' }),
+      sender({ url: 'https://www.uniqlo.com.evil.example/us/en/products/E475378-000/00' }),
+      sender({ url: 'https://www.uniqlo.com/us/en/spl/men' }),
+      sender({ frameId: 2 }),
+      sender({ id: 'another-extension' }),
+      sender({ tab: undefined }),
+      sender({ url: 'not an address' })
+    ];
+    cases.forEach((s) => press(w, { type: 'fynd:page-press' }, s));
+    press(w, { type: 'fynd:read', tabId: 7, windowId: 3 }, sender());
+    press(w, null, sender());
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+  });
+
+  await test('the toolbar button is as it was: the panel opened for the clicked tab’s window first, then the same press kept and said', async () => {
+    const w = worker({ granted: false });
+    await settle(); await settle();
+    const before = w.calls.length;
+    w.listeners.clicked.forEach((fn) => fn({ id: 11, windowId: 5 }));
+    assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { windowId: 5 }]);
+    await settle(); await settle();
+    const kept = w.calls.slice(before).find((c) => c[0] === 'session.set')[1].fyndPressed;
+    assert.deepStrictEqual([kept.tabId, kept.windowId], [11, 5]);
+  });
+
+  await test('taken back: known at once, every open tab told to take its button away (none of them read), the script unregistered — and a press from a page that missed it opens nothing and is told again', async () => {
+    const w = worker({ granted: true, tabs: [{ id: 7, url: PRODUCT }, { id: 8, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' }, { id: 9, url: 'https://www.zara.com/us/en/x-p00761350.html' }], listening: [7, 8] });
+    await settle(); await settle();
+    const before = w.calls.length;
+    w.grant(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    /* refused at once, before Chrome's own state is read again */
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    const after = w.calls.slice(before);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'tabMessage' && c[2].type === 'fynd:page-off').map((c) => c[1]).sort()), [7, 7, 8, 9], 'every tab told (the press’s own tab told again)');
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'open' || c[0] === 'session.set')), [], 'nothing opened, nothing kept');
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'executeScript')), [], 'no page read or run');
+    assert.deepStrictEqual(plain(w.registered()), []);
+  });
+
+  await test('given again: registered once more, and pages still open on UNIQLO get the button back — told where the script still runs, the script run (once) where it never did; never another shop', async () => {
+    const w = worker({ granted: false, tabs: [{ id: 7, url: PRODUCT }, { id: 8, url: 'https://www.uniqlo.com/us/en/products/E475377-000/00' }, { id: 9, url: 'https://www.zara.com/us/en/x-p00761350.html' }], listening: [7] });
+    await settle(); await settle();
+    const before = w.calls.length;
+    w.grant(true);
+    w.listeners.permAdded.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle(); await settle();
+    const after = w.calls.slice(before);
+    assert.strictEqual(after.filter((c) => c[0] === 'register').length, 1);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'tabMessage').map((c) => [c[1], c[2].type])), [[7, 'fynd:page-on'], [8, 'fynd:page-on']]);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'executeScript').map((c) => c[1])), [{ target: { tabId: 8 }, files: ['retailers.js', 'onpage.js'] }]);
+  });
+
+  /* The race: Chrome stops an idle worker; access to UNIQLO is taken back; a button left on a page that missed being told
+     is clicked, and that click starts the worker again — so it knows nothing yet (pageAllowed null). MOCKED: Chrome's
+     APIs are stubbed here; test-onpage-button runs the same sequence in Chromium with a real worker stop and restart. */
+  const keptPresses = (w) => w.calls.filter((c) => c[0] === 'session.set' && c[1].fyndPressed);
+  await test('the worker-restart race, mocked: a stale click starting the worker after access was taken back opens the panel in the click, keeps no press, reads and compares nothing, tells the page to go, and tells the panel Fynd’s access is off', async () => {
+    const w = worker({ granted: false, listening: [7] });
+    /* the very first turn: the worker hasn't read the permission yet */
+    press(w, { type: 'fynd:page-press' }, sender());
+    /* in the click, before anything is awaited: the panel opened, then the click marked (no press) */
+    assert.deepStrictEqual(plain(w.calls[0]), ['open', { tabId: 7 }]);
+    assert.deepStrictEqual([w.calls[1][0], Object.keys(w.calls[1][1])], ['session.set', ['fyndPagePress']]);
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(keptPresses(w)), [], 'no fyndPressed kept');
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'sendMessage').map((c) => c[1])), [{ type: 'fynd:page-refused', tabId: 7, windowId: 3 }], 'the panel told access is off — never fynd:read');
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'tabMessage').map((c) => [c[1], c[2].type])), [[7, 'fynd:page-off']]);
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'executeScript')), [], 'no page read');
+    /* the next stale click, the worker now knowing: refused at once, the panel not even opened */
+    const before = w.calls.length;
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.slice(before).filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+  });
+
+  await test('a worker that still believes Fynd allowed (Chrome’s word of the change not yet heard) asks Chrome again for every press: taken back, nothing is kept and the panel is told access is off', async () => {
+    const w = worker({ granted: true, listening: [7] });
+    await settle(); await settle();
+    w.grant(false);
+    const before = w.calls.length;
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    const after = w.calls.slice(before);
+    assert.deepStrictEqual(plain(after[0]), ['open', { tabId: 7 }]);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'session.set' && c[1].fyndPressed)), []);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'sendMessage').map((c) => c[1].type)), ['fynd:page-refused']);
+  });
+
+  await test('Chrome failing to answer whether Fynd is allowed counts as not allowed', async () => {
+    const w = worker({ granted: true, listening: [7] });
+    await settle(); await settle();
+    const before = w.calls.length;
+    w.failContains(true);
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    const after = w.calls.slice(before);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'session.set' && c[1].fyndPressed)), []);
+    assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'sendMessage').map((c) => c[1].type)), ['fynd:page-refused']);
+  });
+
+  await test('an answer Chrome gave before access was taken back never overwrites it: the worker starts, access goes while it is still asking, and a press is refused at once', async () => {
+    const w = worker({ granted: true, listening: [7], holdContains: true });
+    /* the start's own question is still on its way (allowed, as it was asked) when Chrome says access went; its
+       answer arrives after that, before the worker's next question is answered */
+    w.grant(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    w.releaseFirst();
+    await settle(); await settle(); await settle();
+    const before = w.calls.length;
+    press(w, { type: 'fynd:page-press' }, sender());
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.slice(before).filter((c) => c[0] === 'open' || c[0] === 'session.set')), [], 'refused at once: the stale “allowed” was not kept');
+  });
+
+  await test('the toolbar button after access to UNIQLO was taken back and the worker started again: the panel opened for the window first, the press kept and said as fynd:read, as ever', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    w.grant(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
+    await settle(); await settle();
+    const restarted = worker({ granted: false });
+    const before = restarted.calls.length;
+    restarted.listeners.clicked.forEach((fn) => fn({ id: 11, windowId: 5 }));
+    assert.deepStrictEqual(plain(restarted.calls.slice(before)[0]), ['open', { windowId: 5 }]);
+    await settle(); await settle();
+    const kept = keptPresses(restarted).pop()[1].fyndPressed;
+    assert.deepStrictEqual([kept.tabId, kept.windowId], [11, 5]);
+    assert.deepStrictEqual(plain(restarted.calls.filter((c) => c[0] === 'sendMessage').map((c) => c[1])), [{ type: 'fynd:read', tabId: 11, windowId: 5, pressId: kept.id }]);
+  });
+
+  await test('the panel: a click marked by the page’s button and not yet followed by a press reads no earlier press; it asks Chrome and says access is off, never reading', () => {
+    const src = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8');
+    assert.match(src, /if \(!fixedTab && await pagePressFirst\(mark, pressed\)\) \{\s*let allowed = false;\s*try \{ allowed = await chrome\.permissions\.contains\(PAGE_BUTTON\); \} catch \(err\) \{ allowed = false; \}\s*if \(!allowed\) pageOff\(\);\s*return;\s*\}/);
+    assert.match(src, /if \(msg\.type === 'fynd:page-refused'\) pageOff\(\);/);
+    assert.match(src, /function pageOff\(\) \{\s*state\.reading \+= 1;\s*state\.auto = null;\s*state\.comparing = 0;\s*show\('pageoff'\);/);
+    const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
+    assert.match(html, /<h2 class="fp-h2" id="pageoff-title">Fynd’s access to UNIQLO is off<\/h2>/);
+  });
+
+  await test('a page asking whether Fynd is still allowed gets Chrome’s answer — and a page that isn’t this extension’s own script, or no tab, gets none', async () => {
+    for (const granted of [true, false]) {
+      const w = worker({ granted });
+      await settle(); await settle();
+      const got = await new Promise((resolve) => { const kept = w.listeners.message.map((fn) => fn({ type: 'fynd:page-allowed' }, sender(), resolve)); if (!kept.includes(true)) resolve('no answer'); });
+      assert.deepStrictEqual(plain(got), { allowed: granted });
+      const none = w.listeners.message.map((fn) => fn({ type: 'fynd:page-allowed' }, sender({ id: 'another-extension' }), () => {}));
+      assert.ok(!none.includes(true));
+    }
+  });
+
+  await test('onpage.js: only a real click presses; told to go, its button goes and it presses nothing more; asked again on coming back into view; never a second button', () => {
+    const src = fs.readFileSync(path.join(EXT, 'onpage.js'), 'utf8');
+    assert.match(src, /if \(!event\.isTrusted \|\| off\) return;/);
+    assert.match(src, /if \(msg\.type === 'fynd:page-off'\) stop\(\);/);
+    assert.match(src, /chrome\.runtime\.sendMessage\(\{ type: 'fynd:page-allowed' \}\)/);
+    assert.match(src, /if \(window\.fyndOnPage && typeof window\.fyndOnPage\.on === 'function'\) \{ window\.fyndOnPage\.on\(\); return; \}/);
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|innerHTML|querySelector\(|document\.forms|\.value\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'reads nothing of the page');
   });
 
   out(`\n${passed} passed, ${failures.length} failed\n`);

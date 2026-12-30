@@ -255,6 +255,22 @@
         <button type="button" class="btn btn-secondary" id="error-back">Back to the measurements</button>
       </div>
     </section>
+
+    <!-- ===== a click on Fynd's button left on a UNIQLO page after Fynd's access there was taken back (sidepanel.js pageOff): nothing read ===== -->
+    <section id="v-pageoff" class="fp-card" hidden aria-labelledby="pageoff-title">
+      <h2 class="fp-h2" id="pageoff-title">Fynd’s access to UNIQLO is off</h2>
+      <p class="pop-text" id="pageoff-text">That “Check Fit with Fynd” button was left on the page from before Fynd’s access to www.uniqlo.com was turned off, so Fynd hasn’t read this product and hasn’t compared anything. To check it, click Fynd in Chrome’s toolbar on the product page, or add the button on UNIQLO again below.</p>
+    </section>
+
+    <!-- ===== the on-page button on UNIQLO: offered on a UNIQLO page, or while it is on (sidepanel.js drawPageButton) ===== -->
+    <section id="pagebutton" class="fp-card" hidden aria-labelledby="pagebutton-title">
+      <h2 class="fp-h2" id="pagebutton-title">Fynd’s button on UNIQLO</h2>
+      <p class="fp-small" id="pagebutton-text"></p>
+      <div class="fp-actions">
+        <button type="button" class="link-button" id="pagebutton-toggle"></button>
+      </div>
+      <p class="fp-small" id="pagebutton-status" role="status" aria-live="polite"></p>
+    </section>
   </main>
 
   <script src="config.js"></script>
