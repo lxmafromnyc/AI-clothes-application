@@ -670,7 +670,7 @@ async function main() {
     }
   });
 
-  await test('Find Fit loads the reader and the search only for its own product search, which never calls the AI interpreter; the retired Discover address loads nothing at all', () => {
+  await test('Find Fit loads the reader and the search only for its own product search, which never calls the AI interpreter; the retired Discover address loads nothing but the move to Vercel', () => {
     const scriptsOf = (file) => [...fs.readFileSync(path.join(__dirname, '..', file), 'utf8').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
     const guide = scriptsOf('index.html');
     assert.deepStrictEqual(guide.filter((src) => /interpret|search/.test(src)), ['assets/interpret.js', 'assets/search.js', 'assets/find-fit-search.js'], guide.join(', '));
@@ -678,7 +678,8 @@ async function main() {
     const own = fs.readFileSync(path.join(__dirname, '..', 'assets', 'find-fit-search.js'), 'utf8');
     assert.ok(/Interpreter\.localInterpret/.test(own));
     assert.ok(!/\.interpret\(/.test(own), 'Find Fit\u2019s search calls the AI interpreter');
-    assert.deepStrictEqual(scriptsOf('discover.html'), []);
+    /* only the move from the GitHub Pages copy to Vercel (assets/site-move.js), first on every page */
+    assert.deepStrictEqual(scriptsOf('discover.html'), ['assets/site-move.js']);
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

@@ -115,7 +115,8 @@ const GROUPS = {
     ['test-extension-browser', 'the unpacked browser extension in Chromium, on fixture pages, handing its charts to Find Fit'],
     ['test-evidence-capture', "the local evidence capture in Chromium on an invented shop under an injected test policy (DOMAINS stays empty; as deployed every retailer is refused): five states proved by tab, unit and every size; FyndSizing on every request; domain, robots.txt and redirect refusals with nothing fetched; artifacts hashed from their bytes, named by their hash, never overwritten; DOM snapshots typed as such; complete automated draft manifest entries; extraction with scripts disabled; comparison; nothing written in the repository, nothing verified — a fixture, not live verification"],
     ['test-uniqlo-capture', "the real collect.js and extract.js on a captured UNIQLO Size Guide (Product Size and Body Size tabs): every size and value, the methods its headings state and those left unresolved, the unit left to the shopper, body kept apart from garment, and one comparison on the server's engine against an invented reference — a fixture, not live verification"],
-    ['test-cross-origin', 'the GitHub Pages copy calling the API across origins: preflights, cross-site cookies, logout, checkout'],
+    ['test-cross-origin', 'the GitHub Pages copy calling the API across origins: preflights, cross-site cookies, logout, checkout (an open tab from before the move to Vercel)'],
+    ['test-site-move-browser', 'the move from the GitHub Pages copy to Vercel in Chromium: all nine pages to the same path, query and fragment kept, no Pages entry in history, no move elsewhere; #guide, #fynd-chart= and #fynd-garment= still taken; the Step 1 garment carried and offered, used only after Continue, a product garment held until Fynd confirms its exact product and size, a late answer never over the shopper’s choice, nothing offered until the account and fit profile are known; the remembered garments a separate offer added without overwriting or choosing a default; what had no room said; malformed, oversized and crafted carries refused; an old open Pages tab still working; the carry in no request'],
     ['test-catalog-images', "the catalogue image extractor's gates, including its browser path"],
     ['test-catalog-prices', "the catalogue price extractor's gates: markup only confirms, the page's own data answers"],
     ['test-record-demo', "the demo recorder's tool paths and rules, and its retailer test in a browser"],
@@ -148,7 +149,7 @@ const BROWSER_SHARDS = {
   2: { label: 'interface', suites: ['test-ui'] },
   3: { label: 'end-to-end', suites: ['test-e2e'] },
   4: { label: 'catalogue', suites: ['test-catalog-images', 'test-catalog-prices', 'test-catalog-rakuten'] },
-  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] },
+  5: { label: 'remaining browser suites', suites: ['test-evidence-capture', 'test-uniqlo-capture', 'test-cross-origin', 'test-site-move-browser', 'test-record-demo', 'test-catalog-browser', 'test-merchant-browser', 'test-provider-unavailable'] },
   /* on its own fresh runner: CI run #256 lost its runner (exit 143, MemAvailable 13.7 GB -> 259 MB)
      in this suite's last test, after shard 1's other suites had passed on the same machine */
   6: { label: 'chart import', suites: ['test-chart-import-browser'] }

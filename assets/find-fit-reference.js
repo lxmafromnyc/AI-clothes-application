@@ -134,7 +134,11 @@
      change the shopper made says so (detail.by), so Find Fit may go on
      to compare — a profile read on its own never starts one */
   const changed = (by) => { try { doc.dispatchEvent(new global.CustomEvent('fynd:reference-change', { detail: { by: by || 'page' } })); } catch (err) { /* no events here */ } };
+  /* counts every change of this visit's garment, so an answer that arrives after one (a carried
+     garment's check, below) never replaces what the shopper chose meanwhile */
+  let keptSeq = 0;
   function keep(value, by) {
+    keptSeq += 1;
     visit = value;
     global.setTimeout(() => changed(by), 0);
     try {
@@ -391,7 +395,9 @@
       const it = closetItem(x);
       if (it && items.length < CLOSET_MAX && !items.some((o) => o.id === it.id || sameGarment(o, it))) items.push(it);
     });
-    const activeId = items.some((i) => i.id === v.activeId) ? v.activeId : (items[0] ? items[0].id : null);
+    /* no default only when none was ever chosen (garments carried from the Pages copy into an empty
+       closet): one that names a garment no longer held passes to the first, as before */
+    const activeId = items.some((i) => i.id === v.activeId) ? v.activeId : (v.activeId === null ? null : (items[0] ? items[0].id : null));
     return { v: CLOSET_VERSION, activeId, items, migratedFrom: v.migratedFrom === 'v1' ? 'v1' : null };
   }
   /* kept in this page, and on the device when it can be: true once written and read back */
@@ -2135,6 +2141,7 @@
     drawPick();
     drawAnchors();
     drawIncoming();
+    drawCarry();
   }
 
   /* the saved garment Fynd would choose for the item: the same kind, else the
@@ -2257,6 +2264,7 @@
     root.dataset.visit = visit ? 'set' : 'empty';
     drawAnchors();
     drawIncoming();
+    drawCarry();
   }
 
   /* ---------- Popular Wardrobe Anchors ---------- */
@@ -2346,12 +2354,18 @@
 
   let asked = 0;
   let migrated = false;
+  /* whether who is signed in, and their fit profile, are known as this page now stands: false while
+     they are being read (again), 'error' when the profile couldn't be read. A carried garment is
+     offered only once this is true (drawCarry), so no answer still on its way can change what it meant */
+  let accountKnown = false;
   async function refresh() {
     const ask = ++asked;
     const account = global.Account;
     signedIn = false;
     savedInUse = false;
     lastProfile = null;
+    accountKnown = false;
+    drawCarry();
     if (account) {
       if (!account.state()) await account.load();
       if (ask !== asked) return;
@@ -2362,13 +2376,14 @@
     doc.querySelectorAll('.nav-links a[href="account.html"], .footer-links a[href="account.html"]').forEach((n) => { n.textContent = signedIn ? 'Account' : 'Sign in'; });
     /* the closet read (and a v1 garment moved in) before anything is drawn */
     if (!migrated) { migrated = true; migrate(); }
-    if (!signedIn) { unsavedState(); changed(); if (!visit) restoreSaved(); recheckMarked(); return; }
+    if (!signedIn) { accountKnown = true; unsavedState(); changed(); if (!visit) restoreSaved(); recheckMarked(); return; }
     const got = await account.fitProfile.read();
     if (ask !== asked) return;
-    if (!got.ok) { unavailable(); return; }
+    if (!got.ok) { accountKnown = 'error'; unavailable(); return; }
     /* the server keeps and returns the profile in its current shape */
     lastProfile = (got.data && got.data.profile) || Schema.empty();
     savedInUse = savedKinds(lastProfile).length > 0;
+    accountKnown = true;
     redraw();
     changed();
     /* the fit profile's own garments come first: the device's memory only when there are none */
@@ -2548,6 +2563,329 @@
     root.prepend(box);
   }
 
+  /* ---------- carried over from Fynd's GitHub Pages copy (assets/site-move.js) ----------
+     The Pages copy hands each visit to the same page on Vercel, and carries this tab's Step 1
+     garment and the device's remembered garments with it once, in the address fragment only.
+     site-move.js keeps it in this tab's sessionStorage (fynd:find-fit:carry) until Find Fit is
+     open; it is read here, field by field, and refused whole when anything in it is malformed,
+     too large or unexpected: the garment held to the fit profile's own validator (checked), the
+     pick's few fields to its garment's own link, each remembered garment to the closet's own
+     (closetItem). Nothing carried says what Fynd holds for a product: no record id, sizes or
+     check answer is taken from it.
+     Nothing is offered until the account is known (refresh): signed in, whether the fit
+     profile's own garments are in use decides whether the carried one can be used here at all.
+     Two separate offers, each the shopper's choice, and nothing used before it:
+       Continue with this garment   this visit's garment, exactly as it was carried. A garment
+                                    known only by its product (not measured by the shopper) is
+                                    first checked with Fynd as a closet garment is (validateItem:
+                                    Fynd's own check of that exact product, and the size among
+                                    the sizes its record lists); only Fynd's answer then says
+                                    what it holds for it. Until that answer nothing changes; if
+                                    the product or size can't be confirmed, the garment in use
+                                    stays as it is and the shopper is told; and an answer that
+                                    comes after the shopper chose another garment is let go
+       Add them                     the remembered garments added to this browser's closet:
+                                    only those it doesn't already hold, while there's room —
+                                    nothing here is changed or overwritten, no default is chosen
+                                    for the shopper, and each is checked with Fynd again before
+                                    it is used, as any closet garment is
+     When the carry had no room for everything (site-move.js MAX_CARRY), it says what was left
+     out (omitted), and that is said here too: never that everything came. */
+  const CARRY_KEY = 'fynd:find-fit:carry';
+  const CARRY_MAX = 16000;
+  const CARRY_FIELDS = ['k', 'v', 'reference', 'pick', 'closet', 'omitted'];
+  const CARRY_PICK_FIELDS = ['url', 'name', 'brand', 'named'];
+  const CARRY_CLOSET_FIELDS = ['id', 'url', 'brandId', 'code', 'recordId', 'name', 'brand', 'type', 'line', 'size', 'savedAt', 'validatedAt', 'status', 'problem'];
+  const plainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  const onlyFields = (o, fields) => Object.keys(o).every((k) => fields.includes(k));
+  const upTo = (v, max) => v === null || v === undefined || (typeof v === 'string' && v.length <= max);
+  /* { reference, pick, closet, omitted } as checked here, or null */
+  function readCarry(text) {
+    if (typeof text !== 'string' || !text || text.length > CARRY_MAX || !/^[A-Za-z0-9_-]+$/.test(text)) return null;
+    let p = null;
+    try {
+      const bin = global.atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+      p = JSON.parse(new global.TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0))));
+    } catch (err) { return null; }
+    if (!plainObject(p) || !onlyFields(p, CARRY_FIELDS) || p.k !== 'fynd-carry' || p.v !== 1) return null;
+    let reference = null;
+    if (p.reference !== null && p.reference !== undefined) {
+      if (!plainObject(p.reference) || !onlyFields(p.reference, ['type', 'garment'])) return null;
+      reference = checked(p.reference);
+      if (!reference) return null;
+    }
+    let pickValue = null;
+    if (p.pick !== null && p.pick !== undefined) {
+      const k = p.pick;
+      if (!reference || !plainObject(k) || !onlyFields(k, CARRY_PICK_FIELDS)) return null;
+      if (!upTo(k.url, 2000) || !upTo(k.name, 500) || !upTo(k.brand, 200) || !(k.named === undefined || k.named === true)) return null;
+      const a = reference.garment.anchor;
+      const own = a.product && a.product.url;
+      /* a pick names its own garment's product, or (named) a garment with no link at all */
+      if (k.url && !(/^https:\/\/[^\s"'<>]+$/i.test(k.url) && own && sameUrl(k.url, own))) return null;
+      if (k.named && (k.url || own || !k.name)) return null;
+      pickValue = Object.assign({ url: k.url || null, name: k.name || null, brand: k.brand || null }, k.named ? { named: true } : {});
+    }
+    const list = p.closet === undefined || p.closet === null ? [] : p.closet;
+    if (!Array.isArray(list) || list.length > CLOSET_MAX) return null;
+    const items = [];
+    for (const raw of list) {
+      if (!plainObject(raw) || !onlyFields(raw, CARRY_CLOSET_FIELDS)) return null;
+      const it = closetItem(raw);
+      if (!it || items.some((o) => o.id === it.id || sameGarment(o, it))) return null;
+      items.push(it);
+    }
+    /* what had no room: the garment (only when none came), and how many remembered garments */
+    let omitted = null;
+    if (p.omitted !== undefined && p.omitted !== null) {
+      const o = p.omitted;
+      if (!plainObject(o) || !onlyFields(o, ['reference', 'closet'])) return null;
+      if (!(o.reference === undefined || (o.reference === true && !reference))) return null;
+      if (!(o.closet === undefined || (Number.isInteger(o.closet) && o.closet >= 1 && items.length + o.closet <= CLOSET_MAX))) return null;
+      if (!o.reference && !o.closet) return null;
+      omitted = { reference: o.reference === true, closet: o.closet || 0 };
+    }
+    if (!reference && !items.length && !omitted) return null;
+    return { reference, pick: pickValue, closet: items, omitted };
+  }
+  let carried = null;
+  let carryNote = null;
+  /* a Continue waiting for Fynd's check: its number, and the garment's state as it began */
+  let carryAsk = 0;
+  let carryPending = null;
+  const carryLeft = () => Boolean(carried && (carried.reference || carried.closet.length || carried.omitted));
+  function endIfDone() { if (!carryLeft()) carried = null; }
+  /* what is still to be offered: the garment unless this visit already holds it, the remembered
+     garments this browser doesn't already hold */
+  function settleCarry() {
+    if (!carried) return;
+    if (carried.reference && visit && JSON.stringify(visit) === JSON.stringify(carried.reference)) { carried.reference = null; carried.pick = null; }
+    const here = currentCloset().items;
+    carried.closet = carried.closet.filter((i) => !here.some((o) => sameGarment(o, i)));
+    endIfDone();
+  }
+  /* what is left of the carry, kept for this tab (a reload offers the same), or gone */
+  function keepCarry() {
+    try {
+      if (!carried) { global.sessionStorage.removeItem(CARRY_KEY); return; }
+      const json = JSON.stringify(Object.assign({
+        k: 'fynd-carry', v: 1,
+        reference: carried.reference,
+        pick: carried.reference && carried.pick ? carried.pick : null,
+        closet: carried.closet
+      }, carried.omitted ? { omitted: Object.assign(carried.omitted.reference ? { reference: true } : {}, carried.omitted.closet ? { closet: carried.omitted.closet } : {}) } : {}));
+      const bytes = new global.TextEncoder().encode(json);
+      let bin = '';
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      global.sessionStorage.setItem(CARRY_KEY, global.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    } catch (err) { /* this page only */ }
+  }
+  /* the garment carried, now this visit's garment */
+  function useCarried(value, pickValue) {
+    carried.reference = null;
+    carried.pick = null;
+    endIfDone();
+    keepCarry();
+    visitHow = measuredDims(value.garment.anchor).length ? 'manual' : 'search';
+    commit(value, pickValue, false);
+  }
+  const CARRY_REFUSED = {
+    'not-covered': 'Fynd doesn’t compare this kind of garment any more',
+    'not-listed': 'Fynd holds no size list for this exact garment, so its size can’t be confirmed',
+    'size-missing': 'that size isn’t listed for this garment any more',
+    invalid: 'it can’t be used as it was saved'
+  };
+  async function continueCarried() {
+    if (!carried || !carried.reference || savedInUse || accountKnown !== true || carryPending) { drawCarry(); return; }
+    const value = carried.reference;
+    const a = value.garment.anchor;
+    const dims = measuredDims(a);
+    const url = a.product && a.product.url;
+    /* the shopper's own measurements, or a garment named without a link: theirs as carried */
+    if (!url || (dims.includes('chestWidth') && dims.length >= MIN_OWN)) { carryNote = null; useCarried(value, carried.pick ? Object.assign({ sizes: null, held: null, recordId: null }, carried.pick) : null); return; }
+    /* known by its product: Fynd's own answer for that exact product and size first. The shopper's
+       choice wins over a closet garment still being restored on its own */
+    if (checkingId) { useAsk += 1; checkingId = null; root.dataset.restore = 'superseded'; }
+    const mine = ++carryAsk;
+    carryPending = { keptAt: keptSeq, pickedAt: pickAsk };
+    carryNote = null;
+    drawCarry();
+    const r = await validateItem({ url, type: value.type, size: a.size, line: value.garment.line || null, brand: a.brand || null, name: (carried && carried.pick && carried.pick.name) || null, brandId: null, code: null, recordId: null });
+    if (mine !== carryAsk) return;
+    const began = carryPending;
+    carryPending = null;
+    if (!carried || !carried.reference) { drawCarry(); return; }
+    /* the shopper chose, removed or changed a garment meanwhile, or the profile's garments are now in use: theirs stays */
+    if (keptSeq !== began.keptAt || pickAsk !== began.pickedAt || savedInUse || accountKnown !== true) {
+      carried.reference = null;
+      carried.pick = null;
+      endIfDone();
+      keepCarry();
+      carryNote = 'You chose another garment while Fynd was checking the carried one, so the carried garment wasn’t used.';
+      drawCarry();
+      return;
+    }
+    if (!r.ok) {
+      if (r.reason === 'unreachable') {
+        carryNote = 'Fynd couldn’t be reached to check the carried garment, so it isn’t used yet. Try Continue again in a moment.';
+        drawCarry();
+        return;
+      }
+      carried.reference = null;
+      carried.pick = null;
+      endIfDone();
+      keepCarry();
+      carryNote = `The garment carried from Fynd’s GitHub Pages address couldn’t be restored: ${CARRY_REFUSED[r.reason] || CARRY_REFUSED.invalid}. The garment you have here is unchanged.`;
+      drawCarry();
+      return;
+    }
+    /* Fynd's answer for this exact product and size, never the carried one's */
+    const pk = carried.pick || {};
+    useCarried(value, { url, name: pk.name || null, brand: pk.brand || a.brand || null, sizes: r.sizes, held: r.held, recordId: null });
+  }
+  function declineCarried() {
+    if (!carried) return;
+    carryAsk += 1;
+    carryPending = null;
+    carried.reference = null;
+    carried.pick = null;
+    endIfDone();
+    keepCarry();
+    drawCarry();
+  }
+  /* the remembered garments added where they are new and there's room: nothing here overwritten,
+     and no default chosen for the shopper (an empty closet stays without one) */
+  function importCarried() {
+    if (!carried || !carried.closet.length) return;
+    const c = currentCloset();
+    const hadItems = c.items.length > 0;
+    let added = 0;
+    let full = 0;
+    carried.closet.forEach((it) => {
+      if (c.items.some((o) => sameGarment(o, it))) return;
+      if (c.items.length >= CLOSET_MAX) { full += 1; return; }
+      const id = c.items.some((o) => o.id === it.id) ? newId() : it.id;
+      /* never checked here yet: whatever the other address last said of it is not carried as an answer */
+      c.items.push(Object.assign({}, it, { id, validatedAt: null, status: it.status === 'needs-update' ? 'needs-update' : null, problem: it.status === 'needs-update' ? it.problem : null }));
+      added += 1;
+    });
+    if (!hadItems) c.activeId = null;
+    const ok = added ? writeCloset(c) : true;
+    if (!ok) {
+      carryNote = 'Fynd couldn’t remember those garments in this browser: its storage refused them. Nothing was added.';
+    } else {
+      const words = (n) => (n === 1 ? '1 garment' : `${n} garments`);
+      carryNote = [added ? `Added ${words(added)} to the garments Fynd remembers in this browser.` : '',
+        full ? `${words(full)} couldn’t be added: this browser already remembers ${CLOSET_MAX}, the most it keeps.` : ''].filter(Boolean).join(' ') || 'Those garments are already remembered in this browser.';
+      carried.closet = [];
+      if (carried.omitted) carried.omitted.closet = 0;
+      if (carried.omitted && !carried.omitted.reference) carried.omitted = null;
+      endIfDone();
+    }
+    keepCarry();
+    redraw();
+  }
+  function declineCarriedCloset() {
+    if (!carried) return;
+    carried.closet = [];
+    if (carried.omitted) carried.omitted.closet = 0;
+    if (carried.omitted && !carried.omitted.reference) carried.omitted = null;
+    endIfDone();
+    keepCarry();
+    drawCarry();
+  }
+  function dismissOmitted() {
+    if (!carried) return;
+    carried.omitted = null;
+    endIfDone();
+    keepCarry();
+    drawCarry();
+  }
+  const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+  function drawCarry() {
+    const old = doc.getElementById('ffr-carry');
+    if (old) old.remove();
+    if ((!carried && !carryNote) || !root) return;
+    /* an account still being read, or one that couldn't be: nothing offered yet */
+    if (carried && accountKnown !== true && !carryNote) return;
+    const box = el('div', 'ff-ref ff-ref-summary ffr-incoming ffr-carry');
+    box.id = 'ffr-carry';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Carried over from Fynd’s previous address');
+    const known = accountKnown === true;
+    if (carried && carried.reference && known) {
+      const v = carried.reference;
+      const a = v.garment.anchor;
+      const g = Schema.garmentOf(v.type);
+      const said = Schema.describeFavorite(v.garment) || {};
+      const named = (carried.pick && carried.pick.name) || (a.product && a.product.name) || null;
+      const line = el('p', 'ff-ref-name');
+      line.append(el('span', 'ff-ref-lead', 'From Fynd’s previous address: '), el('strong', 'ff-ref-garment', named || (a.brand ? `${a.brand} ${g.one}` : `Your ${g.one}`)));
+      if (a.size) line.append(el('span', 'ff-ref-size', ` · Size ${a.size}`));
+      box.append(line);
+      if (said.measurements) box.append(el('p', 'ff-ref-detail', `Measured: ${said.measurements}`));
+      const actions = el('div', 'ff-ref-actions');
+      if (savedInUse) {
+        box.append(el('p', 'ff-ref-detail', 'The garment you chose on Fynd’s GitHub Pages address. Find Fit is comparing with the garments saved on your fit profile, so this one isn’t used here.'));
+      } else if (carryPending) {
+        box.append(el('p', 'ff-ref-detail ffr-carry-checking', 'Checking this garment with Fynd before it’s used…'));
+      } else {
+        box.append(el('p', 'ff-ref-detail', 'The garment you chose on Fynd’s GitHub Pages address, carried over in this tab. It isn’t used until you choose it.'));
+        const use = el('button', 'btn btn-primary ffr-carry-use', 'Continue with this garment');
+        use.type = 'button';
+        use.addEventListener('click', continueCarried);
+        actions.append(use);
+      }
+      const later = el('button', 'link-btn ffr-carry-dismiss', savedInUse ? 'Dismiss' : 'Not now');
+      later.type = 'button';
+      later.addEventListener('click', declineCarried);
+      actions.append(later);
+      box.append(actions);
+    }
+    if (carried && carried.omitted && carried.omitted.reference && known) {
+      box.append(el('p', 'ff-ref-detail ffr-carry-omitted', 'The garment you chose on Fynd’s GitHub Pages address couldn’t be carried over: there wasn’t room for it. Choose it again here.'));
+    }
+    const left = carried && carried.omitted ? carried.omitted.closet : 0;
+    if (carried && carried.closet.length && known) {
+      const n = carried.closet.length;
+      const names = carried.closet.map((i) => `${garmentLabel(i)}, size ${i.size}`).join('; ');
+      box.append(el('p', 'ff-ref-detail ffr-carry-closet', `This device also remembered ${n === 1 ? 'a garment' : `${n} garments`} on Fynd’s GitHub Pages address: ${names}. Add ${n === 1 ? 'it' : 'them'} to the garments Fynd remembers in this browser? Nothing already here is changed, none is made your default, and each is checked with Fynd again before it’s used.`));
+      if (left) box.append(el('p', 'ff-ref-detail ffr-carry-omitted', `${plural(left, 'One more garment', 'more garments')} remembered there couldn’t be carried over: there wasn’t room for ${left === 1 ? 'it' : 'them'}, so only ${n === 1 ? 'this one' : `these ${n}`} can be added.`));
+      const actions = el('div', 'ff-ref-actions');
+      const add = el('button', 'btn btn-secondary ffr-carry-import', n === 1 ? 'Add it' : `Add ${n} garments`);
+      add.type = 'button';
+      add.addEventListener('click', importCarried);
+      const no = el('button', 'link-btn ffr-carry-import-dismiss', 'No thanks');
+      no.type = 'button';
+      no.addEventListener('click', declineCarriedCloset);
+      actions.append(add, no);
+      box.append(actions);
+    } else if (left && known) {
+      box.append(el('p', 'ff-ref-detail ffr-carry-omitted', `${plural(left, 'A garment', 'garments')} remembered on Fynd’s GitHub Pages address couldn’t be carried over: there wasn’t room for ${left === 1 ? 'it' : 'them'}.`));
+    }
+    if (carried && carried.omitted && known && !carried.reference && !carried.closet.length) {
+      const actions = el('div', 'ff-ref-actions');
+      const ok = el('button', 'link-btn ffr-carry-omitted-dismiss', 'Dismiss');
+      ok.type = 'button';
+      ok.addEventListener('click', dismissOmitted);
+      actions.append(ok);
+      box.append(actions);
+    }
+    if (carryNote) {
+      box.append(el('p', 'ff-ref-detail ffr-carry-note', carryNote));
+      if (!carried) {
+        const ok = el('button', 'link-btn ffr-carry-note-dismiss', 'Dismiss');
+        ok.type = 'button';
+        ok.addEventListener('click', () => { carryNote = null; drawCarry(); });
+        const actions = el('div', 'ff-ref-actions');
+        actions.append(ok);
+        box.append(actions);
+      }
+    }
+    if (!box.childNodes.length) return;
+    root.prepend(box);
+  }
+
   /* the item's kind known or changed: the matching saved garment is chosen, unless the shopper chose */
   doc.addEventListener('fynd:item-change', (event) => {
     const t = event && event.detail ? event.detail.type : null;
@@ -2629,6 +2967,16 @@
       return { ok: true, errors: [] };
     }
   };
+  /* a carry from the GitHub Pages copy, kept for this tab by assets/site-move.js: offered, never used unasked */
+  try {
+    const text = global.sessionStorage ? global.sessionStorage.getItem(CARRY_KEY) : null;
+    if (text) {
+      carried = readCarry(text);
+      settleCarry();
+      keepCarry();
+      drawCarry();
+    }
+  } catch (err) { carried = null; }
   /* a garment fragment that arrived before this code ran (index.html's head kept it): taken once */
   if (typeof global.FyndGarmentFragment === 'string') {
     const pending = global.FyndGarmentFragment;

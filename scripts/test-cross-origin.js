@@ -25,6 +25,12 @@
      - the allow-list is the one built into api/_cors.js; ALLOWED_ORIGIN
        is unset
 
+   The Pages copy now hands every visit to Vercel as it opens
+   (assets/site-move.js; scripts/test-site-move-browser.js). The API
+   still allows the Pages origin for tabs opened before that move, and
+   those are what this suite drives: its Pages pages are served as they
+   were, without the move's script.
+
    Needs Chromium and openssl (for a throwaway certificate).
    Usage: node scripts/test-cross-origin.js
    ========================================================= */
@@ -209,6 +215,8 @@ async function site(req, res) {
       return res.end('Not Found');
     }
     res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+    /* a tab opened before the move to Vercel: the page as it was, without assets/site-move.js */
+    if (path.extname(file) === '.html') return res.end(fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => !/assets\/site-move\.js/.test(l)).join('\n'));
     return res.end(fs.readFileSync(file));
   }
 
