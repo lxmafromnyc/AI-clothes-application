@@ -17,12 +17,16 @@
 
 'use strict';
 
+/* Each press has its own random id. The panel compares on its own at most once per press id
+   (sidepanel.js autoCompare), and only for the press it was given — never for a panel reopened, a
+   page read again or a redraw. The id is kept with the press, before the panel is told of it. */
 chrome.action.onClicked.addListener((tab) => {
   const opening = chrome.sidePanel.open({ windowId: tab.windowId });
-  const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now() };
-  chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
+  const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now(), id: crypto.randomUUID() };
+  const kept = chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
   opening
-    .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id }))
+    .then(() => kept)
+    .then(() => chrome.runtime.sendMessage({ type: 'fynd:read', tabId: tab.id, pressId: pressed.id }))
     /* no panel listening yet: it reads fyndPressed as it starts */
     .catch((err) => { if (!/Receiving end does not exist/.test(String(err && err.message))) console.warn('[Fynd] opening the Fit panel failed', err); });
 });
