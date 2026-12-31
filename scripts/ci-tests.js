@@ -127,6 +127,7 @@ const GROUPS = {
     ['test-provider-unavailable', 'with no paid product source: OpenWeb Ninja never asked, no silent fallback, and what Find Fit and the Search page show'],
     ['test-chart-import-browser', 'a shopper-imported chart on Find Fit in Chromium against the real /api/size-recommendation: pasted into its box or anywhere on the page, compared at once as the shopper’s own numbers; body, unstated and unit-conflicting charts said so, never compared; Browse Size Guides offering the paste, unreviewed records still held; the extension’s chart labelled and compared only after the tick'],
     ['test-find-fit-search-browser', "Find Fit's search in Chromium against the real /api/search and /api/size-recommendation: the item asked for by its link alone, with no search competing — and step 01's zero-cost discovery for the garment owned: Fynd's catalog, the brand's own site and Google Shopping, Paste copied link into step 01's own link lookup, Use … without a link kept by its label in the schema's shape, no paid search, a checked record by its link compared and saved, 320/375/1280px"],
+    ['test-find-fit-step2-browser', "Find Fit's step 2 in Chromium against the real /api/size-recommendation: the UNIQLO launcher directly under the garment it compares against, Browse UNIQLO opening UNIQLO's official US store in a new tab with the garment kept, an extension status that claims nothing it can't check, Quick-Test Sample Items (today one line and no card; with an in-memory approval, the committed approvals untouched, one comparison and the engine's own size; a forged ready list compares nothing), only the retailers the extension can read listed, the manual URL fallbacks gone, an item from the extension still arriving"],
     ['test-fit-states', "Find Fit's comparison states drawn by the real renderer from real engine answers: unsupported, body-only, methods, closest-mismatch, recommended, malformed"]
   ],
   /* root, and a local OpenSSH server: CI's "SFTP integration" job, as root */
@@ -146,7 +147,7 @@ const GROUPS = {
    out of a shard or a shard out of the matrix. Within a shard, suites run in
    the browser group's own order. "browser" still runs them all. */
 const BROWSER_SHARDS = {
-  1: { label: 'core Find Fit', suites: ['test-find-fit-search-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
+  1: { label: 'core Find Fit', suites: ['test-find-fit-search-browser', 'test-find-fit-step2-browser', 'test-fit-states', 'test-fit-panel-browser', 'test-extension-browser'] },
   2: { label: 'interface', suites: ['test-ui'] },
   3: { label: 'end-to-end', suites: ['test-e2e'] },
   4: { label: 'catalogue', suites: ['test-catalog-images', 'test-catalog-prices', 'test-catalog-rakuten'] },

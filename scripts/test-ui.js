@@ -2916,11 +2916,15 @@ const openFallbacks = (target) => target.addInitScript(() => {
   };
   /* step 2: the item, by its product link — UNIQLO's hoodie, Fynd's own record. Nothing is typed */
   const ITEM_URL = sizingRecords.byId('uniqlo-e475378-sweat-pullover-hoodie-us').product.url;
+  /* step 2 takes no typed or pasted link: an item arrives by its link from the store page (Send to Find Fit)
+     or a Quick-Test card — given here through the same entry (FindFitItem.takeLink; with a record id, as a
+     card picks it: FindFitItem.hint, then FindFitItem.pick) */
+  const chooseItem = (page, url, recordId) => page.evaluate(([u, id]) => {
+    if (id) { window.FindFitItem.hint({ url: u, recordId: id }); window.FindFitItem.pick(u); } else window.FindFitItem.takeLink(u);
+  }, [url, recordId || null]);
   const fillItem = async (page) => {
     await toItem(page);
-    if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
-    await page.fill('#ffi-link', ITEM_URL);
-    await page.press('#ffi-link', 'Enter');
+    await chooseItem(page, ITEM_URL);
     await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])', { timeout: 10000 });
   };
   /* the item found and its answer drawn: a comparison where both records allow one, else the neutral line */
@@ -3192,20 +3196,16 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await page.waitForSelector('#ff-step-target:not([hidden]) #ff-against:not([hidden])');
         assert.strictEqual(await page.evaluate(() => Boolean(document.querySelector('#ffr-m-chestWidth') && document.querySelector('#ffr-m-chestWidth').getClientRects().length)), false, 'no measurement field');
         await audit('Use: the garment kept by its label — step 2 open, the line naming the garment and Change');
-        /* step 2's list beside a hoodie: each row's kind in its pill, and the T-shirt noted as a different type */
-        await page.type('#ffq-input', 'uniqlo', { delay: 10 });
-        await page.waitForSelector('#ffq-list .ff-suggest-option[data-differs="true"] .ff-suggest-differs');
-        await audit('step 2’s list: each row its kind, a T-shirt noted “Different type” beside the hoodie kept');
-        await page.press('#ffq-input', 'Escape');
         /* the item: Fynd's Carhartt K121 — production approves no record, so no verified size: the two body
            charts give a preliminary estimate, under its label */
+        /* Fynd's record of a product by its code, picked as a Quick-Test card picks it: its id and its own link */
         const pickItem = async (query, code) => {
-          await page.fill('#ffq-input', '');
-          await page.type('#ffq-input', query, { delay: 10 });
-          await page.waitForSelector(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
-          await page.click(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
+          const r = sizingRecords.all().find((x) => x.product.code === code || x.id.includes(`-${code.toLowerCase()}-`));
+          if (!r) throw new Error(`no record for ${code}`);
+          await chooseItem(page, r.product.url, r.id);
           await page.waitForSelector('#fit-compare:not([hidden])[data-verdict]:not([data-verdict="loading"])');
         };
+        const K121 = sizingRecords.byId('carhartt-k121-loose-fit-midweight-hoodie-us');
         await pickItem('carhartt hoodie', 'K121');
         assert.strictEqual(await page.getAttribute('#fit-compare', 'data-verdict'), 'preliminary');
         assert.deepStrictEqual(await page.$$eval('#fit-compare .ff-prelim-label', (ns) => ns.map((n) => n.textContent)), ['Official Brand Size Guides'], 'one source badge, on the card');
@@ -3278,9 +3278,7 @@ const openFallbacks = (target) => target.addInitScript(() => {
         await est.click('#ffr-pick .ffr-size-pill[data-size="M"]');
         await est.click('#ffr-use');
         await est.waitForSelector('#ff-step-target:not([hidden])');
-        await est.type('#ffq-input', 'carhartt hoodie', { delay: 10 });
-        await est.waitForSelector('#ffq-list .ff-suggest-option[data-code="K121"]');
-        await est.click('#ffq-list .ff-suggest-option[data-code="K121"]');
+        await chooseItem(est, sizingRecords.byId('carhartt-k121-loose-fit-midweight-hoodie-us').product.url, 'carhartt-k121-loose-fit-midweight-hoodie-us');
         await est.waitForSelector('#fit-compare[data-verdict="estimate"]');
         await est.click('#fit-compare .ff-estimate-limits > summary');
         await audit('step 2: an estimated size, low confidence, its chest range and limits opened');

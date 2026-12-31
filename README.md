@@ -1057,12 +1057,12 @@ five were the whole inventory, at most six suggestions, with no paging. The
 live product search (`/api/search`) existed only on the Search page
 (`find-clothes.html`), 12 results, one page.
 
-**What it searches now.** Neither step of Find Fit asks the paid search: both
-ask only Fynd's own list, and offer the brand's own site and Google Shopping as
-links (see
-[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead) and
-[Step 01](#step-01-searching-for-the-garment-you-own)). The Search page still
-asks both:
+**What it searches now.** No step of Find Fit asks the paid search. Step 01
+asks only Fynd's own list, and offers the brand's own site and Google Shopping
+as links ([Step 01](#step-01-searching-for-the-garment-you-own)). Step 02 has
+no search at all: its item comes from the store page, through the extension
+([Step 02](#step-02-the-store-page-through-the-extension)). The Search page
+still asks both:
 
 | Source | What it holds | Cost | Asked by |
 |---|---|---|---|
@@ -1078,8 +1078,8 @@ The words are read by the page's own reader (`Interpreter.localInterpret`,
 spends no AI tokens. Every card shows only what the source returned: name,
 brand when given, photo, price, retailer and the retailer's own link.
 
-**Picking a result** fills the link box and calls `FindFitItem.lookUp()` — the
-lookup a pasted link runs. A listing from a shop Fynd can't read from its
+**Picking a result** (the Search page's, and step 01's for the garment owned)
+runs the existing lookup. A listing from a shop Fynd can't read from its
 server (most of them, today) gets the existing "unavailable" answer, with the
 extension and hand entry as the ways on; it is never presented as
 fit-analysable. Searching, browsing and picking ask for no comparison:
@@ -1134,246 +1134,91 @@ Load more that lands on another instance answers 410 and the page says to
 search again. No new environment variable or key: provider keys stay
 server-side as before.
 
-#### Step 02: no paid search, a brand's own site instead
+#### Step 02: the store page, through the extension
 
-**What step 02 offers.** Fynd's own list (free, as you type), then **Find &
-grab link**: for words naming one brand Fynd knows, a link to that brand's own
-site search, and for any words, Google Shopping's search for them (see
-[Find & grab link](#find--grab-link-google-shopping-and-paste-copied-link)).
-Then **Use “…” without a link**. Step 02 never
-asks `/api/search`, so it calls no paid product source (OpenWeb Ninja, Serper,
-SerpApi) and spends none of the plan's live product searches. The typing
-pause, Enter, reopening the popup, focus away and back, and Clear all ask
-nothing. Step 01 does the same (see
-[Step 01](#step-01-searching-for-the-garment-you-own)); only the Search page
-still uses the paid search, metered as before.
+**What step 02 is.** Under the garment it compares against ("Comparing
+against: Nike Club · Size M", with Change), one card with one primary action:
+**Open any UNIQLO product page and click "Check Fit with Fynd"**, with
+**Browse UNIQLO →**. That opens UNIQLO's official US store
+(`https://www.uniqlo.com/us/en/`, `assets/brand-stores.js`'s own address for
+it) in a new tab. This tab, and the garment kept in step 1, stay as they are.
+Below it, smaller: **Quick-Test Sample Items**, then **Stores Fynd can read**.
 
-**Why.** PR #174 searched the shops automatically from step 02 once the shopper
-paused typing, spending one of the plan's searches per new set of words, and
-with no source connected it said "Live product search isn't connected here".
-Step 02 now finds the item without spending anything: Fynd's catalog first, the
-brand's own site, a product link, or the item as named with its pasted chart.
+**Why.** The item's measurements come from the store page itself. Fynd's server
+reads no store's pages (`api/_sizing/page-access.js` `DOMAINS` is empty), so the
+only way to read a live product's chart is the Fynd extension, in the shopper's
+own browser. Step 2 used to offer a search over Fynd's 15-product list,
+"Find & grab link" (the brand's site and Google Shopping), "Use … without a
+link", a product-link field, Paste copied link and "Shop beyond Fynd". That was
+a copy-and-paste loop that couldn't read most of what it found. It is gone, not
+hidden: the markup, its handlers and its styles were removed
+(`assets/find-fit-search.js` keeps only step 1's shared pieces).
 
-**Which brand.** `assets/brand-stores.js` is a short, curated list of 39
-clothing brands: their names, common misspellings (`lululemmon`, `abercrombe`,
-`aritza`, `patgonia`) and one signature product (`super puff` → Aritzia).
-`recognize(words)` names a brand only when the words name **exactly one**:
-"black leggings" names none, and "nike vs adidas" or any two brands name none.
-Fynd never guesses which shop was meant. Two brands' names are also everyday
-words (Gap, Supreme). These are named only when the word opens the words,
-alone or before a garment word: "Gap jeans" and "Supreme hoodie" do, "thigh
-gap jeans" and "supreme comfort hoodie" don't. H&M is named by "H&M" or "h and
-m", never "h m". The shopper's words are never rewritten.
+**The extension's status: claimed never.** This site and the extension share no
+channel the page could ask: the manifest has no `externally_connectable`, and
+no script of Fynd's runs on this site. So the page can't know whether the
+extension is installed, on, or allowed on UNIQLO, and never says so. It says
+"Use the Fynd Chrome extension" and how:
+1. click Fynd's toolbar button on a UNIQLO product page;
+2. press "Add the button on UNIQLO" in its panel for the on-page button;
+3. press "Send to Find Fit" to compare with the garment chosen here.
 
-**The link.** Under Online stores, words naming one brand get one row,
-opened in a new tab (`noopener noreferrer`):
+The extension's panel compares against garments saved in the extension or on
+the fit profile; only Send to Find Fit brings the product back to this tab's
+step 1 garment. No "Enable" button is offered: there is nothing this page could
+enable.
 
-- **Search "…" on Brand ↗**: the brand's own site search for the words exactly
-  as typed (spaces collapsed, encoded with `encodeURIComponent`). Listed only
-  where that search address was opened in a browser on 2026-12-25 and showed
-  the site's results for a test term: Everlane, Reformation, Gymshark,
-  Allbirds, Quince, ASOS, Fashion Nova, boohoo, PrettyLittleThing, Zara, H&M,
-  UNIQLO, Gap, Old Navy, Banana Republic, Abercrombie & Fitch, Nike, adidas,
-  lululemon, Alo Yoga, Vuori, The North Face, Aritzia, Ralph Lauren, Louis
-  Vuitton, Stüssy, Nordstrom, Depop, Poshmark, StockX, Grailed. Seen in that
-  check: lululemon's first cold load went to its home page (the second showed
-  results), Zara opens on women's results, and a North Face keyword with its
-  own landing page ("nuptse") reached an error page.
-- **Search "…" on Brand via Google ↗** (kind `site`, source "Via Google"):
-  where no search address could be confirmed, Google's own web search for the
-  words limited to the brand's domain (`https://www.google.com/search?q=site:<domain> <words>`,
-  built with `URLSearchParams`; the domain from the list's own home page,
-  never from the words). Opened on 2026-12-29: Google answers that site's
-  pages. Used for Bombas (its search page came up blank), SHEIN (a bot
-  challenge), Patagonia (its site was down for maintenance), Gucci and Prada
-  (their guessed search addresses answered "not found"), Supreme (no site
-  search), Amazon (couldn't be opened from the check's browser), ThredUp (its
-  own search address only searches women's). It is a Google search, said as
-  one: never the shop's own search. With no words, these brands still get
-  **Visit Brand's official store ↗** (the home page). Until 2026-12-29 they
-  got the home page for any words.
-- Revolve couldn't be reached at all, so it isn't listed.
+**How an item still arrives.** Only by its link, never typed or pasted:
+- Send to Find Fit (`#fynd-chart=…`, `assets/find-fit-item.js`);
+- a Quick-Test card (`FindFitItem.hint`, then `FindFitItem.pick`);
+- a restore on reload.
 
-The section's note says that opening a link doesn't use the plan's live product
-searches, and that a product found there can be copied and pasted back. Nothing
-is fetched by Fynd for a link.
+`FindFitItem` holds the link internally: there is no link field, and a link
+pasted onto the page is not read. The item then folds the box away behind
+**Change item**, as before. A card whose page couldn't be read still opens
+the Paste Size Chart box.
 
-**Words with no match.** The line under the popup (`#ffq-beyond`) reads "Not in
-Fynd's catalog? With the Fynd extension, open the product's page, press Fynd and
-choose Send to Find Fit. Or paste the product's link, or use these words as its
-name and paste its size chart." Step 2 stays zero-cost (no live product search,
-decided 2026-12-26 and again 2026-12-28), so for a product Fynd's catalog doesn't
-hold, the extension is the way to bring the exact product back without copying
-its link: Send to Find Fit fills the item in the Find Fit tab the shop was opened
-from. The note under the brand and Google Shopping links (`#ffq-brand-note`) says
-the same, with copying the link as the other way. Neither brings a size chart: the
-item card still asks the shopper to confirm the page's chart, or to paste one.
-Use “…” without a link is always there for words typed.
+**Quick-Test Sample Items** (`assets/find-fit-quick-picks.js`) is a small
+demonstration, not a catalogue.
+- **What's a card.** Only records the server's own list calls `browse:
+  'ready'`, `comparable` and `garment: 'verified'`, all three. Hoodies and
+  sweatshirts only, at most four.
+- **What a card shows.** The record's own name (its page title where it holds
+  one), brand and published sizes ("Sizes XXS–3XL"). These are the sizes the
+  chart publishes, not stock.
+- **Compare Instantly.** It looks the record up through the one lookup.
+  `FindFitItem.pick` keeps the record id, and the server answers for it only
+  when the id and the link belong together. An approved record is then
+  compared at once against the step 1 garment: one request, by the record
+  path, the size the engine's own (`assets/fit-compare.js`).
+- **With no record ready.** Today `approvals.json` holds no approval, so one
+  line says so: "No sample item is ready to compare yet…". No card is drawn,
+  none that can't compare is offered, and none is invented.
+- **A forged list.** If a list calls an unapproved record ready, the server
+  still refuses it as a record to compare.
 
-#### Shop beyond Fynd: universal discovery, and the way back
+**Stores Fynd can read** lists only the retailers in `extension/retailers.js`
+whose garment chart the extension can read: UNIQLO US (primary: the on-page
+"Check Fit with Fynd" button, which `background.js` registers for
+`https://www.uniqlo.com` only, or the toolbar) and Zara US (the toolbar, after
+opening "Product measurements"). For each it says what Fynd reads, how to
+launch Check Fit and what it needs. H&M and Nike publish body-size guides only,
+so they are named as not comparable. Nothing claims other stores.
 
-**Why.** Fynd's catalog holds 16 products from 5 brands, so most items a
-shopper wants aren't in it. Step 2 is the one search box, and it has to work
-for any words ("Men's oversized black hoodie", "Carhartt work jacket"), not
-only a brand Fynd lists. That means taking the shopper to where the product
-is, at no cost, then bringing them back to this tab with what they found. It
-does not make the catalog any larger: nothing found outside is listed, stored
-or shared by Fynd.
+**Tests.** `scripts/test-find-fit-step2-browser.js` (browser shard 1). The ready
+path uses an in-memory approval (`scripts/fixtures/as-checked.js`);
+`approvals.json` is never written.
 
-**What it shows.** For any words of two characters or more that aren't a link
-(and aren't a name a catalog pick put in the field), a panel under the field
-(`#ffd`, `drawDiscover` in `assets/find-fit-search.js`) stays in view while
-the popup is shut. It holds:
-
-1. **Search Google Shopping for "…" ↗** (`#ffd-shopping`), the panel's one
-   prominent action (secondary style: Compare sizes stays the page's one
-   filled control). It opens the same address as the popup's row,
-   `https://www.google.com/search?udm=28&q=<words>`
-   (`FyndBrandStores.shoppingSearch`). Opened on 2026-12-29 for "men's oversized
-   black hoodie", its tab was titled "… - Google Shopping", with Shopping the
-   selected tab.
-2. **Or search a store**: at most six of the directory's own stores, picked
-   by `FyndBrandStores.discover(words)`. A brand the words name comes first.
-   Then come stores for the kind of clothing the words name (`CONTEXTS`,
-   whole words only):
-   - resale (vintage, used, thrift…): Depop, Poshmark, Grailed, ThredUp
-   - activewear (leggings, joggers, sweatpants, gym…): Nike, adidas, lululemon, Gymshark, Vuori, Alo Yoga
-   - outerwear (jacket, coat, puffer, fleece…): The North Face, Patagonia, UNIQLO, Nordstrom
-   - denim (jeans, denim): Gap, Abercrombie & Fitch, Old Navy, ASOS
-
-   The broad stores fill the rest (`BROAD`: Nordstrom, ASOS, Amazon, UNIQLO,
-   H&M, Gap). Each is a pill linking to that store's confirmed search (above),
-   or Google's `site:` search of its domain, marked "via Google".
-3. **More stores (N)**: every other store on the list, folded in a
-   `<details>` that starts closed. No store outside the list, and no address
-   made up.
-4. **Found it? Bring it back here**: three short steps, then two buttons:
-   - **Paste product link** opens the existing link box (`setPaste`), focused.
-     The words stay in the field and in storage.
-   - **Paste size chart** is the existing Use "…" without a link (`useAnyway`
-     → Paste Size Chart).
-
-   A closing line says what a link alone can't do. It gives Fynd no
-   measurements, and sizes are compared only from a chart Fynd can read or
-   the shopper pastes. The Fynd extension's Send to Find Fit is named as
-   another way, never the only one.
-
-Every link has `target="_blank"` and `rel="noopener noreferrer"`. Pressing
-one (or middle-clicking it) first keeps the words, then arms **Paste copied
-link** for the return. Nothing is fetched by Fynd, no external result is
-shown as a product, and no live product search is spent. The popup's Find &
-grab link rows are unchanged.
-
-**What survives leaving and coming back** (all in this tab's
-`sessionStorage`, which a separately opened Fynd tab does not share):
-
-| What | Key | Notes |
-|---|---|---|
-| Step 1 garment and its label size | `fynd:find-fit:reference` | as before |
-| Step 2 open | `fynd:find-fit:step` | Reopened by itself after a reload (`resumeTwo` in `assets/find-fit-manual.js`) once the garment can open it, when an item is waiting (as before) or, since 2026-12-29, when words searched in step 2 are kept. No Next, no focus moved, no popup, nothing searched or looked up. With neither, the page opens on step 1 with Next. |
-| The words searched | `fynd:find-fit:query` | new. Written as they change and again before a store is opened. Never a link, never a pick's name, at most 300 characters. Removed when the field is emptied (Clear). After a reload they are put back with the panel. The page's own focus doesn't open the popup for them (`putBack`), but the shopper's click or typing does. Nothing is searched for them. |
-| A product looked up by link, its pasted chart, the shopper's methods and tick | `fynd:find-fit:item` | as before (`assisted`, `incomplete`, `body-only`, `unavailable`) |
-| A link still being looked up, or Fynd's checked record (`automatic`) | `fynd:find-fit:item` as `{ state: 'lookup', askedUrl, hint }` | new. Only the link is kept, never a copy of the record. After a reload it is looked up once more through the usual lookup, marked as the page's own (`lookUp(false, 'page')`), so it counts as no change by the shopper. Anything but an https product page is ignored. |
-
-Returning to an open Fynd tab (the tab shown again) re-reads the signed-in
-shopper's saved fit profile (`onReturn` in `assets/find-fit-reference.js`, as
-before), so a change saved in another tab is the one used. The extension's
-own de-duplication (payload ids) and the comparison keys are unchanged, so
-returning neither imports nor compares twice.
-
-**Private product reuse.** Not built. The account's fit profile has no field
-for products being considered or for their charts (`api/_fit-profile.js`
-merges only owned garments), and adding one would be new storage. Between
-visits, a product found outside is kept only in the tab that found it.
-
-**Not built yet.** Live results from Google Shopping or any shop inside Fynd
-(no zero-cost source qualifies; see the Shopify check below). Reading a
-product's name, photo, sizes or chart from its link alone (the link lookup
-reads only what the server is allowed to fetch, and no retailer is cleared
-for that today). Per-region store addresses. Stores beyond the directory's 38.
-
-#### Find & grab link: Google Shopping, and Paste copied link
-
-**Why.** A brand link helps only when the words name a brand Fynd lists. For
-any words (a brand Fynd doesn't list, or none), the shopper still needs a way
-to find the product's page. They also need an easy way back with its link,
-without retyping anything.
-
-**Google Shopping.** For any words that aren't a link, a row reads "Find “…”
-across stores ↗" (`#ffq-shop`, **Google Shopping**). It opens
-`https://www.google.com/search?udm=28&q=…`, built by
-`FyndBrandStores.shoppingSearch` from that fixed address with `URLSearchParams`:
-the words whole, encoded, never able to add a parameter or change the host.
-`udm=28` is what Google Shopping's own search box sends: the form at
-`www.google.com/shopping` is a GET to `/search` with a hidden `udm=28`, as read
-on 2026-12-25. Opening it from this check's browser met Google's bot check, so
-its results page itself wasn't seen from here. No Google API is called and
-nothing of Google's is fetched or scraped. Two brands, none, or everyday words
-taken for none ("thigh gap jeans") get Google Shopping alone. A recognised
-brand gets its own site's row first. Pressing a link closes the popup (after
-the link is followed), and focus stays in the field.
-
-**Paste copied link.** A launcher pressed (click, or middle-click) arms it.
-Once the page has been left (the window's `blur`, the tab hidden) and comes
-back (`focus`, the tab shown), a small pill under the field offers **Paste copied
-link** (`#ffq-clip`, with × to dismiss it and a `role="status"` line).
-
-- **When the clipboard is read.** Nothing reads it until the pill is pressed:
-  never on focus, a tab coming back, a timer or the page opening, so no
-  permission prompt appears by itself. Pressed, it calls
-  `navigator.clipboard.readText()` once, in a secure context, as the browser
-  permits.
-- **What it accepts.** The text, trimmed, is taken only as a product link, as
-  Check product link reads one (`readLink`: http(s), a dotted host, not a
-  shop's home page). `javascript:`, `data:`, `file:`, plain text and malformed
-  addresses are refused. A link goes through the same lookup as one typed into
-  the field (`takeLinkText` → `FindFitItem.takeLink`), once, with its usual
-  answer and fallback (Paste Size Chart when the page can't be read).
-- **The words stay.** A link from the pill leaves the words searched in the
-  field and the search as it was (no link box opened), so **Change item** comes
-  back to those words and their Official store and Google Shopping links, and
-  another listing can be brought in without typing them again. A link that was
-  the field's own text still empties the field and goes to the link box: a
-  link is never kept as the words searched.
-- **Fallbacks.** Nothing copied, not a link, or a home page: said, and the
-  pill stays. Access refused, or no clipboard in this browser: "Clipboard
-  unavailable — paste the product link into the field instead.", and the pill
-  isn't offered again on that page. Pasting or typing a link into the field
-  works as before.
-- **When it goes.** It's shown once per launch and return. ×, Clear, emptying
-  the field, or a link taken dismisses it; only another launch offers it again.
-  Coming back never reopens the popup or moves focus. Nothing copied is stored,
-  logged or sent before the press, and only the link itself is passed on.
-
-**No product listings in Fynd.** These are links to search pages outside Fynd:
-Fynd lists no Google Shopping or retailer products itself, and no in-app product
-source qualifies (see the Shopify check above). A chart image or screenshot
-isn't read anywhere in Fynd, so none is offered: the chart's text pasted
-(Paste Size Chart) and the Fynd extension stay the ways in without a product's
-page.
-
-**No product search of brands' own stores.** Fynd lists no products from
-these sites. Each Shopify candidate's public predictive search
-(`/search/suggest.json`) was checked on 2026-12-25 and again on 2026-12-26,
-one request each: robots.txt first, the endpoint only where robots.txt
-allowed it, then the store's own terms (`/policies/terms-of-service`) only
-where the endpoint answered. None could be used.
-`STOREFRONT_CHECKS` in `assets/brand-stores.js` records why, as of
-2026-12-26:
-
-| Outcome | Stores |
-|---|---|
-| robots.txt disallows `/search` (or every address with a query) for all agents | Gymshark, Vuori, Buck Mason, Fashion Nova, Stüssy |
-| robots.txt itself answered a bot challenge or 429: no rules could be read | Bombas |
-| the endpoint answered 404 | Skims, Quince |
-| robots.txt allows it and the endpoint answers, but the terms forbid automated access (robots, spiders, scripts, crawling or scraping) | Kith, Faherty, Allbirds, Alo Yoga, Marine Layer |
-
-**Not built yet.** A product search of a brand's own store: it needs a store
-whose endpoint, robots.txt and terms all pass. There's no per-region store
-choice: the links are the US sites. Marketplace and resale links (Depop,
-Poshmark, StockX, Grailed, Nordstrom) search that site, not the brand.
-`FyndLiveSearch.create`'s `rows`, `keep` and `phrase` options (and
-`want`/`forget`) were step 02's and are now unused.
+Not built yet:
+- **Real extension detection.** It would need a deliberate page-to-extension
+  channel (for example `externally_connectable` for Fynd's own site, with the
+  extension answering only what it may say). That is a new permission and a
+  security review, not part of this page.
+- **Live product checks.** No real UNIQLO or Zara product page has been
+  checked through the installed extension from this flow. UNIQLO blocks
+  automated browsers.
+- **Samples to show.** Quick-Test shows nothing until a sizing record is
+  approved through the human review process.
 
 #### Step 01: searching for the garment you own
 
@@ -1401,8 +1246,8 @@ Enter with nothing listed searches nothing. Step 01's old **Search shops**
 button, its listings and Load more (`FyndLiveSearch.create`) were removed; the
 module stays in `assets/find-fit-search.js` with no Find Fit caller.
 
-**Paste copied link.** Back from a launcher, the same pill as step 02's
-(`FyndClipReturn` in `assets/find-fit-search.js`, one per search box) offers
+**Paste copied link.** Back from a launcher, a pill
+(`FyndClipReturn` in `assets/find-fit-search.js`) offers
 **Paste copied link** under the field. The clipboard is read only when it is
 pressed, once, in a secure context; empty, not a link, a home page or access
 refused are each said, and refused is not asked again on the page. A product
@@ -3450,8 +3295,7 @@ above: UNIQLO's 5, and the 11 Fynd holds records of. Nothing synthetic is ever
 committed. Fixture merchants are marked `"fixture": true`, use `.example`
 hosts, and are refused in a deployment.
 
-**One search across every brand.** Find Fit's suggestions (the garment owned,
-the item search, and step 2's discovery) and the search page's own-list
+**One search across every brand.** Find Fit's suggestions (the garment owned) and the search page's own-list
 matches used to ask each brand separately, one request per brand. They now
 ask once (`GET /api/size-recommendation?catalog=1[&ids=…]`,
 `api/_sizing/brands` `browseAll`):
@@ -3622,7 +3466,7 @@ brand that is listed, so it is now empty.
 `FyndSuggest` (`assets/catalog-suggest.js`) gathers the catalogue answers,
 the checked records (`anchors`) and, in casual mode, every record, then ranks
 all of them together (`rank`, `relevance`) **before** cutting the list to its
-length (8 for the item search, 6 otherwise). It used to keep them in source
+length (8 in casual mode, the garment owned’s search; 6 otherwise). It used to keep them in source
 order, so an exact code could fall off the end behind a page of catalogue rows.
 
 1. The product's **exact code**: the whole code, or its style before a colour
@@ -3638,7 +3482,7 @@ garment's measurements (`readiness`: verified, unverified, none) goes first —
 never worked out in the page — then brand, name and link, so the same words
 always give the same list. Which products match is as before: every word.
 For a brand listed from records alone, that is its record's own words (brand,
-name, code, category) in the item search, as before this list existed, so
+name, code, category) in a casual search, as before this list existed, so
 "nike men" or "nike tee" finds nothing there, though the brand's own list
 (`?brand=nike&q=`) matches its line and synonyms.
 
@@ -3650,13 +3494,6 @@ the record's readiness and id, as before; a product listed from records alone
 (`status.catalogue: 'fynd-records'`) is its record's row, found by the record's
 own words, so "Nike Club hoodie" still offers only FN3859.
 
-**The search hint** under Step 2's box says what it takes: "Search by brand,
-product name, or style code — or paste a product link." (with a garment kept:
-"Best match: another hoodie or sweatshirt. Search by brand, product name, or
-style code — or paste a product link."). A link typed there is offered as
-**Check product link**, and goes to the link box's own lookup only when
-pressed; **Or paste a product link** stays beside it.
-
 ### Find Fit: two questions, Fynd does the measuring
 
 The page asks for two things and does the rest (`index.html`,
@@ -3665,8 +3502,8 @@ The page asks for two things and does the rest (`index.html`,
 
 The page is one workspace, not a questionnaire: no numbered steps and no card
 around it. Under "Find the size closest to the clothes you love." come the
-garment you love (a compact card with a drawing of its kind), the product link as
-the focal point, and **Compare sizes**, quiet (dashed) until both garments are
+garment you love (a compact card with a drawing of its kind), the way to the
+store as the focal point, and **Compare sizes**, quiet (dashed) until both garments are
 ready and then the page's one solid action, with one line saying what is still
 needed. Every setup and detail is folded away until asked for. While signed out,
 the header's account link reads **Sign in**.
@@ -3724,235 +3561,12 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
 
 **The item you're considering**
 
-One primary input: a casual search, "Type an item casually, e.g. uniqlo
-hoodie". One line beneath it holds the fallbacks: **Or paste a product link**,
-which swaps in the existing link box with **Check link**, and **Use the Fynd
-Chrome extension**. A link typed or pasted into the search box is offered as
-**Check product link**, and goes to the link box's own lookup when pressed.
-
-*Why step 2 searches only Fynd's own list.*
-As the shopper types, matches come
-from Fynd's catalogue (`GET ?brand=&q=`, prefix matching, any word order,
-product codes such as `471808`) and every sizing record (`GET ?records=1`,
-matched the same way in `FyndSuggest` casual mode, `assets/catalog-suggest.js`).
-Both are free and unmetered. Step 2 asks no paid product search at all:
-beyond Fynd's list it offers the brand's own site (see
-[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)).
-Any brand named, even partly ("uniq"), narrows the catalogue to that brand.
-
-Each match shows the product's name with its kind beside it as a small pill
-(**Hoodie**, **Sweatshirt**, **T-shirt**), then its brand, category and line
-("UNIQLO · Men"), from the listing's own fields. The category is left out when
-the pill already says the kind, and kept when no kind is known ("UNIQLO ·
-Sweaters & Cardigans · Men").
-
-*Why the kind comes only from what the product says.* `FyndSuggest.typeOf`
-(`assets/catalog-suggest.js`, over `FitCandidate.typeOf` in
-`assets/fit-candidate.js`) takes a record's exact category (`hoodies`,
-`sweatshirts`, `tshirts`) first, so Carhartt's "Marquette Sweatshirt" (a
-`hoodies` record) is a Hoodie. A catalogue's category is only its own grouping:
-a hoodie or sweatshirt there is the server's own narrower `kind`, and its
-"T-shirts" group, which files polos too, is a T-shirt only when the product's
-name says so. Only when the category is missing, or is the catalogue's broad
-"Sweatshirts & Hoodies" (which can't tell the two apart), is the product's own
-name read, with the same patterns Find Fit's item already used (`typeFromName`;
-a bare "crew neck" is no sweatshirt). A category of another kind of clothing
-("Hooded Jacket" in outerwear) is never overruled by its name, and an unknown
-kind gets no pill.
-
-**Open-ended matching (step 2 only).** Step 2's list reads the words more
-forgivingly than step 1's (`FyndSuggest.attach({ discover: true })` →
-`discoverSearch`, `assets/catalog-suggest.js`). Step 1 keeps `parseQuery` and
-its casual match unchanged. `parseDiscovery` reads the raw words, kept as typed,
-into a brand, product codes, a kind, a line (men, women, unisex, kids), colours,
-years (1950–2049, never sizes, so "511" and "2025" stay words), a size and the
-remaining terms.
-
-- **Brands, conservatively.** Only brands Fynd actually lists (`?brands=1`)
-  are considered. An exact name wins, punctuation and spacing aside ("H & M",
-  "hm"). Otherwise a unique prefix of 3+ letters ("Zar") counts, or one slip
-  in a word of 4+ letters with the same first letter ("Uniqo", "Carhart",
-  "Nikee"; two slips for names of 7+ letters). For a short brand name the
-  slip must be one extra letter or a swap, so "nice" and "zura" stay words.
-  Two brands equally near means no brand. Codes are never fuzzy-matched.
-- **Kinds.** tee / t-shirt / tshirt / t shirts mean T-shirt. Crewneck /
-  crew neck / crew-neck mean a sweatshirt, or an item of unknown kind whose
-  name says crew. Pants / trousers / slacks only match pants and jeans
-  categories. "Pullover" is not a kind. A kind named must equal the
-  product's own (`FitCandidate`, as above), so "uniqlo hoodie" never lists a
-  sweatshirt, and the broad "Sweatshirts & Hoodies" group never stands in
-  for either. Two kinds named means no kind.
-- **Attributes only rank.** A line, colour or year that agrees lifts a
-  match; one that contradicts lowers it; one the product doesn't say counts
-  as unknown. None removes a match.
-- **Order** (`rankDiscover`): exact code, exact name, all core terms
-  (synonyms read), brand plus strong terms, partial or slipped words,
-  attributes, the server's readiness, then a stable tie-break. Dedupe stays
-  brand + market + canonical link (`sameProduct`).
-
-**Step 2's search popup.** Fynd's list is never presented as the whole
-choice. For any words of two or more characters, the popup (`#ffq-box`)
-shows Fynd's matches (the **Fynd catalog** section) and, for words naming one
-brand, that brand's own site and, for any words, Google Shopping under them (**Find & grab link**), both in
-one scrolling surface (`#ffq-scroll`). Pinned at its foot on a quieter band
-and apart from the list is one real button: **Use “…” without a link** (`#ffq-anyway`).
-It shows with one match, several, or none; with none the list is hidden and
-the popup says only "No match in Fynd’s catalog" above it. With none, one line
-over the button (`#ffq-beyond`) names the ways on: "Not in Fynd’s catalog? With
-the Fynd extension, open the product’s page, press Fynd and choose Send to Find
-Fit. Or paste the product’s link, or use these words as its name and paste its
-size chart."
-While it shows, the field's `aria-describedby` names it beside the
-hint, so a screen reader hears it with the field. Over matches, a short heading reads "Fynd
-catalog · N matches". The matches are a `role="listbox"` of `role="option"` rows
-only (`ffq-opt-N` ids, `aria-selected`). Each row (`FyndSuggest.attach`
-`rich`, `richRow` in `assets/catalog-suggest.js`) is a 40px photo, a name
-with its kind, and a second line of brand (left out when the name starts
-with it, as "Nike Club"), line and **Style CODE**, then a quiet chevron. The
-photo is the product's own `imageUrl` (https only, the same one the item
-card shows); with none, or one that fails to load, a garment outline. The
-code is the product's own `code` from its catalogue or record (Nike
-FN3886 and FN3859, both "Nike Club", are told apart by it and by their
-kind): never a record id, nor read from a name or link. A long name
-shortens first; the code never does. The chevron is drawn in the muted text
-ink (darker on hover and on the highlighted row), so a row reads as something
-to press. Step 1's list keeps its plainer rows.
-Nothing focusable sits in a row, and the buttons are outside the listbox. The field keeps
-`role="combobox"`, `aria-controls="ffq-list"`, `aria-expanded` (true only
-while the listbox has options) and `aria-activedescendant`. The arrows move
-through the matches with focus in the field; Enter picks the highlighted
-match, else the first; Escape closes the popup and keeps the words. Tab
-reaches **Clear search** (`#ffq-clear`, the × shown while there is text),
-then the brand's own site when shown, Google Shopping, then Use “…” without a link, with the popup still open (`FyndSuggest.attach`
-`within`, step 2 only); focus or a click anywhere else closes it. Escape on
-a button or the brand's link closes it and puts focus back in the field. The popup always
-opens below the field, its edges the field's (`top: calc(100% + 6px)`,
-`bottom: auto`): never above it, where it covered step 1 and the field
-itself. When it is drawn with too little room in view below (`place` in
-`assets/find-fit-search.js`), the page scrolls just enough to show it whole,
-but never so far that the field goes under the sticky site header. Room
-still short (a short window), its height is held to the room below, never
-less than its status, its buttons and one row, and the list scrolls inside
-it while both buttons stay whole at its foot (it is the one scrolling
-surface, both sections together, that gives). Laid over the page, a popup
-taller than what is under the field in step 2's card makes the card itself
-that much taller while it is open (`reserve`, padding on `#ff-step-target`):
-the card's edge goes round the popup and the page's footer moves below it.
-That room follows the popup's own drawn height each time it is placed
-(opened, Fynd's matches or the brand's link drawn, scroll, resize): it grows at once, and is given back once nothing is still loading
-(so typing never makes the page under it jump) and only as far as the page
-reaches below the screen, so the page never shortens under the shopper's view;
-the rest goes as they scroll or at the next answer. It goes whole once both
-popups close, and a phone holds none. As the shopper
-scrolls or resizes, it is held again; the page is moved only when it is
-drawn, and focus stays put. On a phone (560px and narrower) the popup sits
-in the page's flow, its scrolling surface short enough
-(`min(340px, 50vh)`) that both buttons show at once,
-and is never held; drawn with its foot past the visible screen (the visual
-viewport, so not under an on-screen keyboard), the page scrolls by just
-what is missing under the same header rule, and not at all when it is
-already in view. While the shopper types, the page only ever moves down. Clear empties the words and the popups only: step 1's garment, an item
-already chosen and its sizing are untouched (the shops' answer and an item
-named from those words go, as on any edit). The hint reads "Search by
-brand, product name, or style code — or paste a product link."
-
-*Why the actions show over matches too.* A shopper typing "uniqlo hoodie"
-saw only Fynd's few local rows and read them as everything there is. The
-wider search and the shopper's own item are always one press away, and
-neither spends anything until pressed.
-
-*Why the card goes round it.* The popup is laid over the page, and it is
-often taller than what sits under the field. It used to hang past step 2's
-card over the site footer, so the card's rounded corners and the footer's
-words showed right beside its lower edges and read as page text bleeding
-round the dropdown. Its width and background were already the field's and
-opaque: the fix is the room under it, not a wider or more opaque panel.
-
-*Why always below.* Step 2's field sits low on the page with little under
-it, so the popup used to open above it, over step 1 and the garment the
-shopper had just chosen. Scrolling the page by what is missing keeps it
-where a shopper looks for it. Two products of one name (Nike Club, a hoodie
-and a crew) read alike in the list until their photo, kind and style code
-are shown.
-
-**A product link in the search.** A link typed or pasted there never runs
-the name search or the shops. A link to a page under a shop gets its own
-popup (`#ffq-url`) with **Check product link: shop.example.com**
-(`#ffq-url-go`). Pressed, or Enter, it goes to the link box through
-`FindFitItem.takeLink` and the existing lookup, with its https, page-access
-and error handling. Nothing is looked up while the link is typed or
-edited. A shop's home page alone (no path, or only a market such as
-`/us/en`) is said to be one, with nothing to press.
-
-**Find & grab link (step 2).** Under the heading **Find & grab link**
-(`#ffq-live`, `role="group"`): for words naming exactly one brand Fynd knows, one
-row (`#ffq-brand`), and for any words that aren't a link, Google Shopping's row
-(`#ffq-shop`). Each is a link, not a button, drawn like a catalog row (the
-garment outline, its label, the site's domain and **Official store** or
-**Google Shopping**, a ↗ where a row's chevron is), named "Search “…” on Brand —
-domain, official store (opens in a new tab)". Under them, a note says opening
-one doesn't use the plan's live product searches. Nothing is searched in the shops from
-step 2: PR #174's automatic search, Search shops, its listings and Load more
-were removed from step 2 (see
-[Step 02: no paid search](#step-02-no-paid-search-a-brands-own-site-instead)).
-
-**Use this item without a link.** **Use “…” without a link** (`#ffq-anyway`, pinned in the popup
-under its sections) keeps the item as the shopper named it, for this page only
-(`FindFitItem.useCustom`): their words exactly (spaces collapsed, a size
-included) as its name, a brand only when the
-words named one of Fynd's brands exactly (a slip like "Nikee" gives none),
-and the kind, line, colours, years and size they said. It creates no
-product, record, link or id. It opens
-[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) with "For
-“…”, as you named it — Fynd hasn’t identified this product." A chart pasted
-there keeps that name (provenance `paste`, identity `paste:N`, "Named by
-you"). It is compared as the shopper's own numbers, never verified, by the
-existing engine, which matches no record by name (`engine.candidateRecord`).
-A body-only or unlabelled paste stays ineligible, as any paste does. Nothing
-about it is stored or sent except the comparison. A link looked up afterwards
-lets the named item go. A reload brings none of it back.
-
-A new item looked up, or a new pick,
-shuts and empties the paste box and lets the named item go, as do new words
-typed in the search: a chart pasted is always for the item it was opened for.
-
-Not built yet: an apparel-only filter on the provider's side (OpenWeb Ninja's
-search has no category parameter this adapter uses, so a brand alone, such as
-"Nike", can also list shoes or bags; picking one says what can be compared);
-tolerance for typos in kinds or other words (only brands);
-fuzzy matching across merchant feeds beyond the brands listed; keeping a
-named item past a reload. Two known limits of the brand rule, latent with
-today's five US brands: a brand listed in two markets counts as two names, so
-it would be read as ambiguous (no brand) until `brandIn` groups a brand's
-markets; and a three-letter start of a brand's name ("car", "uni") is read as
-that brand when no other brand starts the same way.
-
-*Why step 2 notes a different type but never removes it.* Step 2's list (and
-only step 2's: in step 1 the shopper is choosing the garment they own) reads the
-kind of the garment kept in step 1 each time it is drawn
-(`FyndSuggest.attach({ reference })`, from `FindFitReference.choice()`). A row
-whose known kind is of another comparison family adds **· Different type**
-("T-shirt · Different type" beside a hoodie). The families are the engine's own
-(`FitCandidate.FAMILY`, checked equal to `engine.FAMILY`): a hoodie and a
-sweatshirt are one family, so they never note each other, and an unknown kind on
-either side notes nothing. The note is information only. Rows are not filtered,
-reordered or disabled, and a pick runs the same lookup. Whether the two can be
-compared is still the server's to say after the pick, and a saved garment of
-another family keeps its existing mismatch line and **Change**.
-
-A row shows no chart kind and no review status, so an approved record and an
-unapproved one look the same in the list. What Fynd holds of the finished
-garment's measurements (catalogue `status.garment`, record `garment`:
-verified only for a record approved in `api/_sizing/approvals.json`,
-`schema.isVerified`) still travels with each match, on the row's
-`data-readiness` for scripts, and is said after the pick: the item's card,
-its provenance and "Details & limitations" (below). Picking one never makes
-up numbers, and the list never decides what can be compared.
-
-When the catalogue and a record list the same product, the record's own answer
-sets that status, because the catalogue works out its status once, when its
-list loads. The dropdown line says the matches come "from Fynd's list — not every
-store yet".
+No search and no link field. Under the garment it compares against come the
+UNIQLO launcher, Quick-Test Sample Items and the stores Fynd can read (see
+[Step 02: the store page, through the extension](#step-02-the-store-page-through-the-extension)).
+An item arrives from the store page through the extension (Send to Find Fit),
+or from a Quick-Test card. Step 2's old search, its list rows, Find & grab
+link and Use … without a link were removed with it.
 
 How a pick is compared (`api/_sizing/chart.js` `chartFor`): a record with
 garment measurements answers the link lookup by itself, and the product page is
@@ -3964,8 +3578,9 @@ numbers, never called verified. A record whose link carries no product code
 (the Nike and Carhartt records) can't be tied back to its link, so the lookup
 reports it as unreadable. It is never compared.
 
-A pick needs no confirmation. Its address goes straight to the link lookup
-below (`FindFitItem.lookUp`), which alone decides what can be compared. The
+A pick (a Quick-Test card, or step 01's list) needs no confirmation. Its address
+goes straight to the link lookup (`FindFitItem.pick`), which alone decides what
+can be compared. The
 row's `data-readiness` is never used as data. What the catalogue holds of the picked product
 (its photo, style code and kind) is handed to the item's card
 (`FindFitItem.hint`) and shown only for that same link.
@@ -4263,33 +3878,20 @@ the checks are structural: anyone can write such a link. That is why it is
 only offered, never used unasked, and it reaches a comparison only as the
 shopper's own measurements, held to the engine's usual rules.
 
-**The item step's landing screen** (`#ffi-link-box`, in `index.html`). It opens
-with the item search, labelled "Search by brand or item" (placeholder "e.g. Nike
-Club or Uniqlo hoodie"), then one quiet line,
-"Or paste a product link", and nothing else: no paste-a-chart or extension link,
-and no promotional row in their place. Any words typed show Fynd's matches,
-or "No match in Fynd’s catalog", with the brand's own site (when the words name
-one), Google Shopping and **Use “…” without a link** under them (see
-[Find Fit: two questions](#find-fit-two-questions-fynd-does-the-measuring)). The page first had a "Compare
-any item" card, then a quiet line of two links (**Paste a size chart** and **Use
-the Fynd Chrome extension**, `#ffi-tools`); both were removed to keep the screen
-on finding the product. What they opened is unchanged. The one
-[Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box
+**The item step's landing screen** (`#ffi-link-box`, in `index.html`) is the
+UNIQLO launcher, Quick-Test Sample Items and the stores Fynd can read (see
+[Step 02: the store page, through the extension](#step-02-the-store-page-through-the-extension)).
+The one [Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box
 (`#ffi-chart-paste`) stays in the page, `hidden` at load
-(`.ff .ffi-paste[hidden] { display: none }`). It opens from **Use this item
-anyway**, from the quiet paste line of an item card whose page couldn't be
-read, or from `FindFitItem.openChartPaste`. A chart pasted anywhere else on
-the page is not read. A held record's card (Fynd's own published numbers,
-not yet reviewed) and a body-size guide offer no paste: a paste there would
-bring Fynd's unreviewed numbers back as the shopper's own. **Use “…” without a link**
-pressed while one is shown names another item, so that item gives way
-(cleared, as a new link would clear it) and the box opens empty for the item
-named. The code that once referred to the toggle
-checks for it first, so its absence raises no error. The extension, its
-`#fynd-chart=` hand-off (now also live, into the open tab: see "A product or
-chart from the Fynd extension") and its install guide (`extension/README.md`)
-are otherwise unchanged. There is one chart textarea on the page, and no empty-state callout.
-The whole entry folds away once an item is found.
+(`.ff .ffi-paste[hidden] { display: none }`), at the foot of that box. It
+opens only from the quiet paste line of an item card whose page couldn't be
+read, or from `FindFitItem.openChartPaste`. A chart or a link pasted anywhere
+else on the page is not read. A held record's card (Fynd's own published
+numbers, not yet reviewed) and a body-size guide offer no paste: a paste there
+would bring Fynd's unreviewed numbers back as the shopper's own. The
+extension's `#fynd-chart=` hand-off (see "A product or chart from the Fynd
+extension") and its install guide (`extension/README.md`) are unchanged. The
+whole entry folds away once an item is found.
 
 The pasted chart (or one from the extension) is only half a comparison. When
 it is found and the shopper has no garment chosen yet (`FindFitReference.choice`
@@ -4303,45 +3905,44 @@ construction) gets the existing answer: what is missing, and where the server
 asks for it, the existing "Measure one more thing" form for the chart's own
 method.
 
-**Fynd Verified Picks** (`assets/find-fit-quick-picks.js`). Under the search,
-one shelf of products Fynd holds an approved record for, so a shopper can start
-with one tap. A card is only an identity: it goes through the search's own pick
-path (`FindFitQuick.pick`: `FindFitItem.hint` with the record id, then the link
-lookup), and the server answers for that record only when the id and the link
-belong together. Whether a record is shown comes only from the server's own
+**Quick-Test Sample Items** (`assets/find-fit-quick-picks.js`, once **Fynd
+Verified Picks**). Whether a record is a card comes only from the server's own
 fields in `GET ?records=1` (`kindOf`): `browse` `ready` (`chart.js`
 `browseEvidence`, worked out from the record alone), `comparable` true
 (`records.summary`'s own answer) and `garment` `verified`, all three. `ready`
 needs a checked, approved record with as many eligible garment measurements as
 the engine needs before it recommends anything (`engine.enoughToRecommend`:
 three of chest, length, shoulders and sleeves, the chest among them). An
-approved record with fewer is left out: "Ready to compare" would promise a
-comparison that always ends INSUFFICIENT_DATA. This matters for Zara: without a
-stated sleeve construction its shoulder and sleeve stay out, leaving chest and
-length. A card says **Ready to compare** / **Compare**.
+approved record with fewer is left out, because it would always end
+INSUFFICIENT_DATA. This matters for Zara: without a stated sleeve construction
+its shoulder and sleeve stay out, leaving chest and length.
 
-Nothing else is ever a homepage card: not a stored chart pending review (Zara
-00761350 and 00761810), not a body-size guide (Nike FN3859 and FN3886, Carhartt
-K121 and K124), not a record whose review is open (UNIQLO E475378, E475377,
-E471808) or with a note marked "NEEDS APPROVAL". The search and their links
-still reach them, and the item card says what each is (held, or body-only).
-Only hoodies and sweatshirts, at most six. No record is approved today, so the
-shelf, heading included, is hidden: no placeholder card. It stays hidden when
-the list can't be read. A card shows the product page's own title without the
-brand, and its photo or its kind in words; cards sit two to a row, one to a row
-at 480px and under. `?records=1` ignores anything else in the query. A list
-forged in the browser could change a badge, but not the lookup's answer: the
-item card follows only the server's chart for that record. An approval added
-later (its own reviewed change) puts the record on the shelf through the same
-server answer, with no change here.
+Nothing else is ever a card:
+- not a stored chart pending review (Zara 00761350 and 00761810);
+- not a body-size guide (Nike FN3859 and FN3886, Carhartt K121 and K124);
+- not a record whose review is open (UNIQLO E475378, E475377, E471808), or one
+  with a note marked "NEEDS APPROVAL".
+
+Only hoodies and sweatshirts, at most four. No record is approved today, so the
+section shows its heading and one line, "No sample item is ready to compare
+yet…". With a list that can't be read, it says that instead. A card shows the
+product page's own title without the brand, its brand, its published sizes, and
+its photo or its kind in words. Its one action is **Compare Instantly**. Cards
+sit two to a row, one to a row at 480px and under. `?records=1` ignores
+anything else in the query.
+
+A list forged in the browser could draw a card, but not change the lookup's
+answer: the item card follows only the server's chart for that record, and an
+unapproved record is never compared on the record path. An approval added later
+(its own reviewed change) makes the record a card through the same server
+answer, with no change here.
 
 A held record ("Garment measurements stored · not yet reviewed"), opened by
 its link or the search, keeps its honest status and provenance. Its one row of
 actions leads with the primary **Paste the retailer's size chart**, then two
 secondary buttons: the read-only **View saved measurements** and **Enter
 measurements manually**. The product page is the identity's "View on store", and
-the extension is in the quiet line under the search, so neither is repeated on
-the card. A body-size guide's card shows the guide itself as a Size Chart and
+the extension is the launcher's own way in, so neither is repeated on the card. A body-size guide's card shows the guide itself as a Size Chart and
 nothing after it: no badge and no action of its own (a chart pasted onto the
 page still opens the paste box). The paste box opens empty: nothing of the stored chart is put in it,
 and nothing offers to confirm the stored numbers as the shopper's. What the
@@ -4376,9 +3977,8 @@ isn't a fit verdict or a size recommendation, and the line under the bars says
 saved, Enter in its boxes never submits the form, and Compare sizes (W1/W2, the
 engine) is unchanged.
 
-Not built yet: live retailer listings in the item search, and searching
-retailers that Fynd's list doesn't cover. Fynd Verified Picks is empty, and
-hidden, until a record is approved. No stored record can be compared on the
+Not built yet: Quick-Test Sample Items shows one line and no card until a
+record is approved. No stored record can be compared on the
 shopper's confirmation: whether a column's method is stated by the product's
 own page (not a general measuring guide) is recorded only in an approval's
 review, so no server rule can clear an unapproved record's columns. The preview doesn't prefill from a saved
@@ -4505,9 +4105,8 @@ that the fit profile can't keep are simply not offered. Step 2 has no hand-entry
 form (`#ff-manual`), no measurement difference preview (`#ffp`), and no
 "measure more" request after a result (`#ff-measure-more`); the item card
 offers none of them (`byHandButton` draws nothing where the page has no such
-form). Step 2's one paste box, Paste Size Chart (`#ffi-chart-paste`), is
-back: shut until **Use this item anyway** or a card whose page couldn't be
-read opens it (`pasteLine`), the chart pasted there the shopper's own and
+form). Step 2's one paste box, Paste Size Chart (`#ffi-chart-paste`), stays:
+shut until a card whose page couldn't be read opens it (`pasteLine`), the chart pasted there the shopper's own and
 never verified. All of these still exist in the code paths that use
 them elsewhere: the fit profile page, the extension, the backend, the schema and
 the engine are unchanged. Step 1 shows only **Search a garment you own**, the
@@ -4539,9 +4138,8 @@ are kept apart:
 Either way Use is the shopper's word that this is their garment
 (`canAdvanceToStep2`), not a promise of a size (`canCompare` is the server's
 answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
-`assets/find-fit-manual.js`), the item search (**Search Fynd's catalog**) is
-focused, and **Comparing against: [brand] [product] · Size [X]** is
-shown above it with the garment's kind as a pill (**Hoodie**), and **Change**
+`assets/find-fit-manual.js`), **Browse UNIQLO** is focused, and **Comparing
+against: [brand] [product] · Size [X]** is shown above the launcher with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a
 muted hint names the best match for that kind ("Best match: another hoodie or
@@ -4676,7 +4274,7 @@ The save offer and the purchase feedback (`#ff-after`) sit after the form,
 because they hold fields and a form of their own.
 
 Once the lookup has identified the product (any state but loading or a failed
-lookup), the item search, the product-link box and the Verified Picks fold away
+lookup), the launcher, Quick-Test Sample Items and the store list fold away
 (`#ffi-link-box` hidden, so nothing in it can be tabbed to). **Change item**
 opens them again with the item still shown; picking another product replaces it,
 and **Cancel** (or Escape) closes the search and returns focus to Change item.
@@ -4858,9 +4456,8 @@ real handler: the box step 2's and shut until opened; a chart pasted outside
 it never taken in; a link Fynd can't read, its card's paste line, the pasted
 chart compared by the engine as `your-candidate` to an OK, never verified;
 held cards with no paste; the extension's chart labelled, compared only after
-the tick). `test-find-fit-search-browser` covers Use this item anyway: the
-name, brand only when exact, "Named by you", body-only and unlabelled pastes
-ineligible, nothing stored, and a listing's name kept through a failed lookup.
+the tick). `test-find-fit-step2-browser` covers the new step 2: the launcher, the
+extension status, Quick-Test Sample Items and the store list.
 All run on invented fixture charts. None is real retailer verification.
 
 Not built yet: carrying a pasted chart that can't be compared into the hand-entry

@@ -346,20 +346,15 @@
     itemWaitingBox.hidden = !show;
   }
   /* step 2 was open when this page last went (the fit profile, and Back to Find Fit, or a reload): opened
-     again by itself once the garment can open it and the item is still there, or the words searched in
-     step 2 are (fynd:find-fit:query, kept by assets/find-fit-search.js, which puts them back with Shop
-     beyond Fynd and no popup) — never over a change the shopper made. Opening it this way moves no focus,
-     searches nothing and looks nothing up */
+     again by itself once the garment can open it and the item is still there — never over a change the
+     shopper made. Opening it this way moves no focus and looks nothing up */
   const STEP_KEY = 'fynd:find-fit:step';
   let resumeTwo = false;
   try { resumeTwo = global.sessionStorage.getItem(STEP_KEY) === '2'; } catch (err) { resumeTwo = false; }
-  const searchKept = () => {
-    try { const q = global.sessionStorage.getItem('fynd:find-fit:query'); return typeof q === 'string' && q.trim().length >= 2; } catch (err) { return false; }
-  };
   function stepsFor() {
     const ref = referenceState();
     if (resumeTwo && (shopperChanged || stepTwo)) resumeTwo = false;
-    if (resumeTwo && ref.why !== 'checking' && opens(ref) && (itemWaiting() || searchKept())) {
+    if (resumeTwo && ref.why !== 'checking' && opens(ref) && itemWaiting()) {
       resumeTwo = false;
       stepTwo = true;
       global.setTimeout(maybeCompare, 0);
@@ -410,9 +405,9 @@
     if (!opens(referenceState())) return;
     stepTwo = true;
     progress();
-    const paste = $('ffi-paste');
-    const field = paste && paste.hidden && $('ffq-input') ? $('ffq-input') : $('ffi-link');
-    if (field) field.focus();
+    /* the one primary action: the way to the store (index.html #ffl-go) */
+    const go = $('ffl-go');
+    if (go && !go.closest('[hidden]')) go.focus({ preventScroll: true });
     /* an item already found (from the extension, say) compares now, by the same rules */
     maybeCompare();
   }
@@ -444,22 +439,19 @@
       pill.hidden = !label;
     }
   }
-  /* The page's lead and step 2's search hint follow the garment kept in step 1
-     (FindFitReference.choice, read each time — the same garment the bar above shows):
-     its family is the best match, and any item can still be searched. */
+  /* The page's lead follows the garment kept in step 1 (FindFitReference.choice, read each
+     time — the same garment the bar above shows): its family is the best match. */
   const lead = $('ff-lead');
-  const searchHint = $('ffq-hint');
   const TYPE_COPY = {
-    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.', hint: 'Best match: another hoodie or sweatshirt. Search by brand, product name, or style code — or paste a product link.' },
-    tees: { lead: 'Compare a new T-shirt with one you already own.', hint: 'Best match: another T-shirt. Search by brand, product name, or style code — or paste a product link.' }
+    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.' },
+    tees: { lead: 'Compare a new T-shirt with one you already own.' }
   };
-  const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.', hint: 'Search by brand, product name, or style code — or paste a product link.' };
+  const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.' };
   function drawTypeCopy() {
     const R = global.FindFitReference;
     const c = R && R.choice ? R.choice() : null;
     const copy = (c && TYPE_COPY[Candidate.FAMILY[c.type]]) || NEUTRAL_COPY;
     if (lead && lead.textContent !== copy.lead) lead.textContent = copy.lead;
-    if (searchHint && searchHint.textContent !== copy.hint) searchHint.textContent = copy.hint;
   }
   if ($('ff-against-change')) $('ff-against-change').addEventListener('click', () => {
     /* back to step 1: the garment as kept, its Change opened; the item stays as it is */
@@ -560,12 +552,10 @@
       hideFeedback();
     }
   }
-  /* the link box speaks through the item's own events (fynd:item-change): a
-     keystroke, or leaving the box, changes nothing until the item does */
   /* the preview (#ffp) is display only: its boxes, size and unit never change the item, so they never
      retire a comparison (stale) — one under way would be dropped and asked for again. Nor does the chest
      finder on a body-size guide (#ffi-sct): it reads the chart, and the result stays as it is */
-  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && !t.closest('#ffi-sct') && !t.closest('#fit-result') && t.id !== 'ffi-link' && t.id !== 'ffq-input';
+  const changesItem = (t) => Boolean(t.closest('#ff-step-target')) && !t.closest('#ffp') && !t.closest('#ffi-sct') && !t.closest('#fit-result');
   form.addEventListener('input', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   form.addEventListener('change', (event) => { if (changesItem(event.target)) stale(); else progress(); });
   /* the shopper changed their garment: a result for the old one goes. A

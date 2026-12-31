@@ -512,16 +512,17 @@ const linkFromInbox = (pattern) => {
     await page.click('#ff-next', { timeout: 3000 }).catch(async (err) => { if (await page.isHidden('#ff-step-target')) throw err; });
     await page.waitForSelector('#ff-step-target:not([hidden])');
   };
-  const openLinkBox = async (page) => {
-    await toItem(page);
-    await page.waitForSelector('#ffi-paste-toggle');
-    if (await page.isHidden('#ffi-paste')) await page.click('#ffi-paste-toggle');
-  };
-  /* the item by its link, found (step 2: openLinkBox presses Next when it is still closed) */
+  /* step 2, open (toItem presses Next when it is still closed). Step 2 has no link field: an item arrives by
+     its link from the store page (Send to Find Fit) or a Quick-Test card, given here through the same entry
+     — FindFitItem.takeLink (a link names no record); with a record id, as a card picks it (hint, then pick) */
+  const openLinkBox = async (page) => { await toItem(page); };
+  const giveLink = (page, url, recordId) => page.evaluate(([u, id]) => {
+    if (id) { window.FindFitItem.hint({ url: u, recordId: id }); window.FindFitItem.pick(u); } else window.FindFitItem.takeLink(u);
+  }, [url, recordId || null]);
+  /* the item by its link, found */
   const itemByLink = async (page, url) => {
     await openLinkBox(page);
-    await page.fill('#ffi-link', url);
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, url);
     await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])');
   };
   /* the UNIQLO sweatshirt of the checked pair (fixtures/as-checked.js), as an item */
@@ -1578,12 +1579,12 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector(`#ffr-pick[data-status="ready"] .ffr-size-pill[data-size="${size}"]`);
     await page.click(`#ffr-pick .ffr-size-pill[data-size="${size}"]`);
   };
-  /* step 2: the item picked from Fynd's list, by its code */
+  /* step 2: Fynd's record of the product with this code, picked as a Quick-Test card picks it (its id and its own link) */
   const pickItem = async (page, query, code) => {
-    await page.waitForSelector('#ffq-input');
-    await page.fill('#ffq-input', query);
-    await page.waitForSelector(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
-    await page.click(`#ffq-list .ff-suggest-option[data-code="${code}"]`);
+    const r = require('../api/_sizing/records').all().find((x) => x.id.includes(`-${code.toLowerCase()}-`));
+    if (!r) throw new Error(`no record for ${code}`);
+    await page.waitForSelector('#ff-step-target:not([hidden])');
+    await giveLink(page, r.product.url, r.id);
     await page.waitForSelector('#ffi-found[data-state]:not([data-state="loading"])');
   };
   /* step 2's line naming the garment set against, or null while hidden */
@@ -1636,22 +1637,21 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.textContent('#ff-next-note'), 'Choose a garment you own and the size on its label.');
     assert.strictEqual(await page.getAttribute('#ffr-search', 'placeholder'), 'e.g. Uniqlo hoodie or Nike Club fleece');
     assert.strictEqual(await page.textContent('label[for="ffr-search"]'), 'Search a garment you own');
-    assert.strictEqual(await page.$('#ffs, #ffs-q'), null, 'no live search box of its own: step 2 asks no paid search (Fynd’s list, the brand’s own site, a product link)');
-    assert.strictEqual(await page.$('#ffq-live-go'), null, 'no Search shops in step 2');
-    assert.strictEqual(await page.textContent('label[for="ffi-link"]'), 'Paste a product link');
-    assert.strictEqual((await page.textContent('#ffi-link-go')).trim(), 'Check link');
+    /* step 2 has no search and no link field: its way in is the store page, through the extension */
+    assert.deepStrictEqual(await matched(page, '#ffs, #ffs-q, #ffq, #ffq-input, #ffq-live-go, #ffi-link, #ffi-link-go, #ffi-paste-toggle'), []);
+    assert.strictEqual((await page.textContent('#ffl-go')).replace(/\s+/g, ' ').trim(), 'Browse UNIQLO →');
     /* step 1: no measurement form — no hand-entry link or area, no unit choice, no field, no cue, no measuring words */
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 1');
     assert.deepStrictEqual(await page.evaluate(() => { const b = document.getElementById('ffi-chart-paste'); return [Boolean(b.closest('#ff-step-target')), b.hidden]; }), [true, true], 'the paste box is step 2’s, shut');
     assert.ok(!NO_MEASURING.test(await page.$eval('#ff-step-reference', (n) => n.innerText)), 'no measuring instruction');
-    /* the item's ways in, once its step is open: the search, then one quiet product-link line — no "Compare any item" card, no paste or extension row */
-    assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link'), []);
-    assert.strictEqual((await page.textContent('#ffi-ext-tip')).replace(/\s+/g, ' ').trim(), 'Or paste a product link');
-    assert.strictEqual(await page.textContent('label[for="ffq-input"]'), 'Search for the item');
+    /* the item's way in, once its step is open: the UNIQLO launcher, then Quick-Test Sample Items and the stores Fynd can read —
+       no "Compare any item" card, no paste row (test-find-fit-step2-browser covers the launcher itself) */
+    assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link, #ffi-ext-tip'), []);
+    assert.deepStrictEqual(await page.$$eval('#ffi-link-box > section', (ns) => ns.map((n) => n.id)), ['ffl', 'ffk', 'ffx']);
     /* the garment's kind: asked only for a product that doesn't say it — hidden, and not assumed */
     assert.deepStrictEqual([await page.isHidden('#ffr-type-field'), await page.inputValue('#ffr-type')], [true, '']);
     /* the primary actions: Use this garment (only with a product picked), Next (waiting) and Compare sizes (not shown yet) */
-    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ff-submit']);
+    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ffl-go', 'ff-submit']);
     assert.strictEqual(await page.isVisible('#ffr-use'), false, 'nothing to use before a product is picked');
     /* a garment kept with measurements Fynd can use (kept on an earlier visit): Next */
     await describe(page, MY_HOODIE);
@@ -1661,17 +1661,16 @@ const linkFromInbox = (pattern) => {
     await page.click('#ff-next');
     await page.waitForSelector('#ff-step-target:not([hidden])');
     assert.strictEqual(await page.isHidden('#ff-next-step'), true);
-    assert.strictEqual(await page.isVisible('#ffq-input'), true);
-    assert.ok(!/Compare any item|Paste a size chart|Chrome extension/.test(await page.$eval('#ff-step-target', (n) => n.innerText)), 'nothing visible promoting a paste or the extension');
-    /* before any link is checked, Check link is the one primary action; Compare sizes waits */
+    assert.strictEqual(await page.isVisible('#ffl-go'), true);
+    assert.ok(!/Compare any item|Paste a size chart/.test(await page.$eval('#ff-step-target', (n) => n.innerText)), 'nothing visible promoting a paste');
+    /* before any item, the paste row's button (data-link-action) stays primary; Compare sizes waits */
     assert.strictEqual(await page.getAttribute('#ff-form', 'data-link-action'), 'primary');
     assert.strictEqual(await page.$eval('#ff-submit', (b) => b.classList.contains('is-waiting')), true);
     /* step 2: no measurement form either */
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 2');
     /* a link Fynd can't read: said so in its card — and no hand entry offered in its place; no size made up */
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://shop.example.com/products/heavy-hood');
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, 'https://shop.example.com/products/heavy-hood');
     await page.waitForSelector('#ffi-found[data-state="unavailable"]');
     assert.strictEqual(await formCount(page), 0, 'no hand entry for an item a link can’t give');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
@@ -1741,8 +1740,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.isVisible('#ffr-search'), false, 'a saved garment: no form to fill');
     assert.strictEqual((await page.textContent('.nav-links a[href="account.html"]')).trim(), 'Account', 'signed in: the header says Account');
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.click('#ffi-link-go');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     /* found: the product, its sizes, read from the page and said so, the kind from its name — the one thing asked is the check */
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'assisted');
@@ -1759,8 +1757,8 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
     assert.strictEqual(posted.length, 0, 'nothing compared before the check');
     assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'true');
-    /* one primary at a time: a chart found, Check link steps back; Compare sizes stays inactive until the check */
-    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-form').dataset.linkAction, document.getElementById('ffi-link-go').textContent, document.getElementById('ff-submit').classList.contains('is-waiting')]), ['secondary', 'Check link', true]);
+    /* one primary at a time: a chart found, the paste row steps back; Compare sizes stays inactive until the check */
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-form').dataset.linkAction, document.getElementById('ff-submit').classList.contains('is-waiting')]), ['secondary', true]);
     /* the check, and nothing else: compared at once */
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -1777,7 +1775,8 @@ const linkFromInbox = (pattern) => {
     assert.match(await page.textContent('#fit-compare'), /the measurements read from the product page and confirmed by you, which Fynd hasn’t checked/);
     assert.match(await page.textContent('#fit-compare .ff-every summary'), /Every size beside your garment \(8\)/);
     assert.strictEqual(await page.$$eval('#fit-compare .ff-every tbody tr', (rs) => rs.length), 8);
-    assert.deepStrictEqual(await lastEffort(page).then((x) => x.manualInputs), 2, 'the link and the check');
+    /* the link isn't typed any more (it comes from the store page, or a card): only the check is the shopper's own input */
+    assert.deepStrictEqual(await lastEffort(page).then((x) => x.manualInputs), 1, 'the check');
     /* after buying: how it fit, kept with this product's link, the size bought and the saved hoodie compared */
     assert.strictEqual(await page.isVisible('#ff-feedback summary'), true);
     await page.click('#ff-feedback summary');
@@ -1808,11 +1807,9 @@ const linkFromInbox = (pattern) => {
     /* no item yet: the saved T-shirt is the garment, named with its kind */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['T-shirt', 'tshirts']]);
     assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new T-shirt with one you already own.');
-    assert.strictEqual(await page.textContent('#ffq-hint'), 'Best match: another T-shirt. Search by brand, product name, or style code — or paste a product link.');
     /* a hoodie as the item: none of the saved garments is of its family — the existing mismatch, unchanged */
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.click('#ffi-link-go');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     await page.waitForFunction(() => /None of your saved garments is a hoodie or its kind\./.test(document.querySelector('#ff-reference .ff-ref-summary--saved .ff-ref-name').textContent));
     assert.deepStrictEqual(await matched(page, '#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill'), [], 'no pill left from the T-shirt');
@@ -1839,8 +1836,7 @@ const linkFromInbox = (pattern) => {
     /* step 2: the item by its link, found, ticked */
     await asPageRead(context, UQ_OVERSIZED);
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.click('#ffi-link-go');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -1850,7 +1846,7 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(posted[0].reference.garment.anchor.measurements, { unit: 'cm', chestWidth: 63, shoulderWidth: 54, bodyLength: 70.5, sleeveLength: 65 }, 'the garment as kept');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
     assert.strictEqual(await formCount(page), 0, 'nothing asked to be measured');
-    assert.strictEqual((await lastEffort(page)).manualInputs, 2, 'the shopper’s own inputs: the link and the tick');
+    assert.strictEqual((await lastEffort(page)).manualInputs, 1, 'the shopper’s own input: the tick (the link isn’t typed)');
     assert.match(await page.textContent('.ff-ref--visit'), /Kept for this visit\. Not saved to an account\./);
     /* "Bought it?" is offered only beside sizes the server compared: none here */
     assert.strictEqual(await page.isHidden('#ff-feedback'), true);
@@ -1871,13 +1867,7 @@ const linkFromInbox = (pattern) => {
     await openLinkBox(page);
     const lookups = [];
     page.on('request', (r) => { if (/size-recommendation\?chart=/.test(r.url())) lookups.push(r.url()); });
-    await page.fill('#ffi-link', UQ_HOODIE_LINK);
-    /* the shopper's own submit from the link box (Enter, the Check link action's key), straight after
-       typing: the box also looks a whole address up by itself 600 ms after typing pauses, and may
-       already have found the product and folded the box away by now (a slow machine) — either way the
-       link is looked up once. A click on Check link here would race that lookup (see the regression
-       test below) */
-    await page.keyboard.press('Enter');
+    await giveLink(page, UQ_HOODIE_LINK);
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic');
     assert.strictEqual(lookups.length, 1, 'the link looked up once');
@@ -1897,43 +1887,28 @@ const linkFromInbox = (pattern) => {
     await context.close();
   }));
 
-  await test('a link typed and Check link pressed race no more: the lookup that starts by itself once typing pauses and the shopper’s own Check link (pressed while it runs, or first) look the link up once, and the found product stands', () => asChecked(UQ_PAIR, async () => {
-    for (const order of ['automatic first', 'Check link first']) {
-      const context = await openContext({ byHand: false });
-      const page = await context.newPage();
-      /* the lookup's answer held until the shopper has acted, so the order is the test's, not the machine's speed */
-      const held = [];
-      const lookups = [];
-      await page.route(/size-recommendation\?chart=/, (route) => { lookups.push(route.request().url()); held.push(route); });
-      await page.clock.install();
-      await open(page, 'index.html');
-      await describe(page, MY_HOODIE);
-      await openLinkBox(page);
-      await page.fill('#ffi-link', UQ_HOODIE_LINK);
-      if (order === 'automatic first') {
-        /* typing pauses: the box looks the address up by itself; Check link, pressed while it runs, asks nothing more */
-        await page.clock.runFor(700);
-        await page.waitForSelector('#ffi-found[data-state="loading"]');
-        assert.strictEqual((await page.textContent('#ffi-link-go')).trim(), 'Checking…');
-        await page.click('#ffi-link-go');
-      } else {
-        /* Check link first: the pending lookup on a typing pause is cancelled, never a second one */
-        await page.click('#ffi-link-go');
-        await page.waitForSelector('#ffi-found[data-state="loading"]');
-        await page.clock.runFor(700);
-      }
-      await page.waitForFunction(() => document.getElementById('ffi-found').dataset.state === 'loading');
-      assert.strictEqual(lookups.length, 1, `${order}: one lookup while it runs`);
-      held.splice(0).forEach((route) => route.continue());
-      await itemFound(page);
-      assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic', order);
-      /* found: the link box folds away; nothing later looks the same link up again */
-      assert.strictEqual(await page.isHidden('#ffi-link-box'), true, order);
-      await page.clock.runFor(1000);
-      assert.strictEqual(lookups.length, 1, `${order}: the found product is not looked up twice`);
-      assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic', order);
-      await context.close();
-    }
+  await test('the same link given twice while it is looked up (Send to Find Fit, then a card) is looked up once; found, the box folds away and the same link given again asks nothing more', () => asChecked(UQ_PAIR, async () => {
+    const context = await openContext({ byHand: false });
+    const page = await context.newPage();
+    /* the lookup's answer held until both have been given, so the order is the test's, not the machine's speed */
+    const held = [];
+    const lookups = [];
+    await page.route(/size-recommendation\?chart=/, (route) => { lookups.push(route.request().url()); held.push(route); });
+    await open(page, 'index.html');
+    await describe(page, MY_HOODIE);
+    await openLinkBox(page);
+    await giveLink(page, UQ_HOODIE_LINK);
+    await page.waitForSelector('#ffi-found[data-state="loading"]');
+    await giveLink(page, UQ_HOODIE_LINK);
+    assert.strictEqual(lookups.length, 1, 'one lookup while it runs');
+    held.splice(0).forEach((route) => route.continue());
+    await itemFound(page);
+    assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'automatic');
+    assert.strictEqual(await page.isHidden('#ffi-link-box'), true, 'found: the box folds away');
+    await giveLink(page, UQ_HOODIE_LINK);
+    await page.waitForTimeout(500);
+    assert.strictEqual(lookups.length, 1, 'the found product is not looked up twice');
+    await context.close();
   }));
 
   await test('a guest finds their own garment by pasting its link: the product named, its kind and brand filled, the size on its label the only question — and the item by its link', () => asChecked(UQ_PAIR, async () => {
@@ -1961,7 +1936,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await step2Open(page);
     assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size M$/);
-    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffq-input');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-name'), /^Your garment: UNIQLO Sweat Pullover Hoodie · Size /);
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-size'), /^ · Size M/);
     assert.ok(!/✓/.test(await page.textContent('.ff-ref--visit')), 'no checkmark: choosing a garment checks nothing');
@@ -1996,14 +1971,12 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-name'), /^Your garment: UNIQLO Sweatshirt · Size /);
     assert.strictEqual(compares.length, 0, 'no item yet: nothing compared');
-    /* step 2, pasted: the paste and the input it brings ask once — then compared at once, once */
+    /* step 2, the item given by its link: looked up once — then compared at once, once */
     await openLinkBox(page);
-    await page.focus('#ffi-link');
-    await page.evaluate(() => document.getElementById('ffi-link').dispatchEvent(new ClipboardEvent('paste', { bubbles: true })));
-    await page.keyboard.insertText(UQ_HOODIE_LINK);
+    await giveLink(page, UQ_HOODIE_LINK);
     await page.waitForSelector('#ffi-found[data-state="automatic"]');
     await page.waitForTimeout(900);
-    assert.strictEqual(charts.length, 1, 'one lookup for one paste');
+    assert.strictEqual(charts.length, 1, 'one lookup for one link');
     /* found: the box folds into the product Fynd read, a checkmark and Edit */
     assert.strictEqual(await page.isHidden('#ffi-link-box'), true);
     assert.match(await page.textContent('#ffi-head .ffi-head'), /^[^✓]*UNIQLOSweat Pullover Hoodie.*Change item$/);
@@ -2014,10 +1987,10 @@ const linkFromInbox = (pattern) => {
     assert.match(compares[0], /product=uniqlo-e475378-sweat-pullover-hoodie-us&compare=1/);
     /* Edit the item: the old result goes as soon as the link changes; the new one is compared once */
     await page.click('#ffi-edit');
-    assert.strictEqual(await page.isVisible('#ffi-link'), true);
+    assert.strictEqual(await page.isVisible('#ffl'), true, 'Change item: the launcher again');
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://www.uniqlo.com/us/en/products/E475377-000/00');
-    await page.waitForFunction(() => document.getElementById('fit-result').hidden);
+    await giveLink(page, 'https://www.uniqlo.com/us/en/products/E475377-000/00');
+    await page.waitForFunction(() => document.getElementById('fit-result').hidden || document.getElementById('fit-result').dataset.state !== 'done' || /^Sweatshirt$/.test((document.querySelector('#ffi-head .ffi-name') || {}).textContent || ''));
     /* the item named once, in its own header — the result card doesn't repeat it */
     await page.waitForFunction(() => /^Sweatshirt$/.test((document.querySelector('#ffi-head .ffi-name') || {}).textContent || '') && document.getElementById('fit-result').dataset.state === 'done', null, { timeout: 15000 });
     assert.strictEqual(await page.$('#fit-result-product'), null, 'the result doesn’t repeat the item’s identity');
@@ -2068,64 +2041,37 @@ const linkFromInbox = (pattern) => {
     return e.defaultPrevented;
   }, [selector, text]);
 
-  await test('a desktop opens ready for a link: the box focused (a phone not), and a product link pasted anywhere on the page — never into a field — is looked up once', () => asChecked(UQ_PAIR, async () => {
+  await test('no copy-and-paste of links: Next focuses Browse UNIQLO on a desktop (a phone not), and a product link pasted anywhere on the page — on the page, into a field or a textarea — looks nothing up', () => asChecked(UQ_PAIR, async () => {
     const context = await openContext({ byHand: false });
     const page = await context.newPage();
-    await page.setViewportSize({ width: 1440, height: 900 });
     const charts = [];
     page.on('request', (r) => { if (/size-recommendation\?chart=/.test(r.url())) charts.push(r.url()); });
     await open(page, 'index.html');
     /* pasted into the garment search (step 1): theirs, untouched */
     await page.waitForSelector('#ff-reference .ffr-form #ffr-search');
     assert.strictEqual(await pasteInto(page, '#ffr-search', UQ_HOODIE_LINK), false);
-    /* step 1 kept; Next opens the item step with its search focused */
+    /* step 1 kept; Next opens the item step with its one action focused */
     await describe(page, MY_HOODIE);
     await toItem(page);
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffq-input', 'a desktop: the item search focused');
-    /* pasted into a textarea or a contenteditable: theirs, untouched */
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'a desktop: Browse UNIQLO focused');
     await page.evaluate(() => {
       const t = document.createElement('textarea'); t.id = 'test-ta'; document.body.append(t);
       const c = document.createElement('div'); c.id = 'test-ce'; c.contentEditable = 'true'; document.body.append(c);
     });
     assert.strictEqual(await pasteInto(page, '#test-ta', UQ_HOODIE_LINK), false);
     assert.strictEqual(await pasteInto(page, '#test-ce', UQ_HOODIE_LINK), false);
-    /* words that aren't one link: left alone */
-    assert.strictEqual(await pasteOnPage(page, 'a hoodie I like'), false);
-    assert.strictEqual(await pasteOnPage(page, `${UQ_HOODIE_LINK} and more`), false);
-    await page.waitForTimeout(800);
-    assert.deepStrictEqual(charts, [], 'nothing looked up');
-    assert.strictEqual(await page.inputValue('#ffi-link'), '');
-    /* a link pasted on the page itself: the link box filled and looked up — once, however often it is pasted */
-    assert.strictEqual(await pasteOnPage(page, `  ${UQ_HOODIE_LINK}\n`), true);
-    await pasteOnPage(page, UQ_HOODIE_LINK);
-    await page.waitForSelector('#ffi-found[data-state="automatic"]');
-    await pasteOnPage(page, UQ_HOODIE_LINK);
+    /* a product link pasted on the page itself: no longer the item's way in */
+    assert.strictEqual(await pasteOnPage(page, `  ${UQ_HOODIE_LINK}\n`), false);
+    assert.strictEqual(await pasteOnPage(page, UQ_HOODIE_LINK), false);
     await page.waitForTimeout(900);
-    assert.strictEqual(await page.inputValue('#ffi-link'), UQ_HOODIE_LINK);
-    assert.strictEqual(charts.length, 1, 'one lookup');
-    /* the confirmation: checkmark, name, sizes, Edit — the figures behind View measurements, opened by
-       themselves because the server's answer for this pair gives no size (INSUFFICIENT_DATA: the garment
-       measured from the shoulder, UNIQLO's record from the centre back) */
-    assert.match(await page.textContent('#ffi-head .ffi-head'), /^[^✓]*UNIQLOSweat Pullover Hoodie.*Change item$/);
-    assert.ok((await page.$$eval('#ffi-found .ffi-values tbody tr', (ls) => ls.length)) > 0);
-    assert.strictEqual((await page.textContent('#ffi-details > summary')).trim(), 'View measurements');
-    await page.waitForSelector('#fit-compare[data-verdict="estimate-unavailable"]:not([hidden])');
-    assert.strictEqual(await page.$eval('#ffi-details', (d) => d.open), true);
-    /* another product pasted: that one, at once */
-    await pasteOnPage(page, 'https://www.uniqlo.com/us/en/products/E475377-000/00');
-    await page.waitForFunction(() => /Sweatshirt/.test((document.querySelector('#ffi-head .ffi-name') || {}).textContent || ''));
-    assert.strictEqual(charts.length, 2);
-    /* the page-wide listener is removed with the page */
-    await page.evaluate(() => window.FindFitItem.destroy());
-    await pasteOnPage(page, UQ_HOODIE_LINK);
-    await page.waitForTimeout(700);
-    assert.strictEqual(charts.length, 2, 'removed: nothing more looked up');
+    assert.deepStrictEqual(charts, [], 'nothing looked up');
+    assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
     /* a phone: no focus taken */
     const phone = await context.newPage();
     await phone.setViewportSize({ width: 390, height: 844 });
     await open(phone, 'index.html');
     await phone.waitForSelector('#ff-reference .ffr-form', { state: 'attached' });
-    assert.ok(!['ffi-link', 'ffq-input'].includes(await phone.evaluate(() => document.activeElement.id)), 'a narrow screen: no keyboard pushed up');
+    assert.ok(!['ffl-go', 'ffr-search'].includes(await phone.evaluate(() => document.activeElement.id)), 'a narrow screen: no keyboard pushed up');
     await context.close();
   }));
 
@@ -2228,16 +2174,16 @@ const linkFromInbox = (pattern) => {
     assert.match(await next.textContent('.ff-ref--visit .ff-ref-held'), /Fynd holds checked garment measurements for this product/);
     assert.ok((await closetOf(next)).items[0].validatedAt, 'its check recorded');
     assert.strictEqual(seen.compares.length, 0, 'no item yet: nothing compared');
-    /* checked again, it can be the reference: Next, then paste the item anywhere: compared once */
+    /* checked again, it can be the reference: Next, then the item given by its link: compared once */
     await toItem(next);
-    await pasteOnPage(next, UQ_HOODIE_LINK);
+    await giveLink(next, UQ_HOODIE_LINK);
     await resultDone(next);
     await next.waitForTimeout(600);
     assert.strictEqual(seen.compares.length, 1);
     assert.strictEqual(await next.getAttribute('#fit-compare', 'data-verdict'), 'recommended');
     assert.match(await next.textContent('#fit-compare'), /Sweatshirt, size L/);
-    /* the same link pasted again: nothing new */
-    await pasteOnPage(next, UQ_HOODIE_LINK);
+    /* the same link given again: nothing new */
+    await giveLink(next, UQ_HOODIE_LINK);
     await next.waitForTimeout(800);
     assert.strictEqual(seen.compares.length, 1, 'no second comparison');
     /* Remove: out of the closet on this device too */
@@ -2263,7 +2209,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit[data-remembered="true"]');
     assert.strictEqual(seen.compares.length, 0, 'step 1 alone: nothing compared');
     await toItem(page);
-    await pasteOnPage(page, UQ_HOODIE_LINK);
+    await giveLink(page, UQ_HOODIE_LINK);
     await page.waitForSelector('#ffi-found[data-state="automatic"]');
     await until(() => seen.compares.length === 1, 'first comparison');
     let closet = await closetOf(page);
@@ -2447,36 +2393,32 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'ff-ref-manage');
     await page.click('#ff-ref-manage');
 
-    /* 4: step 2 — the item found: its search folded, one header, one result, in reading order */
+    /* 4: step 2 — the item found: the launcher folded, one header, one result, in reading order */
     await toItem(page);
-    assert.strictEqual(await page.isVisible('#ffq-input'), true, 'the search first, before an item is chosen');
-    await page.click('#ffi-paste-toggle');
-    await page.fill('#ffi-link', UQ_HOODIE_LINK);
-    await page.press('#ffi-link', 'Enter');
+    assert.strictEqual(await page.isVisible('#ffl'), true, 'the launcher first, before an item is chosen');
+    await giveLink(page, UQ_HOODIE_LINK);
     await itemFound(page);
     await until(() => seen.compares.length === 1, 'compared once');
     await resultDone(page);
-    assert.deepStrictEqual([await page.isHidden('#ffi-link-box'), await page.isHidden('#ffq-input'), await page.isHidden('#ffi-link')], [true, true, true], 'the search folds away');
+    assert.deepStrictEqual([await page.isHidden('#ffi-link-box'), await page.isHidden('#ffl')], [true, true], 'the launcher folds away');
     assert.deepStrictEqual(await page.$$eval('#ff-step-target .ffi-head', (ns) => ns.length), 1, 'one item header');
     assert.deepStrictEqual(await page.$$eval('#ff-step-target .ffi-name', (ns) => ns.filter((n) => n.offsetParent).length), 1, 'the item named once');
     assert.deepStrictEqual(await page.$$eval('.fit-result-card, #fit-compare .fit-compare-title', (ns) => ns.length), 2, 'one result card, one headline');
     assert.deepStrictEqual(await page.$$eval('#ff-step-target #ffi-head, #ff-step-target #fit-result, #ff-step-target #ffi-found', (ns) => ns.map((n) => n.id)), ['ffi-head', 'fit-result', 'ffi-found'], 'header, then result, then the chart');
     const name = await page.textContent('#ffi-head .ffi-name');
 
-    /* 5: Change item reopens the search, the item kept; Escape (Cancel) goes back to it, focus on Change item */
+    /* 5: Change item reopens the launcher, the item kept; Escape (Cancel) goes back to it, focus on Change item */
     await page.click('#ffi-edit');
     assert.deepStrictEqual([await page.isVisible('#ffi-link-box'), await page.isVisible('#ffi-change-cancel'), await page.textContent('#ffi-head .ffi-name')], [true, true, name]);
-    assert.ok(['ffq-input', 'ffi-link'].includes(await page.evaluate(() => document.activeElement.id)));
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go');
     await page.keyboard.press('Escape');
     assert.deepStrictEqual([await page.isHidden('#ffi-link-box'), await page.evaluate(() => document.activeElement.id), seen.compares.length], [true, 'ffi-edit', 1], 'Cancel: back to the same item, nothing compared again');
     await page.click('#ffi-edit');
     await page.click('#ffi-change-cancel');
     assert.deepStrictEqual([await page.isHidden('#ffi-link-box'), await page.evaluate(() => document.activeElement.id)], [true, 'ffi-edit']);
-    /* another item chosen: it replaces the first, and the search folds again */
+    /* another item chosen: it replaces the first, and the launcher folds again */
     await page.click('#ffi-edit');
-    if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, UQ_OVERSIZED);
     await page.waitForFunction((n) => { const h = document.querySelector('#ffi-head .ffi-name'); return h && h.textContent !== n; }, name);
     await itemFound(page);
     assert.strictEqual(await page.isHidden('#ffi-link-box'), true, 'folded again once the new item is found');
@@ -2494,7 +2436,7 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-restore="restored"]', { state: 'attached' });
     assert.strictEqual(await page.getAttribute('.ff-closet-item[data-id="g_aaaa1111"] .ff-closet-use', 'aria-pressed'), 'true', 'the default restored');
     await toItem(page);
-    await pasteOnPage(page, UQ_HOODIE_LINK);
+    await giveLink(page, UQ_HOODIE_LINK);
     await until(() => seen.compares.length === 1, 'first comparison');
     const ids = async () => (await closetOf(page)).items.map((i) => [i.id, i.url, i.size]);
     const before = await ids();
@@ -2613,7 +2555,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.textContent(`.ff-closet-item[data-id="${zara.id}"] .ff-closet-flag`), 'Needs update');
     assert.match(await page.textContent('#ff-closet-note'), /Size XXL isn’t listed/);
     assert.strictEqual(await page.getAttribute('#ff-reference', 'data-visit'), 'empty');
-    /* not a garment to compare with: Next waits, and a link pasted on the page is not taken */
+    /* not a garment to compare with: Next waits, and a link pasted on the page is not taken (no link is, any more) */
     assert.strictEqual(await page.isDisabled('#ff-next'), true);
     await pasteOnPage(page, UQ_HOODIE_LINK);
     await page.waitForTimeout(700);
@@ -2627,7 +2569,7 @@ const linkFromInbox = (pattern) => {
     await pressUse(page);
     /* updated, it can be the reference: Next, then the item, compared once */
     await toItem(page);
-    await pasteOnPage(page, UQ_HOODIE_LINK);
+    await giveLink(page, UQ_HOODIE_LINK);
     await until(() => seen.compares.length === 1, 'compared once updated');
     assert.deepStrictEqual(comparedWith(seen.compares[0]), [ZARA_BOXY, 'L']);
     closet = await closetOf(page);
@@ -2688,7 +2630,7 @@ const linkFromInbox = (pattern) => {
     await clickIn(a.page, `.ff-closet-item[data-id="${UQ_ITEM.id}"] .ff-closet-use`);
     await a.page.waitForSelector('#ff-reference[data-restore="restored"]', { state: 'attached' });
     await toItem(a.page);
-    await pasteOnPage(a.page, UQ_HOODIE_LINK);
+    await giveLink(a.page, UQ_HOODIE_LINK);
     await a.page.waitForSelector('#ffi-found[data-state="automatic"]');
     await until(() => a.seen.compares.length === 1, 'compared once the check went through');
     assert.deepStrictEqual(comparedWith(a.seen.compares[0]), [UQ_CREW, 'L']);
@@ -2801,7 +2743,7 @@ const linkFromInbox = (pattern) => {
     await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await toItem(page);
-    await pasteOnPage(page, UQ_HOODIE_LINK);
+    await giveLink(page, UQ_HOODIE_LINK);
     await page.waitForSelector('#ffi-found[data-state="automatic"]');
     await page.waitForFunction(() => document.getElementById('fit-result').dataset.state === 'loading');
     /* while L's answer is held back: the size changed to M */
@@ -2828,8 +2770,7 @@ const linkFromInbox = (pattern) => {
     const compares = [];
     page.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-hoodie');
-    await page.click('#ffi-link-go');
+    await giveLink(page, 'https://shop.example.com/products/plain-hoodie');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'unavailable');
     /* never fetched: said plainly (the server's reason kept as the card's data-reason), the product's own page — no hand entry */
@@ -2846,8 +2787,7 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(compares, []);
     if (await page.$('#ffi-edit')) await page.click('#ffi-edit');
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://www.carhartt.com/product/K121/loose-fit-midweight-sweatshirt');
-    await page.click('#ffi-link-go');
+    await giveLink(page, 'https://www.carhartt.com/product/K121/loose-fit-midweight-sweatshirt');
     await itemFound(page);
     assert.strictEqual(await page.getAttribute('#ffi-found', 'data-state'), 'body-only');
     /* Carhartt publishes one body-chest value per size: one heading, its sizes in view, no chest finder */
@@ -2874,8 +2814,7 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
     await openLinkBox(page);
-    await page.fill('#ffi-link', ZARA_HOODIE);
-    await page.click('#ffi-link-go');
+    await giveLink(page, ZARA_HOODIE);
     await itemFound(page);
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -2896,8 +2835,7 @@ const linkFromInbox = (pattern) => {
   const centreBackItem = async (context, page) => {
     await asPageRead(context, UQ_OVERSIZED);
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -2957,8 +2895,7 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await page.waitForSelector('#ff-reference[data-state="saved"]', { state: 'attached' });
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.click('#ffi-link-go');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -3027,7 +2964,7 @@ const linkFromInbox = (pattern) => {
     await pressUse(page);
     await step2Open(page);
     assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
-    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffq-input');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 2');
     const answered = page.waitForResponse((r) => /[?&]estimate=1/.test(r.url()));
     await pickItem(page, 'carhartt hoodie', 'K121');
@@ -3061,8 +2998,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.isHidden('.ff-action'), true);
     assert.deepStrictEqual(sent, []);
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-hoodie');
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, 'https://shop.example.com/products/plain-hoodie');
     await page.waitForSelector('#ffi-found[data-state="unavailable"]');
     assert.strictEqual(await formCount(page), 0, 'no field to type the item into');
     assert.deepStrictEqual(await noSize(page), [UNAVAILABLE_SAID, 0]);
@@ -3127,8 +3063,7 @@ const linkFromInbox = (pattern) => {
     await open(page, 'index.html');
     await keepVisit(page, 'hoodies', MEASURED_EVERY_WAY);
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     let sent = 0;
     let release;
@@ -3270,8 +3205,7 @@ const linkFromInbox = (pattern) => {
     /* the server's own answer for this pair, then its decision turned to NO_MATCH, as the server sends one */
     const real = page.waitForResponse((r) => /compare=1&candidate=1/.test(r.url())).then((r) => r.json());
     await openLinkBox(page);
-    await page.fill('#ffi-link', UQ_OVERSIZED);
-    await page.press('#ffi-link', 'Enter');
+    await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
     await page.check('#ffi-confirm');
     await resultDone(page);
@@ -3316,8 +3250,7 @@ const linkFromInbox = (pattern) => {
         await page.waitForFunction(() => document.getElementById('fit-result').hidden);
       } else {
         await openLinkBox(page);
-        await page.fill('#ffi-link', UQ_OVERSIZED);
-        await page.press('#ffi-link', 'Enter');
+        await giveLink(page, UQ_OVERSIZED);
         await itemFound(page);
       }
       await page.check('#ffi-confirm');
@@ -4328,8 +4261,7 @@ const linkFromInbox = (pattern) => {
     await toItem(page);
     /* an outside shop Fynd doesn't read: pasting its chart leads, every shopper can */
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-loop-hoodie');
-    await page.click('#ffi-link-go');
+    await giveLink(page, 'https://shop.example.com/products/plain-loop-hoodie');
     await itemFound(page);
     assert.strictEqual(await page.textContent('#ffi-found .ffi-card-reason'), 'Fynd doesn’t read this shop’s pages itself, so it has no size chart for this product yet.');
     assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-card-actions .btn', (bs) => bs.map((b) => [b.textContent, b.classList.contains('btn-primary')])), [['Paste its size chart', true], ['Open on Shop.example.com ↗', false]]);
@@ -4540,8 +4472,7 @@ const linkFromInbox = (pattern) => {
     await describe(page, MY_HOODIE);
     await toItem(page);
     await openLinkBox(page);
-    await page.fill('#ffi-link', 'https://shop.example.com/products/plain-loop-hoodie');
-    await page.click('#ffi-link-go');
+    await giveLink(page, 'https://shop.example.com/products/plain-loop-hoodie');
     await itemFound(page);
     const pasteIn = async (text) => {
       await page.click('#ffi-found .ffi-paste-chart');
