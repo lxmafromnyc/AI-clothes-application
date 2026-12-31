@@ -160,33 +160,52 @@
           <p class="ff-against-line"><span class="ff-against-text" id="ff-against-text"></span> <span class="ff-type-pill" id="ff-against-type" hidden></span></p>
           <button class="link-btn ff-against-change" type="button" id="ff-against-change" aria-label="Change the garment you own">Change</button>
         </div>
-        <!-- the item: it comes from the store page itself. The shopper opens a product page at a store
-             Fynd supports and presses Check Fit with Fynd (or Fynd's toolbar button): the Fynd extension
-             reads the product and its size chart in their own browser and compares it, or sends it here
-             (Send to Find Fit, #fynd-chart=…, assets/find-fit-item.js). This page has no search, takes
-             no product link and finds nothing on the web: the box below is only how to get to the store,
-             the samples Fynd can compare here, and the stores the extension knows. Folded away behind an
+        <!-- the item: it comes from the store page itself. The shopper opens a product page and presses
+             Fynd's toolbar button (or, on UNIQLO, Check Fit with Fynd): the Fynd extension reads the product
+             and its size chart in their own browser and compares it in its side panel, against a garment saved
+             in the panel (chrome.storage.local) or on the signed-in fit profile — never a garment picked only
+             on this page, which the extension can't read (extension/sidepanel.js LABEL_ONLY). The extension can
+             still send a product here (#fynd-chart=…, assets/find-fit-item.js). This page has no search, takes
+             no product link and finds nothing on the web: the box below is two cards — how to get to a store,
+             and how the extension works — then the samples Fynd can compare here. Folded away behind an
              item once one is shown (Change item brings it back). -->
         <div class="ffi-link" id="ffi-link-box">
-          <!-- the one primary action: to UNIQLO's official US store (assets/brand-stores.js's own
-               address for it), in a new tab, leaving this tab and the garment kept in step 1 as they are -->
-          <section class="ffl" id="ffl" aria-labelledby="ffl-title">
-            <h3 class="ffl-title" id="ffl-title">Open any UNIQLO product page and click &ldquo;Check Fit with Fynd&rdquo;</h3>
-            <p class="ffl-text" id="ffl-text">No copying links. No switching back and forth. Fynd reads the product and size chart directly from the store page.</p>
-            <a class="btn btn-primary ffl-go" id="ffl-go" href="https://www.uniqlo.com/us/en/" target="_blank" rel="noopener noreferrer">Browse UNIQLO <span aria-hidden="true">&rarr;</span></a>
-            <!-- what this page can say of the extension: nothing it can check. The extension and this site
-                 share no channel the page could ask (no externally_connectable, no script of Fynd's on this
-                 site), so whether it is installed, on, or allowed on UNIQLO is never claimed — only how to use it -->
-            <div class="ffl-ext" id="ffl-ext" role="group" aria-labelledby="ffl-ext-title">
-              <p class="ffl-ext-title" id="ffl-ext-title">Use the Fynd Chrome extension</p>
-              <p class="ffl-ext-text" id="ffl-ext-text">The extension does the reading, in your own browser. This page can&rsquo;t see whether it&rsquo;s installed or allowed on UNIQLO.</p>
-              <ol class="ffl-steps" id="ffl-steps">
-                <li>On a UNIQLO product page, click Fynd&rsquo;s button in Chrome&rsquo;s toolbar. Fynd&rsquo;s panel opens beside the page and reads it.</li>
-                <li>To get the &ldquo;Check Fit with Fynd&rdquo; button on UNIQLO&rsquo;s pages, press &ldquo;Add the button on UNIQLO&rdquo; in that panel. Chrome asks you to allow it.</li>
-                <li>To compare with the garment you chose here, press &ldquo;Send to Find Fit&rdquo; in the panel: the product comes back to this tab.</li>
+          <div class="ff2-cards" id="ff2-cards">
+            <!-- card 1, the launcher: the two stores Fynd's extension has a module for that expects a
+                 garment chart (extension/retailers.js; UNIQLO's read on live pages, Zara's never yet, so its
+                 button is navigation only), each at assets/brand-stores.js's own official address,
+                 in a new tab, leaving this tab and the garment kept in step 1 as they are. The extension and this
+                 site share no channel (no externally_connectable, no script of Fynd's here), so whether it is
+                 installed, on, or allowed anywhere is never claimed — only how to use it -->
+            <section class="ff2-card ffl" id="ffl" aria-labelledby="ffl-title">
+              <h3 class="ffl-title" id="ffl-title">Open any clothing product page and click Fynd</h3>
+              <p class="ffl-text" id="ffl-text">Works with clothing stores that publish readable finished-garment measurements. Compatibility depends on the store and its product charts&mdash;no copying product links required.</p>
+              <div class="ffl-actions" id="ffl-actions">
+                <a class="btn btn-primary ffl-go" id="ffl-go" href="https://www.uniqlo.com/us/en/" target="_blank" rel="noopener noreferrer">Try on UNIQLO <span aria-hidden="true">&rarr;</span></a>
+                <a class="btn btn-primary ffl-go" id="ffl-zara" href="https://www.zara.com/us/" target="_blank" rel="noopener noreferrer">Open Zara <span aria-hidden="true">&rarr;</span></a>
+              </div>
+              <p class="ffl-or" id="ffl-or">Or open a compatible store tab and click the Fynd icon in Chrome.</p>
+              <!-- the extension can't read the garment selected on this page (extension/sidepanel.js LABEL_ONLY): said once, here -->
+              <p class="ffl-garment" id="ffl-garment">The extension uses a garment saved in your Fynd profile or extension.</p>
+              <!-- what each store needs, as the extension's own code says it: UNIQLO's optional on-page button
+                   (background.js, sidepanel.js "Add the button on UNIQLO"), Zara's chartHint (retailers.js) -->
+              <ul class="ffl-tips" id="ffl-tips">
+                <li class="ffl-tip" data-retailer="uniqlo-us"><span class="ffl-tip-store">UNIQLO</span> <span class="ffl-tip-text">Product pages can also show a &ldquo;Check Fit with Fynd&rdquo; button: press &ldquo;Add the button on UNIQLO&rdquo; in Fynd&rsquo;s panel and allow it once.</span></li>
+                <li class="ffl-tip" data-retailer="zara-us"><span class="ffl-tip-store">Zara</span> <span class="ffl-tip-text">Open &ldquo;Product measurements&rdquo; under the size selector first, then click Fynd.</span></li>
+              </ul>
+              <!-- vendor/sizing-tables.js labels every table: a body chart is never offered as the garment's -->
+              <p class="ffl-check" id="ffl-check">Fynd checks product measurements before comparing. Charts that contain only body-size measurements are not treated as garment measurements.</p>
+            </section>
+            <!-- card 2, how it works: the extension's own flow (background.js → sidepanel.js) -->
+            <section class="ff2-card ffw" id="ffw" aria-labelledby="ffw-title">
+              <h3 class="ffw-title" id="ffw-title">How it works</h3>
+              <ol class="ffw-steps" id="ffw-steps">
+                <li class="ffw-step" id="ffw-open"><span class="ffw-num" aria-hidden="true">1</span><span class="ffw-name">Open a product</span><span class="ffw-text">Browse to a clothing product page on a compatible store.</span></li>
+                <li class="ffw-step" id="ffw-click"><span class="ffw-num" aria-hidden="true">2</span><span class="ffw-name">Click Fynd</span><span class="ffw-text">Use the Fynd icon in Chrome&rsquo;s toolbar. On UNIQLO, the on-page &ldquo;Check Fit with Fynd&rdquo; button works too.</span></li>
+                <li class="ffw-step" id="ffw-size"><span class="ffw-num" aria-hidden="true">3</span><span class="ffw-name">Get your size</span><span class="ffw-text">Fynd&rsquo;s side panel opens beside the page, checks the chart and compares every size with a measured garment saved in the panel or on your Fynd fit profile. Your size appears in that panel.</span></li>
               </ol>
-            </div>
-          </section>
+            </section>
+          </div>
           <!-- Quick-Test Sample Items (assets/find-fit-quick-picks.js): only records the server says are ready
                to compare (browse 'ready', comparable, garment 'verified'), each compared at once against the
                garment kept in step 1 through the same lookup and record path as any item. With none ready,
@@ -195,27 +214,6 @@
             <h3 class="ffk-title" id="ffk-title">Quick-Test Sample Items</h3>
             <p class="ffk-none" id="ffk-none" role="status" hidden>No sample item is ready to compare yet: Fynd&rsquo;s sizing records are still waiting for review.</p>
             <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title" hidden></ul>
-          </section>
-          <!-- the stores the Fynd extension knows (extension/retailers.js), and what it can compare at each:
-               only where its reading can give a garment chart. Fynd's server reads no store's pages
-               (api/_sizing/page-access.js DOMAINS is empty), so the extension is the only way -->
-          <section class="ffx" id="ffx" aria-labelledby="ffx-title">
-            <h3 class="ffx-title" id="ffx-title">Stores Fynd can read</h3>
-            <ul class="ffx-list" id="ffx-list">
-              <li class="ffx-store ffx-store--primary" data-retailer="uniqlo-us">
-                <p class="ffx-name">UNIQLO US</p>
-                <p class="ffx-reads">Reads: the product, its sizes and its Product Size chart (the garment&rsquo;s own measurements).</p>
-                <p class="ffx-how">Check Fit: the &ldquo;Check Fit with Fynd&rdquo; button on the product page, or Fynd&rsquo;s toolbar button.</p>
-                <p class="ffx-need">The on-page button needs your OK once: &ldquo;Add the button on UNIQLO&rdquo; in Fynd&rsquo;s panel. The toolbar button needs nothing.</p>
-              </li>
-              <li class="ffx-store" data-retailer="zara-us">
-                <p class="ffx-name">Zara US</p>
-                <p class="ffx-reads">Reads: the product, its sizes and its &ldquo;Product measurements&rdquo;, once you open them on the page.</p>
-                <p class="ffx-how">Check Fit: Fynd&rsquo;s toolbar button. There is no on-page button at Zara.</p>
-                <p class="ffx-need">Open &ldquo;Product measurements&rdquo; under the size selector first, then click Fynd.</p>
-              </li>
-            </ul>
-            <p class="ffx-note" id="ffx-note">H&amp;M and Nike publish body-size guides only, so Fynd can&rsquo;t compare their garments. Other stores aren&rsquo;t supported yet.</p>
           </section>
           <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js): a chart copied
                from the product's own page, compared as the shopper's own numbers — never a Fynd record,

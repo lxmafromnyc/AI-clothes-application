@@ -427,7 +427,7 @@
     /* the brand once: a product named with it already ("Nike Club") isn't said twice */
     const brand = d.brand && !(d.name && d.name.toLowerCase().startsWith(d.brand.toLowerCase())) ? d.brand : null;
     const named = [brand, d.name].filter(Boolean).join(' ') || (d.brand ? `${d.brand} ${kind}` : `Your ${kind}`);
-    const text = `Comparing against: ${named}${d.size ? ` · Size ${d.size}` : ''}${d.measured && !d.name ? ' · your measurements' : ''}`;
+    const text = `Selected reference garment: ${named}${d.size ? ` · Size ${d.size}` : ''}${d.measured && !d.name ? ' · your measurements' : ''}`;
     if (againstText.textContent !== text) againstText.textContent = text;
     against.dataset.kind = ref.ok ? 'reference' : 'label';
     /* its kind, as a label beside it — none when the kind isn't known */
