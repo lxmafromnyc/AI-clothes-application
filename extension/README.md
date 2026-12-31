@@ -199,17 +199,40 @@ one click there opens the Fit panel for that product.
   (`chrome.scripting.registerContentScripts`). It shows one button, fixed in
   the page's bottom-right corner in its own closed shadow root, on a page
   `FyndRetailers.match` takes for a UNIQLO product. It never shows on other
-  UNIQLO pages, follows UNIQLO's own navigation between pages, and never adds
-  a second button. It reads nothing from the page: no product, chart or form.
-  The shop's size picker, size guide and bag are left alone.
+  UNIQLO pages and never adds a second button. It reads nothing from the
+  page: no product, chart or form. The shop's size picker, size guide and bag
+  are left alone.
+- **UNIQLO's own navigation (no reload):** UNIQLO moves between products with
+  `history.pushState` / `replaceState`, and Back and Forward stay in the
+  same document. The button follows the address through the Navigation API's
+  `navigatesuccess` (heard in the script's isolated world too) and
+  `popstate`. A redraw that takes it out of `<html>` is answered by a
+  `MutationObserver` on `<html>`'s own children (not the page's subtree),
+  which puts it back once. There is no timer and nothing is polled.
 - **A click:** only a real one counts (`event.isTrusted`). It sends the
-  worker one empty message. The worker takes the tab and the address from
-  Chrome (`sender`), never from the page, and accepts only this extension's
-  own script, in a top frame, on a UNIQLO product page. It opens the panel in
-  the click itself (`chrome.sidePanel.open({ tabId })`), then records and
-  announces the press exactly as for the toolbar button. So the panel reads
-  that product, in that window, and compares by itself only when nothing is
-  left to check, at most once per click.
+  worker the page's address as it is at that click (`location.href`). The
+  worker accepts only this extension's own script, in a top frame of
+  `https://www.uniqlo.com`, at a UNIQLO product address. Where Chrome shows
+  the tab's address now (`sender.tab.url`), it must name the same product, or
+  nothing opens. The worker never reads `sender.url`: Chrome leaves that at
+  the address the document was loaded at through `pushState`, `replaceState`,
+  Back and Forward (seen in Chromium 153). Until this was fixed, a shopper who
+  landed on a category or home page and went on to a product saw the button,
+  but every press was dropped as "no product". The worker opens the panel in
+  the click itself (`chrome.sidePanel.open({ tabId })`), then records the
+  press, with that product's code (`fyndPressed.code`: a code, never the
+  address), and announces it exactly as for the toolbar button.
+- **What the panel reads after a click:** the tab as it is when the panel gets
+  there. On UNIQLO's live pages (2026-12-30) the address changes first; the
+  product's heading and structured data follow about 0.2–0.3 s later, its
+  canonical link up to about 1 s later. So a read whose canonical link or
+  product code (`retailers.js codeShape`) still names another product of
+  the shop is read again, 0.4 s apart, five times at most. If it still hasn't
+  caught up, the panel says "This page is still changing to another product"
+  and shows, sends and compares nothing. A press made on one product never
+  compares by itself on another: if the tab has moved on, the product is
+  shown and compared only on the shopper's own Compare. A newer click ends an
+  older read, and a comparison answer for an older read is dropped.
 - **Turning it off:** press **Turn off the button on UNIQLO** in the panel
   (shown while it is on), or remove Fynd's access to `www.uniqlo.com` on
   `chrome://extensions`. Either way the permission goes, and the worker:
@@ -499,6 +522,9 @@ checked again on every use and spends no allowance.
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
 | No chart on the page | Says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. Then click Fynd again, and Fynd compares by itself when nothing is left to check. Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
+| Knitwear, a jacket or coat, or pants, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One line at the top: "Comparison unavailable: Fynd doesn't compare … yet — only T-shirts, hoodies and sweatshirts." The kind is never set to one Fynd compares. The measurements read from the page stay folded under **Measurements read from the page**, there to open. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
+| A name that doesn't say what kind of garment it is ("Half-Zip Pullover") | The kind menu, explained as identifying an unclear product: "The product's name doesn't say what kind of garment this is…". Every check of the chart and the garment still applies, and Fynd compares only on your **Compare** |
+| The shop moved to another product without a reload, and the page still shows the last one's details | Read again a few times; if it never catches up, "This page is still changing to another product". Nothing shown, sent or compared |
 | Body chart only | Shown, labelled *Body measurements*, and can't be chosen, with what to open for the garment's measurements, as above, and your garment beside it. Never compared |
 | Chart that doesn't say what it measures | Never compared: "The retailer's chart does not specify whether these measurements describe the garment or the body. Fynd will not guess, so this chart cannot be used for garment-to-garment comparison." There is no box to confirm it as the garment's (`X.confirmable`), and nothing else the shopper answers changes that. Entering the garment's measurements by hand stays open |
 | Chart only the words just above it call the garment's ("Item Size Chart") | Kept as the page's claim, for you to confirm. The reader keeps the words nearest the table, and every heading between it and the table before, so neither a long description nor a long block under a heading drops them. It never takes words from another section of the page |

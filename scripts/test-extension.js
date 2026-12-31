@@ -749,9 +749,12 @@ const raw = (tables, extra) => Object.assign({
     const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.match(bg, /chrome\.tabs\.onCreated\.addListener\(\(tab\) => \{\s*if \(!tab \|\| typeof tab\.id !== 'number' \|\| typeof tab\.openerTabId !== 'number'\) return;\s*chrome\.storage\.session\.set\(\{ \[`opener:\$\{tab\.id\}`\]: tab\.openerTabId \}\)/);
     assert.match(bg, /chrome\.tabs\.onRemoved\.addListener\(\(tabId\) => \{\s*chrome\.storage\.session\.remove\(`opener:\$\{tabId\}`\)/);
-    /* the one address read, the on-page button's sender, is checked and never kept: a press keeps a tab, a window, a time and an id */
-    assert.ok(!/\.url\b|\.title\b|pendingUrl/.test(bg.replace(/tab\.windowId|tab\.id/g, '').replace('new URL(sender.url)', '')), 'no address or title kept');
-    assert.match(bg, /const pressed = \{ tabId: tab\.id, windowId: tab\.windowId, at: Date\.now\(\), id: crypto\.randomUUID\(\) \};/);
+    /* the addresses read — the toolbar tab's and the on-page button's click, checked against Chrome's tab — are never kept: a
+       press keeps a tab, a window, a time, an id and a product code; sender.url (stale after UNIQLO's pushState) is never read */
+    assert.ok(!/sender\.url/.test(bg), 'sender.url never read');
+    assert.ok(!/\.title\b|pendingUrl/.test(bg), 'no title kept');
+    assert.deepStrictEqual([...new Set(bg.match(/[\w.]+\.url\b/g))], ['tab.url'], 'the only address read is the tab’s, as Chrome gives it');
+    assert.match(bg, /const pressed = \{ tabId: tab\.id, windowId: tab\.windowId, at: Date\.now\(\), id: crypto\.randomUUID\(\), code: code \|\| null \};/);
   });
 
   section('the on-page button on UNIQLO (background.js, with Chrome’s APIs stubbed)');
@@ -810,8 +813,12 @@ const raw = (tables, extra) => Object.assign({
   const plain = (x) => JSON.parse(JSON.stringify(x));
   const fire = async (w, name) => { (w.listeners[name] || []).forEach((fn) => fn()); await settle(); await settle(); };
   const PRODUCT = 'https://www.uniqlo.com/us/en/products/E475378-000/00?colorDisplayCode=09';
-  const sender = (extra) => Object.assign({ id: 'fynd-test-id', frameId: 0, url: PRODUCT, tab: { id: 7, windowId: 3 } }, extra || {});
+  /* Chrome's sender for a content script: sender.url is the address the document was LOADED at (Chrome leaves it there
+     through pushState), sender.tab.url the tab's address now; the press carries the address read in the click */
+  const sender = (extra) => Object.assign({ id: 'fynd-test-id', frameId: 0, origin: 'https://www.uniqlo.com', url: PRODUCT, tab: { id: 7, windowId: 3, url: PRODUCT } }, extra || {});
+  const PRESS = { type: 'fynd:page-press', href: PRODUCT };
   const press = (w, msg, from) => { w.listeners.message.forEach((fn) => fn(msg, from)); };
+  const keptPressCodes = (w) => w.calls.filter((c) => c[0] === 'session.set' && c[1].fyndPressed).map((c) => c[1].fyndPressed.code);
 
   await test('not allowed on UNIQLO: nothing is registered, and anything left registered is taken away', async () => {
     const w = worker({ granted: false });
@@ -889,7 +896,7 @@ const raw = (tables, extra) => Object.assign({
     const w = worker({ granted: true });
     await settle(); await settle();
     const before = w.calls.length;
-    press(w, { type: 'fynd:page-press', tabId: 999, windowId: 999 }, sender());
+    press(w, Object.assign({}, PRESS, { tabId: 999, windowId: 999 }), sender());
     /* before anything is awaited */
     assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { tabId: 7 }]);
     await settle(); await settle();
@@ -897,33 +904,78 @@ const raw = (tables, extra) => Object.assign({
     const mark = w.calls.slice(before)[1];
     assert.deepStrictEqual([mark[0], Object.keys(mark[1]), Object.keys(mark[1].fyndPagePress).sort(), mark[1].fyndPagePress.tabId, mark[1].fyndPagePress.windowId], ['session.set', ['fyndPagePress'], ['at', 'tabId', 'windowId'], 7, 3]);
     const kept = w.calls.slice(before).find((c) => c[0] === 'session.set' && c[1].fyndPressed)[1].fyndPressed;
-    assert.deepStrictEqual(Object.keys(kept).sort(), ['at', 'id', 'tabId', 'windowId']);
-    assert.deepStrictEqual([kept.tabId, kept.windowId, typeof kept.at, kept.id], [7, 3, 'number', 'press-1']);
+    assert.deepStrictEqual(Object.keys(kept).sort(), ['at', 'code', 'id', 'tabId', 'windowId']);
+    /* the product's code from the click's address — never the address itself */
+    assert.deepStrictEqual([kept.tabId, kept.windowId, typeof kept.at, kept.id, kept.code], [7, 3, 'number', 'press-1', 'E475378-000']);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(w.calls.slice(before).find((c) => c[0] === 'sendMessage')[1])), { type: 'fynd:read', tabId: 7, windowId: 3, pressId: 'press-1' });
     /* a second press: its own id */
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     assert.strictEqual(w.calls.filter((c) => c[0] === 'session.set' && c[1].fyndPressed).pop()[1].fyndPressed.id, 'press-2');
   });
 
-  await test('a press from anywhere else opens nothing: another shop, http, a look-alike host, a UNIQLO page that isn’t a product, a frame, another extension, no tab, another message', async () => {
+  await test('a press from anywhere else opens nothing: another shop, http, a look-alike host, a UNIQLO page that isn’t a product, no address, a frame, another extension, another origin, no tab, another message', async () => {
     const w = worker({ granted: true });
     await settle(); await settle();
+    const at = (href) => [Object.assign({}, PRESS, { href }), sender({ tab: { id: 7, windowId: 3, url: href } })];
     const cases = [
-      sender({ url: 'https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html' }),
-      sender({ url: 'http://www.uniqlo.com/us/en/products/E475378-000/00' }),
-      sender({ url: 'https://www.uniqlo.com.evil.example/us/en/products/E475378-000/00' }),
-      sender({ url: 'https://www.uniqlo.com/us/en/spl/men' }),
-      sender({ frameId: 2 }),
-      sender({ id: 'another-extension' }),
-      sender({ tab: undefined }),
-      sender({ url: 'not an address' })
+      at('https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html'),
+      at('http://www.uniqlo.com/us/en/products/E475378-000/00'),
+      at('https://www.uniqlo.com.evil.example/us/en/products/E475378-000/00'),
+      at('https://www.uniqlo.com/us/en/spl/men'),
+      at('not an address'),
+      [{ type: 'fynd:page-press' }, sender()],
+      [Object.assign({}, PRESS, { href: 42 }), sender()],
+      [PRESS, sender({ frameId: 2 })],
+      [PRESS, sender({ id: 'another-extension' })],
+      [PRESS, sender({ origin: 'https://www.zara.com' })],
+      [PRESS, sender({ tab: undefined })]
     ];
-    cases.forEach((s) => press(w, { type: 'fynd:page-press' }, s));
+    cases.forEach(([m, s]) => press(w, m, s));
     press(w, { type: 'fynd:read', tabId: 7, windowId: 3 }, sender());
     press(w, null, sender());
     await settle(); await settle();
     assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+  });
+
+  /* UNIQLO's own moves between pages (pushState / replaceState / Back / Forward): Chrome leaves sender.url at the address
+     the document was loaded at (seen in Chromium 153, test-onpage-button), so the press is taken by its click's address */
+  await test('SPA navigation: landed on a category page, moved to a product without a reload — sender.url still the category, the click’s address and the tab’s the product: the panel opens, the press is that product’s', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    const A = 'https://www.uniqlo.com/us/en/products/E493507-000/00?colorDisplayCode=07';
+    const B = 'https://www.uniqlo.com/us/en/products/E450544-000/00?colorDisplayCode=03';
+    const landed = (href) => sender({ url: 'https://www.uniqlo.com/us/en/men', tab: { id: 7, windowId: 3, url: href } });
+    const before = w.calls.length;
+    press(w, Object.assign({}, PRESS, { href: A }), landed(A));
+    assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { tabId: 7 }], 'opened in the click, not dropped as “no product”');
+    await settle(); await settle();
+    press(w, Object.assign({}, PRESS, { href: B }), landed(B));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(keptPressCodes(w)), ['E493507-000', 'E450544-000'], 'each press its own product, in order');
+    /* an address that is no product any more (gone back to the category page): nothing */
+    const n = w.calls.length;
+    press(w, Object.assign({}, PRESS, { href: 'https://www.uniqlo.com/us/en/men' }), landed('https://www.uniqlo.com/us/en/men'));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.slice(n).filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+  });
+
+  await test('SPA navigation racing the click: the click’s address one product, Chrome’s address of the tab another — nothing opens, nothing is kept; Chrome hiding the tab’s address leaves the press to the permission check', async () => {
+    const w = worker({ granted: true });
+    await settle(); await settle();
+    const A = 'https://www.uniqlo.com/us/en/products/E493507-000/00';
+    const B = 'https://www.uniqlo.com/us/en/products/E450544-000/00';
+    press(w, Object.assign({}, PRESS, { href: A }), sender({ tab: { id: 7, windowId: 3, url: B } }));
+    press(w, Object.assign({}, PRESS, { href: A }), sender({ tab: { id: 7, windowId: 3, url: 'https://www.uniqlo.com/us/en/spl/men' } }));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+    /* the same product under another colour or size in the query: the same press */
+    press(w, Object.assign({}, PRESS, { href: `${A}?colorDisplayCode=09` }), sender({ tab: { id: 7, windowId: 3, url: `${A}?colorDisplayCode=09&sizeDisplayCode=003` } }));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(keptPressCodes(w)), ['E493507-000']);
+    press(w, Object.assign({}, PRESS, { href: B }), sender({ tab: { id: 7, windowId: 3 } }));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(keptPressCodes(w)), ['E493507-000', 'E450544-000']);
   });
 
   await test('the toolbar button is as it was: the panel opened for the clicked tab’s window first, then the same press kept and said', async () => {
@@ -934,7 +986,11 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { windowId: 5 }]);
     await settle(); await settle();
     const kept = w.calls.slice(before).find((c) => c[0] === 'session.set')[1].fyndPressed;
-    assert.deepStrictEqual([kept.tabId, kept.windowId], [11, 5]);
+    assert.deepStrictEqual([kept.tabId, kept.windowId, kept.code], [11, 5, null]);
+    /* on a product page a retailer module knows: its code (activeTab shows the address in the click) */
+    w.listeners.clicked.forEach((fn) => fn({ id: 12, windowId: 5, url: 'https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html' }));
+    await settle(); await settle();
+    assert.strictEqual(keptPressCodes(w).pop(), '00761350');
   });
 
   await test('taken back: known at once, every open tab told to take its button away (none of them read), the script unregistered — and a press from a page that missed it opens nothing and is told again', async () => {
@@ -944,7 +1000,7 @@ const raw = (tables, extra) => Object.assign({
     w.grant(false);
     w.listeners.permRemoved.forEach((fn) => fn({ origins: UNIQLO, permissions: [] }));
     /* refused at once, before Chrome's own state is read again */
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     const after = w.calls.slice(before);
     assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'tabMessage' && c[2].type === 'fynd:page-off').map((c) => c[1]).sort()), [7, 7, 8, 9], 'every tab told (the press’s own tab told again)');
@@ -973,7 +1029,7 @@ const raw = (tables, extra) => Object.assign({
   await test('the worker-restart race, mocked: a stale click starting the worker after access was taken back opens the panel in the click, keeps no press, reads and compares nothing, tells the page to go, and tells the panel Fynd’s access is off', async () => {
     const w = worker({ granted: false, listening: [7] });
     /* the very first turn: the worker hasn't read the permission yet */
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     /* in the click, before anything is awaited: the panel opened, then the click marked (no press) */
     assert.deepStrictEqual(plain(w.calls[0]), ['open', { tabId: 7 }]);
     assert.deepStrictEqual([w.calls[1][0], Object.keys(w.calls[1][1])], ['session.set', ['fyndPagePress']]);
@@ -984,7 +1040,7 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'executeScript')), [], 'no page read');
     /* the next stale click, the worker now knowing: refused at once, the panel not even opened */
     const before = w.calls.length;
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     assert.deepStrictEqual(plain(w.calls.slice(before).filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
   });
@@ -994,7 +1050,7 @@ const raw = (tables, extra) => Object.assign({
     await settle(); await settle();
     w.grant(false);
     const before = w.calls.length;
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     const after = w.calls.slice(before);
     assert.deepStrictEqual(plain(after[0]), ['open', { tabId: 7 }]);
@@ -1007,7 +1063,7 @@ const raw = (tables, extra) => Object.assign({
     await settle(); await settle();
     const before = w.calls.length;
     w.failContains(true);
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     const after = w.calls.slice(before);
     assert.deepStrictEqual(plain(after.filter((c) => c[0] === 'session.set' && c[1].fyndPressed)), []);
@@ -1023,7 +1079,7 @@ const raw = (tables, extra) => Object.assign({
     w.releaseFirst();
     await settle(); await settle(); await settle();
     const before = w.calls.length;
-    press(w, { type: 'fynd:page-press' }, sender());
+    press(w, PRESS, sender());
     await settle(); await settle();
     assert.deepStrictEqual(plain(w.calls.slice(before).filter((c) => c[0] === 'open' || c[0] === 'session.set')), [], 'refused at once: the stale “allowed” was not kept');
   });

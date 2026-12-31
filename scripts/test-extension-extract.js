@@ -390,6 +390,64 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(X.buildChart(review, p, 'sweatshirts').methods.chestWidth, 'flat-width-armpit-to-armpit');
   });
 
+  /* ---------- UNIQLO's back-length headings (assets/chart-reading.js methodSaid) ---------- */
+  /* CAPTURED: collect.js's read of the live E450544 "Cashmere Turtleneck Sweater" page, its Product Size view (see _capture) */
+  const E450544 = require('./fixtures/extension-panel/uniqlo-e450544-live-collect.json').product;
+  await test('UNIQLO E450544 “Cashmere Turtleneck Sweater”, as read live: its “Body length back” is the centre-back length, from the heading itself — nothing asked about how the body length is measured; still knitwear, never a kind Fynd compares', () => {
+    const p = X.detectProduct(E450544);
+    assert.deepStrictEqual([p.name, p.code, p.type, p.kindSaid], ['Cashmere Turtleneck Sweater', 'E450544-000', null, 'knitwear']);
+    const c = X.charts(E450544).list[0];
+    assert.deepStrictEqual([c.measures, c.unit, c.unitFrom, c.columns], ['finished-garment', 'in', 'selected-control', ['Body length back', 'Shoulder width(seam to seam)', 'Chest', 'Sleeve Length(center back)']]);
+    const review = X.startReview(c, p, E450544.tables[c.rawIndex], null);
+    assert.deepStrictEqual(review.columns.map((col) => [col.header, col.dim, col.method]), [
+      ['Body length back', 'bodyLength', 'center-back-to-hem'],
+      ['Shoulder width(seam to seam)', 'shoulderWidth', 'seam-to-seam'],
+      ['Chest', 'chestWidth', null],
+      ['Sleeve Length(center back)', 'sleeveLength', 'center-back-to-cuff']
+    ]);
+    /* the values exactly as the page gives them (inches, its own switch) */
+    assert.deepStrictEqual(review.rows.map((row) => [row.size, row.cells[review.columns[0].index].value]), [['XS', 24.5], ['S', 25.5], ['M', 26.75], ['L', 28], ['XL', 29.25], ['XXL', 29.5], ['3XL', 30]]);
+    assert.ok(!X.reviewProblems(review, null).some((t) => /body length/i.test(t)), 'nothing asked about the body length');
+  });
+
+  await test('back-length headings: “Body length back”, “Length back” and “Length(back)” (spaced, capitalised or bracketed any way) are measured from the centre back; a front length, a bare length, a body chart and “back” said of anything else are not', () => {
+    const R = require('../assets/chart-reading.js');
+    for (const h of ['Body length back', 'Length back', 'Length(back)', 'Length (back)', 'LENGTH ( Back )', 'body  length\nback', 'Back length', 'Length (center back)']) {
+      assert.deepStrictEqual([R.dimOf(h), R.methodSaid('bodyLength', h)], ['bodyLength', 'center-back-to-hem'], h);
+    }
+    for (const h of ['Front length', 'Body length', 'Length', 'Length (front)', 'Body length front', 'Front length (from high point of shoulder)']) {
+      assert.notStrictEqual(R.methodSaid('bodyLength', h), 'center-back-to-hem', h);
+    }
+    assert.strictEqual(R.methodSaid('bodyLength', 'Front length (from high point of shoulder)'), 'high-point-shoulder-to-hem');
+    /* "back" said of another measurement is never a length's method */
+    assert.deepStrictEqual([R.dimOf('Back width'), R.dimOf('Back neck'), R.methodSaid('sleeveLength', 'Sleeve length back')], [null, null, null]);
+    /* a Body Size view: no column is mapped to a garment's measurement at all, whatever its heading says */
+    const plan = X.planColumns({ measures: 'body', columns: ['Body length back', 'Chest', 'Length(back)'] });
+    assert.deepStrictEqual(plan.map((col) => [col.dim, col.method]), [[null, null], [null, null], [null, null]]);
+    /* the captured UNIQLO statement with UNIQLO's other heading: the same method, from the chart's own heading */
+    const { review } = stated('The dimensions shown below are the actual measurements of the product.', ['Chest (laid flat)', 'Length back', 'Sleeve Length (center back)']);
+    assert.deepStrictEqual(review.columns.map((col) => [col.dim, col.method]), [['chestWidth', 'flat-width-armpit-to-armpit'], ['bodyLength', 'center-back-to-hem'], ['sleeveLength', 'center-back-to-cuff']]);
+    assert.deepStrictEqual([X.isAutomatic(review), X.reviewProblems(review, 'sweatshirts')], [true, []]);
+  });
+
+  /* ---------- kinds Fynd doesn't compare (extract.js kindNamed) ---------- */
+  await test('knitwear, jackets and coats, and bottoms by their names: no kind Fynd compares is ever guessed for them, and the kind is said — a hooded jacket is no hoodie, sweat shorts no sweatshirt; a short-sleeve or knit T-shirt is still a T-shirt', () => {
+    const cases = {
+      'Cashmere Turtleneck Sweater': 'knitwear', 'Cashmere Quarter-Zip Sweater': 'knitwear', 'Souffle Yarn Cardigan': 'knitwear',
+      'Hooded Puffer Jacket': 'outerwear', 'Blocktech Parka': 'outerwear', 'Denim Jacket': 'outerwear', 'Wool Blend Coat': 'outerwear', 'Knit Jacket': 'outerwear',
+      'Smart Ankle Pants': 'bottoms', 'Sweat Shorts': 'bottoms', 'Straight Jeans': 'bottoms', 'Sweat Pants': 'bottoms', 'Pleated Skirt': 'bottoms', 'Sweatpants': 'bottoms'
+    };
+    for (const [name, kind] of Object.entries(cases)) {
+      assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, kind], name);
+      const raw = { url: 'https://shop.example.test/products/x', title: name, pageKind: { ldTypes: ['Product'], ldProducts: 1 }, product: { name, brand: 'Shop', sizes: ['S', 'M'], from: { name: 'json-ld' } }, tables: [] };
+      assert.deepStrictEqual([X.detectProduct(raw).type, X.detectProduct(raw).kindSaid], [null, kind], name);
+    }
+    for (const [name, type] of [['Short-Sleeve T-Shirt', 'tshirts'], ['Waffle Knit T-Shirt', 'tshirts'], ['Zip Hooded Sweatshirt', 'hoodies'], ['Sweat Half-Zip Pullover', 'sweatshirts'], ['KAWS UNIVERSE Sweatshirt', 'sweatshirts']]) {
+      assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [type, null], name);
+    }
+    assert.deepStrictEqual([X.guessType('Half-Zip Pullover'), X.kindNamed('Half-Zip Pullover')], [null, null], 'a name that names no kind: the shopper’s to say');
+  });
+
   /* a chart's chest and shoulder columns, invented: what the inference may and may not decide */
   const proportioned = (opts) => {
     const o = Object.assign({ chest: [20, 21, 22.5, 24], shoulder: [20, 21, 21.5, 22.5], heads: ['Length (back)', 'Shoulder width (seam to seam)', 'Chest', 'Sleeve Length (center back)'],

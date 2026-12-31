@@ -23,9 +23,14 @@ importScripts('retailers.js');
 /* Each press has its own random id. The panel compares on its own at most once per press id
    (sidepanel.js autoCompare), and only for the press it was given — never for a panel reopened, a
    page read again or a redraw. The id is kept with the press, before the panel is told of it.
-   `opening` is the panel's sidePanel.open(), already called in the click itself. */
-function keepPress(tab, opening) {
-  const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now(), id: crypto.randomUUID() };
+   `opening` is the panel's sidePanel.open(), already called in the click itself.
+   `code`: the product the press was made on, as FyndRetailers reads it from the address at the click (null on a
+   page no retailer module knows). A product code only, never the address: the panel reads the tab as it is when
+   it gets there, and compares on its own only while that is still this product (UNIQLO moves between products
+   without loading a page, so the tab may have moved on). */
+const productCode = (href) => { const m = href ? FyndRetailers.match(href) : null; return m && m.product ? m.product.code : null; };
+function keepPress(tab, opening, code) {
+  const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now(), id: crypto.randomUUID(), code: code || null };
   const kept = chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
   opening
     .then(() => kept)
@@ -36,7 +41,7 @@ function keepPress(tab, opening) {
 }
 chrome.action.onClicked.addListener((tab) => {
   const opening = chrome.sidePanel.open({ windowId: tab.windowId });
-  keepPress(tab, opening);
+  keepPress(tab, opening, productCode(tab.url));
 });
 
 /* ---------- the on-page "Check Fit with Fynd" button: UNIQLO US only, and only once the shopper allows it ----------
@@ -104,10 +109,21 @@ chrome.runtime.onInstalled.addListener(() => { syncPageButton(); });
 chrome.runtime.onStartup.addListener(() => { syncPageButton(); });
 syncPageButton();
 
-/* A press of the on-page button: the shopper's click, carried from onpage.js. The tab and the address are Chrome's
-   (sender), never the page's: this extension's own content script, in a tab's top frame, on a UNIQLO product page
-   as FyndRetailers.match reads it. sidePanel.open() is called first, before anything is awaited, so it is still in
-   the shopper's click; then the press is kept and said to the panel exactly as for the toolbar button. */
+/* A press of the on-page button: the shopper's click, carried from onpage.js. The tab is Chrome's (sender): this
+   extension's own content script, in a tab's top frame of https://www.uniqlo.com. The address is the one onpage.js
+   read in the click (msg.href), on a UNIQLO product page as FyndRetailers.match reads it — never sender.url, which
+   Chrome leaves at the address the document was LOADED at through UNIQLO's own moves between pages (pushState,
+   replaceState, Back, Forward): a shopper who landed on a category page and went on to a product had every press
+   dropped here as "no product". Where Chrome shows the tab's address now (sender.tab.url: Fynd holds UNIQLO's host
+   permission), it must be the same product: a press that raced a move to another page opens nothing.
+   sidePanel.open() is called first, before anything is awaited, so it is still in the shopper's click; then the
+   press is kept, with its product's code, and said to the panel exactly as for the toolbar button. */
+const uniqloProduct = (href) => {
+  let u = null;
+  try { u = new URL(href); } catch (err) { return null; }
+  const known = u.origin === PAGE_ORIGIN ? FyndRetailers.match(u.href) : null;
+  return known && known.retailer.id === 'uniqlo-us' && known.product ? known.product : null;
+};
 chrome.runtime.onMessage.addListener((msg, sender, answer) => {
   if (!msg || !sender || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return undefined;
   /* the button's page, back in view, asking whether Fynd is still allowed there */
@@ -120,10 +136,13 @@ chrome.runtime.onMessage.addListener((msg, sender, answer) => {
   if (pageAllowed === false) { chrome.tabs.sendMessage(sender.tab.id, { type: 'fynd:page-off' }).catch(() => {}); return undefined; }
   const tab = sender.tab;
   if (!tab || typeof tab.id !== 'number' || typeof tab.windowId !== 'number') return;
-  let url = null;
-  try { url = new URL(sender.url); } catch (err) { return; }
-  const known = url.origin === PAGE_ORIGIN ? FyndRetailers.match(url.href) : null;
-  if (!known || known.retailer.id !== 'uniqlo-us' || !known.product) return undefined;
+  if (sender.origin !== undefined && sender.origin !== PAGE_ORIGIN) return undefined;
+  const pressed = typeof msg.href === 'string' ? uniqloProduct(msg.href) : null;
+  if (!pressed) return undefined;
+  if (typeof tab.url === 'string' && tab.url) {
+    const now = uniqloProduct(tab.url);
+    if (!now || now.code !== pressed.code) return undefined;
+  }
   const opening = chrome.sidePanel.open({ tabId: tab.id });
   /* Chrome can't be asked whether Fynd is still allowed without waiting for its answer, and the panel can't wait: it
      opens in the click or never. So the panel opens first, and every press is then checked with Chrome — after the
@@ -145,7 +164,7 @@ chrome.runtime.onMessage.addListener((msg, sender, answer) => {
   };
   chrome.permissions.contains({ origins: PAGE_ORIGINS }).then((ok) => {
     if (seq === pageSeq) pageAllowed = ok;
-    if (ok === true) keepPress(tab, opening);
+    if (ok === true) keepPress(tab, opening, pressed.code);
     else refuse();
   }, refuse);
   return undefined;
