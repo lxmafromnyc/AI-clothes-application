@@ -1,7 +1,10 @@
 /* =========================================================
    Fynd — Find Fit: the item, from its link
 
-   The shopper pastes the product's link; Fynd does the rest where it can
+   The item reaches step 2 by its link: sent by the Fynd extension from the
+   store page (Send to Find Fit, #fynd-chart=…, below), picked from
+   Quick-Test Sample Items (FindFitItem.pick), or restored on a reload.
+   Step 2 has no field to type or paste a link into. Fynd does the rest where it can
    (Account.sizing.chart: the server's own lookup, api/_sizing/chart.js),
    and asks only for what it can't establish:
 
@@ -68,13 +71,14 @@
 
   const doc = global.document;
   const box = doc && doc.getElementById('ffi-found');
-  const linkInput = doc && doc.getElementById('ffi-link');
-  const go = doc && doc.getElementById('ffi-link-go');
+  /* the item's link, as the page was given it (takeLink, pick, Send to Find Fit, a restore) — held here,
+     never typed or pasted: step 2 has no link field */
+  const link = { value: '' };
   const Candidate = global.FitCandidate;
   const Reading = global.FyndChartReading;
   /* a link's product card, shared with step 1 (assets/product-preview.js): identity only */
   const Preview = global.FyndProductPreview || null;
-  if (!box || !linkInput || !go || !Candidate || !Reading || !global.SizeChart) return;
+  if (!box || !Candidate || !Reading || !global.SizeChart) return;
   const { el } = global.SizeChart;
   const $ = (id) => doc.getElementById(id);
   const manual = $('ff-manual');
@@ -105,16 +109,10 @@
   let hint = null;
   const webLink = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
   const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max || 160) : null);
-  /* An item the shopper named themself (Use this item anyway, assets/find-fit-search.js): what
-     they typed, read apart — kept in this page's memory only, for the chart they paste next. It is
-     no product Fynd knows: no id, no record, no link it has read, no status; its name is theirs.
-     Given up when any other item is picked or looked up. */
-  let custom = null;
   /* the clipboard's own table, for the text pasted with it (Paste Size Chart): dropped once the text is edited */
   let pasted = null;
   let pasteSeq = 0;
   function setHint(h) {
-    custom = null;
     hint = h && webLink(h.url) ? { url: h.url, recordId: typeof h.recordId === 'string' && /^[a-z0-9-]{1,120}$/.test(h.recordId) ? h.recordId : null, imageUrl: webLink(h.imageUrl), code: words(h.code, 40), category: words(h.category, 60), name: words(h.name), brand: words(h.brand, 80),
       /* the shop's own name for itself, only as the product's page gave it (Send to Find Fit) */
       retailer: h.from === 'page' ? words(h.retailer, 80) : null,
@@ -180,7 +178,7 @@
     /* Fynd's checked record, by its link: looked up again through the same path as any link */
     if (kept && kept.v === 1 && kept.state === 'lookup' && productPageOf(kept.askedUrl)) {
       hint = kept.hint && typeof kept.hint === 'object' && kept.hint.url === kept.askedUrl ? kept.hint : null;
-      linkInput.value = kept.askedUrl;
+      link.value = kept.askedUrl;
       lookUp(false, 'page');
       return true;
     }
@@ -188,24 +186,17 @@
     item = kept.item;
     askedUrl = typeof kept.askedUrl === 'string' ? kept.askedUrl : null;
     hint = kept.hint && typeof kept.hint === 'object' ? kept.hint : null;
-    if (askedUrl) linkInput.value = askedUrl;
+    if (askedUrl) link.value = askedUrl;
     linkOpen = false;
     set(kept.state, 'page');
     return true;
-  }
-  /* Check link says when it is at work: busy, and said so, while the chart is looked up */
-  const GO_TEXT = go.textContent;
-  function syncGo() {
-    const loading = state === 'loading';
-    go.textContent = loading ? 'Checking…' : GO_TEXT;
-    go.setAttribute('aria-busy', String(loading));
   }
   function set(next, by) {
     state = next;
     /* a chart from the extension that couldn't be used: said until another item is given */
     const failedImport = doc.getElementById('ffi-import-error');
     if (failedImport && next !== 'none') failedImport.remove();
-    syncGo(); draw(); changed(by);
+    draw(); changed(by);
   }
 
   /* ---------- from the server's chart answer to what can be compared ---------- */
@@ -1604,13 +1595,10 @@
       edit.addEventListener('click', () => {
         linkOpen = true;
         draw();
-        /* back to whichever way the item was given: the link box if open, else the search */
-        const paste = $('ffi-paste');
+        /* back to the chart pasted, if that is how the item was given; else to the way to the store */
         const chartText = $('ffi-chart-text');
-        const field = item && item.importedFrom === 'paste' && chartText ? (openChartPaste(false), chartText)
-          : paste && paste.hidden && $('ffq-input') ? $('ffq-input') : linkInput;
-        field.focus();
-        field.select();
+        const field = item && item.importedFrom === 'paste' && chartText ? (openChartPaste(false), chartText) : $('ffl-go');
+        if (field) { field.focus(); if (typeof field.select === 'function') field.select(); }
       });
       head.append(edit);
     }
@@ -1741,20 +1729,9 @@
   async function lookUp(explicit, by) {
     /* who asked: the shopper, unless the page itself looks an item up again (restore) */
     const who = by === 'page' ? 'page' : 'shopper';
-    global.clearTimeout(typingTimer);
-    /* always the box's value now, never one captured when the lookup was scheduled */
-    const url = linkInput.value.trim();
-    /* a link looked up is another item than one the shopper named */
-    if (URLISH.test(url)) dropCustom();
-    const err = $('ffi-link-error');
-    if (!URLISH.test(url)) {
-      if (explicit !== true) return;
-      err.textContent = 'Paste the product page’s full address, starting https://';
-      err.classList.add('show');
-      linkInput.setAttribute('aria-invalid', 'true');
-      linkInput.focus();
-      return;
-    }
+    /* always the link held now, never one captured when the lookup was asked for */
+    const url = link.value.trim();
+    if (!URLISH.test(url)) return;
     /* this link is being looked up, or is the item shown: not asked again —
        unless its lookup failed and the shopper asks once more */
     if (url === askedUrl && (state === 'loading' || !(explicit === true && FAILED.includes(state)))) {
@@ -1762,9 +1739,6 @@
       if (linkOpen && identified()) { linkOpen = false; draw(); }
       return;
     }
-    err.textContent = '';
-    err.classList.remove('show');
-    linkInput.removeAttribute('aria-invalid');
     metrics.event('candidate_started');
     /* another item: the paste box, opened and filled for the last one, shuts and empties */
     shutPaste();
@@ -1778,7 +1752,7 @@
     const picked = hint && hint.url === url ? hint.recordId : null;
     try { got = sizing ? await sizing.chart(url, picked) : null; } catch (e) { got = null; }
     /* a newer link, or a reset, since: this answer is for something no longer asked */
-    if (mine !== ask || linkInput.value.trim() !== url) return;
+    if (mine !== ask || link.value.trim() !== url) return;
     const c = got && got.ok && got.data && got.data.chart;
     if (!c || typeof c !== 'object') {
       /* the lookup itself failed: the card shows only what the link and Fynd's list say */
@@ -1793,29 +1767,7 @@
     linkOpen = false;
     set(item.state, who);
   }
-  let typingTimer = null;
-  go.addEventListener('click', () => lookUp(true));
-  linkInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lookUp(true); } });
-  linkInput.addEventListener('input', () => {
-    metrics.manualInput('ffi-link');
-    /* a link typed or pasted by hand (takeLink too) names no record: only a pick from Fynd's list does (choose sets the box without this event) */
-    if (hint) hint.recordId = null;
-    const url = linkInput.value.trim();
-    /* a different link from the one asked for: what was found, or is being found, no longer stands */
-    if (state !== 'none' && url !== askedUrl) reset('shopper');
-    const err = $('ffi-link-error');
-    if (err.textContent) { err.textContent = ''; err.classList.remove('show'); linkInput.removeAttribute('aria-invalid'); }
-    /* typed: looked up once the typing pauses on a whole address */
-    global.clearTimeout(typingTimer);
-    if (URLISH.test(url)) typingTimer = global.setTimeout(() => lookUp(false), 600);
-  });
-  /* pasted: looked up at once, from the value the paste left (the input event comes first) */
-  linkInput.addEventListener('paste', () => global.setTimeout(() => lookUp(false), 0));
-  /* Escape while editing a found item: back to it, unchanged */
-  linkInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && linkOpen && identified() && linkInput.value.trim() === askedUrl) closeChange();
-  });
-  /* Change item cancelled (Cancel, or Escape in its search): the item chosen stays, unchanged */
+  /* Change item cancelled (Cancel, or Escape): the item chosen stays, unchanged */
   function closeChange() {
     linkOpen = false;
     draw();
@@ -1823,60 +1775,36 @@
     if (b) b.focus();
   }
   if (cancelChange) cancelChange.addEventListener('click', closeChange);
-  /* the search's own popup (its list, or its Check product link) closes first (find-fit-search.js);
-     a second Escape leaves Change item — whether a popup was open is read before the search's own
-     handler closes it */
-  let listWasOpen = false;
+  /* Escape in the reopened box leaves Change item */
   if (linkBox) {
-    linkBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { listWasOpen = ['ffq-box', 'ffq-url'].some((id) => { const n = $(id); return Boolean(n && !n.hidden); }); } }, true);
     linkBox.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !linkOpen || !identified() || listWasOpen) return;
+      if (e.key !== 'Escape' || !linkOpen || !identified()) return;
       closeChange();
     });
   }
 
-  /* ---------- a product link pasted anywhere on the page ----------
-     A paste outside every editable field that is one http(s) address is
-     the item's link: put in the link box and looked up through the same
-     path as typing it (the input event, then lookUp) — so the same link is
-     never looked up twice. A paste into any input, textarea, select or
-     contenteditable is left alone: the garment search keeps its own text,
-     and the link box handles its own paste. Removed when the page goes
-     away, or when this script is set up again. */
+  /* ---------- the page's own listeners: removed when the page goes away, or when this script is set up again ---------- */
   if (global.FindFitItem && typeof global.FindFitItem.destroy === 'function') global.FindFitItem.destroy();
   const pageWatch = typeof global.AbortController === 'function' ? new global.AbortController() : null;
   const listen = (target, type, fn) => target.addEventListener(type, fn, pageWatch ? { signal: pageWatch.signal } : false);
-  const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-  const ONE_URL = /^https?:\/\/[^\s]+\.[^\s]+$/i;
-  const inEditable = (n) => Boolean(n && n.closest && n.closest(EDITABLE));
-  function takeLink(url) {
+  /* An item's link, given to step 2 (a sample's Compare Instantly, Send to Find Fit's product without a
+     chart): looked up through the one lookup. opts.picked — a pick from Fynd's own list, its record named
+     by hint() first — keeps that record and may ask again for an item whose lookup failed; any other link
+     names no record. */
+  function takeLink(url, opts) {
+    const picked = Boolean(opts && opts.picked);
     /* already the item shown, or being looked up: nothing to do */
     if (url === askedUrl && (state === 'loading' || found())) return;
     /* a link given: the item's hand entry, if open, gives way to it */
     if (manual && manual.open) manual.open = false;
-    linkInput.value = url;
-    linkInput.dispatchEvent(new global.Event('input', { bubbles: true }));
-    lookUp(false);
+    if (hint && !(picked && hint.url === url)) hint.recordId = null;
+    /* a different link from the one asked for: what was found, or is being found, no longer stands */
+    if (state !== 'none' && url !== askedUrl) reset('shopper');
+    link.value = url;
+    lookUp(picked);
   }
-  listen(doc, 'paste', (e) => {
-    if (!stepShown() || inEditable(e.target) || inEditable(doc.activeElement)) return;
-    const text = e.clipboardData ? String(e.clipboardData.getData('text/plain') || '').trim() : '';
-    if (ONE_URL.test(text)) {
-      e.preventDefault();
-      takeLink(text);
-      return;
-    }
-    /* anything else pasted outside a field, a size chart included, is not read: a chart is taken
-       only in the Paste Size Chart box, opened by Use this item anyway or a card that can't read
-       its page — so it is always for an item the shopper named or picked */
-  });
   listen(global, 'pagehide', (e) => { if (!e.persisted && pageWatch) pageWatch.abort(); });
 
-  /* on a desktop, the link box is ready for typing or pasting the moment the page opens */
-  const desktop = () => Boolean(global.matchMedia && global.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches);
-  /* the item step waits for the shopper's garment (step 1): nothing is focused or taken in while it is hidden */
-  const stepShown = () => { const s = doc.getElementById('ff-step-target'); return !(s && s.hidden); };
-  if (stepShown() && desktop() && !(linkBox && linkBox.hidden) && (!doc.activeElement || doc.activeElement === doc.body)) linkInput.focus({ preventScroll: true });
 
   /* the unit strip: only while something is typed by hand (here, or the garment's measurements) */
   const strip = $('ff-units-strip');
@@ -1983,7 +1911,9 @@
       return { unit, methods, sizes };
     },
     lookUp,
-    takeLink,
+    takeLink: (url) => takeLink(url),
+    /* a pick from Fynd's own list (Quick-Test Sample Items), after hint(): that record, looked up at once */
+    pick: (url) => takeLink(url, { picked: true }),
     /* a #fynd-chart=… fragment from the Fynd extension, as index.html's head took it out of the address */
     takeFragment: (text) => takeFragment(text, 'shopper'),
     /* what Fynd's list says of a product about to be looked up (its photo, code, category) */
@@ -1992,11 +1922,6 @@
     destroy: () => { if (pageWatch) pageWatch.abort(); },
     /* the Paste Size Chart box, opened (and focused when asked) */
     openChartPaste,
-    /* an item the shopper names themself: kept for the chart they paste, the box opened (useCustom) */
-    useCustom: (ctx) => useCustom(ctx),
-    custom: () => (custom ? Object.assign({}, custom, { colours: custom.colours.slice(), years: custom.years.slice() }) : null),
-    /* the shopper's words changed: the item they named before is let go */
-    forgetCustom: () => dropCustom(),
     syncStrip
   };
 
@@ -2028,8 +1953,6 @@
       return grid && grid.rows.length ? grid : null;
     } catch (err) { return null; }
   }
-  /* the item as the shopper named it, said over the paste box (#ffi-chart-for): their words, never Fynd's */
-  const chartFor = $('ffi-chart-for');
   /* shut and emptied: its text, the clipboard's table and any error said with it */
   function shutPaste() {
     const box = $('ffi-chart-paste');
@@ -2040,38 +1963,6 @@
     pasted = null;
     const said = $('ffi-chart-error');
     if (said) { said.textContent = ''; said.classList.remove('show'); }
-  }
-  function dropCustom() {
-    custom = null;
-    if (chartFor) { chartFor.textContent = ''; chartFor.hidden = true; }
-  }
-  const LINES_SAID = ['men', 'women', 'unisex', 'kids'];
-  function useCustom(ctx) {
-    const c = ctx && typeof ctx === 'object' ? ctx : {};
-    const name = words(c.name) || words(c.query);
-    if (!name || !chartBox) return false;
-    /* another item named over a held record or a body-size guide shown: that item gives way, so the
-       box opens empty for the item named — never over Fynd's own numbers (pasteRefused) */
-    if (pasteRefused()) reset('shopper');
-    custom = {
-      query: words(c.query) || name,
-      name,
-      /* a brand only as the shopper's words named one exactly (FyndSuggest.parseDiscovery) */
-      brand: words(c.brand, 80),
-      type: TYPES.includes(c.type) ? c.type : null,
-      line: LINES_SAID.includes(c.line) ? c.line : null,
-      colours: (Array.isArray(c.colours) ? c.colours : []).map((x) => words(x, 20)).filter(Boolean).slice(0, 3),
-      years: (Array.isArray(c.years) ? c.years : []).filter((y) => typeof y === 'string' && /^\d{4}$/.test(y)).slice(0, 2),
-      size: words(c.size, 20),
-      /* a link only as the shopper gave it: not one Fynd has read */
-      url: webLink(c.url)
-    };
-    if (chartFor) {
-      chartFor.textContent = `For “${custom.name}”, as you named it — Fynd hasn’t identified this product. Copy the size chart from its product page and paste it here.`;
-      chartFor.hidden = false;
-    }
-    openChartPaste(true);
-    return true;
   }
   /* Fynd's own unreviewed numbers (a held record) or a body-size guide it holds: nothing to paste over,
      so a copy of what the card shows never comes back as the shopper's own. A pasted chart of the
@@ -2105,15 +1996,13 @@
     const text = chartText.value;
     const grid = pasted && pasted.text === text ? pasted.grid : null;
     if (!text.trim() && !grid) { sayPaste('Paste a size chart first: copy the table from the product page, with its headings, then paste it here.'); chartText.focus(); return; }
-    /* what the chart is for, as the shopper gave it: the item they named (useCustom), else the
-       link they gave or picked whose page couldn't be read — its name, brand and link as the card
+    /* what the chart is for: the item whose page couldn't be read — its name, brand and link as the card
        showed them. Display only: the chart stays theirs, unverified, and nothing is looked up */
     if (pasteRefused()) { shutPaste(); return; }
     /* only an item whose page couldn't be read (or a chart of the shopper's own, pasted again):
        never a held record's or a body-size guide's */
     const shown = item && item.product && (['error', 'unavailable'].includes(state) || (state === 'incomplete' && !item.held) || item.importedFrom === 'paste') ? item.product : null;
-    const ctx = custom ? { name: custom.name, brand: custom.brand, url: custom.url, type: custom.type, named: 'shopper' }
-      : shown && (shown.name || shown.url) ? { name: shown.name, brand: shown.brandSaid, url: shown.url, type: item.type, named: shown.provenance === 'paste' ? shown.named : 'link', preview: shown.nameFrom === 'preview' } : null;
+    const ctx = shown && (shown.name || shown.url) ? { name: shown.name, brand: shown.brandSaid, url: shown.url, type: item.type, named: shown.provenance === 'paste' ? shown.named : 'link', preview: shown.nameFrom === 'preview' } : null;
     const answer = Paste.toAnswer(Paste.read(grid || { text }), Object.assign({ unit: chartUnit ? chartUnit.value : null }, ctx && ctx.name && !ctx.preview ? { name: ctx.name } : {}, ctx && ctx.brand ? { brand: ctx.brand } : {}));
     if (answer.error) { sayPaste(PASTE_SAYS[answer.error] || PASTE_SAYS['no-table']); return; }
     sayPaste('');
@@ -2128,7 +2017,7 @@
       /* a product the extension sent with no chart (Send to Find Fit): what its own page said of it —
          its photo, shop, code, colour and category — stays on its card, for display only. The chart
          is still the shopper's paste, never the page's, never verified */
-      !custom && shown && (shown.provenance === 'page' || shown.fromPage) ? { imageUrl: webLink(shown.imageUrl), retailer: shown.retailer || null, code: shown.code || null, color: shown.color || null, category: shown.category || null, fromPage: true } : {});
+      shown && (shown.provenance === 'page' || shown.fromPage) ? { imageUrl: webLink(shown.imageUrl), retailer: shown.retailer || null, code: shown.code || null, color: shown.color || null, category: shown.category || null, fromPage: true } : {});
     /* the kind the shopper said, where the chart's name gives none */
     if (!item.type && ctx && TYPES.includes(ctx.type)) { item.type = ctx.type; item.typeFrom = 'shopper'; }
     item.importedFrom = 'paste';
@@ -2255,9 +2144,8 @@
       const nearby = (item.state === 'assisted' || item.methodsAsk) && typeof P.nearbyOnly === 'function' ? P.nearbyOnly(p.chart, { methods: false }) : [];
       if (nearby.length) item = Object.assign(item, { state: 'incomplete', why: nearby, methodsAsk: null, methodsBy: null, source: undefined, summary: undefined });
       item.importedFrom = 'extension';
-      dropCustom();
       askedUrl = url;
-      linkInput.value = url;
+      link.value = url;
       linkOpen = false;
       set(item.state, who);
     }

@@ -302,10 +302,9 @@ async function browserTests() {
       assert.match(await page.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
       assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form in step 2');
       assert.strictEqual(await page.$('#fit-browser, #fit-url, #fit-live'), null, 'no list, link box or live search');
-      /* a product link Fynd can't verify: said so, never fetched, no chart made up, no size */
-      if (await page.isHidden('#ffi-paste')) await page.click('#ffi-paste-toggle');
-      await page.fill('#ffi-link', 'https://shop.example.com/products/plain-hoodie');
-      await page.press('#ffi-link', 'Enter');
+      /* a product link Fynd can't verify — as Send to Find Fit hands one over without a chart (step 2 has no
+         link field; FindFitItem.takeLink is its entry): said so, never fetched, no chart made up, no size */
+      await page.evaluate((u) => window.FindFitItem.takeLink(u), 'https://shop.example.com/products/plain-hoodie');
       await page.waitForSelector('#ffi-found[data-state="unavailable"]');
       assert.strictEqual(await page.evaluate(() => window.FindFitItem.ready()), false, 'no chart to compare');
       assert.strictEqual(await page.$$eval('#ffi-details tbody tr, #ffi-found .ffi-size-pill', (ns) => ns.length), 0, 'no chart made up');

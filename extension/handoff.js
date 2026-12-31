@@ -10,8 +10,8 @@
    tab gets it:
 
      1  the tab the product was read from, and the tabs that opened it,
-        up to HOPS back (Find Fit's Official store or Google Shopping
-        link, then the shop's own page opened from there) — the first that
+        up to HOPS back (Find Fit's Browse UNIQLO link, then the
+        shop's own page opened from there) — the first that
         is Find Fit. Chrome lets a tab's openerTabId go as tabs are opened
         and switched (seen in Chromium: a Google Shopping tab opened from
         Find Fit had lost it once a shop tab was opened from it), so where

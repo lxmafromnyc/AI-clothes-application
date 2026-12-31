@@ -611,16 +611,16 @@ async function launch(extDir) {
   }
   const tabIdOf = (extPage, page) => extPage.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), page.url());
   const lookups = (url) => apiAsked.filter((s) => new URLSearchParams(s).get('chart') === url).length;
-  /* invented: Google Shopping's results as a page of links to this machine's fixture shops, each opened in a new tab */
+  /* invented: a store's page of links to this machine's fixture shops, each opened in a new tab (UNIQLO's store, as Browse UNIQLO opens it) */
   const SHOPPING = (links) => `<!doctype html><meta charset="utf-8"><title>FIXTURE search results</title><p>FIXTURE — not Google’s page.</p>${links.map((l) => `<a target="_blank" rel="noopener noreferrer" href="${l}">${l}</a>`).join('<br>')}`;
   const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const VISIT = { type: 'hoodies', garment: { favorite: 'perfect', line: null, anchor: { brand: null, size: 'M', measurements: { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 } } } };
 
-  await test('the whole flow, no chart on the page: Find Fit step 2 → Google Shopping → the shop’s page → Send to Find Fit → the same Find Fit tab, not reloaded — its garment kept for the visit still there, the product as its page names it, labelled read from the page, the honest no-chart card; a second product replaces it, a transfer is never taken twice, and nothing is compared', async () => {
-    /* nothing leaves this machine: Google Shopping and the shops' photos answered here, anything else refused */
+  await test('the whole flow, no chart on the page: Find Fit step 2 → Browse UNIQLO → the shop’s page → Send to Find Fit → the same Find Fit tab, not reloaded — its garment kept for the visit still there, the product as its page names it, labelled read from the page, the honest no-chart card; a second product replaces it, a transfer is never taken twice, and nothing is compared', async () => {
+    /* nothing leaves this machine: UNIQLO's store (Browse UNIQLO's destination) and the shops' photos answered here, anything else refused */
     const outside = async (route) => {
       const u = route.request().url();
-      if (u.startsWith('https://www.google.com/search')) return route.fulfill({ status: 200, contentType: 'text/html', body: SHOPPING([`${site}/fixtures/send-no-chart.html`, `${site}/fixtures/send-no-image.html`, `${site}/fixtures/send-body-chart.html`]) });
+      if (u === 'https://www.uniqlo.com/us/en/') return route.fulfill({ status: 200, contentType: 'text/html', body: SHOPPING([`${site}/fixtures/send-no-chart.html`, `${site}/fixtures/send-no-image.html`, `${site}/fixtures/send-body-chart.html`]).replace('FIXTURE — not Google’s page.', 'FIXTURE — not UNIQLO’s page: it stands in for the store Browse UNIQLO opens.') });
       if (u.startsWith('https://img.shop.example.test/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
       return route.abort();
     };
@@ -636,7 +636,7 @@ async function launch(extDir) {
       await ff.reload();
       await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       if (await ff.isHidden('#ff-step-target')) await ff.click('#ff-next');
-      await ff.waitForSelector('#ffq-input', { state: 'visible' });
+      await ff.waitForSelector('#ffl-go', { state: 'visible' });
       /* this page, as it is now: anything that reloaded it would lose this */
       await ff.evaluate(() => { window.__sameDocument = 'yes'; window.__hashchanges = 0; window.addEventListener('hashchange', () => { window.__hashchanges += 1; }); });
       const navigations = [];
@@ -644,13 +644,11 @@ async function launch(extDir) {
       const compares = [];
       ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
 
-      /* step 2: the words, then Google Shopping's link for them, in a new tab */
-      await ff.fill('#ffq-input', 'nike tech fleece');
-      await ff.waitForSelector('#ffq-box:not([hidden]) #ffq-shop a');
-      const [shopping] = await Promise.all([context.waitForEvent('page'), ff.click('#ffq-shop a')]);
+      /* step 2: Browse UNIQLO, UNIQLO's official US store in a new tab (a stand-in page here, holding a link to a fixture shop) */
+      const [shopping] = await Promise.all([context.waitForEvent('page'), ff.click('#ffl-go')]);
       pages.push(shopping);
       await shopping.waitForLoadState('domcontentloaded');
-      assert.ok(shopping.url().startsWith('https://www.google.com/search?udm=28&q=nike+tech+fleece'), shopping.url());
+      assert.strictEqual(shopping.url(), 'https://www.uniqlo.com/us/en/');
       /* a result opened in a new tab from there: the shop's own page, with no size chart in it */
       const [shop] = await Promise.all([context.waitForEvent('page'), shopping.click(`a[href="${site}/fixtures/send-no-chart.html"]`)]);
       pages.push(shop);
@@ -784,7 +782,7 @@ async function launch(extDir) {
       await ff.reload();
       await ff.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
       if (await ff.isHidden('#ff-step-target')) await ff.click('#ff-next');
-      await ff.waitForSelector('#ffq-input', { state: 'visible' });
+      await ff.waitForSelector('#ffl-go', { state: 'visible' });
       await ff.evaluate(() => { window.__sameDocument = 'yes'; });
       const compares = [];
       ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
@@ -1000,7 +998,7 @@ async function launch(extDir) {
       const ffB = await context.newPage();
       pages.push(ffB);
       await ffB.goto(`${site}/index.html?session=b`);
-      for (const p of [ffA, ffB]) await p.waitForSelector('#ffq-input', { state: 'attached' });
+      for (const p of [ffA, ffB]) await p.waitForSelector('#ffl', { state: 'attached' });
       /* A used last */
       await ffA.bringToFront();
       await ffA.waitForTimeout(200);

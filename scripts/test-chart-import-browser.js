@@ -146,9 +146,12 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
     page.posted = [];
     page.on('request', (r) => { if (/size-recommendation\?compare=1/.test(r.url())) page.posted.push(r.postDataJSON()); });
     await page.goto(`${ORIGIN}/${at || 'index.html'}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#ffq-input', { state: 'attached' });
+    await page.waitForSelector('#ffl', { state: 'attached' });
     return page;
   }
+  /* step 2 takes no typed or pasted link: an item arrives by its link from the store page (Send to Find Fit's
+     product without a chart, say) — given here through the same entry, FindFitItem.takeLink */
+  const giveLink = (page, url) => page.evaluate((u) => window.FindFitItem.takeLink(u), url);
   /* Step 1, as a shopper does it now: the garment owned found in Fynd's own records (UNIQLO's
      sweatshirt), the size on its label pressed, then Use this garment — step 2 opens by itself.
      Find Fit has no measurement form: nothing is typed. A garment kept earlier in the visit and
@@ -330,7 +333,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       await page.context().close();
     }));
 
-    await test('a chart copied from a page and pasted anywhere outside a field: not read — no item, no form, nothing compared; a product link pasted the same way is still looked up', async () => {
+    await test('a chart copied from a page and pasted anywhere outside a field: not read — no item, no form, nothing compared; a product link pasted the same way is not looked up either (no copy-and-paste of links)', async () => {
       const page = await openPage();
       await garment(page);
       await pasteAnywhere(page, GARMENT_HTML_TEXT, GARMENT_HTML);
@@ -339,13 +342,11 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       assert.deepStrictEqual(await matched(page, NO_FORM), []);
       assert.deepStrictEqual(await pasteShut(page), [true, 0]);
       assert.deepStrictEqual(page.posted, []);
-      /* a link, pasted the same way: looked up as the item */
+      /* a link, pasted the same way: not the item's way in any more */
       await pasteAnywhere(page, SHOP);
-      await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
-      assert.strictEqual(await page.inputValue('#ffi-link'), SHOP);
-      assert.notStrictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
-      await page.waitForTimeout(200);
-      assert.deepStrictEqual(page.posted, [], 'a page Fynd can’t read: nothing compared');
+      await page.waitForTimeout(400);
+      assert.strictEqual(await page.evaluate(() => window.FindFitItem.state()), 'none');
+      assert.deepStrictEqual(page.posted, [], 'nothing compared');
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
@@ -401,10 +402,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
 
     await test('a link Fynd can’t read: its card’s quiet paste line opens Paste Size Chart; the retailer’s chart pasted there is the shopper’s own (UNIQLO pair checked in memory) — compared by the engine as “your-candidate”, never verified, and said to be their pasted chart', () => asChecked(UQ_PAIR, async () => {
       const page = await openPage();
-      await garment(page);
-      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
-      await page.fill('#ffi-link', SHOP);
-      await page.press('#ffi-link', 'Enter');
+      await garment(page);      await giveLink(page, SHOP);
       await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
       assert.deepStrictEqual(await page.$$eval('#ffi-found .ffi-paste-chart', (bs) => bs.map((b) => b.textContent)), ['Paste its size chart']);
       assert.deepStrictEqual(page.posted, [], 'nothing compared for a page Fynd couldn’t read');
@@ -443,18 +441,16 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
 
     const RECORDS = require('../api/_sizing/records');
     const openLink = async (page, url) => {
-      await garment(page);
-      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
-      await page.fill('#ffi-link', url);
-      await page.press('#ffi-link', 'Enter');
+      await garment(page);      await giveLink(page, url);
       await page.waitForSelector('#ffi-found:not([data-state="loading"])[data-state]');
     };
 
     await test('with nothing approved (today), no record card, no callout and the paste box shut: a stored chart opened by its link is still held — never ticked, no paste or hand entry in its place, never compared; a body guide is information only', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
-      assert.deepStrictEqual([await page.isHidden('#ffk'), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card at all');
-      assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no empty-state callout of its own');
+      /* Quick-Test Sample Items: one line, no card — today nothing is approved */
+      assert.deepStrictEqual([await page.$eval('#ffk-none', (n) => n.hidden), await page.$$eval('[data-record-id]', (ns) => ns.length)], [false, 0], 'today nothing is approved, so no card at all');
+      assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no paste callout of its own');
       assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form');
       assert.deepStrictEqual(await pasteShut(page), [true, 0], 'the paste box shut');
       /* a stored garment chart, by its link: held */
@@ -565,10 +561,7 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
       const page = await openPage();
       const asked = sizingAsks(page);
       await garment(page);
-      assert.deepStrictEqual(await labelKept(page), [false, true, false], 'kept by its label, never a reference garment');
-      if (await page.isHidden('#ffi-link')) await page.click('#ffi-paste-toggle');
-      await page.fill('#ffi-link', SHOP);
-      await page.press('#ffi-link', 'Enter');
+      assert.deepStrictEqual(await labelKept(page), [false, true, false], 'kept by its label, never a reference garment');      await giveLink(page, SHOP);
       await page.waitForSelector('#ffi-found[data-state="unavailable"] .ffi-card');
       await page.click('#ffi-found .ffi-paste-chart');
       await page.fill('#ffi-chart-text', GARMENT_TSV);
