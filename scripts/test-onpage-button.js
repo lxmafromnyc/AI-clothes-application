@@ -92,7 +92,7 @@ function serve() {
     const handler = HANDLERS[u.pathname];
     if (!handler) { res.writeHead(404); return res.end(); }
     res.status = (code) => { res.statusCode = code; return res; };
-    res.json = (payload) => { if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(payload)); return res; };
+    res.json = (payload) => { res.fyndReply = payload; if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(payload)); return res; };
     const raw = req.method === 'POST' ? await new Promise((r) => { let d = ''; req.on('data', (c) => { d += c; }); req.on('end', () => r(d)); }) : '';
     if (raw) { try { req.body = JSON.parse(raw); } catch (err) { req.body = raw; } }
     req.query = Object.fromEntries(u.searchParams);
@@ -102,6 +102,8 @@ function serve() {
     try { await handler(req, res); } catch (err) { if (!res.writableEnded) { res.statusCode = 500; res.end('{}'); } }
     if (!res.writableEnded) res.end();
     hit.status = res.statusCode;
+    /* the handler's own answer, as sent: the panel's result is checked against it */
+    hit.reply = res.fyndReply || null;
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
@@ -131,7 +133,24 @@ const CASHMERE_BODY = 'https://www.uniqlo.com/us/en/products/E474146-000/01';
 const AMBIGUOUS = 'https://www.uniqlo.com/us/en/products/E499999-000/00';
 const CAPTURED_BODY_DRAWER = (() => { const page = FIXTURE('fit-panel/shop/uniqlo-body-size-modal.html'); return page.slice(page.indexOf('<!-- captured drawer begins -->'), page.indexOf('<!-- captured drawer ends -->')); })();
 const cashmerePage = (drawer) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Women Cashmere Quarter-Zip Sweater | UNIQLO US</title><script type="application/ld+json">${JSON.stringify(Object.assign({}, HALF_ZIP_LD, { name: 'Cashmere Quarter-Zip Sweater', productGroupID: 'E474146-000' }))}</script></head><body><main><!-- FIXTURE: invented page around a captured UNIQLO drawer --><h1>Cashmere Quarter-Zip Sweater</h1>${drawer}</main></body></html>`;
+/* The live KAWS read (scripts/fixtures/extension-panel/uniqlo-e493507-live-collect.json: collect.js's output at
+   https://www.uniqlo.com/us/en/products/E493507-000/00): its Product Size table set, cell for cell, in place of the table
+   in UNIQLO's CAPTURED drawer above (the statement, the Product Size / Body Size switch and the CM / IN radios around it
+   are that drawer's own), under structured data giving the live product's name and code. The page is a RECONSTRUCTION
+   for the panel to read; the table's words are the live read's. */
+const KAWS = 'https://www.uniqlo.com/us/en/products/E493507-000/00';
+const KAWS_LIVE = JSON.parse(FIXTURE('extension-panel/uniqlo-e493507-live-collect.json')).product;
+const kawsPage = () => {
+  const t = KAWS_LIVE.tables.find((x) => x.rows.length > 2);
+  const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const table = `<table class="size-chart"><tbody>${t.rows.map((row, i) => `<tr>${row.map((cell) => (i === 0 ? `<th>${esc(cell)}</th>` : `<td>${esc(cell)}</td>`)).join('')}</tr>`).join('')}</tbody></table>`;
+  const drawer = CAPTURED_DRAWER.replace(/<table class="size-chart">[\s\S]*?<\/table>/, table);
+  if (drawer === CAPTURED_DRAWER) throw new Error('the captured drawer has no size-chart table to replace');
+  const ld = Object.assign({}, HALF_ZIP_LD, { name: KAWS_LIVE.product.name, productGroupID: KAWS_LIVE.product.code, hasVariant: KAWS_LIVE.product.sizes.map((size) => ({ '@type': 'Product', size, sku: `493507-07-${size}`, offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' } })) });
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${KAWS_LIVE.title}</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><main><!-- FIXTURE: reconstructed page around a captured UNIQLO drawer, its table from the live E493507 read --><h1>${KAWS_LIVE.product.name}</h1>${drawer}</main></body></html>`;
+};
 const PAGES = {
+  [KAWS]: kawsPage(),
   [CASHMERE]: cashmerePage(CAPTURED_DRAWER),
   [CASHMERE_BODY]: cashmerePage(CAPTURED_BODY_DRAWER),
   [AMBIGUOUS]: cashmerePage(CAPTURED_DRAWER).split('Cashmere Quarter-Zip Sweater').join('Half-Zip Pullover').split('E474146-000').join('E499999-000'),
@@ -338,7 +357,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
 
   /* ---------- the live blockers, on UNIQLO's captured drawer (see HALF_ZIP) ---------- */
   const reviewText = () => side.panel.evaluate(() => [...document.querySelectorAll('#review-problems li')].map((li) => li.textContent));
-  await test('“Sweat Half-Zip Pullover”, one real click, a saved garment without the measurements this chart needs: read as a sweatshirt (no “Choose…”), straight to the measurements with the two things UNIQLO’s chart leaves open, the chart said to be compared here (never “No chart goes with it”), the garment named with what it lacks, nothing compared', async () => {
+  await test('“Sweat Half-Zip Pullover”, one real click, a saved garment without the measurements this chart needs: read as a sweatshirt (no “Choose…”), the garment claim from the drawer’s statement and the chest inferred from the chart, so nothing is asked of the chart — the garment named with what it lacks, and nothing compared', async () => {
     assert.ok(side, 'the panel from the first click');
     /* the garment kept earlier: chest, length and sleeve by its own ways — no length or sleeve from the centre back */
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-onpage', type: 'hoodies', garment: g }] } }), HOODIE_KEPT);
@@ -349,10 +368,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Sweat Half-Zip Pullover', null, { timeout: 15000 });
     assert.strictEqual(await side.panel.inputValue('#p-type'), 'sweatshirts');
     assert.strictEqual(await side.panel.textContent('#p-type-note'), 'Suggested from the product’s name — change it if it’s wrong.');
-    assert.deepStrictEqual(await reviewText(), [
-      'Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.',
-      'Choose how the chart measures the chest width — or “The chart doesn’t say”.'
-    ]);
+    assert.deepStrictEqual(await reviewText(), []);
     const note = await side.panel.textContent('#review-findfit-note');
     assert.match(note, /Fynd has read this page’s garment chart and compares it here, in this panel\. Only the product goes to Find Fit/);
     assert.ok(!/No chart goes with it|No size chart was found/.test(note), note);
@@ -366,36 +382,108 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
   /* the shopper's own garment, measured as UNIQLO's chart measures (INVENTED numbers): chest laid flat, and length and sleeve from the centre back */
   const HALF_ZIP_REF = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'M', construction: 'set-in', measurements: { unit: 'in', chestWidth: 23.5, bodyLength: 26, shoulderWidth: 21, sleeveLength: 23 },
     alternates: [{ dimension: 'bodyLength', method: 'center-back-to-hem', value: 26.75 }, { dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 33 }] } };
-  await test('“Sweat Half-Zip Pullover” with a garment measured as the chart measures: the shopper answers the two open questions in the panel, Compare (pressed twice) sends exactly one comparison, and the server’s verdict is drawn in the panel — no Find Fit needed', async () => {
+  await test('THE ONE-CLICK FLOW — “Sweat Half-Zip Pullover”, a garment measured as the chart measures, one real click and nothing else: the Product Size chart read, finished-garment from the drawer’s statement, the chest laid flat by the chart’s own proportions, the garment eligible — one comparison, and the engine’s own size at the very top as the recommendation', async () => {
     assert.ok(side, 'the panel from the first click');
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
-    await side.panel.evaluate(() => { document.getElementById('p-name').value = '(before)'; });
-    await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Sweat Half-Zip Pullover', null, { timeout: 15000 });
-    await side.panel.waitForFunction(() => /Owned Brand sweatshirt, size M/.test(document.getElementById('v-reference').textContent), null, { timeout: 8000 });
+    await side.panel.evaluate(() => { document.getElementById('result-size').textContent = '(before)'; });
     const start = compares().length;
-    await side.panel.check('#review-confirm');
-    await side.panel.selectOption('select[data-role="method"][data-col="2"]', 'flat-width-armpit-to-armpit');
-    assert.deepStrictEqual(await reviewText(), [], 'nothing left open');
-    await side.panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 5000 });
-    await side.panel.dblclick('#compare');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'results', null, { timeout: 15000 });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent !== '(before)', null, { timeout: 20000 });
     await sleep(1200);
-    assert.strictEqual(compares().length - start, 1, 'one comparison, however often Compare is pressed');
+    assert.strictEqual(compares().length - start, 1, 'one comparison, made on the click alone');
     const sent = compares().slice(-1)[0];
     assert.strictEqual(sent.status, 200);
-    assert.deepStrictEqual([sent.body.chart.unit, sent.body.chart.measures], ['in', 'finished-garment']);
-    assert.match(await side.panel.textContent('#result-with'), /^Compared with your Owned Brand sweatshirt, size M, saved in this browser/);
-    /* the engine's own answer for these (invented) numbers, drawn as it is */
-    assert.strictEqual((await side.panel.textContent('#result-title')).trim(), 'The size that meets Fynd’s comparison criteria');
-    assert.strictEqual((await side.panel.textContent('#result-size')).trim(), 'S');
+    assert.deepStrictEqual([sent.body.chart.unit, sent.body.chart.measures, sent.body.chart.methods.chestWidth], ['in', 'finished-garment', 'flat-width-armpit-to-armpit']);
+    assert.ok(sent.reply && sent.reply.decision && sent.reply.decision.outcome === 'OK', JSON.stringify(sent.reply && sent.reply.decision));
+    /* the engine's own size, first in the panel, labelled as the recommendation — never one the panel picked */
+    assert.deepStrictEqual([await side.panel.textContent('#result-size-label'), await side.panel.textContent('#result-size')], ['Recommended size', sent.reply.decision.size]);
+    const first = await side.panel.evaluate(() => [...document.getElementById('v-results').children].find((x) => x.getClientRects().length).id);
+    assert.strictEqual(first, 'result-size-label');
+    assert.match(await side.panel.textContent('#result-with'), /^Compared with your Owned Brand sweatshirt, size M, saved in this browser.*Fynd compared it automatically when you clicked Fynd/);
+    /* the per-size table folded, opened from its summary */
+    assert.deepStrictEqual([await side.panel.evaluate(() => document.getElementById('result-details').open), await side.panel.isVisible('#result-table')], [false, false]);
+    await side.panel.click('#result-details > summary');
+    assert.ok(await side.panel.isVisible('#result-table'));
+  });
+
+  await test('back at the measurements: the inferred chest is marked and explained once, and editable — “the chart doesn’t say” leaves the chest uncompared (Compare unavailable, no request) and takes the mark away; laid flat again, Compare is back; Send to Find Fit folded, opened from its summary by keyboard', async () => {
+    assert.ok(side, 'the panel from the one click');
+    await side.panel.click('#result-measurements');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 5000 });
+    /* the drawer's own statement: quoted, the box ticked and still the shopper's to untick */
+    assert.strictEqual(await side.panel.textContent('#review-kind'), 'The page says, with this table: “The dimensions shown below are the actual measurements of the product.”');
+    assert.ok(await side.panel.isChecked('#review-confirm') && await side.panel.isEnabled('#review-confirm'));
+    if (!(await side.panel.evaluate(() => document.getElementById('review-details').open))) await side.panel.click('#review-details > summary');
+    const chest = 'select[data-role="method"][data-col="2"]';
+    assert.strictEqual(await side.panel.inputValue(chest), 'flat-width-armpit-to-armpit');
+    assert.ok(await side.panel.isVisible('#review-inferred') && await side.panel.isVisible('[data-inferred-col="2"]'));
+    assert.match(await side.panel.textContent('#review-inferred'), /^Inferred from this chart: at all \d+ sizes the chest is [\d.]+–[\d.]+ times the shoulder width\. Measured all the way around, a chest is about twice the garment’s width across, so this one is measured flat, armpit to armpit\.$/);
+    const start = compares().length;
+    await side.panel.selectOption(chest, 'not-stated');
+    await side.panel.waitForFunction(() => document.getElementById('compare').disabled, null, { timeout: 5000 });
+    assert.deepStrictEqual([await side.panel.isVisible('#review-inferred'), await side.panel.isVisible('[data-inferred-col="2"]')], [false, false], 'no longer what was inferred');
+    await side.panel.click('#compare', { force: true });
+    await sleep(800);
+    assert.deepStrictEqual([compares().length - start, await side.panel.evaluate(() => document.body.dataset.view)], [0, 'review'], 'no recommendation without a chest compared');
+    await side.panel.selectOption(chest, 'flat-width-armpit-to-armpit');
+    await side.panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 5000 });
+    assert.ok(await side.panel.isVisible('#review-inferred'));
+    /* Send to Find Fit: folded away while the panel compares this chart itself, and opened from its summary by keyboard */
+    assert.deepStrictEqual([await side.panel.evaluate(() => document.getElementById('findfit-fold').open), await side.panel.isVisible('#findfit-fold > summary'), await side.panel.isVisible('#review-findfit')], [false, true, false]);
+    await side.panel.focus('#findfit-fold > summary');
+    await side.panel.keyboard.press('Enter');
+    await side.panel.waitForFunction(() => document.getElementById('findfit-fold').open, null, { timeout: 3000 });
+    assert.ok(await side.panel.isVisible('#review-findfit') && await side.panel.isVisible('#review-findfit-note'));
+  });
+
+  await test('THE ONE-CLICK FLOW on the live KAWS capture (E493507’s Product Size table exactly as read at UNIQLO, in UNIQLO’s captured drawer), a test garment measured as the chart measures, one real click and nothing else: a sweatshirt by its name, finished-garment from UNIQLO’s statement, the chest laid flat — inferred, not said — one comparison of exactly the captured chart, and the server’s own size at the very top', async () => {
+    assert.ok(side, 'the panel from the first click');
+    await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-kaws', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
+    await shop.goto(KAWS);
+    await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await side.panel.evaluate(() => { document.getElementById('result-size').textContent = '(before)'; });
+    const start = compares().length;
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'results' && document.getElementById('result-size').textContent !== '(before)', null, { timeout: 20000 });
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 1, 'one comparison, on the click alone — no confirmation pressed');
+    const sent = compares().slice(-1)[0];
+    /* exactly the captured chart: every size and value as the live read gives them, through Fynd's own extractor */
+    const live = KAWS_LIVE.tables.find((t) => t.rows.length > 2);
+    const X = require('../extension/extract.js');
+    const expected = X.startReview(X.charts(KAWS_LIVE).list[0], X.detectProduct(KAWS_LIVE), live);
+    const chartSizes = sent.body.chart.sizes.map((sz) => [sz.size, sz.measurements.bodyLength, sz.measurements.shoulderWidth, sz.measurements.chestWidth, sz.measurements.sleeveLength]);
+    assert.deepStrictEqual(chartSizes, expected.rows.map((row) => [row.size, ...expected.columns.map((col) => row.cells[col.index].value)]));
+    assert.deepStrictEqual([sent.body.chart.type, sent.body.chart.unit, sent.body.chart.measures, sent.body.chart.methods.chestWidth, sent.body.chart.methods.shoulderWidth],
+      ['sweatshirts', 'in', 'finished-garment', 'flat-width-armpit-to-armpit', 'seam-to-seam']);
+    assert.strictEqual(sent.status, 200);
+    const d = sent.reply && sent.reply.decision;
+    assert.ok(d && d.outcome === 'OK', JSON.stringify(d));
+    /* the server's own size, first in the panel, labelled as the recommendation */
+    assert.deepStrictEqual([await side.panel.textContent('#result-size-label'), await side.panel.textContent('#result-size')], ['Recommended size', d.size]);
+    assert.strictEqual(await side.panel.evaluate(() => [...document.getElementById('v-results').children].find((x) => x.getClientRects().length).id), 'result-size-label');
+    console.log(`\n        (this run: the engine returned ${d.outcome}, size ${d.size}, for the test garment)`);
+    /* back at the measurements: what was read, and how each part was established */
+    await side.panel.click('#result-measurements');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 5000 });
+    assert.deepStrictEqual([await side.panel.inputValue('#p-name'), await side.panel.inputValue('#p-type')], ['KAWS UNIVERSE Sweatshirt', 'sweatshirts']);
+    assert.strictEqual(await side.panel.textContent('#review-kind'), 'The page says, with this table: “The dimensions shown below are the actual measurements of the product.”');
+    assert.strictEqual(await side.panel.isChecked('#review-confirm'), true);
+    if (!(await side.panel.evaluate(() => document.getElementById('review-details').open))) await side.panel.click('#review-details > summary');
+    const chest = 'select[data-role="method"][data-col="2"]';
+    assert.strictEqual(await side.panel.inputValue(chest), 'flat-width-armpit-to-armpit');
+    assert.ok(await side.panel.isVisible('[data-inferred-col="2"]'), 'marked inferred');
+    assert.match(await side.panel.textContent('#review-inferred'), /^Inferred from this chart: at all 8 sizes the chest is 0\.98–1\.16 times the shoulder width\./);
+    /* said by the page for the others, never "inferred" */
+    assert.strictEqual(await side.panel.evaluate(() => document.querySelectorAll('[data-inferred-col]').length), 1);
+    assert.ok((await side.panel.textContent('#review-table')).includes('The page says: seam to seam'));
   });
 
   /* ---------- the live product "Cashmere Quarter-Zip Sweater" (E474146), on UNIQLO's captured drawers (see CASHMERE) ---------- */
   const shown = (sel) => side.panel.isVisible(sel);
   const listShown = (sel) => side.panel.evaluate((sel) => [...document.querySelectorAll(`${sel} li`)].filter((li) => li.getClientRects().length).map((li) => li.textContent), sel);
   const KNITWEAR = 'Fynd currently compares T-shirts, hoodies and sweatshirts. Knitwear comparison is not supported yet.';
-  await test('“Cashmere Quarter-Zip Sweater”, one real click: knitwear by its name, so no kind is chosen for it and none is asked for — the panel goes straight to its chart, the confirmations it needs and the garment, says knitwear isn’t compared, and Compare stays unavailable; no comparison requested', async () => {
+  await test('“Cashmere Quarter-Zip Sweater”, one real click: knitwear by its name, so no kind is chosen for it and none is asked for — the panel goes straight to its chart, what it still needs and the garment, says knitwear isn’t compared, and Compare stays unavailable; no comparison requested', async () => {
     assert.ok(side, 'the panel from the first click');
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-onpage', type: 'hoodies', garment: g }] } }), HOODIE_KEPT);
     const start = compares().length;
@@ -411,7 +499,6 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.deepStrictEqual([...tops].sort((a, b) => a - b), tops, `in order down the panel: ${JSON.stringify(tops)}`);
     assert.deepStrictEqual(await listShown('#review-problems'), [
       KNITWEAR,
-      'Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.',
       'Choose how the chart measures the chest width — or “The chart doesn’t say”.'
     ]);
     await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-reference').innerText), null, { timeout: 8000 });
@@ -438,7 +525,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(await side.panel.isDisabled('#compare'), true);
   });
 
-  await test('knitwear with a garment measured as the chart measures, every confirmation answered: the garment eligible by its measurements, and still nothing compared — Compare unavailable, pressed or not, with the reason on screen', async () => {
+  await test('knitwear with a garment measured as the chart measures, the chest’s method said: the garment eligible by its measurements, and still nothing compared — Compare unavailable, pressed or not, with the reason on screen', async () => {
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
     await shop.click('#fynd-check-fit');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt, size M/.test(document.getElementById('v-reference').innerText), null, { timeout: 15000 });

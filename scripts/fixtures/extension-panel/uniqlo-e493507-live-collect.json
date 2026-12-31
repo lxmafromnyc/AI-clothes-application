@@ -1,0 +1,248 @@
+{
+ "_capture": [
+  "CAPTURED OUTPUT of extension/collect.js (commit 4096604), not a page and not sizing evidence.",
+  "Run on 2026-12-31 in a browser on the live page https://www.uniqlo.com/us/en/products/E493507-000/00 (UNIQLO US, \"KAWS UNIVERSE Sweatshirt\"), its Size Guide drawer closed (in the page already, on Product Size with IN selected).",
+  "As collect.js returned it, except: product.variants emptied, product.imageUrl dropped, and the similar-product tables (rows of \"-\" and \"Long / Regular\") cut to the first one. The Product Size table is exactly as read.",
+  "Seen on the same page by hand, not read by Fynd: CM view chest 50, 53, 56, 59, 63, 67, 70, 74 and shoulder 51.5, 53, 54.5, 56, 58, 60, 62, 64; the Body Size view says \"The dimensions shown below are body size measurements that correspond with a product's size.\" with chest ranges from 30 3/4 (XXS) to 53 1/2 in (3XL), e.g. M 37 3/4 to 41 in.",
+  "Nothing here is read by any sizing record or approval."
+ ],
+ "product": {
+  "pageKind": {
+   "ogType": "website",
+   "productMeta": false,
+   "microdata": false,
+   "microdataProducts": 0,
+   "ldTypes": [
+    "BreadcrumbList",
+    "MerchantReturnPolicy",
+    "ProductGroup"
+   ],
+   "ldProducts": 1,
+   "ldGroups": 1,
+   "mainTypes": [],
+   "mainProducts": 0
+  },
+  "url": "https://www.uniqlo.com/us/en/products/E493507-000/00?colorDisplayCode=07&sizeDisplayCode=003",
+  "canonical": "https://www.uniqlo.com/us/en/products/E493507-000/00",
+  "title": "Men's KAWS UNIVERSE Sweatshirt | UNIQLO US",
+  "retailer": "UNIQLO",
+  "product": {
+   "name": "KAWS UNIVERSE Sweatshirt",
+   "brand": "UNIQLO",
+   "code": "E493507-000",
+   "sku": null,
+   "color": null,
+   "category": "Men / T-Shirts, Sweats & Fleece / UT: Graphic Tees / KAWS UNIVERSE",
+   "url": "https://www.uniqlo.com/us/en/products/E493507-000/00",
+   "sizes": [
+    "S",
+    "XXS",
+    "XS",
+    "M",
+    "L",
+    "XL",
+    "XXL",
+    "3XL"
+   ],
+   "variants": [],
+   "from": {
+    "name": "json-ld",
+    "brand": "json-ld",
+    "sizes": "json-ld",
+    "code": "json-ld",
+    "image": "meta"
+   },
+   "pageSizes": []
+  },
+  "fit": null,
+  "tables": [
+   {
+    "rows": [
+     [
+      "Sleeve Length",
+      "Long"
+     ],
+     [
+      "Fit",
+      "Regular"
+     ]
+    ],
+    "grid": [
+     [
+      "Sleeve Length",
+      "Long"
+     ],
+     [
+      "Fit",
+      "Regular"
+     ]
+    ],
+    "caption": null,
+    "before": "Similar products MEN, XXS-3XLKAWS UNIVERSE Sweatshirt$29.90Sale",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm"
+     ],
+     "selected": null,
+     "conflict": false
+    }
+   },
+   {
+    "rows": [
+     [
+      "Size",
+      "Length(back)",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XXS",
+      "24",
+      "20 ¼",
+      "19 ¾",
+      "32"
+     ],
+     [
+      "XS",
+      "24 ¾",
+      "20 ¾",
+      "20 ¾",
+      "32 ¾"
+     ],
+     [
+      "S",
+      "26",
+      "21 ½",
+      "22",
+      "33 ¾"
+     ],
+     [
+      "M",
+      "27 ¼",
+      "22",
+      "23 ¼",
+      "34 ¾"
+     ],
+     [
+      "L",
+      "28 ¼",
+      "22 ¾",
+      "24 ¾",
+      "35 ¾"
+     ],
+     [
+      "XL",
+      "29 ¼",
+      "23 ½",
+      "26 ½",
+      "36"
+     ],
+     [
+      "XXL",
+      "29 ¼",
+      "24 ½",
+      "27 ½",
+      "36 ½"
+     ],
+     [
+      "3XL",
+      "30",
+      "25 ¼",
+      "29 ¼",
+      "36 ¾"
+     ]
+    ],
+    "grid": [
+     [
+      "Size",
+      "Length(back)",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XXS",
+      "24",
+      "20 ¼",
+      "19 ¾",
+      "32"
+     ],
+     [
+      "XS",
+      "24 ¾",
+      "20 ¾",
+      "20 ¾",
+      "32 ¾"
+     ],
+     [
+      "S",
+      "26",
+      "21 ½",
+      "22",
+      "33 ¾"
+     ],
+     [
+      "M",
+      "27 ¼",
+      "22",
+      "23 ¼",
+      "34 ¾"
+     ],
+     [
+      "L",
+      "28 ¼",
+      "22 ¾",
+      "24 ¾",
+      "35 ¾"
+     ],
+     [
+      "XL",
+      "29 ¼",
+      "23 ½",
+      "26 ½",
+      "36"
+     ],
+     [
+      "XXL",
+      "29 ¼",
+      "24 ½",
+      "27 ½",
+      "36 ½"
+     ],
+     [
+      "3XL",
+      "30",
+      "25 ¼",
+      "29 ¼",
+      "36 ¾"
+     ]
+    ],
+    "caption": null,
+    "before": "Product SizeBody SizeThe dimensions shown below are the actual measurements of the product. Click here for measuring instructions.CMIN",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm",
+      "in"
+     ],
+     "selected": "in",
+     "conflict": false
+    }
+   }
+  ],
+  "guides": [],
+  "guideButtons": [
+   "Size Guide",
+   "Sizing(8)"
+  ],
+  "dialogOpen": true
+ }
+}

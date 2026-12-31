@@ -5432,6 +5432,21 @@ The extension reads; Fynd's server compares. In short:
   - Choosing the kind in the product step goes straight on to the chart,
     the measurements, the garment and **Compare**, as **This is the product**
     does.
+- **A garment claim the page states:** a finished-garment table whose own
+  container says its values are "the actual measurements of the product"
+  (UNIQLO's Product Size view) is confirmed from that sentence, kept as
+  evidence, and the shopper can untick it. It is never applied to a body view,
+  and never decides how a measurement is taken.
+- **A bare "Chest", from the chart's own numbers:**
+  - **When:** UNIQLO US's Product Size view only: read at a UNIQLO US
+    product address, under UNIQLO's own "actual measurements of the product"
+    statement. It must be a hoodie, sweatshirt or T-shirt whose chest is
+    0.85–1.45 times its across-the-shoulders width at every size, with at
+    least three sizes and both rising.
+  - **What:** the chest is taken as laid flat (a circumference would be
+    about twice that). It is marked inferred, explained once, and editable.
+    Anything else stays the shopper's to say (`extract.js
+    chestFromProportions`).
 - **When the page can't go to Find Fit:** a garment chart the panel has read
   is compared in the panel. The **Send to Find Fit** note says so, and that
   only the product goes. It never says "No chart goes with it" while the panel

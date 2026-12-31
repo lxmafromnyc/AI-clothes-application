@@ -73,6 +73,9 @@
            the "can't read this product's sizing" card when the page names a product and no more
            (sidepanel.js placeFindFit) -->
       <div id="findfit">
+      <!-- folded away when this panel compares the page's chart itself (sidepanel.js syncFindFit); open when Find Fit is the way on -->
+      <details class="fp-fold" id="findfit-fold" open hidden>
+      <summary class="fp-fold-summary">Send to Find Fit</summary>
       <!-- a page Fynd can't tell is one product (extract.js pageIs uncertain): sent only once the shopper ticks this -->
       <div id="review-findfit-confirm-row" hidden>
         <p class="fp-small" id="review-findfit-confirm-note">Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.</p>
@@ -88,6 +91,7 @@
         <button type="button" class="btn btn-secondary" id="review-findfit-last">Send to the Find Fit tab you used last</button>
         <button type="button" class="link-button" id="review-findfit-new">Open Find Fit in a new tab</button>
       </div>
+      </details>
       </div>
     </section>
 
@@ -127,10 +131,13 @@
         <ul class="fp-list fp-ai-notes" id="review-check-notes"></ul>
         <label class="fp-check" id="review-check-confirm-row"><input type="checkbox" id="review-check-confirm"> <span id="review-check-confirm-text">I’ve checked these against the chart on the page</span></label>
       </div>
+      <!-- what is still needed, said once, before the table it is answered in -->
+      <ul class="fp-list fp-problems" id="review-problems" aria-live="polite"></ul>
       <details class="fp-fold" id="review-details">
       <summary class="fp-fold-summary">Check the measurements</summary>
       <p class="pop-text" id="review-text">Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.</p>
       <p class="fp-note" id="review-kind"></p>
+      <p class="fp-note" id="review-inferred" hidden></p>
       <label class="fp-check" id="review-confirm-row" hidden><input type="checkbox" id="review-confirm"> These are the garment’s own measurements (laid flat or around the garment), not body sizes</label>
       <div class="fp-row">
         <label class="fp-label" for="review-unit">Unit</label>
@@ -142,7 +149,6 @@
       </div>
       <div class="fp-table-wrap"><table class="fp-edit-table" id="review-table"></table></div>
       </details>
-      <ul class="fp-list fp-problems" id="review-problems" aria-live="polite"></ul>
       <div class="fp-actions">
         <button type="button" class="link-button" id="review-back">Choose another chart</button>
         <button type="button" class="link-button" id="review-reread">Read the page again</button>
@@ -223,9 +229,10 @@
 
     <!-- ===== the comparison, as Fynd's server decided it ===== -->
     <section id="v-results" class="fp-card" hidden aria-labelledby="result-title">
-      <p class="fp-eyebrow">Fynd’s comparison</p>
-      <h2 class="fp-h2" id="result-title"></h2>
+      <!-- the recommendation first: the size the engine returned, and only that (sidepanel.js drawResults) -->
+      <p class="fp-eyebrow" id="result-size-label" hidden>Recommended size</p>
       <p class="fp-rec-size" id="result-size" hidden></p>
+      <h2 class="fp-h2" id="result-title"></h2>
       <div class="fp-explain" id="result-messages"></div>
       <p class="fp-small" id="result-with"></p>
       <div class="fp-more" id="result-more" hidden></div>

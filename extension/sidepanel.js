@@ -362,7 +362,7 @@
     /* only when Fynd's own reading is enough: asking its AI sends the table's text, so that waits for the shopper's choice */
     const tables = (state.raw && state.raw.tables) || [];
     if (c && c.confident && first && first.measures === 'finished-garment' && !(c.unread || []).length
-      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex]), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
+      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex], state.type), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
     drawCharts();
   }
 
@@ -501,7 +501,8 @@
   function useChartAt(chart, auto) {
     const tables = (state.raw && state.raw.tables) || [];
     state.chartIndex = chart.index;
-    const review = X.startReview(chart, state.product, tables[chart.rawIndex]);
+    /* the kind as it now stands (Fynd's from the name, or the shopper's): a chest's method is inferred only for a top Fynd sizes */
+    const review = X.startReview(chart, state.product, tables[chart.rawIndex], state.type);
     /* the fast path: Fynd's own reading, when it is enough — no model is asked */
     const needs = X.interpretationNeeds(review, tables[chart.rawIndex]);
     if (needs.length && tables[chart.rawIndex]) { interpret(tables[chart.rawIndex], review, needs); return; }
@@ -598,6 +599,14 @@
     options.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === value) o.selected = true; s.append(o); });
     return s;
   }
+  /* why a method was inferred, once, in words — and its column's mark — while that method is still the one chosen */
+  function drawInferred() {
+    const r = state.review;
+    const kept = r ? r.columns.filter((c) => c.inferred && c.method === c.inferred.method) : [];
+    $('review-inferred').textContent = kept.map((c) => c.inferred.text).join(' ');
+    $('review-inferred').hidden = !kept.length;
+    document.querySelectorAll('[data-inferred-col]').forEach((n) => { n.hidden = !kept.some((c) => String(c.index) === n.dataset.inferredCol); });
+  }
   function drawReview() {
     const r = state.review;
     const manual = r.source === 'shopper';
@@ -605,7 +614,10 @@
     $('review-text').textContent = manual
       ? 'Enter each size’s finished-garment measurements from the product’s chart — not body sizes — and how the chart measures each. Leave blank any it doesn’t give.'
       : 'Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.';
-    $('review-kind').textContent = manual ? '' : r.measures === 'finished-garment' && r.nearbyMeasures
+    $('review-kind').textContent = manual ? ''
+      /* the page's own statement with the table: quoted, as the evidence the confirmation was recorded from */
+      : r.measures === 'finished-garment' && r.measuresEvidence ? `The page says, with this table: “${r.measuresEvidence.text}”`
+      : r.measures === 'finished-garment' && r.nearbyMeasures
       ? 'Text near this table says it gives the garment’s own measurements; the chart itself doesn’t say.'
       : r.measures === 'finished-garment'
         ? 'The page says this table measures the garment itself.'
@@ -613,7 +625,7 @@
     drawPath(r);
     /* the shopper confirms only a garment claim the page makes near the table, or their own typed
        measurements: never a chart the page doesn't say is the garment's (X.confirmable) */
-    $('review-confirm-row').hidden = (r.measures === 'finished-garment' && !r.nearbyMeasures) || !X.confirmable(r);
+    $('review-confirm-row').hidden = (r.measures === 'finished-garment' && !r.nearbyMeasures && !r.measuresEvidence) || !X.confirmable(r);
     $('review-confirm').checked = r.measuresConfirmed;
     $('review-unit').value = r.unit || '';
     const table = $('review-table');
@@ -634,6 +646,8 @@
         box.append(how);
       }
       if (c.said) box.append(el('span', 'fp-col-said', `The page says: ${c.said}`));
+      /* a method Fynd inferred from the chart's own proportions, never one the page said: marked so, while it is still the one chosen */
+      if (c.inferred) { const n = el('span', 'fp-col-said', 'Inferred from the chart'); n.dataset.inferredCol = String(c.index); box.append(n); }
       if (c.nearby) { const n = el('span', 'fp-col-ai', 'Method from text near the table — check it'); n.dataset.status = 'unresolved'; box.append(n); }
       if (c.ai) {
         const note = el('span', 'fp-col-ai', c.ai.status === 'proposed'
@@ -695,6 +709,7 @@
     const problems = drawReviewProblems();
     /* open when there's anything to check or enter; a clean automatic reading stays folded */
     $('review-details').open = manual || problems.length > 0 || !X.isAutomatic(r);
+    drawInferred();
     syncFindFit();
     ensureReferences();
   }
@@ -769,6 +784,13 @@
         : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${several ? 'No chart goes with it: this page has more than one chart Find Fit could use — choose one and press Use chart to send it with the product.' : charts ? unsent : 'No size chart was found on this page, so none goes with it.'} ${garmentChart && !several ? 'Find Fit compares nothing for it until it has a chart it can use.' : 'Nothing is compared until Find Fit has a chart it can use.'} Nothing is saved.`;
     $('review-findfit-row').hidden = !toSend;
     $('review-findfit-note').hidden = !toSend;
+    /* the panel compares this page's chart itself: Send to Find Fit is folded away, there for the shopper to open;
+       Find Fit the way on (no chart here, or one it takes): open. Set only when that changes — a fold the shopper
+       opened or closed stays as they left it */
+    const fold = $('findfit-fold');
+    fold.hidden = !toSend;
+    const folded = Boolean(toSend && !toSend.chart && garmentChart && !several);
+    if (fold.dataset.folded !== String(folded)) { fold.open = !folded; fold.dataset.folded = String(folded); }
     syncConfirm();
     $('review-share-row').hidden = !shareBody();
   }
@@ -1034,7 +1056,7 @@
       drawReview();
       return;
     }
-    if (t.dataset.role === 'method' && col) { col.method = t.value || null; drawReviewProblems(); return; }
+    if (t.dataset.role === 'method' && col) { col.method = t.value || null; drawInferred(); drawReviewProblems(); return; }
     if (t.dataset.role === 'size') { r.rows[Number(t.dataset.row)].size = t.value.trim(); drawReviewProblems(); return; }
     if (t.dataset.role === 'value') {
       const cell = r.rows[Number(t.dataset.row)].cells[t.dataset.col];
@@ -1249,6 +1271,7 @@
     line.textContent = `No ${TYPE_WORDS[state.type] ? TYPE_WORDS[state.type].toLowerCase() : 'garment'} of yours is saved with its measurements yet. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat${state.profileState === 'signed-out' ? ' — or sign in to Fynd to use your fit profile’s' : ''}. ${LABEL_ONLY}${unavailable}`;
   }
   /* Compare is the one action, and only for a garment that can be compared with this chart */
+  const openMethod = (dim) => Boolean(state.review && state.review.columns.some((c) => c.dim === dim && !c.method));
   function updateCompare() {
     const problems = [];
     const o = selectedReference();
@@ -1256,7 +1279,8 @@
     /* knitwear: no comparison, whatever the garment — said first, beside Compare */
     if (unsupportedKind()) problems.push(KNITWEAR_UNSUPPORTED);
     if (!o) problems.push('Add a garment you own, with its measurements, to compare with.');
-    else if (!e.eligible) e.lines.forEach((l) => problems.push(l.text));
+    /* a measurement whose method the review is still asking for is said there, once — not again beside the garment */
+    else if (!e.eligible) e.lines.filter((l) => !(l.why === 'method-not-stated' && openMethod(l.dim))).forEach((l) => problems.push(l.text));
     $('reference-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
     const reviewOk = Boolean(state.review) && !X.reviewProblems(state.review, state.type).length;
     $('compare').hidden = false;
@@ -1435,6 +1459,8 @@
       : noMatch ? 'No size meets Fynd’s comparison criteria'
         : 'Fynd can’t compare these sizes reliably';
     $('result-size').hidden = !(ok || noMatch);
+    /* the engine's own pick, first and plain; a closest size is never called a recommendation */
+    $('result-size-label').hidden = !ok;
     $('result-size').textContent = ok ? d.size : noMatch ? `Closest: ${d.closest} — not a recommendation` : '';
     const messages = ok ? [c.summary].filter((t) => typeof t === 'string') : (Array.isArray(d.messages) && d.messages.length ? d.messages : ['Fynd doesn’t have enough comparable measurements to suggest a size.']);
     $('result-messages').replaceChildren(...messages.map((t) => el('p', null, t)));

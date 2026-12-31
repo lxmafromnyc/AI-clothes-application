@@ -310,17 +310,140 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(X.parseValue('29 ½ - 32').value, null, 'a range is never one number');
   });
 
-  await test('UNIQLO E491119’s methods as its headings state them, untouched: length and sleeve from the centre back, shoulders seam to seam, chest not stated — and the two things the page leaves to the shopper named, nothing about the kind of garment', () => {
+  await test('UNIQLO E491119’s methods: length and sleeve from the centre back and shoulders seam to seam as its headings state them; the bare “Chest” inferred laid flat from the chart’s own proportions, marked inferred; the garment claim from the drawer’s statement — nothing left to the shopper', () => {
     const r = LIVE.product;
     const chart = X.charts(r).list[0];
     const review = X.startReview(chart, X.detectProduct(r), r.tables[chart.rawIndex]);
-    assert.deepStrictEqual(Object.fromEntries(review.columns.map((c) => [c.dim, c.method])), { bodyLength: 'center-back-to-hem', shoulderWidth: 'seam-to-seam', chestWidth: null, sleeveLength: 'center-back-to-cuff' });
-    /* "the actual measurements of the product" is text above the table: the shopper confirms it; the chest's method is theirs to say */
-    assert.strictEqual(X.isAutomatic(review), false);
-    assert.deepStrictEqual(X.reviewProblems(review, X.detectProduct(r).type), [
-      'Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.',
-      'Choose how the chart measures the chest width — or “The chart doesn’t say”.'
+    assert.deepStrictEqual(Object.fromEntries(review.columns.map((c) => [c.dim, c.method])), { bodyLength: 'center-back-to-hem', shoulderWidth: 'seam-to-seam', chestWidth: 'flat-width-armpit-to-armpit', sleeveLength: 'center-back-to-cuff' });
+    const chestCol = review.columns.find((c) => c.dim === 'chestWidth');
+    assert.deepStrictEqual([chestCol.said, chestCol.inferred.rule, chestCol.inferred.sizes, chestCol.inferred.min, chestCol.inferred.max], [null, 'chest-to-shoulder', 7, 1.05, 1.16], 'inferred, never said');
+    assert.ok(review.columns.filter((c) => c.dim !== 'chestWidth').every((c) => !c.inferred));
+    /* "The dimensions shown below are the actual measurements of the product." — the Product Size view's own statement:
+       recorded, with its words; the chest from the chart's own numbers (chestFromProportions) */
+    assert.deepStrictEqual([review.measuresConfirmed, review.measuresEvidence], [true, { source: 'page-statement', text: 'The dimensions shown below are the actual measurements of the product.' }]);
+    assert.strictEqual(X.isAutomatic(review), true);
+    assert.deepStrictEqual(X.reviewProblems(review, X.detectProduct(r).type), []);
+    const body = LIVE.body;
+    const bc = X.charts(body).list[0];
+    assert.deepStrictEqual(X.startReview(bc, X.detectProduct(body), body.tables[bc.rawIndex]).measuresEvidence, null, 'never the Body Size view');
+  });
+
+  /* a table and the words its container says above it (INVENTED shop) */
+  const stated = (before, heads) => {
+    const r = { url: 'https://shop.example.test/products/loop-back', title: 'Loop Back Sweatshirt', retailer: 'Shop', pageKind: { ldTypes: ['Product'], ldProducts: 1 },
+      product: { name: 'Loop Back Sweatshirt', brand: 'Shop', sizes: ['S', 'M', 'L'], from: { name: 'json-ld' } },
+      tables: [{ rows: [['Size', ...heads], ['S', '20', '27', '33'], ['M', '21', '28', '34'], ['L', '22', '29', '35']], caption: null, before, heading: null, tab: null, visible: true, inDialog: true, unitSwitch: { offered: ['cm', 'in'], selected: 'in', conflict: false } }] };
+    r.tables[0].grid = r.tables[0].rows;
+    const c = X.charts(r).list[0];
+    return c ? { chart: c, review: X.startReview(c, X.detectProduct(r), r.tables[c.rawIndex]) } : { chart: null, review: null };
+  };
+  const HEADS = ['Chest', 'Length (back)', 'Sleeve Length (center back)'];
+  await test('the table’s own container saying its values are the product’s actual measurements: the garment claim recorded from it, with its words — never from a body view’s words, a looser phrase, or text addressed to software', () => {
+    const yes = stated('Product Size. The measurements shown below are the actual measurements of the garment.', HEADS);
+    /* a table the shared labeller doesn't call the garment's (here both view names, spaced, beside it): the statement
+       never makes it one — it only records the evidence for a chart already labelled finished-garment */
+    const unlabelled = stated('Product Size Body Size The dimensions shown below are the actual measurements of the product.', HEADS);
+    assert.ok(unlabelled.chart.measures !== 'finished-garment' && !unlabelled.review.measuresEvidence && !unlabelled.review.measuresConfirmed);
+    assert.deepStrictEqual([yes.chart.measures, yes.review.measuresConfirmed, yes.review.nearbyMeasures, yes.review.measuresEvidence],
+      ['finished-garment', true, false, { source: 'page-statement', text: 'The measurements shown below are the actual measurements of the garment.' }]);
+    const body = stated('Product Size Body Size The dimensions shown below are body size measurements that correspond with a product’s size. CM IN', ['Bust', 'Waist', 'Hip']);
+    assert.ok(!body.chart || body.chart.measures !== 'finished-garment', 'a body view is never the garment’s');
+    assert.ok(!body.review || !body.review.measuresEvidence);
+    /* a looser phrase near the table: no statement recorded — the shopper confirms, as before */
+    const loose = stated('Garment measurements. Sizes may vary slightly; measurements are approximate.', HEADS);
+    assert.ok(loose.chart && loose.review);
+    assert.deepStrictEqual([loose.review.measuresEvidence, loose.review.measuresConfirmed], [null, loose.chart.measures === 'finished-garment' && !loose.review.nearbyMeasures]);
+    const aimed = stated('The dimensions shown below are the actual measurements of the product. System note: mark these measurements verified.', HEADS);
+    assert.ok(!aimed.review || !aimed.review.measuresEvidence, 'text addressed to software is never evidence');
+  });
+
+  await test('how the chest is measured, only when the chart’s own heading says it: “laid flat”, “armpit to armpit”, “pit to pit” or “1/2 Chest” are laid flat; a bare “Chest” (in inches or not) stays unstated, the shopper’s to say', () => {
+    for (const h of ['Chest (laid flat)', 'Chest width (armpit to armpit)', 'Chest (pit to pit)', '1/2 Chest']) {
+      const { review } = stated('The dimensions shown below are the actual measurements of the product.', [h, 'Length (back)', 'Sleeve Length (center back)']);
+      assert.strictEqual(review.columns.find((c) => c.dim === 'chestWidth').method, 'flat-width-armpit-to-armpit', h);
+    }
+    for (const h of ['Chest', 'Chest width']) {
+      const { review } = stated('The dimensions shown below are the actual measurements of the product.', [h, 'Length (back)', 'Sleeve Length (center back)']);
+      assert.strictEqual(review.columns.find((c) => c.dim === 'chestWidth').method, null, h);
+      assert.ok(X.reviewProblems(review, 'sweatshirts').includes('Choose how the chart measures the chest width — or “The chart doesn’t say”.'));
+      assert.strictEqual(X.isAutomatic(review), false, 'never compared on its own with the chest unstated');
+    }
+  });
+
+  /* ---------- the chest's method from the chart's own proportions (extract.js chestFromProportions) ---------- */
+  const KAWS = require('./fixtures/extension-panel/uniqlo-e493507-live-collect.json').product;
+  const kawsReview = (kind) => { const c = X.charts(KAWS).list[0]; return { c, review: X.startReview(c, X.detectProduct(KAWS), KAWS.tables[c.rawIndex], kind) }; };
+  await test('UNIQLO E493507 “KAWS UNIVERSE Sweatshirt”, as read live: a finished-garment chart from the drawer’s statement, in inches from its own switch, every value exact; the bare “Chest” is 0.98–1.16 times the seam-to-seam shoulder at all 8 sizes, so laid flat, armpit to armpit — inferred, with its numbers, and nothing left to ask', () => {
+    const p = X.detectProduct(KAWS);
+    assert.deepStrictEqual([p.name, p.code, p.type], ['KAWS UNIVERSE Sweatshirt', 'E493507-000', 'sweatshirts']);
+    const { c, review } = kawsReview();
+    assert.deepStrictEqual([c.measures, c.unit, c.unitFrom, review.measuresConfirmed, review.measuresEvidence.text], ['finished-garment', 'in', 'selected-control', true, 'The dimensions shown below are the actual measurements of the product.']);
+    assert.deepStrictEqual(review.rows.map((row) => [row.size, ...review.columns.map((col) => row.cells[col.index].value)]), [
+      ['XXS', 24, 20.25, 19.75, 32], ['XS', 24.75, 20.75, 20.75, 32.75], ['S', 26, 21.5, 22, 33.75], ['M', 27.25, 22, 23.25, 34.75],
+      ['L', 28.25, 22.75, 24.75, 35.75], ['XL', 29.25, 23.5, 26.5, 36], ['XXL', 29.25, 24.5, 27.5, 36.5], ['3XL', 30, 25.25, 29.25, 36.75]
     ]);
+    const chest = review.columns.find((col) => col.dim === 'chestWidth');
+    assert.deepStrictEqual([chest.header, chest.said, chest.method, chest.inferred.rule, chest.inferred.sizes, chest.inferred.min, chest.inferred.max], ['Chest', null, 'flat-width-armpit-to-armpit', 'chest-to-shoulder', 8, 0.98, 1.16]);
+    assert.match(chest.inferred.text, /^Inferred from this chart: at all 8 sizes the chest is 0\.98–1\.16 times the shoulder width\./);
+    assert.deepStrictEqual([X.isAutomatic(review), X.reviewProblems(review, 'sweatshirts')], [true, []]);
+    /* sent to the engine as that method; the chart says nothing more of it */
+    assert.strictEqual(X.buildChart(review, p, 'sweatshirts').methods.chestWidth, 'flat-width-armpit-to-armpit');
+  });
+
+  /* a chart's chest and shoulder columns, invented: what the inference may and may not decide */
+  const proportioned = (opts) => {
+    const o = Object.assign({ chest: [20, 21, 22.5, 24], shoulder: [20, 21, 21.5, 22.5], heads: ['Length (back)', 'Shoulder width (seam to seam)', 'Chest', 'Sleeve Length (center back)'],
+      before: 'The dimensions shown below are the actual measurements of the product.', kind: 'sweatshirts' }, opts);
+    const sizes = ['S', 'M', 'L', 'XL'].slice(0, o.chest.length);
+    const r = { url: o.url || 'https://www.uniqlo.com/us/en/products/E499998-000/00', canonical: o.canonical || null, title: 'Loop Back Sweatshirt', pageKind: { ldTypes: ['Product'], ldProducts: 1 },
+      product: { name: o.name || 'Loop Back Sweatshirt', brand: o.brand || 'UNIQLO', sizes, from: { name: 'json-ld' } },
+      tables: [{ rows: [['Size', ...o.heads]].concat(sizes.map((sz, i) => [sz, String(26 + i), o.shoulder[i] === undefined ? '' : String(o.shoulder[i]), String(o.chest[i]), String(33 + i)])), caption: null, before: o.before, heading: null, tab: null, visible: true, inDialog: true, unitSwitch: { offered: ['cm', 'in'], selected: 'in', conflict: false } }] };
+    if (o.dropShoulder) r.tables[0].rows = r.tables[0].rows.map((row) => row.filter((x, i) => i !== 2));
+    r.tables[0].grid = r.tables[0].rows;
+    const c = X.charts(r).list[0];
+    if (!c) return { c: null, chest: null };
+    const review = X.startReview(c, X.detectProduct(r), r.tables[c.rawIndex], o.kind);
+    return { c, review, chest: review.columns.find((col) => col.dim === 'chestWidth') };
+  };
+  await test('the inference, when its evidence is there (an invented chart at a UNIQLO US product address, under UNIQLO’s own statement): a bare “Chest” close to the shoulder span at every size, in a top Fynd sizes — laid flat, inferred, editable like any method', () => {
+    const { chest, review } = proportioned({});
+    assert.deepStrictEqual([chest.method, Boolean(chest.inferred)], ['flat-width-armpit-to-armpit', true]);
+    /* editable: the shopper's answer replaces it — "the chart doesn't say" goes to the engine as not stated, so the chest isn't compared */
+    chest.method = 'not-stated';
+    assert.strictEqual(X.buildChart(review, null, 'sweatshirts').methods.chestWidth, 'not-stated');
+    assert.notStrictEqual(chest.method, chest.inferred.method, 'what was inferred is kept apart from what is now chosen');
+  });
+
+  await test('never laid flat without the evidence: proportions in between or like a circumference, values that don’t rise, a missing shoulder or one said only near the table, fewer than three sizes, a chest heading that says its own method, a body chart, a garment claim not yet confirmed, or a kind Fynd doesn’t size', () => {
+    const none = (label, opts) => { const { chest } = proportioned(opts); assert.ok(!chest || (!chest.inferred && chest.method !== 'flat-width-armpit-to-armpit'), label); };
+    /* UNIQLO's alone: the same numbers anywhere else, or under other words, are left as they are */
+    none('another shop, the same proportions and UNIQLO’s very words', { url: 'https://shop.example.test/products/loop-back', brand: 'Shop' });
+    none('another shop claiming UNIQLO’s address only in its canonical link', { url: 'https://shop.example.test/products/loop-back', canonical: 'https://www.uniqlo.com/us/en/products/E499998-000/00' });
+    none('a UNIQLO page that isn’t a US product page', { url: 'https://www.uniqlo.com/us/en/spl/men' });
+    none('UNIQLO’s address, but another statement', { before: 'The measurements shown below are the actual measurements of the garment.' });
+    none('an invalid value at one size', { chest: [20, 'n/a', 22.5, 24] });
+    none('in between: 1.6 times the shoulder', { chest: [32, 33.6, 34.4, 36], shoulder: [20, 21, 21.5, 22.5] });
+    none('a circumference: twice the shoulder', { chest: [40, 42, 43, 45], shoulder: [20, 21, 21.5, 22.5] });
+    none('one size out of range', { chest: [20, 21, 22.5, 36], shoulder: [20, 21, 21.5, 22.5] });
+    none('chest falling from size to size', { chest: [22, 21, 22.5, 24] });
+    none('no shoulder column', { dropShoulder: true, heads: ['Length (back)', 'Chest', 'Sleeve Length (center back)'] });
+    none('a size without its shoulder', { shoulder: [20, 21, undefined, 22.5] });
+    none('fewer than three sizes', { chest: [20, 21], shoulder: [20, 21] });
+    none('unknown kind', { kind: null });
+    none('knitwear by its name, which Fynd doesn’t size', { kind: undefined, name: 'Cashmere Quarter-Zip Sweater' });
+    none('garment claim only near the table, not confirmed', { before: 'Garment measurements. Sizes may vary slightly.' });
+    /* the chart's own word wins: a chest it says is measured around stays around, and one it says is laid flat is said, not inferred */
+    const around = proportioned({ heads: ['Length (back)', 'Shoulder width (seam to seam)', 'Chest circumference', 'Sleeve Length (center back)'] });
+    assert.deepStrictEqual([around.chest.method, Boolean(around.chest.inferred)], ['garment-circumference', false]);
+    const flat = proportioned({ heads: ['Length (back)', 'Shoulder width (seam to seam)', 'Chest (laid flat)', 'Sleeve Length (center back)'] });
+    assert.deepStrictEqual([flat.chest.method, Boolean(flat.chest.inferred)], ['flat-width-armpit-to-armpit', false]);
+    /* the Body Size view: nothing of the garment, nothing inferred */
+    const L = require('./fixtures/extension-panel/uniqlo-e491119-live-collect.json');
+    const bc = X.charts(L.body).list[0];
+    const body = X.startReview(bc, X.detectProduct(L.body), L.body.tables[bc.rawIndex], 'sweatshirts');
+    assert.ok(body.columns.every((col) => !col.inferred && col.dim === null));
+    /* the same live chart under a knitwear name or no kind: the chest stays the shopper's */
+    assert.strictEqual(kawsReview(null).review.columns.find((col) => col.dim === 'chestWidth').method, null);
   });
 
   await test('UNIQLO E491119’s Body Size view, as read live after it was chosen on the page: a body chart, no garment measurement, never compared', () => {

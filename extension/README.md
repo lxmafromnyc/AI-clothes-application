@@ -95,6 +95,56 @@ It is a first version, loaded unpacked. It isn't on the Chrome Web Store.
   (`scripts/fixtures/extension-panel/uniqlo-e491119-live-collect.json`). The
   extension itself, in Chrome, on that live page has not been run by Fynd's
   tests.
+- **A garment claim the page states (2026-12-31):** when a finished-garment
+  table's own container says, in so many words, "The dimensions shown below
+  are the actual measurements of the product" (UNIQLO's Product Size view),
+  the review records the claim as confirmed. The sentence is kept as its
+  evidence and quoted in the review, and the box stays the shopper's to
+  untick (`extract.js garmentStatement`).
+  - It never applies to a body view, a looser phrase, text addressed to
+    software, or a table the shared labeller doesn't already call
+    finished-garment.
+  - It says nothing about how any measurement is taken. UNIQLO's chart
+    doesn't say how its "Chest" is measured, and its "How to Measure" page
+    defines "Body Width" (armpit to armpit), not "Chest".
+- **A bare "Chest", from the chart's own numbers (`extract.js
+  chestFromProportions`):** measured all the way around, a chest is about
+  twice the garment's width across. Measured flat, it sits close to the
+  shoulders' span: Fynd's records with a laid-flat chest run 0.92–1.35 times
+  their shoulder width.
+  - **When it applies:** all of the following, together:
+    - **UNIQLO US's Product Size view only:** the page was read at a UNIQLO
+      US product address (its own address, never its canonical link), and
+      the table sits under UNIQLO's own words "The dimensions shown below are
+      the actual measurements of the product." The evidence is UNIQLO's, so
+      no other shop's chart is touched, however close its numbers.
+    - the chart is the finished garment's, already confirmed;
+    - the product is a hoodie, sweatshirt or T-shirt;
+    - the chest heading says no method;
+    - a shoulder column measured across (seam to seam or broadest), said by
+      its own heading;
+    - at least three sizes give both, both rising;
+    - the chest is 0.85–1.45 times the shoulder at every size.
+
+    The chest is then taken as **laid flat, armpit to armpit**.
+  - **How it shows:** the method is marked "Inferred from the chart", with
+    the reason in one line. It is never recorded as said. The shopper can
+    change it, and "The chart doesn't say" leaves the chest uncompared.
+  - **Never:** a circumference, a body chart, knitwear or an unknown kind,
+    proportions in between, or a chest heading that states its own method.
+    The Body Size view is never evidence for it: Fynd doesn't read it for
+    this.
+  - **KAWS UNIVERSE Sweatshirt (E493507), read live:** chest 0.98–1.16 times
+    the seam-to-seam shoulder at all 8 sizes, so the reading is automatic. On
+    the same page, its Body Size view puts size M's body chest at 37 ¾–41 in,
+    against the garment's 23 ¼ in "Chest", which can only be half the way
+    around. Fynd doesn't read that view; it was checked by hand.
+- **The panel's layout:** what a reading still needs is listed once, at the
+  top of the review, and not repeated beside the garment. A result leads with
+  **Recommended size** and the size the engine returned, and only when it
+  returned one. The per-size table is folded. **Send to Find Fit** folds
+  away while the panel compares the page's one chart itself, and stays open
+  when Find Fit is the way on.
 - **Not verified:** no request to the live deployment has been checked, and
   no other real retailer's page. `node scripts/test-fit-panel-real-chrome.js
   --live <url> …` reads real pages wherever they can be reached.

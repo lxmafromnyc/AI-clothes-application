@@ -79,6 +79,9 @@
       name: clean(p.name) || null,
       brand: clean(p.brand, 80) || null,
       url: pageUrl(r.canonical) || pageUrl(p.url) || pageUrl(r.url),
+      /* the address the page was read at, as the browser gave it (collect.js location.href) — never its canonical link,
+         which any page can set to another site's address */
+      readFrom: pageUrl(r.url),
       code: clean(p.code, 60) || null,
       sku: clean(p.sku, 60) || null,
       color: clean(p.color, 40) || null,
@@ -269,6 +272,20 @@
      comes only from text near the table (a paragraph above it, which may be
      about something else, or written to mislead) is kept as a proposal the
      shopper confirms. Text addressed to software is not used at all. */
+  /* A table's own container saying, in so many words, that its values are the finished product's actual
+     measurements ("The dimensions shown below are the actual measurements of the product." — UNIQLO's Product Size
+     view): the page's explicit statement, kept with its words, and as good as the chart's own heading for what it
+     measures. Never a body size view (whose words say "body size measurements"), never text addressed to software,
+     never a looser phrase. It says nothing of how any one measurement is taken. */
+  const GARMENT_STATEMENT = /(?:the\s+)?(?<![a-z])(?:dimensions|measurements)\s+(?:shown\s+)?(?:below|above)\s+are\s+(?:the\s+)?actual\s+(?:measurements|dimensions)\s+of\s+the\s+(?:product|garment|item)\b[^.]{0,80}\./i;
+  const BODY_WORDS = /\bbody\s+(?:size\s+)?measurements?\b/i;
+  function garmentStatement(before) {
+    const t = String(before || '');
+    const m = GARMENT_STATEMENT.exec(t);
+    return m && !BODY_WORDS.test(t) && !Reading.aimedAtSoftware(t) ? clean(m[0], 200) : null;
+  }
+  /* the chart's own word for what it measures: its caption and headings, or the page's explicit statement with it */
+  const chartsOwn = (g) => Boolean(g) && !g.aimed && !g.ragged && (g.measures === 'chart' || g.measures === 'stated');
   function grounding(chart, plan, rawTable) {
     if (!rawTable) return null;
     const caption = String(rawTable.caption || '');
@@ -293,13 +310,63 @@
         ? (Tables.unitOf(chartWords) === chart.unit ? 'chart'
           : chart.unitFrom === 'selected-control' && rawTable.unitSwitch && rawTable.unitSwitch.selected === chart.unit ? 'selected' : 'nearby')
         : null,
-      measures: chart.measures === 'finished-garment' ? (Tables.kindOf(chartWords, chart.columns || []) === 'finished-garment' ? 'chart' : 'nearby') : null,
+      measures: chart.measures === 'finished-garment' ? (Tables.kindOf(chartWords, chart.columns || []) === 'finished-garment' ? 'chart' : garmentStatement(before) ? 'stated' : 'nearby') : null,
+      statement: chart.measures === 'finished-garment' ? garmentStatement(before) : null,
       methods: Object.fromEntries(plan.filter((c) => c.dim && c.method).map((c) => [c.index,
         methodSaid(c.dim, `${c.header} ${(ownMethods && ownMethods[c.index]) || ''}`) === c.method ? 'chart' : 'nearby']))
     };
   }
 
-  function startReview(chart, product, rawTable) {
+  /* How a bare "Chest" is measured, from the chart's own numbers — only when they leave one answer.
+     A chest measured all the way around is about twice the garment's width across; a width across, laid flat,
+     sits close to the shoulders' own span across the back. Fynd's sizing records whose chest is published laid flat
+     (UNIQLO and Zara hoodies, sweatshirts and T-shirts) run 0.92–1.35 times their shoulder width; around, it would
+     be about 1.8–2.7 times. So the chest is taken as laid flat, armpit to armpit, only when, all at once:
+       - the chart is the finished garment's, and that is already confirmed (by the chart or the page's statement);
+       - the product is one of the tops Fynd sizes (hoodie, sweatshirt, T-shirt) — never knitwear or a kind unknown;
+       - its chest heading states no method, and a shoulder column measured across (seam to seam or the broadest
+         part) is there, said by the chart's own heading;
+       - at least three sizes give both, both rise (or hold) from size to size, and the chest is 0.85–1.45 times the
+         shoulder at every one.
+     Anything else stays unstated, for the shopper. Recorded as inferred, with its numbers, and the shopper can change it.
+     Never a circumference: nothing here ever says a chest is measured around.
+     The evidence behind it is UNIQLO's (its Product Size charts, read live, and Fynd's UNIQLO records), so it applies
+     to UNIQLO US's Product Size view only: read at a UNIQLO US product page's own address (the pattern retailers.js
+     recognises), under UNIQLO's own words "The dimensions shown below are the actual measurements of the product."
+     Any other shop, however close its numbers, is unchanged. A Body Size view is never evidence for it (only one
+     view is in the page at a time, and a body chart maps no garment measurement). */
+  const UNIQLO_PRODUCT_PAGE = /^https:\/\/www\.uniqlo\.com\/us\/en\/products\/E\d{6}-\d{3}(?:\/\d{2})?\/?(?:[?#]|$)/;
+  const UNIQLO_STATEMENT = 'The dimensions shown below are the actual measurements of the product.';
+  const uniqloProductSize = (readFrom, evidence) => typeof readFrom === 'string' && UNIQLO_PRODUCT_PAGE.test(readFrom)
+    && Boolean(evidence) && evidence.source === 'page-statement' && evidence.text === UNIQLO_STATEMENT;
+  const SIZED_TOPS = ['hoodies', 'sweatshirts', 'tshirts'];
+  const FLAT_TO_SHOULDER = { min: 0.85, max: 1.45 };
+  const ACROSS_SHOULDERS = ['seam-to-seam', 'broadest-part-of-shoulders'];
+  function chestFromProportions(plan, rows, confirmed, type, readFrom, evidence) {
+    if (!confirmed || !SIZED_TOPS.includes(type) || !uniqloProductSize(readFrom, evidence)) return null;
+    const chest = plan.find((c) => c.dim === 'chestWidth');
+    const shoulder = plan.find((c) => c.dim === 'shoulderWidth');
+    if (!chest || chest.method || chest.said || !shoulder || shoulder.nearby || !ACROSS_SHOULDERS.includes(shoulder.method)) return null;
+    const pairs = rows.map((r) => [r.cells[chest.index] && r.cells[chest.index].value, r.cells[shoulder.index] && r.cells[shoulder.index].value]);
+    if (pairs.length < 3 || pairs.some(([c, sh]) => typeof c !== 'number' || typeof sh !== 'number' || !(c > 0) || !(sh > 0))) return null;
+    const rising = (i) => pairs.every((p, k) => k === 0 || p[i] >= pairs[k - 1][i]);
+    if (!rising(0) || !rising(1)) return null;
+    const ratios = pairs.map(([c, sh]) => c / sh);
+    const lo = Math.min(...ratios);
+    const hi = Math.max(...ratios);
+    if (lo < FLAT_TO_SHOULDER.min || hi > FLAT_TO_SHOULDER.max) return null;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    return {
+      method: 'flat-width-armpit-to-armpit',
+      rule: 'chest-to-shoulder',
+      sizes: pairs.length,
+      min: r2(lo),
+      max: r2(hi),
+      text: `Inferred from this chart: at all ${pairs.length} sizes the chest is ${r2(lo)}–${r2(hi)} times the shoulder width. Measured all the way around, a chest is about twice the garment’s width across, so this one is measured flat, armpit to armpit.`
+    };
+  }
+
+  function startReview(chart, product, rawTable, kind) {
     const plan = planColumns(chart);
     const rows = (chart.rows || []).map((row) => {
       const cells = {};
@@ -317,7 +384,10 @@
     let unit = chart.unit === 'in' || chart.unit === 'cm' ? chart.unit : null;
     let measuresConfirmed = chart.measures === 'finished-garment';
     let nearbyMeasures = false;
+    /* the page's own statement that these are the product's actual measurements: recorded, with its words */
+    let measuresEvidence = null;
     if (g) {
+      if (g.measures === 'stated') measuresEvidence = { source: 'page-statement', text: g.statement };
       if (g.aimed) notes.push('Text near this table is addressed to software, not shoppers. Fynd didn’t use it.');
       if (g.unit === 'nearby') {
         if (g.aimed) unit = null;
@@ -333,6 +403,13 @@
       });
       if (g.ragged) checks.push('The chart’s rows don’t line up with its headings: check that each column’s values are under the right heading.');
     }
+    /* a bare "Chest", from the chart's own proportions (chestFromProportions): recorded as inferred, never as said */
+    const inferred = chartsOwn(g) ? chestFromProportions(plan, rows, measuresConfirmed, kind !== undefined ? kind : product && product.type, product && product.readFrom, measuresEvidence) : null;
+    if (inferred) {
+      const chest = plan.find((c) => c.dim === 'chestWidth');
+      chest.method = inferred.method;
+      chest.inferred = inferred;
+    }
     return {
       source: 'page-table',
       measures: chart.measures,
@@ -343,6 +420,8 @@
       rows,
       /* "garment measurements" said only near the table, not by the chart: the shopper confirms it */
       nearbyMeasures,
+      /* or said by the page's own statement with the table: confirmed from it, its words kept (the shopper can still untick it) */
+      measuresEvidence,
       /* text near the table (or its caption) is addressed to software: what it says is never
          carried into an AI reading, as Fynd's server drops it there (api/_sizing/chart-ai.js) */
       nearbyAimed: Boolean(g && g.aimed),
