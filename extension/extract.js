@@ -104,8 +104,8 @@
        that plainly isn't one, whatever the shopper says */
     out.identified = out.pageIs === 'product' || out.pageIs === 'uncertain';
     out.type = guessType(out.name);
-    /* what the name says when it names no kind Fynd compares: knitwear (said to the shopper, never made a kind) */
-    out.kindSaid = !out.type && isKnitwear(out.name) ? 'knitwear' : null;
+    /* what the name says when it names no kind Fynd compares: knitwear, a jacket or coat, a bottom (said to the shopper, never made a kind) */
+    out.kindSaid = out.type ? null : kindNamed(out.name);
     return out;
   }
 
@@ -181,9 +181,15 @@
     return { is: 'uncertain', why: null };
   }
 
+  /* A jacket or coat, or a bottom, by the product's own words: never a top Fynd sizes, whatever else its name says
+     ("Hooded Parka" is no hoodie, "Sweat Shorts" no sweatshirt). "Short" alone is a sleeve ("Short-Sleeve T-Shirt"),
+     never shorts. */
+  const OUTERWEAR = /\b(jackets?|coats?|overcoats?|pea ?coats?|parkas?|blazers?|blousons?|windbreakers?|anoraks?|puffers?|gilets?)\b/;
+  const BOTTOMS = /\b(pants?|trousers?|jeans|chinos?|joggers?|sweatpants|shorts|skirts?|leggings?)\b/;
   /* the kind of garment, only from the product's own words */
   function guessType(name) {
     const n = String(name || '').toLowerCase();
+    if (OUTERWEAR.test(n) || BOTTOMS.test(n)) return null;
     if (/\bhood(ie|y|ed)\b/.test(n)) return 'hoodies';
     /* "crew neck sweat" as a whole word: a crew neck sweater is knitwear, not a sweatshirt */
     if (/\bsweat ?shirt\b|\bcrew ?neck sweats?\b/.test(n)) return 'sweatshirts';
@@ -203,7 +209,17 @@
      T-Shirt" is a T-shirt). A closure ("Quarter-Zip") or a material ("Fleece", "Cashmere") alone is not knitwear. */
   function isKnitwear(name) {
     const n = String(name || '').toLowerCase();
-    return guessType(n) === null && /\bsweaters?\b|\bcardigans?\b|\bjumpers?\b|\bknit(s|wear|ted)?\b/.test(n);
+    return guessType(n) === null && !OUTERWEAR.test(n) && !BOTTOMS.test(n) && /\bsweaters?\b|\bcardigans?\b|\bjumpers?\b|\bknit(s|wear|ted)?\b/.test(n);
+  }
+  /* A kind the product's name says that Fynd's sizing doesn't compare: 'outerwear' (jackets, coats), 'bottoms'
+     (pants, shorts, skirts) or 'knitwear' — said to the shopper, never made a kind Fynd compares. null when the name
+     names a kind Fynd compares, or none. */
+  function kindNamed(name) {
+    const n = String(name || '').toLowerCase();
+    if (guessType(n) !== null) return null;
+    if (OUTERWEAR.test(n)) return 'outerwear';
+    if (BOTTOMS.test(n)) return 'bottoms';
+    return isKnitwear(n) ? 'knitwear' : null;
   }
 
   /* ---------- the size tables ---------- */
@@ -615,5 +631,5 @@
     && !(review.checks && review.checks.length) && review.measuresConfirmed && confirmable(review) && Boolean(review.unit)
     && review.columns.some((c) => c.dim) && review.columns.filter((c) => c.dim).every((c) => c.method);
 
-  return { isAutomatic, isKnitwear, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
+  return { isAutomatic, isKnitwear, kindNamed, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
 });

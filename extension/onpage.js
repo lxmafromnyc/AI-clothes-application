@@ -18,9 +18,23 @@
 
    A press is the shopper's own click, and only that (event.isTrusted: a
    page's script can't make one). It sends background.js one message, with
-   nothing in it: the worker takes the tab and the address from Chrome, opens
-   the Fit panel in the click itself, and the panel reads this product as it
-   does on a toolbar press.
+   the page's address as it is at that click (location.href, read in the
+   click, never kept from when this script first ran): the worker checks it
+   against the tab's own address as Chrome has it now, opens the Fit panel
+   in the click itself, and the panel reads this product as it does on a
+   toolbar press.
+
+   UNIQLO moves between products without loading a new document
+   (history.pushState / replaceState, Back and Forward). Chrome's
+   MessageSender.url stays at the address the document was LOADED at
+   through all of that (seen in Chromium 153: landed on /us/en/men, then
+   pushState to a product, sender.url still said /us/en/men), so neither
+   this script nor the worker ever takes an address from it. The button
+   follows the address through the Navigation API's navigatesuccess (fired
+   in this isolated world too for every push, replace and traversal) and
+   popstate, and is put back if the page's redraw takes it out of <html>
+   (a MutationObserver on <html>'s own children, not the page's subtree):
+   no timer, nothing polled.
 
    Running it again in the same page (a registration made twice, the script
    injected again) adds no second button.
@@ -63,8 +77,11 @@
       event.stopPropagation();
       /* the shopper's own click only */
       if (!event.isTrusted || off) return;
+      /* the address now, in the click: a button left on a page that is no longer a product presses nothing, and goes */
+      const href = location.href;
+      if (!isProductPage()) { sync(); return; }
       try {
-        chrome.runtime.sendMessage({ type: 'fynd:page-press' }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'fynd:page-press', href }).catch(() => {});
       } catch (err) {
         /* the extension was reloaded or removed since this page loaded: the button goes */
         stop();
@@ -79,25 +96,36 @@
      takes its own button away, and no press is sent from it any more. Allowed again, background.js says so (or runs
      this script again): the button comes back, once. */
   let off = false;
-  let ticking = null;
+  /* The page's redraw taking the button out: React (or the shop's own script) replacing <html>'s children, or <html>
+     itself. Only those children are watched — never the page's subtree, whose every redraw would wake this script. */
+  let watched = null;
+  const redraws = new MutationObserver(() => sync());
+  function watch() {
+    if (watched === document.documentElement) return;
+    redraws.disconnect();
+    redraws.observe(document, { childList: true });
+    if (document.documentElement) redraws.observe(document.documentElement, { childList: true });
+    watched = document.documentElement;
+  }
   function sync() {
-    const shown = document.getElementById(HOST_ID);
-    if (!off && isProductPage()) {
-      if (!shown) document.documentElement.append(host || (host = build()));
-    } else if (shown) {
-      shown.remove();
+    if (!off) watch();
+    /* every one this page holds: never more than one, whatever put another there */
+    const shown = [...document.querySelectorAll(`#${HOST_ID}`)];
+    if (!off && isProductPage() && document.documentElement) {
+      if (shown.length > 1) shown.slice(1).forEach((n) => n.remove());
+      if (!shown.length) document.documentElement.append(host || (host = build()));
+    } else {
+      shown.forEach((n) => n.remove());
     }
   }
   function stop() {
     off = true;
-    if (ticking) { clearInterval(ticking); ticking = null; }
+    redraws.disconnect();
+    watched = null;
     sync();
   }
   function on() {
     off = false;
-    /* UNIQLO moves between pages without loading a new one: look again now and then (the address may have changed,
-       or the page took the button away while redrawing) */
-    if (!ticking) ticking = setInterval(sync, 1000);
     sync();
   }
   /* back on a page that may have missed being told (one kept in the back-forward cache, a tab long in the background):
@@ -118,8 +146,11 @@
 
   window.fyndOnPage = { on };
   on();
-  window.addEventListener('popstate', sync);
-  if (window.navigation && typeof window.navigation.addEventListener === 'function') window.navigation.addEventListener('navigatesuccess', sync);
+  /* UNIQLO's own moves between pages (pushState, replaceState, Back, Forward): the Navigation API says each one, once
+     it has happened, in this world too (Chrome 102+; the side panel this button opens needs 114+). popstate as well,
+     for Back and Forward. */
+  window.addEventListener('popstate', () => sync());
+  if (window.navigation && typeof window.navigation.addEventListener === 'function') window.navigation.addEventListener('navigatesuccess', () => sync());
   document.addEventListener('visibilitychange', check);
   window.addEventListener('pageshow', (event) => { if (event.persisted) check(); });
 })();

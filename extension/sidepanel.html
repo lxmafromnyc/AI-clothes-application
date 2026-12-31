@@ -43,6 +43,8 @@
 
     <!-- ===== the product, to confirm ===== -->
     <section id="v-product" class="fp-card" hidden aria-labelledby="product-title">
+      <!-- a kind Fynd doesn't compare (knitwear, a jacket or coat, a bottom): said once, here, at the top (sidepanel.js drawUnsupported) -->
+      <p class="fp-blocker" id="p-unsupported" role="status" hidden></p>
       <h2 class="fp-h2" id="product-title">The product</h2>
       <p class="fp-note" id="product-found"></p>
       <form id="product-form" class="fp-form" novalidate>
@@ -50,7 +52,7 @@
         <input class="fp-input" id="p-name" maxlength="80" autocomplete="off">
         <label class="fp-label" for="p-brand">Brand</label>
         <input class="fp-input" id="p-brand" maxlength="80" autocomplete="off">
-        <label class="fp-label" for="p-type">Kind of garment</label>
+        <label class="fp-label" for="p-type" id="p-type-label">Kind of garment</label>
         <select class="fp-input" id="p-type">
           <option value="">Choose…</option>
           <option value="hoodies">Hoodie</option>
@@ -134,7 +136,7 @@
       <!-- what is still needed, said once, before the table it is answered in -->
       <ul class="fp-list fp-problems" id="review-problems" aria-live="polite"></ul>
       <details class="fp-fold" id="review-details">
-      <summary class="fp-fold-summary">Check the measurements</summary>
+      <summary class="fp-fold-summary" id="review-details-summary">Check the measurements</summary>
       <p class="pop-text" id="review-text">Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.</p>
       <p class="fp-note" id="review-kind"></p>
       <p class="fp-note" id="review-inferred" hidden></p>

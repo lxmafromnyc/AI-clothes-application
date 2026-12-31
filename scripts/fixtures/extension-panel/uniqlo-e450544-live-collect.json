@@ -1,0 +1,240 @@
+{
+ "_capture": [
+  "CAPTURED OUTPUT of extension/collect.js (commit 0c32f1c), not a page and not sizing evidence.",
+  "Run on 2026-12-30 in the Claude desktop app's built-in browser on the live page https://www.uniqlo.com/us/en/products/E450544-000/00 (UNIQLO US, \"Cashmere Turtleneck Sweater\"), its Size Guide drawer opened by hand, on Product Size with IN selected.",
+  "As collect.js returned it, except: product.variants emptied, product.imageUrl dropped, and the similar-product tables cut to the first one. The Product Size table is exactly as read: its length heading is \"Body length back\".",
+  "Nothing here is read by any sizing record or approval."
+ ],
+ "product": {
+  "pageKind": {
+   "ogType": "website",
+   "productMeta": false,
+   "microdata": false,
+   "microdataProducts": 0,
+   "ldTypes": [
+    "BreadcrumbList",
+    "MerchantReturnPolicy",
+    "ProductGroup"
+   ],
+   "ldProducts": 1,
+   "ldGroups": 1,
+   "mainTypes": [],
+   "mainProducts": 0
+  },
+  "url": "https://www.uniqlo.com/us/en/products/E450544-000/00?colorDisplayCode=03&sizeDisplayCode=004",
+  "canonical": "https://www.uniqlo.com/us/en/products/E450544-000/00",
+  "title": "Men's Cashmere Turtleneck Sweater | UNIQLO US",
+  "retailer": "UNIQLO",
+  "product": {
+   "name": "Cashmere Turtleneck Sweater",
+   "brand": "UNIQLO",
+   "code": "E450544-000",
+   "sku": null,
+   "color": null,
+   "category": "Men / Sweaters & Knitwear / Sweaters & Cardigans / Turtleneck & High Neck",
+   "url": "https://www.uniqlo.com/us/en/products/E450544-000/00",
+   "sizes": [
+    "M",
+    "S",
+    "XXL",
+    "3XL",
+    "XS",
+    "L",
+    "XL"
+   ],
+   "variants": [],
+   "from": {
+    "name": "json-ld",
+    "brand": "json-ld",
+    "sizes": "json-ld",
+    "code": "json-ld",
+    "image": "meta"
+   },
+   "pageSizes": []
+  },
+  "fit": null,
+  "tables": [
+   {
+    "rows": [
+     [
+      "Fit",
+      "Regular"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ],
+     [
+      "Neck Type",
+      "Turtleneck"
+     ]
+    ],
+    "grid": [
+     [
+      "Fit",
+      "Regular"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ],
+     [
+      "Neck Type",
+      "Turtleneck"
+     ]
+    ],
+    "caption": null,
+    "before": "Similar products MEN, XS-3XLCashmere Turtleneck Sweater$79.90Sale",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm"
+     ],
+     "selected": null,
+     "conflict": false
+    }
+   },
+   {
+    "rows": [
+     [
+      "Size",
+      "Body length back",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XS",
+      "24 ½",
+      "16 ¼",
+      "19",
+      "31 ½"
+     ],
+     [
+      "S",
+      "25 ½",
+      "16 ¾",
+      "20",
+      "32 ½"
+     ],
+     [
+      "M",
+      "26 ¾",
+      "17 ¼",
+      "21 ¼",
+      "33 ½"
+     ],
+     [
+      "L",
+      "28",
+      "18",
+      "22 ¾",
+      "34 ½"
+     ],
+     [
+      "XL",
+      "29 ¼",
+      "19",
+      "24 ½",
+      "35 ¼"
+     ],
+     [
+      "XXL",
+      "29 ½",
+      "19 ¾",
+      "26",
+      "35 ¾"
+     ],
+     [
+      "3XL",
+      "30",
+      "20 ½",
+      "27 ½",
+      "36"
+     ]
+    ],
+    "grid": [
+     [
+      "Size",
+      "Body length back",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XS",
+      "24 ½",
+      "16 ¼",
+      "19",
+      "31 ½"
+     ],
+     [
+      "S",
+      "25 ½",
+      "16 ¾",
+      "20",
+      "32 ½"
+     ],
+     [
+      "M",
+      "26 ¾",
+      "17 ¼",
+      "21 ¼",
+      "33 ½"
+     ],
+     [
+      "L",
+      "28",
+      "18",
+      "22 ¾",
+      "34 ½"
+     ],
+     [
+      "XL",
+      "29 ¼",
+      "19",
+      "24 ½",
+      "35 ¼"
+     ],
+     [
+      "XXL",
+      "29 ½",
+      "19 ¾",
+      "26",
+      "35 ¾"
+     ],
+     [
+      "3XL",
+      "30",
+      "20 ½",
+      "27 ½",
+      "36"
+     ]
+    ],
+    "caption": null,
+    "before": "Product SizeBody SizeThe dimensions shown below are the actual measurements of the product. Click here for measuring instructions.CMIN",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm",
+      "in"
+     ],
+     "selected": "in",
+     "conflict": false
+    }
+   }
+  ],
+  "guides": [],
+  "guideButtons": [
+   "Size Guide",
+   "Sizing(5)"
+  ],
+  "dialogOpen": true
+ }
+}

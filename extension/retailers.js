@@ -9,6 +9,10 @@
                    own code
      brand         the brand its products are sold under
      chartHint     where its garment chart is, when the page shows none
+     codeShape     (optional) the shape of its product code as its pages'
+                   own product data gives it, so the panel can tell a page
+                   still showing the last product after the shop moved to
+                   another without loading a page (sidepanel.js pageBehind)
 
    Recognising an address is all a module does: it gives Fynd no access
    to the site, and says nothing about whether its live pages can be
@@ -35,6 +39,8 @@ const FyndRetailers = (function () {
         const m = /\/us\/en\/products\/(E\d{6}-\d{3})(?:\/\d{2})?\/?$/.exec(url.pathname);
         return m ? { code: m[1], canonical: `https://www.uniqlo.com/us/en/products/${m[1]}/00` } : null;
       },
+      /* the page's ProductGroup productGroupID, "E450544-000" (live pages, 2026-12-30) */
+      codeShape: /^E\d{6}-\d{3}$/,
       chartHint: 'Open “Size guide” on the page and choose its Product Size tab, then click Fynd again.'
     },
     {

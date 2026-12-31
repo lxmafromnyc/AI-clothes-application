@@ -84,8 +84,10 @@
       return null;
     }
     if (dim === 'bodyLength') {
-      /* "Length (back)": a heading split by a line break reads "Length(back)" */
-      if (/cent(er|re)[\s-]*back|back length|length\s*\(back\)/.test(w)) return 'center-back-to-hem';
+      /* "Length (back)": a heading split by a line break reads "Length(back)". UNIQLO's own headings for the same
+         measurement: "Length (back)" (E471808, E491119), "Body length back" (E450544, live 2026-12-30), "Length back".
+         Only "back" said of the length itself, right after it — never a front length, and never "back" elsewhere */
+      if (/cent(er|re)[\s-]*back|back length|length\s*\(\s*back\s*\)|\blength\s+back\b/.test(w)) return 'center-back-to-hem';
       if (/\bhps\b|high(est)?[\s-]*point|from (the )?shoulder/.test(w)) return 'high-point-shoulder-to-hem';
       return null;
     }

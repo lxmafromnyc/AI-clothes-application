@@ -5368,11 +5368,16 @@ The extension reads; Fynd's server compares. In short:
     and takes it away when the permission goes. The script reads nothing. On
     a page `FyndRetailers.match` takes for a UNIQLO product it shows one
     button, fixed in a corner, in a closed shadow root.
-  - **A real click** sends the worker an empty message. The worker checks
-    Chrome's `sender`: this extension, a top frame, a UNIQLO product address.
-    It calls `sidePanel.open({ tabId })` before anything is awaited, then keeps
-    and announces the press exactly as for the toolbar. The panel reads,
-    isolates by window and compares by itself under the same rules.
+  - **A real click** sends the worker the page's address at that click. The
+    worker checks Chrome's `sender` (this extension, a top frame, UNIQLO's
+    origin) and that the address, and the tab's as Chrome has it now, are the
+    same UNIQLO product. It never reads `sender.url`, which Chrome leaves at
+    the address the document loaded at through UNIQLO's own `pushState`
+    navigation. It calls `sidePanel.open({ tabId })` before anything is
+    awaited, then keeps and announces the press, with its product code,
+    exactly as for the toolbar. The panel reads, isolates by window and
+    compares by itself under the same rules, and only while the tab still
+    shows that product (`extension/README.md`, "UNIQLO's own navigation").
   - **Turning it off:** in the panel, or by removing the site access on
     `chrome://extensions`. The worker unregisters the script and tells every
     open tab, so pages already open take their button away without a reload.
@@ -5418,17 +5423,28 @@ The extension reads; Fynd's server compares. In short:
     half- or quarter-zip, a crew or mock neck. UNIQLO's "Sweat Half-Zip
     Pullover" is one.
   - A form or material alone ("Half-Zip Pullover", "Fleece Pullover",
-    "Quarter-Zip") or a bottom ("Sweat Pants") gets no suggestion: the
-    shopper chooses.
-  - Knitwear ("Cashmere Quarter-Zip Sweater", a cardigan, a knit) isn't a
-    kind Fynd's sizing compares (`SIZED_TYPES`: hoodies, sweatshirts,
-    T-shirts), and is never mapped to one (`extract.js isKnitwear`).
-    - The panel still goes on to its chart, the confirmations it needs and
-      the shopper's garment with its eligibility.
-    - It says "Fynd currently compares T-shirts, hoodies and sweatshirts.
-      Knitwear comparison is not supported yet."
-    - Compare stays unavailable and no comparison is requested. The shopper
-      can still choose a kind if the garment really is one.
+    "Quarter-Zip") gets no suggestion. The name doesn't say what the garment
+    is, so the shopper may identify it as a hoodie, sweatshirt or T-shirt.
+    Every check of the chart and the garment still applies, and a kind the
+    shopper chose is compared only on their own **Compare**.
+  - Knitwear ("Cashmere Quarter-Zip Sweater", a cardigan, a knit), a jacket
+    or coat ("Blocktech Parka", even a "Hooded" one) and a bottom (pants,
+    jeans, joggers, shorts, skirts, "Sweat Pants") aren't kinds Fynd's sizing
+    compares (`SIZED_TYPES`: hoodies, sweatshirts, T-shirts). They are never
+    mapped to one: a jacket or bottom word stops every guess
+    (`extract.js guessType`, `kindNamed`). "Short" alone is a sleeve, not
+    shorts.
+    - The panel still goes on to the chart it can read, and says once, at
+      the top: "Comparison unavailable: Fynd doesn't compare … yet — only
+      T-shirts, hoodies and sweatshirts."
+    - The measurements stay folded (**Measurements read from the page**),
+      there to open. Nothing is asked of the chart, and no garment or
+      **Compare** is shown. No comparison is requested, even if the hidden
+      button is pressed.
+    - **Locked:** a kind the name positively says can't be overridden. No kind
+      menu is offered. A kind set in the hidden menu or submitted with the
+      product form is undone, and the comparison itself refuses the product
+      (`sidepanel.js unsupportedKind`, `compare`).
   - Choosing the kind in the product step goes straight on to the chart,
     the measurements, the garment and **Compare**, as **This is the product**
     does.
@@ -5719,6 +5735,11 @@ at the broadest part", "Shoulder width (hip, broadest point)" and "broadest
 part" on its own, as in a model's quoted evidence. "Seam to seam" maps to
 `seam-to-seam`. Seam to seam beside any "broadest" gives neither. It
 also reads "Length(back)", a heading split by a line break, as "Length (back)".
+UNIQLO's other headings for the same length are read the same way, as
+`center-back-to-hem`: "Body length back" (the live E450544 Cashmere
+Turtleneck Sweater, 2026-12-30) and "Length back", whatever the spacing,
+capitals or brackets. Only "back" right after "length" counts: a front length,
+a bare length, "Back width" and a body chart's columns are not mapped this way.
 
 Not built yet:
 - **Body cells read twice.** In the Body Size tab, each cell holds a visible
