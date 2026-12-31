@@ -297,7 +297,7 @@ const REFERENCE = {
     });
   });
 
-  await test('the methods the headings state, and only those: length and sleeve from the centre back, shoulders seam to seam (kept apart from broadest), chest unresolved', () => {
+  await test('the methods the headings state, and only those: length and sleeve from the centre back, shoulders seam to seam (kept apart from broadest); the bare “Chest” left unstated: the capture is read from a file, not at UNIQLO’s own address, so the UNIQLO-only inference from the chart’s proportions doesn’t apply', () => {
     const r = raw('product');
     const chart = X.charts(r).list[0];
     const review = X.startReview(chart, X.detectProduct(r), r.tables[chart.rawIndex]);
@@ -309,7 +309,11 @@ const REFERENCE = {
       sleeveLength: 'center-back-to-cuff'
     });
     assert.ok(review.columns.every((c) => !c.nearby), 'each stated method is the chart’s own heading, not nearby text');
-    /* "Chest" alone could be flat or around: the linked How-to-Measure page isn't this chart, and isn't read */
+    /* "Chest" alone says nothing of its method, and the linked How-to-Measure page isn't this chart and isn't read. The
+       inference from a chart's own proportions (extract.js chestFromProportions) is UNIQLO's alone and needs the page
+       read at a UNIQLO US product address: this capture is a file, so the shopper is asked (test-extension-extract and
+       test-onpage-button cover the inference at UNIQLO's address) */
+    assert.ok(!review.columns.find((c) => c.dim === 'chestWidth').inferred);
     assert.ok(X.reviewProblems(review, 'hoodies').some((p) => /chest width/.test(p)), 'the shopper is asked how the chest is measured');
   });
 
@@ -324,13 +328,18 @@ const REFERENCE = {
     assert.ok(!X.reviewProblems(review, 'hoodies').includes('Say whether the chart is in centimetres or inches.'));
   });
 
-  await test('“the actual measurements of the product” is text above the table, not the chart itself: kept as a claim the shopper confirms, and the reading is never automatic', () => {
+  await test('“The dimensions shown below are the actual measurements of the product.” — the drawer’s own statement with its Product Size table: the garment claim recorded from it, its words kept as the evidence; still not automatic here while the chest’s method is unstated (a file, not UNIQLO’s address), and the Body Size drawer never confirmed', () => {
     const r = raw('product');
     const chart = X.charts(r).list[0];
     const review = X.startReview(chart, X.detectProduct(r), r.tables[chart.rawIndex]);
-    assert.strictEqual(review.measuresConfirmed, false);
-    assert.strictEqual(review.nearbyMeasures, true);
-    assert.strictEqual(X.isAutomatic(review), false);
+    assert.strictEqual(review.measuresConfirmed, true);
+    assert.strictEqual(review.nearbyMeasures, false);
+    assert.deepStrictEqual(review.measuresEvidence, { source: 'page-statement', text: 'The dimensions shown below are the actual measurements of the product.' });
+    assert.strictEqual(X.isAutomatic(review), false, 'the chest’s method is still the shopper’s to say');
+    assert.deepStrictEqual(X.reviewProblems(review, 'hoodies'), ['Choose how the chart measures the chest width — or “The chart doesn’t say”.']);
+    const b = raw('body');
+    const body = X.startReview(X.charts(b).list[0], X.detectProduct(b), b.tables[X.charts(b).list[0].rawIndex]);
+    assert.deepStrictEqual([body.measures, body.measuresConfirmed, body.measuresEvidence], ['body', false, null]);
   });
 
   await test('the Body Size drawer: read as a body chart, never a garment one — no garment measurement, nothing to send, and the server refuses it', async () => {

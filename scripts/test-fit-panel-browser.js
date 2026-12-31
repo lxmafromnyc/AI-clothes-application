@@ -637,8 +637,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await panel.inputValue('#p-type'), '');
     await panel.click('#confirm-product');
     assert.match(await text(panel, '#product-error'), /Choose what kind of garment this is/);
+    /* choosing the kind is the step: the panel goes on by itself, as "This is the product" would */
     await panel.selectOption('#p-type', 'tshirts');
-    await panel.click('#confirm-product');
     await view(panel, 'measure');
     assert.match(await text(panel, '#measure-text'), /No size chart found on this page/);
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
@@ -1391,7 +1391,6 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const { panel, close } = await open('no-chart.html');
     await view(panel, 'product');
     await panel.selectOption('#p-type', 'tshirts');
-    await panel.click('#confirm-product');
     await view(panel, 'measure');
     await panel.click('#manual-entry');
     await view(panel, 'review');

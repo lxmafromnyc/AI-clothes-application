@@ -72,6 +72,8 @@
     view: 'start',
     reading: 0,
     tab: null,
+    /* the tab the last read was asked of: { id, windowId, url } — what "Read the page again" reads */
+    readTab: null,
     raw: null,
     product: null,
     type: null,
@@ -147,9 +149,24 @@
     if (block && home && block.parentNode !== home) home.append(block);
   }
   const safeHost = (u) => { try { return new URL(u).host; } catch (err) { return null; } };
+  /* What went wrong, as Chrome or the code said it: an Error's name, message and stack; an object's own message, or
+     its fields — never "[object Object]" in place of what was said */
+  function describe(err) {
+    if (err && typeof err === 'object' && typeof err.message === 'string') {
+      return { name: typeof err.name === 'string' ? err.name : null, message: err.message, stack: typeof err.stack === 'string' ? err.stack.split('\n').slice(0, 6).join('\n') : null };
+    }
+    if (err && typeof err === 'object') {
+      let said = '';
+      try { said = JSON.stringify(err); } catch (e) { said = Object.prototype.toString.call(err); }
+      return { name: null, message: String(said).slice(0, 500), stack: null };
+    }
+    return { name: null, message: err === undefined || err === null ? '' : String(err), stack: null };
+  }
   function note(step, err, extra) {
-    const entry = { at: new Date().toISOString(), step, message: String(err && err.message || err || ''), extra: extra || null };
-    console.warn('[Fynd]', step, entry.message, extra || '');
+    const d = describe(err);
+    const entry = { at: new Date().toISOString(), step, name: d.name, message: d.message, stack: d.stack, extra: extra || null };
+    /* the console keeps every technical detail; the panel shows the shopper what to do */
+    console.warn('[Fynd]', step, d.name ? `${d.name}: ${d.message}` : d.message, extra || '', d.stack || '');
     return entry;
   }
 
@@ -164,6 +181,9 @@
     return 'unknown';
   }
   const PROBLEMS = {
+    /* the page is UNIQLO's, and Chrome says Fynd may not read it (chrome.permissions): chrome://extensions can list a
+       site that Chrome still hasn't given Fynd — the toolbar's click reads it anyway, or the panel's own control asks Chrome */
+    'no-access-uniqlo': ['Chrome hasn’t given Fynd access to UNIQLO', 'Chrome says Fynd may not read www.uniqlo.com pages right now, even if chrome://extensions lists the site. Click the Fynd button in Chrome’s toolbar on the product page to read it, or press “Add the button on UNIQLO” below so Chrome can give Fynd access.'],
     'no-access': ['Click Fynd to read this page', 'Click the Fynd button in Chrome’s toolbar while this page is open. Chrome only lets Fynd read a page you choose, and a click on another page doesn’t count for this one.'],
     restricted: ['Chrome doesn’t let extensions read this page', 'Pages like Chrome’s settings, the Web Store and PDFs can’t be read by any extension. Open a clothing product page on a shop’s site.'],
     'error-page': ['This page didn’t load', 'The tab is showing an error page. Reload it, then click Fynd again.'],
@@ -186,6 +206,31 @@
     $('problem-diag').textContent = entry ? JSON.stringify(entry, null, 2) : '';
     state.lastProblem = kind;
     show('problem');
+  }
+  /* What Chrome said of the read that failed, for the technical details: which way it was asked, the tab, its address
+     (or that Chrome hides it), whether it is the tab last pressed on, and the permissions Chrome reports Fynd holds */
+  async function readFacts(tab, o, lastUrl) {
+    const pageUrl = tab.url || lastUrl || null;
+    const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
+    const known = pageUrl && Retail ? Retail.match(pageUrl) : null;
+    const facts = {
+      how: o.how || null,
+      tabId: tab.id,
+      windowId: tab.windowId,
+      active: Boolean(tab.active),
+      url: tab.url || null,
+      host: tab.url ? safeHost(tab.url) : 'hidden by Chrome until Fynd is clicked',
+      lastReadUrl: tab.url ? null : lastUrl,
+      pressedTab: null,
+      uniqloPage: Boolean(known && known.retailer && known.retailer.id === 'uniqlo-us'),
+      uniqloAllowed: null,
+      origins: null,
+      scripting: null
+    };
+    try { const p = (await chrome.storage.session.get('fyndPressed')).fyndPressed; facts.pressedTab = p ? p.tabId === tab.id : false; } catch (err) { facts.pressedTab = null; }
+    try { facts.uniqloAllowed = await chrome.permissions.contains(PAGE_BUTTON); } catch (err) { facts.uniqloAllowed = null; }
+    try { const all = await chrome.permissions.getAll(); facts.origins = all.origins || []; facts.scripting = (all.permissions || []).includes('scripting'); } catch (err) { facts.origins = null; }
+    return facts;
   }
   async function targetTab(tabId) {
     const id = fixedTab || tabId;
@@ -243,9 +288,20 @@
     $('review-findfit-choose').hidden = true;
     show('reading');
     let tab = null;
-    try { tab = await targetTab(o.tabId); } catch (err) { note('find the tab', err); }
+    /* "Read the page again" and "Try again" read the page this panel last read (or tried to), never whichever tab is in
+       front: the panel stays open as the shopper moves between tabs, and another tab can't take that product's place */
+    const tabId = o.tabId || (o.how === 'retry' && state.readTab ? state.readTab.id : undefined);
+    try { tab = await targetTab(tabId); } catch (err) {
+      if (ticket !== state.reading) return;
+      const gone = /No tab with id/i.test(describe(err).message);
+      problem(gone ? 'gone' : 'no-tab', note('find the tab', err, { how: o.how || null, tabId: tabId || null }));
+      return;
+    }
     if (ticket !== state.reading) return;
     if (!tab) { problem('no-tab'); return; }
+    /* the tab asked, and its address as Chrome last showed it to Fynd (Chrome hides it from a tab Fynd may not read) */
+    const lastUrl = state.readTab && state.readTab.id === tab.id ? state.readTab.url : null;
+    state.readTab = { id: tab.id, windowId: tab.windowId, url: tab.url || lastUrl || null };
     /* only a toolbar press, fresh, for this tab: a read the shopper asked for in the panel compares only on their Compare */
     const pressId = o.how === 'toolbar' ? await claimPress(await freshPress(tab.id, o.pressId)) : null;
     if (ticket !== state.reading) return;
@@ -255,7 +311,11 @@
     } catch (err) {
       if (ticket !== state.reading) return;
       const kind = classify(err, tab);
-      problem(kind, note('read the page', err, { kind, host: tab.url ? safeHost(tab.url) : 'hidden by Chrome until Fynd is clicked' }));
+      const facts = await readFacts(tab, o, lastUrl);
+      if (ticket !== state.reading) return;
+      const uniqloBlocked = kind === 'no-access' && facts.uniqloPage && facts.uniqloAllowed === false;
+      problem(uniqloBlocked ? 'no-access-uniqlo' : kind, note('read the page', err, Object.assign({ kind }, facts)));
+      if (uniqloBlocked) refreshPageButton();
       return;
     }
     if (ticket !== state.reading) return;
@@ -288,14 +348,21 @@
   }
   /* straight on to the chart: the kind of garment is known, and one garment chart is clearly the one open.
      auto: this read's claim on a fresh toolbar press — kept only for a chart Fynd chose and read on its own */
+  /* Knitwear by its name (extract.js isKnitwear), with no kind chosen: the product is known well enough to go on to its
+     chart and the shopper's garment, but it is no kind Fynd's sizing compares (SIZED_TYPES) — so it is never made one,
+     and nothing is compared: Compare stays unavailable and says why. The shopper may still choose a kind, only if the
+     garment really is one. */
+  const KNITWEAR_UNSUPPORTED = 'Fynd currently compares T-shirts, hoodies and sweatshirts. Knitwear comparison is not supported yet.';
+  const KIND_ASKED = 'Choose what kind of garment this is.';
+  const unsupportedKind = () => !state.type && Boolean(state.product && state.product.kindSaid === 'knitwear');
   function advance(auto) {
-    if (!state.type) { show('product'); return; }
+    if (!state.type && !unsupportedKind()) { show('product'); return; }
     const c = state.charts;
     const first = c && c.list[0];
     /* only when Fynd's own reading is enough: asking its AI sends the table's text, so that waits for the shopper's choice */
     const tables = (state.raw && state.raw.tables) || [];
     if (c && c.confident && first && first.measures === 'finished-garment' && !(c.unread || []).length
-      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex]), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
+      && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex], state.type), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
     drawCharts();
   }
 
@@ -307,7 +374,10 @@
     $('p-brand').value = p.brand || '';
     state.type = state.type || p.type;
     $('p-type').value = state.type || '';
-    $('p-type-note').textContent = p.type ? 'Suggested from the product’s name — change it if it’s wrong.' : 'Fynd couldn’t tell from the product’s name: choose one.';
+    $('p-type-note').textContent = p.type ? 'Suggested from the product’s name — change it if it’s wrong.'
+      /* knitwear by its name: not a kind Fynd compares, so none is chosen for it — the shopper's to say, only if it is one */
+      : p.kindSaid === 'knitwear' ? `Its name says it is knitwear (a sweater, cardigan or knit). ${KNITWEAR_UNSUPPORTED} Choose a kind only if this garment really is one of them.`
+        : 'Fynd couldn’t tell from the product’s name: choose one.';
     const list = $('p-sizes');
     list.replaceChildren(...p.sizes.map((s) => {
       const li = el('li', null, s.size);
@@ -431,7 +501,8 @@
   function useChartAt(chart, auto) {
     const tables = (state.raw && state.raw.tables) || [];
     state.chartIndex = chart.index;
-    const review = X.startReview(chart, state.product, tables[chart.rawIndex]);
+    /* the kind as it now stands (Fynd's from the name, or the shopper's): a chest's method is inferred only for a top Fynd sizes */
+    const review = X.startReview(chart, state.product, tables[chart.rawIndex], state.type);
     /* the fast path: Fynd's own reading, when it is enough — no model is asked */
     const needs = X.interpretationNeeds(review, tables[chart.rawIndex]);
     if (needs.length && tables[chart.rawIndex]) { interpret(tables[chart.rawIndex], review, needs); return; }
@@ -528,6 +599,14 @@
     options.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === value) o.selected = true; s.append(o); });
     return s;
   }
+  /* why a method was inferred, once, in words — and its column's mark — while that method is still the one chosen */
+  function drawInferred() {
+    const r = state.review;
+    const kept = r ? r.columns.filter((c) => c.inferred && c.method === c.inferred.method) : [];
+    $('review-inferred').textContent = kept.map((c) => c.inferred.text).join(' ');
+    $('review-inferred').hidden = !kept.length;
+    document.querySelectorAll('[data-inferred-col]').forEach((n) => { n.hidden = !kept.some((c) => String(c.index) === n.dataset.inferredCol); });
+  }
   function drawReview() {
     const r = state.review;
     const manual = r.source === 'shopper';
@@ -535,7 +614,10 @@
     $('review-text').textContent = manual
       ? 'Enter each size’s finished-garment measurements from the product’s chart — not body sizes — and how the chart measures each. Leave blank any it doesn’t give.'
       : 'Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.';
-    $('review-kind').textContent = manual ? '' : r.measures === 'finished-garment' && r.nearbyMeasures
+    $('review-kind').textContent = manual ? ''
+      /* the page's own statement with the table: quoted, as the evidence the confirmation was recorded from */
+      : r.measures === 'finished-garment' && r.measuresEvidence ? `The page says, with this table: “${r.measuresEvidence.text}”`
+      : r.measures === 'finished-garment' && r.nearbyMeasures
       ? 'Text near this table says it gives the garment’s own measurements; the chart itself doesn’t say.'
       : r.measures === 'finished-garment'
         ? 'The page says this table measures the garment itself.'
@@ -543,7 +625,7 @@
     drawPath(r);
     /* the shopper confirms only a garment claim the page makes near the table, or their own typed
        measurements: never a chart the page doesn't say is the garment's (X.confirmable) */
-    $('review-confirm-row').hidden = (r.measures === 'finished-garment' && !r.nearbyMeasures) || !X.confirmable(r);
+    $('review-confirm-row').hidden = (r.measures === 'finished-garment' && !r.nearbyMeasures && !r.measuresEvidence) || !X.confirmable(r);
     $('review-confirm').checked = r.measuresConfirmed;
     $('review-unit').value = r.unit || '';
     const table = $('review-table');
@@ -564,6 +646,8 @@
         box.append(how);
       }
       if (c.said) box.append(el('span', 'fp-col-said', `The page says: ${c.said}`));
+      /* a method Fynd inferred from the chart's own proportions, never one the page said: marked so, while it is still the one chosen */
+      if (c.inferred) { const n = el('span', 'fp-col-said', 'Inferred from the chart'); n.dataset.inferredCol = String(c.index); box.append(n); }
       if (c.nearby) { const n = el('span', 'fp-col-ai', 'Method from text near the table — check it'); n.dataset.status = 'unresolved'; box.append(n); }
       if (c.ai) {
         const note = el('span', 'fp-col-ai', c.ai.status === 'proposed'
@@ -625,6 +709,7 @@
     const problems = drawReviewProblems();
     /* open when there's anything to check or enter; a clean automatic reading stays folded */
     $('review-details').open = manual || problems.length > 0 || !X.isAutomatic(r);
+    drawInferred();
     syncFindFit();
     ensureReferences();
   }
@@ -682,12 +767,30 @@
       }
     }
     const charts = state.charts ? state.charts.list.length + (state.charts.unread || []).length : 0;
+    /* What the product-only note says of the page's charts: a garment chart this panel has read is compared here,
+       in the panel — never "no chart" when the panel holds one; a page whose charts all measure the body says so */
+    const list = state.charts ? state.charts.list : [];
+    const garmentChart = list.some((c) => c.measures === 'finished-garment');
+    const bodyOnly = list.length > 0 && list.every((c) => c.measures === 'body') && !(state.charts.unread || []).length;
+    const unsent = garmentChart && unsupportedKind()
+      ? `Fynd has read this page’s garment chart, but compares nothing for it: ${KNITWEAR_UNSUPPORTED} Only the product goes to Find Fit: it can’t take this chart as read from the page.`
+      : garmentChart
+      ? 'Fynd has read this page’s garment chart and compares it here, in this panel. Only the product goes to Find Fit: it can’t take this chart as read from the page.'
+      : bodyOnly ? 'No chart goes with it: this page’s chart measures the body, not the garment.'
+        : 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.';
     $('review-findfit-note').textContent = !toSend ? ''
       : toSend.chart
         ? `Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared.${toSend.ready ? '' : ' The chart doesn’t say how some measurements are taken: Find Fit asks you what the retailer’s own size guide says, and leaves out any it doesn’t say.'} Corrections made here aren’t carried over. Nothing is saved. Find Fit shows it as a shopper-imported chart, never a reviewed or verified Fynd record.`
-        : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${several ? 'No chart goes with it: this page has more than one chart Find Fit could use — choose one and press Use chart to send it with the product.' : charts ? 'No chart goes with it: Find Fit can’t set this page’s chart out for you to check.' : 'No size chart was found on this page, so none goes with it.'} Nothing is compared until Find Fit has a chart it can use. Nothing is saved.`;
+        : `Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one. ${several ? 'No chart goes with it: this page has more than one chart Find Fit could use — choose one and press Use chart to send it with the product.' : charts ? unsent : 'No size chart was found on this page, so none goes with it.'} ${garmentChart && !several ? 'Find Fit compares nothing for it until it has a chart it can use.' : 'Nothing is compared until Find Fit has a chart it can use.'} Nothing is saved.`;
     $('review-findfit-row').hidden = !toSend;
     $('review-findfit-note').hidden = !toSend;
+    /* the panel compares this page's chart itself: Send to Find Fit is folded away, there for the shopper to open;
+       Find Fit the way on (no chart here, or one it takes): open. Set only when that changes — a fold the shopper
+       opened or closed stays as they left it */
+    const fold = $('findfit-fold');
+    fold.hidden = !toSend;
+    const folded = Boolean(toSend && !toSend.chart && garmentChart && !several);
+    if (fold.dataset.folded !== String(folded)) { fold.open = !folded; fold.dataset.folded = String(folded); }
     syncConfirm();
     $('review-share-row').hidden = !shareBody();
   }
@@ -930,7 +1033,8 @@
     $('review-check-confirm').checked = Boolean(r.checked);
   }
   function drawReviewProblems() {
-    const problems = X.reviewProblems(state.review, state.type);
+    /* knitwear: the kind isn't missing, it's one Fynd doesn't compare — said so, never asked as if it were a choice to make */
+    const problems = X.reviewProblems(state.review, state.type).map((t) => (t === KIND_ASKED && unsupportedKind() ? KNITWEAR_UNSUPPORTED : t));
     $('review-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
     updateCompare();
     return problems;
@@ -952,7 +1056,7 @@
       drawReview();
       return;
     }
-    if (t.dataset.role === 'method' && col) { col.method = t.value || null; drawReviewProblems(); return; }
+    if (t.dataset.role === 'method' && col) { col.method = t.value || null; drawInferred(); drawReviewProblems(); return; }
     if (t.dataset.role === 'size') { r.rows[Number(t.dataset.row)].size = t.value.trim(); drawReviewProblems(); return; }
     if (t.dataset.role === 'value') {
       const cell = r.rows[Number(t.dataset.row)].cells[t.dataset.col];
@@ -1167,16 +1271,20 @@
     line.textContent = `No ${TYPE_WORDS[state.type] ? TYPE_WORDS[state.type].toLowerCase() : 'garment'} of yours is saved with its measurements yet. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat${state.profileState === 'signed-out' ? ' — or sign in to Fynd to use your fit profile’s' : ''}. ${LABEL_ONLY}${unavailable}`;
   }
   /* Compare is the one action, and only for a garment that can be compared with this chart */
+  const openMethod = (dim) => Boolean(state.review && state.review.columns.some((c) => c.dim === dim && !c.method));
   function updateCompare() {
     const problems = [];
     const o = selectedReference();
     const e = o ? R.eligibility(o.garment, state.review) : null;
+    /* knitwear: no comparison, whatever the garment — said first, beside Compare */
+    if (unsupportedKind()) problems.push(KNITWEAR_UNSUPPORTED);
     if (!o) problems.push('Add a garment you own, with its measurements, to compare with.');
-    else if (!e.eligible) e.lines.forEach((l) => problems.push(l.text));
+    /* a measurement whose method the review is still asking for is said there, once — not again beside the garment */
+    else if (!e.eligible) e.lines.filter((l) => !(l.why === 'method-not-stated' && openMethod(l.dim))).forEach((l) => problems.push(l.text));
     $('reference-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
     const reviewOk = Boolean(state.review) && !X.reviewProblems(state.review, state.type).length;
     $('compare').hidden = false;
-    $('compare').disabled = !reviewOk || !o || !e.eligible || state.comparing;
+    $('compare').disabled = !reviewOk || !o || !e.eligible || state.comparing || unsupportedKind();
     return problems;
   }
 
@@ -1351,6 +1459,8 @@
       : noMatch ? 'No size meets Fynd’s comparison criteria'
         : 'Fynd can’t compare these sizes reliably';
     $('result-size').hidden = !(ok || noMatch);
+    /* the engine's own pick, first and plain; a closest size is never called a recommendation */
+    $('result-size-label').hidden = !ok;
     $('result-size').textContent = ok ? d.size : noMatch ? `Closest: ${d.closest} — not a recommendation` : '';
     const messages = ok ? [c.summary].filter((t) => typeof t === 'string') : (Array.isArray(d.messages) && d.messages.length ? d.messages : ['Fynd doesn’t have enough comparable measurements to suggest a size.']);
     $('result-messages').replaceChildren(...messages.map((t) => el('p', null, t)));
@@ -1541,7 +1651,18 @@
     if (t && t.id === 'ref-unit') { keepEditorValues(); drawMeasureFields(); }
   });
   /* the product, edited where it is shown */
-  $('p-type').addEventListener('change', () => { if (state.view !== 'review') return; state.type = $('p-type').value || null; drawReviewProblems(); drawReferences(); });
+  $('p-type').addEventListener('change', () => {
+    /* the kind of garment was the one thing the product step waited for: choosing it goes on to the chart, the
+       measurements and your garment, exactly as "This is the product" does (confirmProduct) — never a choice made that
+       leaves the panel where it was */
+    if (state.view === 'product') { if ($('p-type').value) $('product-form').requestSubmit(); return; }
+    if (state.view !== 'review') return;
+    state.type = $('p-type').value || null;
+    drawReviewProblems();
+    drawReferences();
+    /* what the Send to Find Fit note says of the chart follows the kind as it now stands */
+    syncFindFit();
+  });
   ['p-name', 'p-brand'].forEach((id) => $(id).addEventListener('input', () => {
     if (state.view !== 'review' || !state.product) return;
     state.product = Object.assign({}, state.product, { name: $('p-name').value.trim() || null, brand: $('p-brand').value.trim() || null });
@@ -1564,6 +1685,12 @@
      whether it is on, off or refused. */
   const PAGE_BUTTON = { origins: ['https://www.uniqlo.com/*'] };
   let pageButtonOn = false;
+  /* UNIQLO access as Chrome's permission API says it, and only that — never the site access list on
+     chrome://extensions (which can list a site Chrome hasn't given Fynd) or what was last known:
+     'checking' while Chrome is asked, 'granted', 'absent', or 'error' when the API itself fails */
+  let pageAccess = 'checking';
+  let accessAsk = 0;
+  const ACCESS_WORDS = { checking: 'Checking access…', granted: 'UNIQLO access: Granted', absent: 'UNIQLO access: Not granted', error: 'Unable to check access' };
   const onUniqlo = () => {
     const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
@@ -1572,14 +1699,26 @@
   function drawPageButton() {
     const box = $('pagebutton');
     if (!box) return;
-    box.hidden = !(pageButtonOn || onUniqlo() || state.view === 'pageoff');
+    box.hidden = !(pageButtonOn || onUniqlo() || state.view === 'pageoff' || (state.view === 'problem' && state.lastProblem === 'no-access-uniqlo'));
     $('pagebutton-text').textContent = pageButtonOn
       ? 'The “Check Fit with Fynd” button is on for UNIQLO product pages. Open or reload one to see it in the page’s corner, and click it to check that product here.'
       : 'Fynd can add a “Check Fit with Fynd” button to UNIQLO product pages, so one click there opens this panel for that product. Chrome will ask to let Fynd read and change pages on www.uniqlo.com: Fynd uses that only to show its button there, and reads a product only when you click it or Fynd’s toolbar button. Nothing is added on any other site.';
     $('pagebutton-toggle').textContent = pageButtonOn ? 'Turn off the button on UNIQLO' : 'Add the button on UNIQLO';
+    const access = $('pagebutton-access');
+    access.dataset.state = pageAccess;
+    access.textContent = ACCESS_WORDS[pageAccess];
   }
+  /* asked again on opening, on every permission change Chrome reports, and on coming back into view; only the latest
+     question's answer is drawn (an earlier one arriving late never overwrites it) */
   async function refreshPageButton() {
-    try { pageButtonOn = await chrome.permissions.contains(PAGE_BUTTON); } catch (err) { pageButtonOn = false; }
+    const ask = ++accessAsk;
+    pageAccess = 'checking';
+    drawPageButton();
+    let access = 'error';
+    try { access = (await chrome.permissions.contains(PAGE_BUTTON)) === true ? 'granted' : 'absent'; } catch (err) { note('check UNIQLO access', err); access = 'error'; }
+    if (ask !== accessAsk) return;
+    pageAccess = access;
+    pageButtonOn = access === 'granted';
     drawPageButton();
   }
   /* chrome.permissions.request/remove are called first thing in the press, as Chrome asks */
@@ -1600,6 +1739,8 @@
     chrome.permissions.onAdded.addListener(refreshPageButton);
     chrome.permissions.onRemoved.addListener(refreshPageButton);
   }
+  /* back into view (the panel reopened, or the window shown again): Chrome is asked again */
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPageButton(); });
   refreshPageButton();
 
   /* a newer press reads its page even while a comparison is on its way: that comparison's answer is then dropped (compare) */

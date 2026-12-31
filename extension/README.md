@@ -8,6 +8,10 @@ product, its measurements, your garment, and **Compare**. It goes through:
 1. **Product.** Fynd reads the product: its name, brand, colour, code and the
    sizes on offer. You correct it where it's shown. You're asked to confirm it
    as its own step only when Fynd can't tell what kind of garment it is.
+   Choosing the kind there goes straight on to the measurements. A sweater,
+   cardigan or knit is recognised as knitwear: the panel goes on to its chart
+   and your garment without asking for a kind, says knitwear comparison isn't
+   supported yet, and compares nothing.
 2. **Measurements.** Fynd finds the size tables on the page and says whether
    each one measures the **finished garment**, the **body**, or doesn't say.
    It uses the open chart straight away when one garment chart is clearly it
@@ -72,8 +76,77 @@ It is a first version, loaded unpacked. It isn't on the Chrome Web Store.
     API under its production name (answered by Fynd's own handlers on the test
     machine);
   - **synthetic shop pages** served from that machine.
-- **Not verified:** no real retailer's page and no request to the live
-  deployment has been checked. `node scripts/test-fit-panel-real-chrome.js
+- **Read on a live page, outside the extension (2026-12-30):** the real
+  `collect.js` and `extract.js` on UNIQLO US's
+  `E491119` "Sweat Half-Zip Pullover", run in a browser by hand. They found:
+  - The Size Guide's drawer is in the page before it is opened (off screen,
+    on Product Size with IN selected), so nothing needs opening.
+  - Its table reads as a garment chart in inches, from the drawer's own CM/IN
+    switch. Fractions are read exactly (`22 ½` → 22.5). The headings'
+    methods are kept: length and sleeve from the centre back, shoulders seam
+    to seam.
+  - Switching the drawer to Body Size replaces that table with a "Bust"
+    body chart, which reads as the body's.
+  - Two things stay the shopper's to confirm: that these are the garment's
+    own measurements (only the sentence above the table says so) and how
+    the chest is measured (the chart doesn't say).
+
+  That output is kept as a fixture
+  (`scripts/fixtures/extension-panel/uniqlo-e491119-live-collect.json`). The
+  extension itself, in Chrome, on that live page has not been run by Fynd's
+  tests.
+- **A garment claim the page states (2026-12-31):** when a finished-garment
+  table's own container says, in so many words, "The dimensions shown below
+  are the actual measurements of the product" (UNIQLO's Product Size view),
+  the review records the claim as confirmed. The sentence is kept as its
+  evidence and quoted in the review, and the box stays the shopper's to
+  untick (`extract.js garmentStatement`).
+  - It never applies to a body view, a looser phrase, text addressed to
+    software, or a table the shared labeller doesn't already call
+    finished-garment.
+  - It says nothing about how any measurement is taken. UNIQLO's chart
+    doesn't say how its "Chest" is measured, and its "How to Measure" page
+    defines "Body Width" (armpit to armpit), not "Chest".
+- **A bare "Chest", from the chart's own numbers (`extract.js
+  chestFromProportions`):** measured all the way around, a chest is about
+  twice the garment's width across. Measured flat, it sits close to the
+  shoulders' span: Fynd's records with a laid-flat chest run 0.92–1.35 times
+  their shoulder width.
+  - **When it applies:** all of the following, together:
+    - **UNIQLO US's Product Size view only:** the page was read at a UNIQLO
+      US product address (its own address, never its canonical link), and
+      the table sits under UNIQLO's own words "The dimensions shown below are
+      the actual measurements of the product." The evidence is UNIQLO's, so
+      no other shop's chart is touched, however close its numbers.
+    - the chart is the finished garment's, already confirmed;
+    - the product is a hoodie, sweatshirt or T-shirt;
+    - the chest heading says no method;
+    - a shoulder column measured across (seam to seam or broadest), said by
+      its own heading;
+    - at least three sizes give both, both rising;
+    - the chest is 0.85–1.45 times the shoulder at every size.
+
+    The chest is then taken as **laid flat, armpit to armpit**.
+  - **How it shows:** the method is marked "Inferred from the chart", with
+    the reason in one line. It is never recorded as said. The shopper can
+    change it, and "The chart doesn't say" leaves the chest uncompared.
+  - **Never:** a circumference, a body chart, knitwear or an unknown kind,
+    proportions in between, or a chest heading that states its own method.
+    The Body Size view is never evidence for it: Fynd doesn't read it for
+    this.
+  - **KAWS UNIVERSE Sweatshirt (E493507), read live:** chest 0.98–1.16 times
+    the seam-to-seam shoulder at all 8 sizes, so the reading is automatic. On
+    the same page, its Body Size view puts size M's body chest at 37 ¾–41 in,
+    against the garment's 23 ¼ in "Chest", which can only be half the way
+    around. Fynd doesn't read that view; it was checked by hand.
+- **The panel's layout:** what a reading still needs is listed once, at the
+  top of the review, and not repeated beside the garment. A result leads with
+  **Recommended size** and the size the engine returned, and only when it
+  returned one. The per-size table is folded. **Send to Find Fit** folds
+  away while the panel compares the page's one chart itself, and stays open
+  when Find Fit is the way on.
+- **Not verified:** no request to the live deployment has been checked, and
+  no other real retailer's page. `node scripts/test-fit-panel-real-chrome.js
   --live <url> …` reads real pages wherever they can be reached.
 
 ## Install it locally
@@ -194,6 +267,40 @@ one click there opens the Fit panel for that product.
   the permission is.
 - **Refusing it:** if you refuse Chrome's prompt, nothing changes. Fynd's
   toolbar button works on UNIQLO, as on every shop.
+- **The access status:** a small line in the panel's UNIQLO card says what
+  Chrome's permission API reports: **UNIQLO access: Granted**, **UNIQLO access:
+  Not granted** (with **Add the button on UNIQLO** beside it), **Checking
+  access…** while Chrome is asked, or **Unable to check access** if the API
+  fails.
+  - It is asked as the panel opens, again whenever Chrome reports a change
+    (`permissions.onAdded` / `onRemoved`), and again when the panel comes
+    back into view. Only the latest answer is shown.
+  - It never reads the site access list or an earlier answer, and it never
+    asks Chrome for the permission itself.
+- **Listed on `chrome://extensions` isn't the same as allowed.** Setting
+  Fynd's site access to "On specific sites" and adding
+  `https://www.uniqlo.com/*` there shows UNIQLO under "Automatically allow
+  access on the following sites". For an optional site like this one,
+  Chrome's permissions API still reports it as not granted
+  (`chrome.permissions.contains` → false), and Chrome refuses Fynd's reads
+  there without a click. This was seen in Chromium 153.
+  - Fynd follows the API: no on-page button, and a read without a fresh click
+    fails.
+  - The toolbar button still reads the page, through Chrome's per-click
+    grant.
+  - **Add the button on UNIQLO** asks Chrome for the permission itself.
+  - When a read of a UNIQLO page is refused for this reason, the panel says
+    "Chrome hasn't given Fynd access to UNIQLO".
+- **Which tab is read:** a toolbar click or an on-page click reads the tab it
+  was made on, as Chrome names it.
+  - **Read the page again** and **Try again** read the tab the panel last
+    read, never whichever tab is in front. The panel stays open as you move
+    between tabs, so another tab can't take the product's place.
+  - **Read this page** on the panel's first screen reads the tab in front.
+  - When Chrome refuses a read, the technical details keep what Chrome said:
+    the error's name, message and stack, which way the read was asked, the
+    tab and its address (or that Chrome hides it), whether it is the pressed
+    tab, and the permissions Chrome reports.
 
 ## What is read, and what is sent
 
@@ -435,7 +542,7 @@ ever called checked.
 | Suite | What it covers |
 |---|---|
 | `node scripts/test-extension.js` | Permissions (UNIQLO the one optional host), the one network route, the vendor copies, the engine's families. Also the worker's wiring for the UNIQLO button, with Chrome's APIs stubbed: registered only while allowed and taken away when not; a press opens the panel before anything is awaited, for Chrome's own tab, and is kept as a toolbar press is; a press from any other page, frame or extension opens nothing. The worker-restart race, mocked: a click reaching a worker that doesn't know yet, or still believes Fynd allowed, or gets no answer from Chrome, keeps no press and tells the panel access is off; an answer Chrome gave before a change never overwrites it; the toolbar button after access was taken back works as ever. Registration changes forced to finish out of order (Chrome's register/unregister held, then let go late): revoked while registering ends unregistered, given again while unregistering ends registered once |
-| `node scripts/test-onpage-button.js` | The UNIQLO button in Chromium, on invented pages answered at UNIQLO's and Zara's addresses: nothing without the permission; with it, one button on a product page only, none elsewhere, still one when run again or after UNIQLO's navigation. A real click opens the panel for that tab, which reads that product and compares once; body sizes are never compared. Chrome's own permission prompt can't be answered there, so the allowed case starts from a copy holding the permission. Then the access is taken back and given again through `chrome://extensions`' own API, a real Chromium permission change: open pages lose their button without a reload, a click where it was does nothing, the toolbar's way still compares, and given back, each open product tab has exactly one button. Then the worker-restart race, with the worker really stopped (DevTools' `ServiceWorker.stopAllWorkers`) and started again by a real click on a button left behind: as shipped, whichever the new worker learns first, nothing is kept, read or compared; in a copy whose restarted worker looks at the permission late, the click always comes first, and the panel opens and says Fynd's access to UNIQLO is off, never picking up a press kept a moment before, with no panel open or one showing a result. A button left behind also goes when its page comes back into view after a restart. Standing in, as the suite's header says: the button put back by the script's own `on()` (Chrome can't be made to drop one tab's message), the visibility event, and the toolbar's press written as `background.js` writes it |
+| `node scripts/test-onpage-button.js` | Also Fynd's real toolbar action (DevTools `Extensions.triggerAction`: Chrome's own `onClicked` and per-click grant) beside the button's real click, with UNIQLO granted and with it only listed on `chrome://extensions`: each reads the tab it was made on, **Read the page again** never reads the tab in front instead, a never-granted origin stays refused in Chrome's own words, and a refused read keeps Chrome's error and the permission state. The UNIQLO button in Chromium, on invented pages answered at UNIQLO's and Zara's addresses: nothing without the permission; with it, one button on a product page only, none elsewhere, still one when run again or after UNIQLO's navigation. A real click opens the panel for that tab, which reads that product and compares once; body sizes are never compared. Chrome's own permission prompt can't be answered there, so the allowed case starts from a copy holding the permission. Then the access is taken back and given again through `chrome://extensions`' own API, a real Chromium permission change: open pages lose their button without a reload, a click where it was does nothing, the toolbar's way still compares, and given back, each open product tab has exactly one button. Then the worker-restart race, with the worker really stopped (DevTools' `ServiceWorker.stopAllWorkers`) and started again by a real click on a button left behind: as shipped, whichever the new worker learns first, nothing is kept, read or compared; in a copy whose restarted worker looks at the permission late, the click always comes first, and the panel opens and says Fynd's access to UNIQLO is off, never picking up a press kept a moment before, with no panel open or one showing a result. A button left behind also goes when its page comes back into view after a restart. Standing in, as the suite's header says: the button put back by the script's own `on()` (Chrome can't be made to drop one tab's message), the visibility event, and the toolbar's press written as `background.js` writes it |
 | `node scripts/test-chart-ai.js` | The AI-assisted reading offline, with Gemini scripted: the fast path, the validator on right, wrong, injected and malformed answers, provider failures, caching, sign-in, the rate limit and the AI allowance |
 | `node scripts/eval-chart-extraction.js [--live]` | Accuracy against hand-checked readings of 13 invented charts, scored separately for:<br>• the deterministic reading<br>• the live AI-assisted reading (only with `--live` and a key)<br>• a validator check with scripted answers, which is **not** a model measurement<br>Every reading is split into automatic and needs-confirmation |
 | `node scripts/test-extension-extract.js` | Reading, corrections and provenance in Node. The batch request through the real handler: per-size results equal to comparing each size alone, the server's refusals, saved garments by session (401/404), the rate limit, the extension's CORS origin, and every `api.js` failure |
