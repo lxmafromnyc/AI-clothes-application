@@ -737,7 +737,7 @@ async function launch(extDir) {
       await shop3.waitForLoadState('domcontentloaded');
       const panel3 = await panelFor(shop3);
       pages.push(panel3);
-      assert.match(await panel3.textContent('#review-findfit-note'), /No chart goes with it: Find Fit can’t set this page’s chart out for you to check\./);
+      assert.match(await panel3.textContent('#review-findfit-note'), /No chart goes with it: this page’s chart measures the body, not the garment\./);
       await press(panel3, 'Sent to the Find Fit tab you opened this shop from.');
       const p3 = Payload.decode(/#fynd-chart=([A-Za-z0-9_-]+)$/.exec((await panel3.evaluate(() => window.sent))[0].url)[1]).payload;
       assert.strictEqual(p3.chart, null, 'the body chart is not sent');

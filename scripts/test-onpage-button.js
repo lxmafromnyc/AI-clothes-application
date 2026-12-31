@@ -114,7 +114,28 @@ const PRODUCT = 'https://www.uniqlo.com/us/en/products/E475378-000/00';
 const BODY_ONLY = 'https://www.uniqlo.com/us/en/products/E475377-000/00';
 const CATEGORY = 'https://www.uniqlo.com/us/en/spl/men';
 const OTHER_SHOP = 'https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html';
+/* The live blocker's product: UNIQLO's own Size Guide drawer as CAPTURED (E471808's Product Size view, byte-checked by
+   test-uniqlo-capture: the same headings as E491119's live table — Length (back), Shoulder width (seam to seam), Chest,
+   Sleeve Length (center back) — and IN selected), under INVENTED structured data naming the live product, "Sweat
+   Half-Zip Pullover". The drawer's values are E471808's, not E491119's; what is tested is the panel's way through. */
+const HALF_ZIP = 'https://www.uniqlo.com/us/en/products/E491119-000/00';
+const CAPTURED_DRAWER = (() => { const page = FIXTURE('fit-panel/shop/uniqlo-product-size-modal.html'); return page.slice(page.indexOf('<!-- captured drawer begins -->'), page.indexOf('<!-- captured drawer ends -->')); })();
+const HALF_ZIP_LD = { '@context': 'https://schema.org', '@type': 'ProductGroup', name: 'Sweat Half-Zip Pullover', brand: { '@type': 'Brand', name: 'UNIQLO' }, productGroupID: 'E491119-000',
+  hasVariant: ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'].map((size) => ({ '@type': 'Product', size, sku: `491119-09-${size}`, offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' } })) };
+/* The live product "Cashmere Quarter-Zip Sweater" (E474146): UNIQLO's CAPTURED drawers again — its Product Size view
+   (E471808's, as above) and its Body Size view (uniqlo-body-size-modal.html, byte-checked by test-uniqlo-capture) — under
+   INVENTED structured data giving the live product's name and code. The values are E471808's, not E474146's. */
+const CASHMERE = 'https://www.uniqlo.com/us/en/products/E474146-000/00';
+const CASHMERE_BODY = 'https://www.uniqlo.com/us/en/products/E474146-000/01';
+/* a name that names no kind, knit or otherwise (INVENTED page around the same captured drawer) */
+const AMBIGUOUS = 'https://www.uniqlo.com/us/en/products/E499999-000/00';
+const CAPTURED_BODY_DRAWER = (() => { const page = FIXTURE('fit-panel/shop/uniqlo-body-size-modal.html'); return page.slice(page.indexOf('<!-- captured drawer begins -->'), page.indexOf('<!-- captured drawer ends -->')); })();
+const cashmerePage = (drawer) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Women Cashmere Quarter-Zip Sweater | UNIQLO US</title><script type="application/ld+json">${JSON.stringify(Object.assign({}, HALF_ZIP_LD, { name: 'Cashmere Quarter-Zip Sweater', productGroupID: 'E474146-000' }))}</script></head><body><main><!-- FIXTURE: invented page around a captured UNIQLO drawer --><h1>Cashmere Quarter-Zip Sweater</h1>${drawer}</main></body></html>`;
 const PAGES = {
+  [CASHMERE]: cashmerePage(CAPTURED_DRAWER),
+  [CASHMERE_BODY]: cashmerePage(CAPTURED_BODY_DRAWER),
+  [AMBIGUOUS]: cashmerePage(CAPTURED_DRAWER).split('Cashmere Quarter-Zip Sweater').join('Half-Zip Pullover').split('E474146-000').join('E499999-000'),
+  [HALF_ZIP]: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unisex Sweat Half-Zip Pullover | UNIQLO US</title><script type="application/ld+json">${JSON.stringify(HALF_ZIP_LD)}</script></head><body><main><!-- FIXTURE: invented page around a captured UNIQLO drawer --><h1>Sweat Half-Zip Pullover</h1>${CAPTURED_DRAWER}</main></body></html>`,
   [PRODUCT]: FIXTURE('extension-panel/variants-hoodie.html'),
   [BODY_ONLY]: FIXTURE('fit-panel/body-chart.html'),
   [CATEGORY]: '<!doctype html><title>FIXTURE category</title><p>FIXTURE — invented for Fynd’s tests: a page that is no product.</p>',
@@ -151,9 +172,9 @@ function copy(api, allowed, opts) {
   fs.writeFileSync(path.join(dir, 'config.js'), `const FYND_SITE = '${api}';\nconst FYND_API = FYND_SITE;\nconst FYND_API_TIMEOUT_MS = 2000;\nconst FYND_RETAILER_HOSTS = { 'uniqlo-us': ['${new URL(api).host}'] };\n`);
   return dir;
 }
-async function launch(dir) {
+async function launch(dir, extraArgs) {
   const debug = 9200 + Math.floor(Math.random() * 700);
-  const context = await chromium.launchPersistentContext('', { executablePath: CHROME, headless: true, args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`, `--remote-debugging-port=${debug}`] });
+  const context = await chromium.launchPersistentContext('', { executablePath: CHROME, headless: true, args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`, `--remote-debugging-port=${debug}`].concat(extraArgs || []) });
   const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   return { context, sw, id: new URL(sw.url()).host, debug };
 }
@@ -206,6 +227,9 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await panel.goto(`chrome-extension://${off.id}/sidepanel.html?tab=${tabId}`);
     await panel.waitForFunction(() => !document.getElementById('pagebutton').hidden, null, { timeout: 8000 });
     assert.strictEqual(await panel.textContent('#pagebutton-toggle'), 'Add the button on UNIQLO');
+    /* checked with Chrome as the panel opens: not granted, said in a small line beside the control */
+    await panel.waitForFunction(() => document.getElementById('pagebutton-access').dataset.state !== 'checking', null, { timeout: 5000 });
+    assert.deepStrictEqual([await panel.textContent('#pagebutton-access'), await panel.getAttribute('#pagebutton-access', 'data-state')], ['UNIQLO access: Not granted', 'absent']);
     assert.match(await panel.textContent('#pagebutton-text'), /Chrome will ask to let Fynd read and change pages on www\.uniqlo\.com: Fynd uses that only to show its button there, and reads a product only when you click it or Fynd’s toolbar button\. Nothing is added on any other site\./);
     assert.strictEqual(await off.sw.evaluate(() => chrome.permissions.contains({ origins: ['https://www.uniqlo.com/*'] })), false, 'nothing asked for by showing it');
     await panel.close(); await page.close();
@@ -309,6 +333,152 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(compares().length - start, 0, 'a body chart is never compared');
     assert.strictEqual(await side.panel.isHidden('#pagebutton'), false, 'the button on: shown, so it can be turned off');
     assert.strictEqual(await side.panel.textContent('#pagebutton-toggle'), 'Turn off the button on UNIQLO');
+    assert.deepStrictEqual([await side.panel.textContent('#pagebutton-access'), await side.panel.getAttribute('#pagebutton-access', 'data-state')], ['UNIQLO access: Granted', 'granted']);
+  });
+
+  /* ---------- the live blockers, on UNIQLO's captured drawer (see HALF_ZIP) ---------- */
+  const reviewText = () => side.panel.evaluate(() => [...document.querySelectorAll('#review-problems li')].map((li) => li.textContent));
+  await test('“Sweat Half-Zip Pullover”, one real click, a saved garment without the measurements this chart needs: read as a sweatshirt (no “Choose…”), straight to the measurements with the two things UNIQLO’s chart leaves open, the chart said to be compared here (never “No chart goes with it”), the garment named with what it lacks, nothing compared', async () => {
+    assert.ok(side, 'the panel from the first click');
+    /* the garment kept earlier: chest, length and sleeve by its own ways — no length or sleeve from the centre back */
+    await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-onpage', type: 'hoodies', garment: g }] } }), HOODIE_KEPT);
+    const start = compares().length;
+    await shop.goto(HALF_ZIP);
+    await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Sweat Half-Zip Pullover', null, { timeout: 15000 });
+    assert.strictEqual(await side.panel.inputValue('#p-type'), 'sweatshirts');
+    assert.strictEqual(await side.panel.textContent('#p-type-note'), 'Suggested from the product’s name — change it if it’s wrong.');
+    assert.deepStrictEqual(await reviewText(), [
+      'Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.',
+      'Choose how the chart measures the chest width — or “The chart doesn’t say”.'
+    ]);
+    const note = await side.panel.textContent('#review-findfit-note');
+    assert.match(note, /Fynd has read this page’s garment chart and compares it here, in this panel\. Only the product goes to Find Fit/);
+    assert.ok(!/No chart goes with it|No size chart was found/.test(note), note);
+    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-reference').textContent), null, { timeout: 8000 });
+    assert.match(await side.panel.textContent('#v-reference'), /Fynd needs at least three measurements taken the same way on both, chest included/);
+    assert.strictEqual(await side.panel.isDisabled('#compare'), true);
+    await sleep(1500);
+    assert.strictEqual(compares().length - start, 0, 'nothing compared');
+  });
+
+  /* the shopper's own garment, measured as UNIQLO's chart measures (INVENTED numbers): chest laid flat, and length and sleeve from the centre back */
+  const HALF_ZIP_REF = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'M', construction: 'set-in', measurements: { unit: 'in', chestWidth: 23.5, bodyLength: 26, shoulderWidth: 21, sleeveLength: 23 },
+    alternates: [{ dimension: 'bodyLength', method: 'center-back-to-hem', value: 26.75 }, { dimension: 'sleeveLength', method: 'center-back-to-cuff', value: 33 }] } };
+  await test('“Sweat Half-Zip Pullover” with a garment measured as the chart measures: the shopper answers the two open questions in the panel, Compare (pressed twice) sends exactly one comparison, and the server’s verdict is drawn in the panel — no Find Fit needed', async () => {
+    assert.ok(side, 'the panel from the first click');
+    await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
+    await side.panel.evaluate(() => { document.getElementById('p-name').value = '(before)'; });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Sweat Half-Zip Pullover', null, { timeout: 15000 });
+    await side.panel.waitForFunction(() => /Owned Brand sweatshirt, size M/.test(document.getElementById('v-reference').textContent), null, { timeout: 8000 });
+    const start = compares().length;
+    await side.panel.check('#review-confirm');
+    await side.panel.selectOption('select[data-role="method"][data-col="2"]', 'flat-width-armpit-to-armpit');
+    assert.deepStrictEqual(await reviewText(), [], 'nothing left open');
+    await side.panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 5000 });
+    await side.panel.dblclick('#compare');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'results', null, { timeout: 15000 });
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 1, 'one comparison, however often Compare is pressed');
+    const sent = compares().slice(-1)[0];
+    assert.strictEqual(sent.status, 200);
+    assert.deepStrictEqual([sent.body.chart.unit, sent.body.chart.measures], ['in', 'finished-garment']);
+    assert.match(await side.panel.textContent('#result-with'), /^Compared with your Owned Brand sweatshirt, size M, saved in this browser/);
+    /* the engine's own answer for these (invented) numbers, drawn as it is */
+    assert.strictEqual((await side.panel.textContent('#result-title')).trim(), 'The size that meets Fynd’s comparison criteria');
+    assert.strictEqual((await side.panel.textContent('#result-size')).trim(), 'S');
+  });
+
+  /* ---------- the live product "Cashmere Quarter-Zip Sweater" (E474146), on UNIQLO's captured drawers (see CASHMERE) ---------- */
+  const shown = (sel) => side.panel.isVisible(sel);
+  const listShown = (sel) => side.panel.evaluate((sel) => [...document.querySelectorAll(`${sel} li`)].filter((li) => li.getClientRects().length).map((li) => li.textContent), sel);
+  const KNITWEAR = 'Fynd currently compares T-shirts, hoodies and sweatshirts. Knitwear comparison is not supported yet.';
+  await test('“Cashmere Quarter-Zip Sweater”, one real click: knitwear by its name, so no kind is chosen for it and none is asked for — the panel goes straight to its chart, the confirmations it needs and the garment, says knitwear isn’t compared, and Compare stays unavailable; no comparison requested', async () => {
+    assert.ok(side, 'the panel from the first click');
+    await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-onpage', type: 'hoodies', garment: g }] } }), HOODIE_KEPT);
+    const start = compares().length;
+    await shop.goto(CASHMERE);
+    await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Cashmere Quarter-Zip Sweater', null, { timeout: 15000 });
+    assert.match(await side.panel.textContent('#p-meta'), /Code: E474146-000/);
+    assert.strictEqual(await side.panel.inputValue('#p-type'), '', 'never made a hoodie, sweatshirt or T-shirt');
+    assert.match(await side.panel.textContent('#p-type-note'), /^Its name says it is knitwear \(a sweater, cardigan or knit\)\. Fynd currently compares T-shirts, hoodies and sweatshirts\. Knitwear comparison is not supported yet\./);
+    for (const sel of ['#v-product', '#v-review', '#review-confirm', 'select[data-role="method"][data-col="2"]', '#review-problems', '#v-reference', '#compare']) assert.ok(await shown(sel), `${sel} on screen`);
+    const tops = await side.panel.evaluate(() => ['v-product', 'v-review', 'v-reference', 'compare', 'pagebutton'].map((id) => document.getElementById(id).getBoundingClientRect().top));
+    assert.deepStrictEqual([...tops].sort((a, b) => a - b), tops, `in order down the panel: ${JSON.stringify(tops)}`);
+    assert.deepStrictEqual(await listShown('#review-problems'), [
+      KNITWEAR,
+      'Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.',
+      'Choose how the chart measures the chest width — or “The chart doesn’t say”.'
+    ]);
+    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-reference').innerText), null, { timeout: 8000 });
+    const why = await listShown('#reference-problems');
+    assert.strictEqual(why[0], KNITWEAR, 'said first, beside Compare');
+    assert.ok(why.some((t) => /Fynd needs at least three measurements taken the same way on both, chest included/.test(t)), 'the garment’s own eligibility still shown');
+    assert.strictEqual(await side.panel.isDisabled('#compare'), true);
+    /* the Send to Find Fit note never says the panel compares it */
+    const note = await side.panel.textContent('#review-findfit-note');
+    assert.match(note, /Fynd has read this page’s garment chart, but compares nothing for it: Fynd currently compares T-shirts, hoodies and sweatshirts\. Knitwear comparison is not supported yet\./);
+    assert.ok(!/compares it here/.test(note), note);
+    await sleep(800);
+    assert.strictEqual(compares().length - start, 0);
+  });
+
+  await test('moving between the panel’s views keeps the chart and what the product is: “Choose another chart”, then “Use this chart”, is the same chart, still knitwear, still not compared', async () => {
+    await side.panel.click('#review-back');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 5000 });
+    await side.panel.click('#use-chart');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 5000 });
+    assert.strictEqual(await side.panel.inputValue('#p-type'), '');
+    assert.strictEqual((await listShown('#review-problems'))[0], KNITWEAR);
+    assert.ok(await shown('#v-reference') && await shown('#compare'));
+    assert.strictEqual(await side.panel.isDisabled('#compare'), true);
+  });
+
+  await test('knitwear with a garment measured as the chart measures, every confirmation answered: the garment eligible by its measurements, and still nothing compared — Compare unavailable, pressed or not, with the reason on screen', async () => {
+    await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt, size M/.test(document.getElementById('v-reference').innerText), null, { timeout: 15000 });
+    const start = compares().length;
+    await side.panel.check('#review-confirm');
+    await side.panel.selectOption('select[data-role="method"][data-col="2"]', 'flat-width-armpit-to-armpit');
+    assert.deepStrictEqual(await listShown('#review-problems'), [KNITWEAR], 'only the kind is left, and it is no choice to make');
+    assert.deepStrictEqual(await listShown('#reference-problems'), [KNITWEAR], 'the garment itself is eligible');
+    assert.strictEqual(await side.panel.isDisabled('#compare'), true);
+    await side.panel.click('#compare', { force: true });
+    await sleep(1500);
+    assert.strictEqual(await side.panel.evaluate(() => document.body.dataset.view), 'review');
+    assert.strictEqual(compares().length - start, 0, 'no comparison requested for knitwear');
+  });
+
+  await test('a name that genuinely doesn’t say (“Half-Zip Pullover”): the shopper is asked; choosing the kind goes straight on to the chart and the garment', async () => {
+    await shop.goto(AMBIGUOUS);
+    await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'product' && document.getElementById('p-name').value === 'Half-Zip Pullover', null, { timeout: 15000 });
+    assert.strictEqual(await side.panel.textContent('#p-type-note'), 'Fynd couldn’t tell from the product’s name: choose one.');
+    assert.deepStrictEqual([await shown('#p-type'), await shown('#v-review')], [true, false]);
+    await side.panel.selectOption('#p-type', 'sweatshirts');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 8000 });
+    assert.ok(await shown('#v-review') && await shown('#v-reference') && await shown('#compare'));
+    assert.ok(!(await listShown('#review-problems')).includes(KNITWEAR), 'no knitwear block for a kind the shopper chose');
+  });
+
+  await test('UNIQLO’s Body Size view only (its captured drawer), under the knitwear product: a body chart, never the garment’s — it can’t be chosen, and nothing is compared', async () => {
+    const start = compares().length;
+    await shop.goto(CASHMERE_BODY);
+    await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.getElementById('p-name').value === 'Cashmere Quarter-Zip Sweater' && document.body.dataset.view === 'measure', null, { timeout: 15000 });
+    assert.ok(await shown('#measure-text'));
+    assert.match(await side.panel.textContent('#measure-text'), /measures the body/);
+    assert.strictEqual(await side.panel.isDisabled('input[name="chart"]'), true, 'the body chart can’t be chosen');
+    assert.strictEqual(await shown('#v-review'), false);
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 0);
   });
 
   section('taken back, and given again — through Chrome’s own extensions page (real permission changes, not mocked)');
@@ -342,6 +512,9 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.deepStrictEqual([await has('https://www.uniqlo.com/*'), await has('http://localhost/*')], [false, true], 'only UNIQLO taken back');
     await until(async () => (await buttons(shop)) === 0 && (await buttons(shop2)) === 0, 6000, 'both buttons gone');
     await until(async () => (await registered()).length === 0, 6000, 'the script unregistered');
+    /* the open panel's status follows Chrome's own word of it (permissions.onRemoved), without a reload */
+    await until(async () => (await side.panel.textContent('#pagebutton-access')) === 'UNIQLO access: Not granted', 6000, 'the panel says not granted');
+    assert.strictEqual(await side.panel.textContent('#pagebutton-toggle'), 'Add the button on UNIQLO');
     /* the shopper clicks where the button was */
     await shop2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(1500);
@@ -469,6 +642,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(await dev('addHostPermission', [on.id, 'https://www.uniqlo.com/*']), 'ok');
     assert.strictEqual(await has('https://www.uniqlo.com/*'), true);
     await until(async () => (await registered()).length === 1, 6000, 'registered again');
+    await until(async () => (await side.panel.textContent('#pagebutton-access')) === 'UNIQLO access: Granted', 6000, 'the panel says granted (permissions.onAdded)');
     await until(async () => (await buttons(shop2)) === 1 && (await buttons(shop3)) === 1, 6000, 'the buttons back');
     await sleep(1500);
     assert.deepStrictEqual([await buttons(shop2), await buttons(shop3), await buttons(other)], [1, 1, 0], 'one each, none on another shop');
@@ -487,6 +661,40 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await sleep(1000);
     assert.strictEqual(compares().length - start, 1);
     await shop3.close(); await shop2.close(); await other.close(); await ext.close();
+  });
+
+  /* Chrome's permission API held, then made to fail, in the panel page itself (a STAND-IN for an API failure: Chrome
+     gives no way to make it fail); each time asked again by the panel coming back into view (a visibilitychange event
+     dispatched in the panel: a headless panel doesn't change visibility) */
+  await test('the UNIQLO access status: “Checking access…” while Chrome is asked, Chrome’s answer when it comes (a late answer never over a newer one), “Unable to check access” when the API fails — asked again when the panel comes back into view, never asking Chrome for the permission itself', async () => {
+    assert.ok(side, 'the panel from the first click');
+    const before = await has('https://www.uniqlo.com/*');
+    await side.panel.evaluate(() => {
+      window.fyndRealContains = chrome.permissions.contains;
+      window.fyndAsked = [];
+      chrome.permissions.contains = (p) => new Promise((resolve, reject) => window.fyndAsked.push({ p, resolve, reject }));
+      window.fyndRequested = 0;
+      const request = chrome.permissions.request;
+      chrome.permissions.request = (...a) => { window.fyndRequested += 1; return request.apply(chrome.permissions, a); };
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.deepStrictEqual([await side.panel.textContent('#pagebutton-access'), await side.panel.getAttribute('#pagebutton-access', 'data-state')], ['Checking access…', 'checking']);
+    /* asked again before the first answer: the first, arriving late ("not granted"), is never drawn over the second */
+    await side.panel.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await side.panel.evaluate(() => { window.fyndAsked[1].resolve(true); });
+    await side.panel.waitForFunction(() => document.getElementById('pagebutton-access').dataset.state === 'granted', null, { timeout: 3000 });
+    await side.panel.evaluate(() => { window.fyndAsked[0].resolve(false); });
+    await sleep(300);
+    assert.strictEqual(await side.panel.textContent('#pagebutton-access'), 'UNIQLO access: Granted', 'the late answer is let go');
+    /* the API fails */
+    await side.panel.evaluate(() => { chrome.permissions.contains = () => Promise.reject(new Error('Chrome’s permission API failed (test stand-in)')); document.dispatchEvent(new Event('visibilitychange')); });
+    await side.panel.waitForFunction(() => document.getElementById('pagebutton-access').dataset.state === 'error', null, { timeout: 3000 });
+    assert.strictEqual(await side.panel.textContent('#pagebutton-access'), 'Unable to check access');
+    /* Chrome's own API back: its real answer, asked again on coming into view */
+    await side.panel.evaluate(() => { chrome.permissions.contains = window.fyndRealContains; document.dispatchEvent(new Event('visibilitychange')); });
+    await side.panel.waitForFunction(() => document.getElementById('pagebutton-access').dataset.state !== 'checking' && document.getElementById('pagebutton-access').dataset.state !== 'error', null, { timeout: 3000 });
+    assert.strictEqual(await side.panel.textContent('#pagebutton-access'), before ? 'UNIQLO access: Granted' : 'UNIQLO access: Not granted');
+    assert.strictEqual(await side.panel.evaluate(() => window.fyndRequested), 0, 'Chrome is never asked for the permission by the status');
   });
 
   if (side) await side.cdp.close().catch(() => {});
@@ -581,6 +789,145 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
 
   if (raceSide) await raceSide.cdp.close().catch(() => {});
   await race.context.close();
+
+  section('reading the right tab: Fynd’s real toolbar action (DevTools Extensions.triggerAction, Chrome’s own onClicked and activeTab) and the on-page button’s real click');
+  /* both launches: --enable-unsafe-extension-debugging, so DevTools may run the extension's toolbar action as a click would */
+  const toolbarOf = async (L) => {
+    const cdp = await L.context.browser().newBrowserCDPSession();
+    return async (page) => {
+      const tabs = (await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] })).targetInfos;
+      const t = tabs.find((x) => x.url === page.url());
+      assert.ok(t, `a tab target for ${page.url()}`);
+      return cdp.send('Extensions.triggerAction', { id: L.id, targetId: t.targetId });
+    };
+  };
+  const openPanel = async (L) => { const p = await sidePanel(L.debug, L.id); assert.ok(p, 'the panel opened'); return p; };
+  const readFromExtension = (L, tabId) => L.sw.evaluate(async (id) => {
+    try { const r = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => location.href }); return { ok: true, href: r[0].result }; }
+    catch (err) { return { ok: false, name: err.name, message: err.message }; }
+  }, tabId);
+  const CANNOT = 'Cannot access contents of the page. Extension manifest must request permission to access the respective host.';
+
+  /* G: Fynd holds https://www.uniqlo.com/* (a copy holding it from install, standing in for the shopper's yes) */
+  const g = await launch(copy(API, true), ['--enable-unsafe-extension-debugging']);
+  await answerShops(g.context);
+  const gToolbar = await toolbarOf(g);
+  let gSide = null;
+  const gUq = await g.context.newPage();
+  const gZara = await g.context.newPage();
+  const gUq2 = await g.context.newPage();
+  let gTabs = null;
+  await test('granted: Chrome reports https://www.uniqlo.com/* held (permissions.contains, getAll) with scripting, and executeScript runs on the matching UNIQLO product tab', async () => {
+    assert.strictEqual(await g.sw.evaluate(() => chrome.permissions.contains({ origins: ['https://www.uniqlo.com/*'] })), true);
+    const all = await g.sw.evaluate(() => chrome.permissions.getAll());
+    assert.ok(all.origins.includes('https://www.uniqlo.com/*') && all.permissions.includes('scripting'), JSON.stringify(all));
+    await until(async () => (await g.sw.evaluate(() => chrome.scripting.getRegisteredContentScripts())).length === 1, 6000, 'registered');
+    await gUq.goto(PRODUCT);
+    await gUq.waitForSelector('#fynd-check-fit', { timeout: 8000 });
+    await gZara.goto(OTHER_SHOP);
+    await gUq2.goto(HALF_ZIP);
+    /* Chrome hides the Zara tab's address from Fynd: it is the tab opened right after the UNIQLO one */
+    const open = await g.sw.evaluate(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, index: t.index, url: t.url || null }))));
+    const uq = open.find((t) => t.url === PRODUCT);
+    const zara = open.find((t) => t.index === uq.index + 1);
+    assert.strictEqual(zara.url, null, 'the Zara tab’s address is hidden from Fynd');
+    gTabs = { uq, zara, uq2: open.find((t) => t.url === HALF_ZIP) };
+    assert.deepStrictEqual(await readFromExtension(g, gTabs.uq.id), { ok: true, href: PRODUCT });
+  });
+
+  await test('granted, the toolbar: Fynd’s own toolbar action on the UNIQLO tab opens the panel, keeps the press for that tab, and the panel reads that product', async () => {
+    await gUq.bringToFront();
+    await gToolbar(gUq);
+    gSide = await openPanel(g);
+    await gSide.panel.waitForFunction(() => ['review', 'results'].includes(document.body.dataset.view), null, { timeout: 15000 });
+    assert.strictEqual(await gSide.panel.inputValue('#p-name'), 'Illustrative Heavyweight Hoodie');
+    assert.strictEqual((await session(g, 'fyndPressed')).tabId, gTabs.uq.id);
+  });
+
+  await test('granted, the on-page button: a real click, another UNIQLO product in front — the panel reads the button’s own tab', async () => {
+    await gSide.panel.evaluate(() => { document.getElementById('p-name').value = '(before)'; });
+    await gUq2.bringToFront();
+    await gUq.click('#fynd-check-fit');
+    await gSide.panel.waitForFunction(() => document.getElementById('p-name').value === 'Illustrative Heavyweight Hoodie', null, { timeout: 15000 });
+    assert.strictEqual((await session(g, 'fyndPressed')).tabId, gTabs.uq.id);
+  });
+
+  await test('another tab in front can’t take the product’s place: with Zara, then another UNIQLO product in front, “Read the page again” reads the tab the panel showed — no error, the same product', async () => {
+    for (const front of [gZara, gUq2]) {
+      await front.bringToFront();
+      await gSide.panel.evaluate(() => { document.getElementById('p-name').value = '(before)'; });
+      const again = await gSide.panel.evaluate(() => ['review-reread', 'result-reread', 'measure-reread', 'product-reread'].find((x) => { const b = document.getElementById(x); return b && b.offsetParent !== null; }));
+      assert.ok(again, 'a read-again button on show');
+      await gSide.panel.click(`#${again}`);
+      await gSide.panel.waitForFunction(() => document.getElementById('p-name').value !== '(before)' || document.body.dataset.view === 'problem', null, { timeout: 15000 });
+      assert.notStrictEqual(await gSide.panel.evaluate(() => document.body.dataset.view), 'problem', `${front.url()} in front`);
+      assert.strictEqual(await gSide.panel.inputValue('#p-name'), 'Illustrative Heavyweight Hoodie', `${front.url()} in front: still the product the panel showed`);
+    }
+  });
+
+  await test('an origin Fynd was never given and never clicked on stays out of reach: executeScript on the Zara tab is refused with Chrome’s own words', async () => {
+    assert.deepStrictEqual(await readFromExtension(g, gTabs.zara.id), { ok: false, name: 'Error', message: CANNOT });
+  });
+  if (gSide) await gSide.cdp.close().catch(() => {});
+  await g.context.close();
+
+  /* L: the extension as shipped, its site access set "On specific sites" with https://www.uniqlo.com/* added on
+     chrome://extensions — what the shopper reported. Chrome lists the site there as allowed; its permissions API says
+     Fynd doesn't hold it (an optional host isn't granted that way). Real Chrome state, nothing mocked. */
+  const l = await launch(copy(API, false), ['--enable-unsafe-extension-debugging']);
+  await answerShops(l.context);
+  const lToolbar = await toolbarOf(l);
+  let lSide = null;
+  const lUq = await l.context.newPage();
+  const lZara = await l.context.newPage();
+  await test('UNIQLO added on chrome://extensions (“On specific sites”): the extensions page lists it as allowed, but Chrome’s permissions API says Fynd doesn’t hold it — so no button is registered, and executeScript on the UNIQLO tab without a click is refused with exactly the reported words', async () => {
+    const ext = await l.context.newPage();
+    await ext.goto('chrome://extensions');
+    const dev = (fn, args) => ext.evaluate(({ fn, args }) => new Promise((res) => chrome.developerPrivate[fn](...args, () => res(chrome.runtime.lastError ? `error: ${chrome.runtime.lastError.message}` : 'ok'))), { fn, args });
+    assert.strictEqual(await dev('updateExtensionConfiguration', [{ extensionId: l.id, hostAccess: 'ON_SPECIFIC_SITES' }]), 'ok');
+    for (const host of ['http://127.0.0.1/*', 'http://localhost/*', 'https://www.uniqlo.com/*']) assert.strictEqual(await dev('addHostPermission', [l.id, host]), 'ok');
+    const listed = await ext.evaluate((x) => new Promise((r) => chrome.developerPrivate.getExtensionInfo(x, (i) => r(i.permissions.runtimeHostPermissions.hosts.filter((h) => h.granted).map((h) => h.host)))), l.id);
+    assert.ok(listed.includes('https://www.uniqlo.com/*'), `chrome://extensions lists it: ${JSON.stringify(listed)}`);
+    await ext.close();
+    assert.strictEqual(await l.sw.evaluate(() => chrome.permissions.contains({ origins: ['https://www.uniqlo.com/*'] })), false, 'Chrome’s permissions API');
+    assert.ok(!(await l.sw.evaluate(() => chrome.permissions.getAll())).origins.includes('https://www.uniqlo.com/*'));
+    await lUq.goto(PRODUCT);
+    await lZara.goto(OTHER_SHOP);
+    await sleep(2000);
+    assert.strictEqual(await buttons(lUq), 0, 'no button: Fynd follows what Chrome’s permissions API says');
+    const ids = await l.sw.evaluate(() => chrome.tabs.query({}).then((ts) => ts.sort((a, b) => a.index - b.index).map((t) => t.id)));
+    /* Chrome hides the address of a tab Fynd may not read: the UNIQLO tab is the middle one of the three left (the first tab, UNIQLO, Zara) */
+    const uqId = ids[ids.length - 2];
+    assert.deepStrictEqual(await readFromExtension(l, uqId), { ok: false, name: 'Error', message: CANNOT });
+  });
+
+  await test('the same state, the toolbar: Chrome’s click grant (activeTab) still reads the UNIQLO product it was pressed on', async () => {
+    await lUq.bringToFront();
+    await lToolbar(lUq);
+    lSide = await openPanel(l);
+    await lSide.panel.waitForFunction(() => ['review', 'results'].includes(document.body.dataset.view), null, { timeout: 15000 });
+    assert.strictEqual(await lSide.panel.inputValue('#p-name'), 'Illustrative Heavyweight Hoodie');
+  });
+
+  await test('a read Chrome refuses keeps what Chrome said: its name and exact message, the way it was asked, the tab, and the permission Chrome reports — never “[object Object]” — and the panel says UNIQLO’s access is what’s missing', async () => {
+    /* the tab leaves UNIQLO and comes back: Chrome lets go of the click's grant on a new site */
+    await lUq.goto(OTHER_SHOP);
+    await lUq.goto(PRODUCT);
+    const again = await lSide.panel.evaluate(() => ['review-reread', 'result-reread', 'measure-reread', 'product-reread'].find((x) => { const b = document.getElementById(x); return b && b.offsetParent !== null; }));
+    await lSide.panel.click(`#${again}`);
+    await lSide.panel.waitForFunction(() => document.body.dataset.view === 'problem', null, { timeout: 15000 });
+    const diag = JSON.parse(await lSide.panel.textContent('#problem-diag'));
+    assert.deepStrictEqual([diag.step, diag.name, diag.message], ['read the page', 'Error', CANNOT]);
+    assert.ok(!JSON.stringify(diag).includes('[object Object]'));
+    assert.deepStrictEqual([diag.extra.kind, diag.extra.how, diag.extra.url, diag.extra.lastReadUrl, diag.extra.uniqloPage, diag.extra.uniqloAllowed, diag.extra.scripting, diag.extra.pressedTab], ['no-access', 'retry', null, PRODUCT, true, false, true, true]);
+    assert.strictEqual(typeof diag.extra.tabId, 'number');
+    assert.strictEqual(await lSide.panel.textContent('#problem-title'), 'Chrome hasn’t given Fynd access to UNIQLO');
+    assert.match(await lSide.panel.textContent('#problem-text'), /Click the Fynd button in Chrome’s toolbar on the product page to read it, or press “Add the button on UNIQLO” below/);
+    assert.strictEqual(await lSide.panel.isHidden('#pagebutton'), false, 'the control to ask Chrome is there');
+  });
+  if (lSide) await lSide.cdp.close().catch(() => {});
+  await l.context.close();
+
   server.close();
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exit(1);

@@ -101,6 +101,8 @@
        that plainly isn't one, whatever the shopper says */
     out.identified = out.pageIs === 'product' || out.pageIs === 'uncertain';
     out.type = guessType(out.name);
+    /* what the name says when it names no kind Fynd compares: knitwear (said to the shopper, never made a kind) */
+    out.kindSaid = !out.type && isKnitwear(out.name) ? 'knitwear' : null;
     return out;
   }
 
@@ -180,9 +182,25 @@
   function guessType(name) {
     const n = String(name || '').toLowerCase();
     if (/\bhood(ie|y|ed)\b/.test(n)) return 'hoodies';
-    if (/\bsweat ?shirt\b|\bcrew ?neck sweat/.test(n)) return 'sweatshirts';
+    /* "crew neck sweat" as a whole word: a crew neck sweater is knitwear, not a sweatshirt */
+    if (/\bsweat ?shirt\b|\bcrew ?neck sweats?\b/.test(n)) return 'sweatshirts';
+    /* "Sweat" as its own word names the fabric of a sweatshirt (UNIQLO's "Sweat Half-Zip Pullover"): a sweatshirt
+       only beside a top's own form — a pullover, a half- or quarter-zip, a crew or mock neck — and never with a
+       bottom's word (sweatpants, sweat shorts). A form alone ("Half-Zip Pullover", "Fleece Pullover", a knit
+       sweater) could be another garment: no kind is guessed, and the shopper chooses. */
+    if (/\bsweat\b/.test(n) && /\bpull-?over\b|\b(half|quarter|1\/4|1\/2)[\s-]?zip\b|\bcrew ?neck\b|\bmock ?neck\b/.test(n)
+      && !/\b(pants?|shorts?|joggers?|trousers?|skirts?|leggings?|bottoms?)\b/.test(n)) return 'sweatshirts';
     if (/\bt-?shirt\b|\btee\b/.test(n)) return 'tshirts';
     return null;
+  }
+
+  /* Knitwear by the product's own words — a sweater, cardigan, jumper or knit ("Cashmere Quarter-Zip Sweater"):
+     a garment Fynd's sizing doesn't compare (assets/fit-profile-schema.js SIZED_TYPES: hoodies, sweatshirts,
+     T-shirts), so it is said, never turned into one of those. Only when the name names none of them (a "Waffle Knit
+     T-Shirt" is a T-shirt). A closure ("Quarter-Zip") or a material ("Fleece", "Cashmere") alone is not knitwear. */
+  function isKnitwear(name) {
+    const n = String(name || '').toLowerCase();
+    return guessType(n) === null && /\bsweaters?\b|\bcardigans?\b|\bjumpers?\b|\bknit(s|wear|ted)?\b/.test(n);
   }
 
   /* ---------- the size tables ---------- */
@@ -518,5 +536,5 @@
     && !(review.checks && review.checks.length) && review.measuresConfirmed && confirmable(review) && Boolean(review.unit)
     && review.columns.some((c) => c.dim) && review.columns.filter((c) => c.dim).every((c) => c.method);
 
-  return { isAutomatic, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
+  return { isAutomatic, isKnitwear, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
 });

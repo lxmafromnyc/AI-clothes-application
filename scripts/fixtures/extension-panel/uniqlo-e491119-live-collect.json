@@ -1,0 +1,525 @@
+{
+ "_capture": [
+  "CAPTURED OUTPUT of extension/collect.js (commit c771e1d), not a page and not sizing evidence.",
+  "Run on 2026-12-30 in a browser on the live page https://www.uniqlo.com/us/en/products/E491119-000/00 (UNIQLO US, \"Sweat Half-Zip Pullover\").",
+  "product: as the page loaded, its Size Guide drawer closed (the drawer is in the page already, off screen, on the Product Size view with IN selected).",
+  "body: the same page after the Size Guide was opened by hand and switched to Body Size (UNIQLO then shows only that table).",
+  "Exactly as collect.js returned it, except product.variants, cut to two of its 42 entries. Nothing here is read by any sizing record or approval."
+ ],
+ "product": {
+  "pageKind": {
+   "ogType": "website",
+   "productMeta": false,
+   "microdata": false,
+   "microdataProducts": 0,
+   "ldTypes": [
+    "BreadcrumbList",
+    "MerchantReturnPolicy",
+    "ProductGroup"
+   ],
+   "ldProducts": 1,
+   "ldGroups": 1,
+   "mainTypes": [],
+   "mainProducts": 0
+  },
+  "url": "https://www.uniqlo.com/us/en/products/E491119-000/00?colorDisplayCode=39&sizeDisplayCode=003",
+  "canonical": "https://www.uniqlo.com/us/en/products/E491119-000/00",
+  "title": "Unisex Sweat Half-Zip Pullover | UNIQLO US",
+  "retailer": "UNIQLO",
+  "product": {
+   "name": "Sweat Half-Zip Pullover",
+   "brand": "UNIQLO",
+   "code": "E491119-000",
+   "sku": null,
+   "color": null,
+   "category": "Women / Sport Utility Wear / Tops / Sweat",
+   "url": "https://www.uniqlo.com/us/en/products/E491119-000/00",
+   "sizes": [
+    "S",
+    "XXS",
+    "XS",
+    "M",
+    "L",
+    "XL",
+    "XXL"
+   ],
+   "variants": [
+    {
+     "sku": "491119-03-001-000",
+     "size": "XXS",
+     "color": "GRAY",
+     "available": true
+    },
+    {
+     "sku": "491119-03-004-000",
+     "size": "M",
+     "color": "GRAY",
+     "available": true
+    }
+   ],
+   "from": {
+    "name": "json-ld",
+    "brand": "json-ld",
+    "sizes": "json-ld",
+    "code": "json-ld",
+    "image": "meta"
+   },
+   "imageUrl": "https://image.uniqlo.com/UQ/ST3/us/imagesgoods/491119/item/usgoods_39_491119_3x4.jpg",
+   "pageSizes": []
+  },
+  "fit": null,
+  "tables": [
+   {
+    "rows": [
+     [
+      "Fit",
+      "Oversized"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ]
+    ],
+    "grid": [
+     [
+      "Fit",
+      "Oversized"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ]
+    ],
+    "caption": null,
+    "before": "Similar products WOMEN, XXS-XXLSweat Half-Zip Pullover$49.90UNISEX",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "grid": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "caption": null,
+    "before": "MEN, XXS-3XLHalf-Zip Oversized Sweatshirt$49.90UNISEX",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "grid": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "caption": null,
+    "before": "WOMEN, XXS-XXLSweat Full-Zip Hoodie$49.90Arriving early Jan",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "Size",
+      "Length(back)",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XXS",
+      "22 ½",
+      "20 ¼",
+      "21 ¼",
+      "31 ¼"
+     ],
+     [
+      "XS",
+      "23",
+      "20 ¾",
+      "22 ¼",
+      "32"
+     ],
+     [
+      "S",
+      "23 ¾",
+      "21 ¾",
+      "23 ¼",
+      "32 ¼"
+     ],
+     [
+      "M",
+      "24 ½",
+      "22 ½",
+      "24 ¼",
+      "33"
+     ],
+     [
+      "L",
+      "25 ½",
+      "23 ¼",
+      "25 ½",
+      "33 ¼"
+     ],
+     [
+      "XL",
+      "26 ¼",
+      "23 ½",
+      "26 ½",
+      "33 ½"
+     ],
+     [
+      "XXL",
+      "27",
+      "24",
+      "27 ¾",
+      "33 ¾"
+     ]
+    ],
+    "grid": [
+     [
+      "Size",
+      "Length(back)",
+      "Shoulder width(seam to seam)",
+      "Chest",
+      "Sleeve Length(center back)"
+     ],
+     [
+      "XXS",
+      "22 ½",
+      "20 ¼",
+      "21 ¼",
+      "31 ¼"
+     ],
+     [
+      "XS",
+      "23",
+      "20 ¾",
+      "22 ¼",
+      "32"
+     ],
+     [
+      "S",
+      "23 ¾",
+      "21 ¾",
+      "23 ¼",
+      "32 ¼"
+     ],
+     [
+      "M",
+      "24 ½",
+      "22 ½",
+      "24 ¼",
+      "33"
+     ],
+     [
+      "L",
+      "25 ½",
+      "23 ¼",
+      "25 ½",
+      "33 ¼"
+     ],
+     [
+      "XL",
+      "26 ¼",
+      "23 ½",
+      "26 ½",
+      "33 ½"
+     ],
+     [
+      "XXL",
+      "27",
+      "24",
+      "27 ¾",
+      "33 ¾"
+     ]
+    ],
+    "caption": null,
+    "before": "Product SizeBody SizeThe dimensions shown below are the actual measurements of the product. Click here for measuring instructions.CMIN",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm",
+      "in"
+     ],
+     "selected": "in",
+     "conflict": false
+    }
+   }
+  ],
+  "guides": [],
+  "guideButtons": [
+   "Size Guide",
+   "Sizing(16)"
+  ],
+  "dialogOpen": true
+ },
+ "body": {
+  "pageKind": {
+   "ogType": "website",
+   "productMeta": false,
+   "microdata": false,
+   "microdataProducts": 0,
+   "ldTypes": [
+    "BreadcrumbList",
+    "MerchantReturnPolicy",
+    "ProductGroup"
+   ],
+   "ldProducts": 1,
+   "ldGroups": 1,
+   "mainTypes": [],
+   "mainProducts": 0
+  },
+  "url": "https://www.uniqlo.com/us/en/products/E491119-000/00?colorDisplayCode=39&sizeDisplayCode=003",
+  "canonical": "https://www.uniqlo.com/us/en/products/E491119-000/00",
+  "title": "Unisex Sweat Half-Zip Pullover | UNIQLO US",
+  "retailer": "UNIQLO",
+  "product": {
+   "name": "Sweat Half-Zip Pullover",
+   "brand": "UNIQLO",
+   "code": "E491119-000",
+   "sku": null,
+   "color": null,
+   "category": "Women / Sport Utility Wear / Tops / Sweat",
+   "url": "https://www.uniqlo.com/us/en/products/E491119-000/00",
+   "sizes": [
+    "S",
+    "XXS",
+    "XS",
+    "M",
+    "L",
+    "XL",
+    "XXL"
+   ],
+   "variants": [
+    {
+     "sku": "491119-03-001-000",
+     "size": "XXS",
+     "color": "GRAY",
+     "available": true
+    },
+    {
+     "sku": "491119-03-004-000",
+     "size": "M",
+     "color": "GRAY",
+     "available": true
+    }
+   ],
+   "from": {
+    "name": "json-ld",
+    "brand": "json-ld",
+    "sizes": "json-ld",
+    "code": "json-ld",
+    "image": "meta"
+   },
+   "imageUrl": "https://image.uniqlo.com/UQ/ST3/us/imagesgoods/491119/item/usgoods_39_491119_3x4.jpg",
+   "pageSizes": []
+  },
+  "fit": null,
+  "tables": [
+   {
+    "rows": [
+     [
+      "Fit",
+      "Oversized"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ]
+    ],
+    "grid": [
+     [
+      "Fit",
+      "Oversized"
+     ],
+     [
+      "Sleeve Length",
+      "Long"
+     ]
+    ],
+    "caption": null,
+    "before": "Similar products WOMEN, XXS-XXLSweat Half-Zip Pullover$49.90UNISEX",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "grid": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "caption": null,
+    "before": "MEN, XXS-3XLHalf-Zip Oversized Sweatshirt$49.90UNISEX",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "grid": [
+     [
+      "-"
+     ],
+     [
+      "-"
+     ]
+    ],
+    "caption": null,
+    "before": "WOMEN, XXS-XXLSweat Full-Zip Hoodie$49.90Arriving early Jan",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": null
+   },
+   {
+    "rows": [
+     [
+      "Size",
+      "Bust"
+     ],
+     [
+      "XXS",
+      "29 ½ - 3229 ½ to 32"
+     ],
+     [
+      "XS",
+      "31 - 33 ½31 to 33 ½"
+     ],
+     [
+      "S",
+      "32 ¾ - 3532 ¾ to 35"
+     ],
+     [
+      "M",
+      "34 ¼ - 36 ½34 ¼ to 36 ½"
+     ],
+     [
+      "L",
+      "36 ½ - 3936 ½ to 39"
+     ],
+     [
+      "XL",
+      "39 - 41 ¼39 to 41 ¼"
+     ],
+     [
+      "XXL",
+      "41 ¼ - 43 ¾41 ¼ to 43 ¾"
+     ]
+    ],
+    "caption": null,
+    "before": "Product SizeBody SizeThe dimensions shown below are body size measurements that correspond with a product's size. Click here for measuring instructions.CMIN",
+    "heading": null,
+    "tab": null,
+    "visible": true,
+    "inDialog": false,
+    "unitSwitch": {
+     "offered": [
+      "cm",
+      "in"
+     ],
+     "selected": "in",
+     "conflict": false
+    },
+    "grid": [
+     [
+      "Size",
+      "Bust"
+     ],
+     [
+      "XXS",
+      "29 ½ - 3229 ½ to 32"
+     ],
+     [
+      "XS",
+      "31 - 33 ½31 to 33 ½"
+     ],
+     [
+      "S",
+      "32 ¾ - 3532 ¾ to 35"
+     ],
+     [
+      "M",
+      "34 ¼ - 36 ½34 ¼ to 36 ½"
+     ],
+     [
+      "L",
+      "36 ½ - 3936 ½ to 39"
+     ],
+     [
+      "XL",
+      "39 - 41 ¼39 to 41 ¼"
+     ],
+     [
+      "XXL",
+      "41 ¼ - 43 ¾41 ¼ to 43 ¾"
+     ]
+    ]
+   }
+  ],
+  "guides": [],
+  "guideButtons": [
+   "Size Guide",
+   "Sizing(16)"
+  ],
+  "dialogOpen": true
+ }
+}
