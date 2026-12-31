@@ -299,7 +299,7 @@ async function browserTests() {
       }
       /* Use opens step 2 by itself, naming the garment */
       await page.waitForSelector('#ff-step-target:not([hidden])');
-      assert.match(await page.textContent('#ff-against-text'), /^Comparing against: UNIQLO .+ · Size M$/);
+      assert.match(await page.textContent('#ff-against-text'), /^Selected reference garment: UNIQLO .+ · Size M$/);
       assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form in step 2');
       assert.strictEqual(await page.$('#fit-browser, #fit-url, #fit-live'), null, 'no list, link box or live search');
       /* a product link Fynd can't verify — as Send to Find Fit hands one over without a chart (step 2 has no

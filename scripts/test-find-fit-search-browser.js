@@ -1851,7 +1851,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.context().close();
     });
 
-    await test('a body-only card, warmly said and never compared: the shopper’s garment named once, above the card (Comparing against), where its chart came from with its help, each size a pressable pill showing only the brand’s published body values in their own unit, the product page and the extension in one callout, no feedback button — at desktop and phone widths, by keyboard', async () => {
+    await test('a body-only card, warmly said and never compared: the shopper’s garment named once, above the card (Selected reference garment), where its chart came from with its help, each size a pressable pill showing only the brand’s published body values in their own unit, the product page and the extension in one callout, no feedback button — at desktop and phone widths, by keyboard', async () => {
       const records = require('../api/_sizing/records');
       const ih = records.byId('nike-ih1121-premium-essentials-tshirt-us');
       const url = `${SHOP}/ih1121-pills`;
@@ -1879,7 +1879,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
 
         /* 8: the shopper's garment, named once — by step 2's own line, with its Change — and never
            repeated on the item's card, which starts with the item itself */
-        assert.match(await page.textContent('#ff-against-text'), /^Comparing against: .+ · Size M/);
+        assert.match(await page.textContent('#ff-against-text'), /^Selected reference garment: .+ · Size M/);
         assert.strictEqual(await page.isVisible('#ff-against-change'), true);
         assert.deepStrictEqual(await page.$eval('#ffi-found', (b) => [b.firstElementChild.className, b.querySelectorAll('.ffi-ref').length, /Your hoodie/.test(b.textContent)]),
           ['ffi-card', 0, false]);
@@ -3254,7 +3254,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ff-next');
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_READY, step2: true });
       assert.strictEqual(await needNow(page), null);
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Browse UNIQLO, focused');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Try on UNIQLO, focused');
       assert.strictEqual(await page.isVisible('#ffr-search') || await page.isVisible('#ff-reference .ff-ref--visit'), true, 'the garment stays in view above');
       /* the garment let go: back to step 1 */
       await openManage(page);
@@ -3307,7 +3307,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await step2Open(ok);
       assert.deepStrictEqual(await nextNow(ok), { next: false, enabled: true, says: STEP1_READY, step2: true }, 'an exact, checked product: step 2 at once');
       assert.deepStrictEqual(await ok.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'checked-product' });
-      assert.match(await againstNow(ok), /^Comparing against: UNIQLO .+ · Size M$/);
+      assert.match(await againstNow(ok), /^Selected reference garment: UNIQLO .+ · Size M$/);
       await ok.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
       assert.deepStrictEqual(ok.errors, []);
       await ok.context().close();
@@ -3646,7 +3646,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const label = await labelNow(page);
       assert.deepStrictEqual([label.url, label.record, label.recordId, label.size, label.name, label.named, label.type], [null, false, null, 'M', 'zara puffer', true, 'sweatshirts']);
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_LABEL_KEPT, step2: true });
-      assert.strictEqual(await againstNow(page), 'Comparing against: zara puffer · Size M');
+      assert.strictEqual(await againstNow(page), 'Selected reference garment: zara puffer · Size M');
       assert.strictEqual(await page.textContent('.ff-ref--visit .ff-ref-garment'), 'zara puffer');
       /* not added to the closet on this device: that is kept by a product's link */
       assert.strictEqual(await page.evaluate(() => (window.FindFitReference.closet() || { items: [] }).items.length), 0);
@@ -4337,14 +4337,14 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       });
     };
 
-    await test('step 2 for each kind of garment kept: its kind beside it in “Comparing against” and in step 1, and the lead for its family', async () => {
+    await test('step 2 for each kind of garment kept: its kind beside it in “Selected reference garment” and in step 1, and the lead for its family', async () => {
       for (const [label, ref] of REFS) {
         const page = await openPage(null, null, (c) => seedGarment(c, ref));
         const family = FAMILY_OF[label];
         /* the garment kept: its kind beside its name in step 1 and in step 2's bar, the bar's own words as before */
         assert.deepStrictEqual(await page.$$eval('.ff-ref--visit .ff-ref-name .ff-type-pill', (ns) => ns.map((n) => n.textContent)), [label]);
         assert.deepStrictEqual(await againstType(page), [label, ref.type]);
-        assert.match(await page.textContent('#ff-against-text'), /^Comparing against: Your [a-zA-Z-]+ · Size M · your measurements$/);
+        assert.match(await page.textContent('#ff-against-text'), /^Selected reference garment: Your [a-zA-Z-]+ · Size M · your measurements$/);
         assert.deepStrictEqual(await copyNow(page), [LEAD[family]]);
         assert.deepStrictEqual(page.errors, []);
         await page.context().close();
@@ -4504,7 +4504,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
         assert.strictEqual((await page.evaluate(() => window.FindFitReference.usable())).ok, false, `${code}: never a reference garment`);
         const next = await nextNow(page);
         assert.deepStrictEqual([next.next, next.enabled, next.says, next.step2], [false, true, STEP1_LABEL_KEPT, true], code);
-        assert.match(await againstNow(page), new RegExp(`^Comparing against: .*${r.product.name} · Size L$`), code);
+        assert.match(await againstNow(page), new RegExp(`^Selected reference garment: .*${r.product.name} · Size L$`), code);
         await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
         assert.deepStrictEqual(page.errors, []);
         await page.context().close();
@@ -4649,7 +4649,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await step2Open(page);
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_READY, step2: true }, 'step 2 at once; Next hidden beside it');
       assert.deepStrictEqual(await page.evaluate(() => window.FindFitReference.usable()), { ok: true, how: 'checked-product' });
-      assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size M$/);
+      assert.match(await againstNow(page), /^Selected reference garment: UNIQLO .+ · Size M$/);
       /* Change, from step 2: back to step 1 — the garment kept, its sizes to change; step 2 closed */
       await page.click('#ff-against-change');
       await page.waitForFunction(() => document.getElementById('ff-step-target').hidden);
@@ -4662,7 +4662,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       /* Use again: straight back to step 2, the same garment */
       await page.click('#ffr-use');
       await step2Open(page);
-      assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size M$/);
+      assert.match(await againstNow(page), /^Selected reference garment: UNIQLO .+ · Size M$/);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     }));
@@ -4852,7 +4852,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const front = await frontText(page);
       assert.ok(!front.includes(want.reference.words) && !front.includes(want.target.words), front);
       assert.deepStrictEqual(await matched(page, '#fit-compare dl'), []);
-      assert.strictEqual(await againstNow(page), 'Comparing against: UNIQLO Sweat Oversized Pullover Hoodie · Size M');
+      assert.strictEqual(await againstNow(page), 'Selected reference garment: UNIQLO Sweat Oversized Pullover Hoodie · Size M');
       assert.strictEqual(await page.textContent('#ffi-head .ffi-name'), 'Sweat Pullover Hoodie');
       /* the long disclaimer is gone; that the charts are unreviewed waits in the details (openDetails) */
       assert.ok(!a.text.includes(want.disclaimer));
@@ -5087,8 +5087,8 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const seen = asks(page);
       await page.waitForSelector('#ffr-search');
       await ownByLabel(page, 'FN3859', 'M');
-      assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Browse UNIQLO, focused');
+      assert.strictEqual(await againstNow(page), 'Selected reference garment: Nike Club · Size M');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Try on UNIQLO, focused');
       await pickItem(page, 'carhartt hoodie', 'K121');
       const a = await answerShown(page);
       const want = earlyAnswer(NIKE_ID, 'M', CARHARTT_ID);
@@ -5137,7 +5137,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       const c = (await (await looked).json()).chart;
       const record = recordOf('E471808-000');
       /* 1: the garment owned, named once — step 2's own line, with its Change — and nowhere on the item's card */
-      assert.strictEqual(await againstNow(page), 'Comparing against: Zara BASIC HEAVYWEIGHT HOODIE · Size M');
+      assert.strictEqual(await againstNow(page), 'Selected reference garment: Zara BASIC HEAVYWEIGHT HOODIE · Size M');
       assert.strictEqual(await page.isVisible('#ff-against-change'), true);
       assert.strictEqual((await page.$eval('#ff-step-target', (n) => n.innerText)).split(/zara/i).length - 1, 1, 'the garment owned said once in step 2');
       assert.deepStrictEqual(await matched(page, '#ffi-found .ffi-ref'), []);
@@ -5199,7 +5199,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ffr-pick .ffr-size-pill[data-size="L"]');
       await page.click('#ffr-use');
       await step2Open(page);
-      assert.strictEqual(await againstNow(page), 'Comparing against: Zara BASIC HEAVYWEIGHT HOODIE · Size L');
+      assert.strictEqual(await againstNow(page), 'Selected reference garment: Zara BASIC HEAVYWEIGHT HOODIE · Size L');
       await page.waitForFunction(() => document.getElementById('fit-compare').dataset.verdict === 'estimate-unavailable' && !document.getElementById('fit-result').hidden);
       assert.strictEqual(seen.estimate.length, 2, 'asked again, for the new size');
       assert.strictEqual(seen.estimate[1].body.reference.garment.anchor.size, 'L');

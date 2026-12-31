@@ -1136,13 +1136,29 @@ server-side as before.
 
 #### Step 02: the store page, through the extension
 
-**What step 02 is.** Under the garment it compares against ("Comparing
-against: Nike Club · Size M", with Change), one card with one primary action:
-**Open any UNIQLO product page and click "Check Fit with Fynd"**, with
-**Browse UNIQLO →**. That opens UNIQLO's official US store
-(`https://www.uniqlo.com/us/en/`, `assets/brand-stores.js`'s own address for
-it) in a new tab. This tab, and the garment kept in step 1, stay as they are.
-Below it, smaller: **Quick-Test Sample Items**, then **Stores Fynd can read**.
+**What step 02 is.** Under the garment selected in step 1 ("Selected
+reference garment: Nike Club · Size M", with Change), exactly two cards:
+
+1. **The launcher** (`#ffl`): **Open any clothing product page and click
+   Fynd**, the line "Works with clothing stores that publish readable
+   finished-garment measurements. Compatibility depends on the store and its
+   product charts—no copying product links required.", and two equal buttons side by
+   side (stacked on a phone): **Try on UNIQLO →**
+   (`https://www.uniqlo.com/us/en/`) and **Open Zara →**
+   (`https://www.zara.com/us/`), each `assets/brand-stores.js`'s own official
+   address, in a new tab. Under them: "Or open a compatible store tab and click
+   the Fynd icon in Chrome.", one tip per store from the extension's own code
+   (UNIQLO's optional on-page button, which needs "Add the button on UNIQLO" in
+   the panel once; Zara's "Product measurements", opened first: its
+   `chartHint`), and "Fynd checks product measurements before comparing.
+   Charts that contain only body-size measurements are not treated as garment
+   measurements."
+2. **How it works** (`#ffw`): three numbered steps, in a row on a desktop and
+   stacked on a phone — Open a product; Click Fynd (the toolbar icon, or
+   UNIQLO's on-page button); Get your size (in the side panel).
+
+This tab, and the garment kept in step 1, stay as they are. Below the cards,
+quietly and not as a third card: **Quick-Test Sample Items**.
 
 **Why.** The item's measurements come from the store page itself. Fynd's server
 reads no store's pages (`api/_sizing/page-access.js` `DOMAINS` is empty), so the
@@ -1157,16 +1173,34 @@ hidden: the markup, its handlers and its styles were removed
 **The extension's status: claimed never.** This site and the extension share no
 channel the page could ask: the manifest has no `externally_connectable`, and
 no script of Fynd's runs on this site. So the page can't know whether the
-extension is installed, on, or allowed on UNIQLO, and never says so. It says
-"Use the Fynd Chrome extension" and how:
-1. click Fynd's toolbar button on a UNIQLO product page;
-2. press "Add the button on UNIQLO" in its panel for the on-page button;
-3. press "Send to Find Fit" to compare with the garment chosen here.
+extension is installed, on, or allowed anywhere, and never says so. No
+"Enable" button is offered: there is nothing this page could enable.
 
-The extension's panel compares against garments saved in the extension or on
-the fit profile; only Send to Find Fit brings the product back to this tab's
-step 1 garment. No "Enable" button is offered: there is nothing this page could
-enable.
+**Which garment the panel compares with.** The side panel compares against a
+measured garment saved in the extension (`chrome.storage.local`) or on the
+signed-in fit profile (`extension/references.js`). It can't read a garment
+picked on this page for the visit (`LABEL_ONLY` in `extension/sidepanel.js`).
+So the line is labelled **Selected reference garment**, not "Comparing
+against" (Find Fit itself compares against it; the extension does not), the
+launcher says "The extension uses a garment saved in your Fynd profile or
+extension.", and "Get your size" says the size appears in the panel, compared
+with a garment saved there or on the fit profile.
+The panel's Send to Find Fit still brings a product back to this tab (below);
+step 2 no longer tells the shopper to use it.
+
+**Which stores are named.** Only the two retailers in `extension/retailers.js`
+whose module expects a garment chart: UNIQLO US and Zara US. Naming Zara is
+navigation only: no copy calls it supported, compatible or verified. Any page can be read with
+the toolbar button (`collect.js`, under `activeTab`), but no other store has a
+module, a fixture or a live check, so none is named. H&M and Nike (body-size
+guides only) are not named either. Of the two, only UNIQLO has live evidence:
+`collect.js` output captured from three live UNIQLO product pages
+(`scripts/fixtures/extension-panel/uniqlo-*-live-collect.json`). Zara's module
+(address, product code and chart hint) is checked against invented addresses
+and fixtures only; no live Zara page has been read. So its button says **Open Zara →**, not
+"Try on", and nothing calls Zara verified or supported. UNIQLO keeps **Try on
+UNIQLO →**; the full installed-extension journey there is not verified either
+(see Not built yet).
 
 **How an item still arrives.** Only by its link, never typed or pasted:
 - Send to Find Fit (`#fynd-chart=…`, `assets/find-fit-item.js`);
@@ -1197,16 +1231,12 @@ demonstration, not a catalogue.
 - **A forged list.** If a list calls an unapproved record ready, the server
   still refuses it as a record to compare.
 
-**Stores Fynd can read** lists only the retailers in `extension/retailers.js`
-whose garment chart the extension can read: UNIQLO US (primary: the on-page
-"Check Fit with Fynd" button, which `background.js` registers for
-`https://www.uniqlo.com` only, or the toolbar) and Zara US (the toolbar, after
-opening "Product measurements"). For each it says what Fynd reads, how to
-launch Check Fit and what it needs. H&M and Nike publish body-size guides only,
-so they are named as not comparable. Nothing claims other stores.
 
-**Tests.** `scripts/test-find-fit-step2-browser.js` (browser shard 1). The ready
-path uses an in-memory approval (`scripts/fixtures/as-checked.js`);
+
+**Tests.** `scripts/test-find-fit-step2-browser.js` (browser shard 1): the two
+cards and their copy, both store addresses, the three steps against the
+extension's code, no outdated or unsupported-store wording, desktop and 375px
+layout, contrast and keyboard focus. The ready path uses an in-memory approval (`scripts/fixtures/as-checked.js`);
 `approvals.json` is never written.
 
 Not built yet:
@@ -1216,7 +1246,10 @@ Not built yet:
   security review, not part of this page.
 - **Live product checks.** No real UNIQLO or Zara product page has been
   checked through the installed extension from this flow. UNIQLO blocks
-  automated browsers.
+  automated browsers. No live Zara page has been read at all.
+- **The step 1 garment in the panel.** The panel can't use a garment picked on
+  this page for the visit; only one saved in the extension or on the fit
+  profile.
 - **Samples to show.** Quick-Test shows nothing until a sizing record is
   approved through the human review process.
 
@@ -3561,8 +3594,8 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
 
 **The item you're considering**
 
-No search and no link field. Under the garment it compares against come the
-UNIQLO launcher, Quick-Test Sample Items and the stores Fynd can read (see
+No search and no link field. Under the garment it compares against come two
+cards (the launcher and How it works), then Quick-Test Sample Items (see
 [Step 02: the store page, through the extension](#step-02-the-store-page-through-the-extension)).
 An item arrives from the store page through the extension (Send to Find Fit),
 or from a Quick-Test card. Step 2's old search, its list rows, Find & grab
@@ -3878,8 +3911,8 @@ the checks are structural: anyone can write such a link. That is why it is
 only offered, never used unasked, and it reaches a comparison only as the
 shopper's own measurements, held to the engine's usual rules.
 
-**The item step's landing screen** (`#ffi-link-box`, in `index.html`) is the
-UNIQLO launcher, Quick-Test Sample Items and the stores Fynd can read (see
+**The item step's landing screen** (`#ffi-link-box`, in `index.html`) is two
+cards (the launcher and How it works), then Quick-Test Sample Items (see
 [Step 02: the store page, through the extension](#step-02-the-store-page-through-the-extension)).
 The one [Paste Size Chart](#find-fit-a-size-chart-the-shopper-pastes) box
 (`#ffi-chart-paste`) stays in the page, `hidden` at load
@@ -4138,8 +4171,8 @@ are kept apart:
 Either way Use is the shopper's word that this is their garment
 (`canAdvanceToStep2`), not a promise of a size (`canCompare` is the server's
 answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
-`assets/find-fit-manual.js`), **Browse UNIQLO** is focused, and **Comparing
-against: [brand] [product] · Size [X]** is shown above the launcher with the garment's kind as a pill (**Hoodie**), and **Change**
+`assets/find-fit-manual.js`), **Try on UNIQLO** is focused, and **Selected
+reference garment: [brand] [product] · Size [X]** is shown above the launcher with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a
 muted hint names the best match for that kind ("Best match: another hoodie or
@@ -4258,7 +4291,7 @@ the calculation stays under "How Fynd calculated this". An OK body estimate is
 labelled **Estimate** above **Estimated size: [size]**, with the source brand and
 size, the exact body chest range used and its low confidence.
 
-**Step 2's layout.** The garment owned is named once, by **Comparing against**
+**Step 2's layout.** The garment owned is named once, by **Selected reference garment**
 with its **Change**. The page then reads, in its own DOM order (not CSS `order`),
 so the screen, the keyboard and a screen reader agree:
 
@@ -4274,7 +4307,7 @@ The save offer and the purchase feedback (`#ff-after`) sit after the form,
 because they hold fields and a form of their own.
 
 Once the lookup has identified the product (any state but loading or a failed
-lookup), the launcher, Quick-Test Sample Items and the store list fold away
+lookup), the two cards and Quick-Test Sample Items fold away
 (`#ffi-link-box` hidden, so nothing in it can be tabbed to). **Change item**
 opens them again with the item still shown; picking another product replaces it,
 and **Cancel** (or Escape) closes the search and returns focus to Change item.
@@ -4456,8 +4489,8 @@ real handler: the box step 2's and shut until opened; a chart pasted outside
 it never taken in; a link Fynd can't read, its card's paste line, the pasted
 chart compared by the engine as `your-candidate` to an OK, never verified;
 held cards with no paste; the extension's chart labelled, compared only after
-the tick). `test-find-fit-step2-browser` covers the new step 2: the launcher, the
-extension status, Quick-Test Sample Items and the store list.
+the tick). `test-find-fit-step2-browser` covers the new step 2: the two cards, the
+extension status and Quick-Test Sample Items.
 All run on invented fixture charts. None is real retailer verification.
 
 Not built yet: carrying a pasted chart that can't be compared into the hand-entry
@@ -5668,7 +5701,7 @@ How Step 2 draws it (`FitCompare.showPreliminary`):
   the address is on the brand's own site. Without all three the badge is the server's own
   label and no source is named. Which charts Fynd hasn't reviewed (each side's own
   `verified`) is said under **Sources and review** in the details.
-- Neither product is named again on the card: step 1's card, **Comparing against** and the
+- Neither product is named again on the card: step 1's card, **Selected reference garment** and the
   item's header are right above it.
 - "How Size [X] Compares" shows the server's two values, its signed difference (this
   size minus the garment owned) and its own fit word as a badge. "Exact match" needs

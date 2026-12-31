@@ -2808,20 +2808,50 @@ strong { font-weight: 600; }
   .ff .ff-closet-tools { margin-left: auto; }
 }
 
-/* ---------- Find Fit step 2: the way to the store, Quick-Test Sample Items, the stores Fynd can read ----------
-   One primary action (Browse UNIQLO, in the launcher card), then the samples, then the store directory:
-   compact cards, the same surface, border and radius as the rest of Find Fit */
-.ff .ffl { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--color-border-strong); border-radius: var(--r-lg); background: var(--color-surface); }
-.ff .ffl-title { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; color: var(--color-text); }
-.ff .ffl-text { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--color-text-2); }
-.ff .ffl-go { justify-self: start; min-height: 48px; padding-inline: 22px; font-size: 16px; font-weight: 650; }
-.ff .ffl-ext { margin-top: 4px; padding: 12px 14px; border-radius: var(--r); background: var(--color-bg-subtle); }
-.ff .ffl-ext-title { margin: 0 0 2px; font-size: 13.5px; font-weight: 650; color: var(--color-text); }
-.ff .ffl-ext-text { margin: 0 0 6px; font-size: 13px; color: var(--color-text-2); }
-.ff .ffl-steps { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; line-height: 1.45; color: var(--color-text-2); }
+/* ---------- Find Fit step 2: two cards, then Quick-Test Sample Items ----------
+   Card 1, the launcher (#ffl): headline, subtitle, two equal store buttons side by side, one line for any other
+   store, the two stores' own tips and the chart check. Card 2, how it works (#ffw): three numbered steps, in a
+   row on a desktop and stacked on a phone. Then the samples, quietly, under them. Same surface, border and
+   radius as the rest of Find Fit; colours are tokens only */
+.ff .ff2-cards { display: grid; gap: 14px; }
+.ff .ff2-card {
+  display: grid; gap: 14px; padding: 24px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--r-lg); background: var(--color-surface); box-shadow: var(--shadow-sm);
+}
+.ff .ffl-title { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; color: var(--color-text); }
+.ff .ffl-text { margin: -6px 0 0; max-width: 62ch; font-size: 15px; line-height: 1.5; color: var(--color-text-2); }
+.ff .ffl-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
+.ff .ffl-go { flex: 1 1 190px; max-width: 250px; min-height: 50px; padding-inline: 20px; justify-content: center; text-align: center; font-size: 16px; font-weight: 650; }
+.ff .ffl-or { margin: -4px 0 0; font-size: 14px; color: var(--color-text-2); }
+.ff .ffl-garment { margin: -10px 0 0; font-size: 13.5px; color: var(--color-text-muted); }
+.ff .ffl-tips { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
+.ff .ffl-tip { display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px; line-height: 1.45; }
+.ff .ffl-tip-store { font-weight: 650; color: var(--color-text); }
+.ff .ffl-tip-text { color: var(--color-text-2); }
+.ff .ffl-check { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--color-bg-subtle); font-size: 13.5px; line-height: 1.45; color: var(--color-text-2); }
+.ff .ffl-check::before { content: "\2713"; flex: none; font-weight: 700; color: var(--color-success-ink); }
 
-.ff .ffk { margin-top: 16px; }
-.ff .ffk-title, .ff .ffx-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
+.ff .ffw { border-color: var(--color-border); }
+.ff .ffw-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--color-text); }
+.ff .ffw-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ff .ffw-step {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-content: start;
+  padding: 14px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-bg-subtle);
+}
+.ff .ffw-num {
+  grid-row: span 2; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--color-primary); color: var(--color-text-on-primary); font-size: 13.5px; font-weight: 700;
+}
+.ff .ffw-name { font-size: 15px; font-weight: 650; line-height: 1.3; color: var(--color-text); }
+.ff .ffw-text { font-size: 13.5px; line-height: 1.5; color: var(--color-text-2); }
+@media (min-width: 960px) {
+  .ff .ffw-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ff .ffw-step { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 16px; }
+  .ff .ffw-num { grid-row: auto; margin-bottom: 4px; }
+}
+
+.ff .ffk { margin-top: 20px; padding-inline: 4px; }
+.ff .ffk-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
 .ff .ffk-none { margin: 0; font-size: 13.5px; color: var(--color-text-2); }
 .ff .ffk-none[hidden], .ff .ffk-list[hidden] { display: none; }
 .ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -2837,13 +2867,6 @@ strong { font-weight: 600; }
 .ff .ffk-brand, .ff .ffk-sizes { font-size: 12px; color: var(--color-text-2); }
 .ff .ffk-go { grid-column: 1 / -1; min-height: 40px; }
 
-.ff .ffx { margin-top: 16px; }
-.ff .ffx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ff .ffx-store { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); }
-.ff .ffx-store--primary { border-color: var(--color-border-strong); }
-.ff .ffx-name { margin: 0 0 2px; font-size: 14px; font-weight: 650; color: var(--color-text); }
-.ff .ffx-reads, .ff .ffx-how, .ff .ffx-need { margin: 0; font-size: 13px; line-height: 1.45; color: var(--color-text-2); }
-.ff .ffx-note { margin: 8px 0 0; font-size: 12.5px; color: var(--color-text-muted); }
 
 /* ---------- Find Fit: the two-measurement preview (assets/find-fit-preview.js) ---------- */
 .ff .ffp { margin-top: 16px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-surface); }
@@ -2874,8 +2897,10 @@ strong { font-weight: 600; }
 .ff .ffp-bar-values { margin: 0; font-size: 13px; color: var(--color-text-2); }
 @media (max-width: 480px) {
   .ff .ffk-list { grid-template-columns: minmax(0, 1fr); }
-  .ff .ffl { padding: 16px; }
-  .ff .ffl-go { justify-self: stretch; text-align: center; }
+  .ff .ff2-card { padding: 18px 16px; }
+  .ff .ffl-title { font-size: 19px; }
+  .ff .ffl-go { max-width: none; }
+  .ff .ffl-tip { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .ff .ffp-body { grid-template-columns: minmax(0, 1fr); }
   .ff .ffp-diagram { max-width: 150px; justify-self: center; }
 }

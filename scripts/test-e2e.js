@@ -1639,19 +1639,19 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.textContent('label[for="ffr-search"]'), 'Search a garment you own');
     /* step 2 has no search and no link field: its way in is the store page, through the extension */
     assert.deepStrictEqual(await matched(page, '#ffs, #ffs-q, #ffq, #ffq-input, #ffq-live-go, #ffi-link, #ffi-link-go, #ffi-paste-toggle'), []);
-    assert.strictEqual((await page.textContent('#ffl-go')).replace(/\s+/g, ' ').trim(), 'Browse UNIQLO →');
+    assert.deepStrictEqual([(await page.textContent('#ffl-go')).replace(/\s+/g, ' ').trim(), (await page.textContent('#ffl-zara')).replace(/\s+/g, ' ').trim()], ['Try on UNIQLO →', 'Open Zara →']);
     /* step 1: no measurement form — no hand-entry link or area, no unit choice, no field, no cue, no measuring words */
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 1');
     assert.deepStrictEqual(await page.evaluate(() => { const b = document.getElementById('ffi-chart-paste'); return [Boolean(b.closest('#ff-step-target')), b.hidden]; }), [true, true], 'the paste box is step 2’s, shut');
     assert.ok(!NO_MEASURING.test(await page.$eval('#ff-step-reference', (n) => n.innerText)), 'no measuring instruction');
-    /* the item's way in, once its step is open: the UNIQLO launcher, then Quick-Test Sample Items and the stores Fynd can read —
+    /* the item's way in, once its step is open: two cards (the launcher, How it works), then Quick-Test Sample Items —
        no "Compare any item" card, no paste row (test-find-fit-step2-browser covers the launcher itself) */
     assert.deepStrictEqual(await matched(page, '#ffh, #ffh-title, #ffh-lead, #ffh-ext, .ffh-actions, #ffi-tools, #ffi-chart-toggle, #ffi-ext-link, #ffi-ext-tip'), []);
-    assert.deepStrictEqual(await page.$$eval('#ffi-link-box > section', (ns) => ns.map((n) => n.id)), ['ffl', 'ffk', 'ffx']);
+    assert.deepStrictEqual(await page.$$eval('#ffi-link-box > section, #ffi-link-box > .ff2-cards > section', (ns) => ns.map((n) => n.id)), ['ffl', 'ffw', 'ffk']);
     /* the garment's kind: asked only for a product that doesn't say it — hidden, and not assumed */
     assert.deepStrictEqual([await page.isHidden('#ffr-type-field'), await page.inputValue('#ffr-type')], [true, '']);
     /* the primary actions: Use this garment (only with a product picked), Next (waiting) and Compare sizes (not shown yet) */
-    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ffl-go', 'ff-submit']);
+    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ffl-go', 'ffl-zara', 'ff-submit']);
     assert.strictEqual(await page.isVisible('#ffr-use'), false, 'nothing to use before a product is picked');
     /* a garment kept with measurements Fynd can use (kept on an earlier visit): Next */
     await describe(page, MY_HOODIE);
@@ -1935,7 +1935,7 @@ const linkFromInbox = (pattern) => {
     await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await step2Open(page);
-    assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size M$/);
+    assert.match(await againstNow(page), /^Selected reference garment: UNIQLO .+ · Size M$/);
     await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-name'), /^Your garment: UNIQLO Sweat Pullover Hoodie · Size /);
     assert.match(await page.textContent('.ff-ref--visit .ff-ref-size'), /^ · Size M/);
@@ -2041,7 +2041,7 @@ const linkFromInbox = (pattern) => {
     return e.defaultPrevented;
   }, [selector, text]);
 
-  await test('no copy-and-paste of links: Next focuses Browse UNIQLO on a desktop (a phone not), and a product link pasted anywhere on the page — on the page, into a field or a textarea — looks nothing up', () => asChecked(UQ_PAIR, async () => {
+  await test('no copy-and-paste of links: Next focuses Try on UNIQLO on a desktop (a phone not), and a product link pasted anywhere on the page — on the page, into a field or a textarea — looks nothing up', () => asChecked(UQ_PAIR, async () => {
     const context = await openContext({ byHand: false });
     const page = await context.newPage();
     const charts = [];
@@ -2053,7 +2053,7 @@ const linkFromInbox = (pattern) => {
     /* step 1 kept; Next opens the item step with its one action focused */
     await describe(page, MY_HOODIE);
     await toItem(page);
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'a desktop: Browse UNIQLO focused');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'a desktop: Try on UNIQLO focused');
     await page.evaluate(() => {
       const t = document.createElement('textarea'); t.id = 'test-ta'; document.body.append(t);
       const c = document.createElement('div'); c.id = 'test-ce'; c.contentEditable = 'true'; document.body.append(c);
@@ -2963,7 +2963,7 @@ const linkFromInbox = (pattern) => {
     await pickOwned(page, 'Nike Club', 'FN3859', 'M');
     await pressUse(page);
     await step2Open(page);
-    assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
+    assert.strictEqual(await againstNow(page), 'Selected reference garment: Nike Club · Size M');
     await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ffl-go');
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 2');
     const answered = page.waitForResponse((r) => /[?&]estimate=1/.test(r.url()));
@@ -3033,7 +3033,7 @@ const linkFromInbox = (pattern) => {
     await pickOwned(page, 'uniqlo hoodie', 'E475378-000', 'M');
     await pressUse(page);
     await step2Open(page);
-    assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size M$/);
+    assert.match(await againstNow(page), /^Selected reference garment: UNIQLO .+ · Size M$/);
     const label = await page.evaluate(() => window.FindFitReference.labelReference());
     assert.deepStrictEqual([label.size, label.url, label.record], ['M', recordUrl(UQ_HOODIE_ID), true], 'the exact product and size, one of Fynd’s records');
     /* Change: back to step 1, the garment's sizes to change */
@@ -3050,7 +3050,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.anchor.size), 'M', 'pressing a size keeps nothing');
     await pressUse(page);
     await step2Open(page);
-    assert.match(await againstNow(page), /^Comparing against: UNIQLO .+ · Size L$/);
+    assert.match(await againstNow(page), /^Selected reference garment: UNIQLO .+ · Size L$/);
     assert.strictEqual(await page.evaluate(() => window.FindFitReference.current().garment.anchor.measurements), undefined, 'nothing measured');
     await context.close();
   });
@@ -3880,7 +3880,7 @@ const linkFromInbox = (pattern) => {
     await pressUse(page);
     await page.waitForSelector('#ff-reference[data-visit="set"] .ff-ref--visit');
     await step2Open(page);
-    assert.strictEqual(await againstNow(page), 'Comparing against: Nike Club · Size M');
+    assert.strictEqual(await againstNow(page), 'Selected reference garment: Nike Club · Size M');
     assert.strictEqual(await page.isHidden('#ff-next-step'), true, 'step 2 open: the Next bar hidden');
     const kept = await page.evaluate(() => window.FindFitReference.current().garment.anchor);
     assert.deepStrictEqual([kept.brand, kept.size, kept.product.url, kept.measurements], ['Nike', 'M', 'https://www.nike.com/t/club-mens-pullover-fleece-hoodie-00eeWNwD', undefined], 'its label: no chart value in it');
