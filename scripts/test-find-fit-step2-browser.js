@@ -12,10 +12,13 @@
 
    What is asserted:
      * directly under "Selected reference garment: …" (unchanged), exactly two
-       primary cards: the launcher (#ffl) — its headline, subtitle, Try on
-       UNIQLO → and Open Zara →, each to that store's official US address
-       (assets/brand-stores.js's own) in a new tab, the garment kept
-       unchanged — then How it works (#ffw); the samples are no third card
+       cards: the launcher (#ffl) — its headline, subtitle, six store
+       shortcuts (Open UNIQLO →, Open Zara →, Open Abercrombie & Fitch →,
+       Open ASOS →, Open Everlane →, Open Ralph Lauren →), each to that
+       brand's own home address in assets/brand-stores.js, in a new tab, the
+       garment kept unchanged; the line that the links only open each store's
+       website; the toolbar line for any other store — then How it works
+       (#ffw); the samples are no third card
      * How it works says what the extension's code does: the toolbar icon
        opens the side panel (manifest activeTab + sidePanel, background.js),
        the on-page button is UNIQLO's alone (background.js PAGE_ORIGIN, the
@@ -31,10 +34,13 @@
        script of the page talks to an extension)
      * no outdated instruction: no "Send to Find Fit", "not supported yet",
        UNIQLO-only wording or copying/pasting a link; no store named but
-       the two whose garment chart the extension reads (retailers.js), no
-       claim that every store works
-     * Quick-Test Sample Items: today (approvals.json holds no approval) one
-       line and no card, nothing compared; with an approved record (an
+       the six shortcuts, none of them called supported, compatible or
+       verified (UNIQLO alone keeps its on-page-button wording), no claim
+       that every store works
+     * Quick-Test Sample Items: the whole section hidden — heading, list,
+       spacing, no empty-state line — while the list loads, when it holds no
+       ready record (today: approvals.json holds no approval), and when it
+       fails or can't be read; nothing compared; with an approved record (an
        in-memory approval: scripts/fixtures/as-checked.js — approvals.json
        is never written) a card of that record's own name, brand and
        sizes, and Compare Instantly sends exactly one comparison, the size
@@ -45,14 +51,14 @@
        link, no Shop beyond Fynd; a link pasted on the page does nothing
      * an item sent by the extension still arrives, and folds the box
        away behind Change item; Change back to step 1 keeps the garment
-     * desktop and 375px: the two buttons alike, the steps in a row on a
-       desktop and stacked on a phone, inks at 4.5:1, a visible keyboard
-       focus, no sideways scroll
+     * desktop and 375px: the six shortcuts alike (three across on a
+       desktop, one column on a phone), the steps in a row on a desktop and
+       stacked on a phone, inks at 4.5:1, a visible keyboard focus, no
+       sideways scroll
 
    FIXTURES and stand-ins: the approved record is an in-memory copy of the
    live UNIQLO record; the extension's chart is an invented product; the
-   UNIQLO and Zara stores a click opens are answered here with placeholder
-   pages.
+   six stores a click opens are answered here with placeholder pages.
    Nothing leaves this machine: the browser reaches only this server.
    ========================================================= */
 
@@ -144,7 +150,10 @@ function matched(page, selector) {
    Use this garment — its own measurements, so it can be the reference */
 const OWN = { type: 'hoodies', garment: { favorite: 'perfect', line: null, anchor: { brand: null, size: 'M', measurements: { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 } } } };
 const UNIQLO_HOME = BrandStores.byId('uniqlo').home;
-const ZARA_HOME = BrandStores.byId('zara').home;
+/* the six store shortcuts, in their order on the page: brand id (assets/brand-stores.js) and the link's id */
+const STORES = [['uniqlo', 'ffl-go'], ['zara', 'ffl-zara'], ['abercrombie', 'ffl-abercrombie'], ['asos', 'ffl-asos'], ['everlane', 'ffl-everlane'], ['ralph-lauren', 'ffl-ralph-lauren']];
+const STORE_IDS = STORES.map(([, id]) => id);
+const brandOf = (b) => BrandStores.byId(b);
 /* the extension's retailer modules (extension/retailers.js), read as the extension reads them */
 const loadRetailers = () => new Function(`${fs.readFileSync(path.join(REPO, 'extension', 'retailers.js'), 'utf8')}; return FyndRetailers;`)();
 const SAMPLE_ID = 'uniqlo-e475378-sweat-pullover-hoodie-us';
@@ -178,9 +187,11 @@ const extFragment = () => Payload.encode(Payload.build({
     context.setDefaultTimeout(8000);
     const outside = [];
     await context.route((u) => !String(u).startsWith(ORIGIN), (route) => { outside.push(route.request().url()); return route.abort(); });
-    /* UNIQLO's and Zara's stores, as a click on Try on UNIQLO / Open Zara opens them: placeholder pages answered here */
-    await context.route((u) => String(u).startsWith('https://www.uniqlo.com/'), (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>FIXTURE UNIQLO</title><p>FIXTURE — stands in for UNIQLO’s store.</p>' }));
-    await context.route((u) => String(u).startsWith('https://www.zara.com/'), (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>FIXTURE Zara</title><p>FIXTURE — stands in for Zara’s store.</p>' }));
+    /* the six stores, as a click on a shortcut opens them: placeholder pages answered here */
+    for (const [b] of STORES) {
+      const origin = new URL(brandOf(b).home).origin;
+      await context.route((u) => String(u).startsWith(`${origin}/`), (route) => route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>FIXTURE ${b}</title><p>FIXTURE — stands in for this store’s website.</p>` }));
+    }
     if (o.before) await o.before(context);
     if (!o.step1) await context.addInitScript((v) => {
       try {
@@ -220,8 +231,10 @@ const extFragment = () => Payload.encode(Payload.build({
       assert.deepStrictEqual(await page.$$eval('#ff-step-target .ff2-card', (ns) => ns.filter((n) => n.getClientRects().length).map((n) => n.id)), ['ffl', 'ffw']);
       assert.strictEqual(await page.textContent('#ffl-title'), 'Open any clothing product page and click Fynd');
       assert.strictEqual(await page.textContent('#ffl-text'), 'Works with clothing stores that publish readable finished-garment measurements. Compatibility depends on the store and its product charts—no copying product links required.');
-      assert.deepStrictEqual([await visibleText(page, '#ffl-go'), await visibleText(page, '#ffl-zara')], ['Try on UNIQLO →', 'Open Zara →']);
-      assert.strictEqual(await page.textContent('#ffl-or'), 'Or open a compatible store tab and click the Fynd icon in Chrome.');
+      assert.deepStrictEqual(await Promise.all(STORE_IDS.map((id) => visibleText(page, `#${id}`))), ['Open UNIQLO →', 'Open Zara →', 'Open Abercrombie & Fitch →', 'Open ASOS →', 'Open Everlane →', 'Open Ralph Lauren →']);
+      assert.strictEqual(await page.textContent('#ffl-links-note'), 'These links open each store’s official website. Fynd can inspect product pages across stores, but a size comparison requires readable, compatible finished-garment measurements.');
+      assert.strictEqual(await page.textContent('#ffl-or'), 'Or open any other clothing store in Chrome and click the Fynd icon in your toolbar.');
+      assert.deepStrictEqual([await page.isVisible('#ffl-links-note'), await page.isVisible('#ffl-or')], [true, true]);
       /* the extension can't read the garment selected here: said once, beside the launcher */
       assert.strictEqual(await page.textContent('#ffl-garment'), 'The extension uses a garment saved in your Fynd profile or extension.');
       assert.strictEqual(await page.textContent('#ffl-check'), 'Fynd checks product measurements before comparing. Charts that contain only body-size measurements are not treated as garment measurements.');
@@ -235,22 +248,28 @@ const extFragment = () => Payload.encode(Payload.build({
         return { top, first: [...box.children].filter(shown).map((n) => n.id), gap: document.getElementById('ffl').getBoundingClientRect().top - document.getElementById('ff-against').getBoundingClientRect().bottom };
       });
       assert.deepStrictEqual(order.top.slice(0, 3), ['ff-step-target-title', 'ff-against', 'ffi-link-box'], JSON.stringify(order.top));
-      assert.deepStrictEqual(order.first, ['ff2-cards', 'ffk'], 'the two cards, then the samples, quietly');
+      assert.deepStrictEqual(order.first, ['ff2-cards'], 'the two cards — the samples hidden, none being ready');
       assert.ok(order.gap >= 0 && order.gap < 40, `the launcher right under the garment line: ${order.gap}px`);
       /* the samples are no third card */
       assert.strictEqual(await page.$eval('#ffk', (n) => n.classList.contains('ff2-card')), false);
-      /* the step's primary actions: the two store buttons, side by side */
-      assert.deepStrictEqual(await page.$$eval('#ff-step-target .btn-primary', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.id)), ['ffl-go', 'ffl-zara']);
+      /* the six shortcuts, all alike (no one store's button set above the others), and in a list named for what they are */
+      assert.deepStrictEqual(await page.$$eval('#ffl-stores .ffl-store', (as) => as.map((a) => [a.id, a.className])), STORE_IDS.map((id) => [id, 'btn btn-secondary ffl-store']));
+      assert.strictEqual(await page.getAttribute('#ffl-stores', 'aria-label'), 'Store shortcuts');
+      assert.deepStrictEqual(await page.$$eval('#ff-step-target .btn-primary', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.id)), []);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('Try on UNIQLO and Open Zara open each store’s official US address (brand-stores.js’s own) in a new tab — this tab stays on step 2 with the same garment, nothing compared', async () => {
+    await test('the six brands exist in assets/brand-stores.js, and each shortcut opens that brand’s own home address there in a new tab, with an accessible name that says so — this tab stays on step 2 with the same garment, nothing compared', async () => {
       assert.strictEqual(UNIQLO_HOME, 'https://www.uniqlo.com/us/en/');
-      assert.strictEqual(ZARA_HOME, 'https://www.zara.com/us/');
-      for (const [id, home] of [['ffl-go', UNIQLO_HOME], ['ffl-zara', ZARA_HOME]]) {
+      STORES.forEach(([b]) => assert.ok(brandOf(b) && /^https:\/\/[^\s]+$/.test(brandOf(b).home), `${b} is in brand-stores.js with an https home`));
+      assert.deepStrictEqual(STORES.map(([b]) => brandOf(b).home), ['https://www.uniqlo.com/us/en/', 'https://www.zara.com/us/', 'https://www.abercrombie.com/shop/us', 'https://www.asos.com/us/', 'https://www.everlane.com/', 'https://www.ralphlauren.com/']);
+      /* no brand the project has no official address for */
+      assert.deepStrictEqual(await (async () => { const page = await openPage(); const got = await page.$$eval('#ffl-stores [data-brand]', (as) => as.map((a) => a.dataset.brand)); await page.context().close(); return got; })(), STORES.map(([b]) => b));
+      for (const [b, id] of STORES) {
+        const home = brandOf(b).home;
         const page = await openPage();
-        assert.deepStrictEqual([await page.getAttribute(`#${id}`, 'href'), await page.getAttribute(`#${id}`, 'target'), await page.getAttribute(`#${id}`, 'rel')], [home, '_blank', 'noopener noreferrer'], id);
+        assert.deepStrictEqual([await page.getAttribute(`#${id}`, 'href'), await page.getAttribute(`#${id}`, 'target'), await page.getAttribute(`#${id}`, 'rel'), await page.getAttribute(`#${id}`, 'aria-label')], [home, '_blank', 'noopener noreferrer', `Open ${brandOf(b).name}’s official website in a new tab`], id);
         const before = { against: await visibleText(page, '#ff-against-text'), kept: await page.evaluate(() => sessionStorage.getItem('fynd:find-fit:reference')) };
         const [tab] = await Promise.all([page.context().waitForEvent('page'), page.click(`#${id}`)]);
         await tab.waitForLoadState('domcontentloaded');
@@ -307,8 +326,8 @@ const extFragment = () => Payload.encode(Payload.build({
       const page = await openPage();
       const step = await visibleText(page, '#ff-step-target');
       assert.ok(!/extension (is )?(active|installed|enabled|connected|on)\b|extension active|enable (the )?fynd|fynd is (active|installed|enabled)|access (is )?granted|installed/i.test(step), step);
-      assert.deepStrictEqual((await matched(page, '#ff2-cards button, #ff2-cards input')), [], 'nothing to press but the two store links');
-      assert.deepStrictEqual(await page.$$eval('#ff2-cards a', (as) => as.map((a) => a.id)), ['ffl-go', 'ffl-zara']);
+      assert.deepStrictEqual((await matched(page, '#ff2-cards button, #ff2-cards input')), [], 'nothing to press but the six store links');
+      assert.deepStrictEqual(await page.$$eval('#ff2-cards a', (as) => as.map((a) => a.id)), STORE_IDS);
       /* nothing in the page could know: the manifest offers web pages no channel, and no script the page loads calls one */
       const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'extension', 'manifest.json'), 'utf8'));
       assert.strictEqual(manifest.externally_connectable, undefined);
@@ -326,52 +345,94 @@ const extFragment = () => Payload.encode(Payload.build({
       const page = await openPage();
       const step = await visibleText(page, '#ff-step-target');
       assert.ok(!/Send to Find Fit|supported yet|aren’t supported|not supported|only (on|at|works on|for) UNIQLO|UNIQLO only|any UNIQLO product page|Browse UNIQLO/i.test(step), step);
-      /* the one mention of links is that none is copied */
-      assert.deepStrictEqual((step.match(/[^.]*\b(link|links|URL)\b[^.]*/gi) || []).map((t) => t.trim()), ['Compatibility depends on the store and its product charts—no copying product links required'], step);
+      /* links are mentioned twice: none is copied, and the shortcuts only open each store's website */
+      const said = await page.$$eval('#ff-step-target p, #ff-step-target li, #ff-step-target h3', (ns) => ns.filter((n) => n.getClientRects().length && !n.querySelector('p, li')).map((n) => n.textContent.replace(/\s+/g, ' ').trim()));
+      assert.deepStrictEqual(said.filter((t) => /\b(link|links|URL)\b/i.test(t)), [
+        'Works with clothing stores that publish readable finished-garment measurements. Compatibility depends on the store and its product charts—no copying product links required.',
+        'These links open each store’s official website. Fynd can inspect product pages across stores, but a size comparison requires readable, compatible finished-garment measurements.'
+      ], step);
       assert.ok(!/\bpaste\b/i.test(step), step);
-      /* stores named: only those the extension has a module for whose chart is the garment's (extension/retailers.js) */
+      /* stores named: the six shortcuts only; tips only for the two the extension has a module for whose chart is the garment's (extension/retailers.js) */
       const Retailers = loadRetailers();
       const readable = Retailers.RETAILERS.filter((r) => !/body measurements only/i.test(r.chartHint)).map((r) => r.brand);
       assert.deepStrictEqual(readable, ['UNIQLO', 'Zara']);
-      for (const name of ['H&M', 'Nike', 'Abercrombie', 'ASOS', 'Carhartt', 'SSENSE', 'Everlane', 'Gap', 'Lululemon', 'Patagonia']) assert.ok(!step.toLowerCase().includes(name.toLowerCase()), `${name} is not named`);
+      for (const name of ['H&M', 'Nike', 'Carhartt', 'COS', 'SSENSE', 'Gap', 'Lululemon', 'Patagonia', 'Nordstrom', 'Amazon']) assert.ok(!new RegExp(`\\b${name.replace('&', '\\&')}\\b`).test(step), `${name} is not named`);
       assert.deepStrictEqual(await page.$$eval('#ff2-cards [data-retailer]', (ns) => ns.map((n) => n.dataset.retailer)), ['uniqlo-us', 'zara-us']);
       /* "compatible" every time, never every store */
       assert.ok(!/all (clothing )?(stores|websites|sites|retailers)|every (clothing )?(store|website|retailer|chart)|works (on|with|at) any|any (store|retailer|website)\b|guaranteed|always works/i.test(step), step);
-      /* Zara: opened, never said to be verified or supported; nothing says the installed-extension journey was verified */
-      assert.ok(!/verified|confirmed|fully supported|officially supported|tested on|works on Zara|Zara is supported/i.test(step), step);
-      assert.strictEqual(await visibleText(page, '#ffl-zara'), 'Open Zara →');
-      /* no live Zara page has been read: no sentence that names Zara calls it compatible, supported, verified or something to try */
-      const zaraSays = await page.$$eval('#ff-step-target *', (ns) => ns.filter((n) => n.getClientRects().length && [...n.childNodes].some((c) => c.nodeType === 3 && /\bZara\b/.test(c.textContent))).map((n) => (n.closest('li, p, a, h3') || n).textContent.replace(/\s+/g, ' ').trim()));
-      /* Zara is named twice in the step, both navigation: its button and its tip */
-      assert.deepStrictEqual(zaraSays, ['Open Zara →', 'Zara Open “Product measurements” under the size selector first, then click Fynd.']);
-      zaraSays.forEach((t) => assert.ok(!/compatible|support|verified|confirmed|works|try|tested|reads?\b|checked/i.test(t), `an unsupported claim about Zara: “${t}”`));
-      assert.ok(!/Try on Zara|Try (UNIQLO, )?Zara/i.test(step), step);
+      /* no store is said to be verified or supported; nothing says the installed-extension journey was verified */
+      assert.ok(!/verified|confirmed|fully supported|officially supported|supported (store|retailer)s?|tested on|integration|partner/i.test(step), step);
+      assert.ok(!/\bTry on\b|\bTry (UNIQLO|Zara)\b/i.test(step), step);
+      /* every place a store is named, the five without live evidence are navigation only: no sentence naming one calls it compatible,
+         supported, verified, working or something to try (UNIQLO alone keeps "the on-page button works too", which its code backs) */
+      const names = await page.$$eval('#ff-step-target *', (ns, brands) => {
+        const out = {};
+        brands.forEach((b) => { out[b] = []; });
+        ns.forEach((n) => {
+          if (!n.getClientRects().length) return;
+          const own = [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join(' ');
+          brands.forEach((b) => { if (own.includes(b)) out[b].push((n.closest('li, p, a, h3') || n).textContent.replace(/\s+/g, ' ').trim()); });
+        });
+        return out;
+      }, STORES.map(([b]) => brandOf(b).name));
+      assert.deepStrictEqual(names, {
+        UNIQLO: ['Open UNIQLO →', 'UNIQLO Product pages can also show a “Check Fit with Fynd” button: press “Add the button on UNIQLO” in Fynd’s panel and allow it once.', 'UNIQLO Product pages can also show a “Check Fit with Fynd” button: press “Add the button on UNIQLO” in Fynd’s panel and allow it once.', '2Click FyndUse the Fynd icon in Chrome’s toolbar. On UNIQLO, the on-page “Check Fit with Fynd” button works too.'],
+        Zara: ['Open Zara →', 'Zara Open “Product measurements” under the size selector first, then click Fynd.'],
+        'Abercrombie & Fitch': ['Open Abercrombie & Fitch →'],
+        ASOS: ['Open ASOS →'],
+        Everlane: ['Open Everlane →'],
+        'Ralph Lauren': ['Open Ralph Lauren →']
+      });
+      Object.entries(names).filter(([b]) => b !== 'UNIQLO').forEach(([, said]) => said.forEach((t) => assert.ok(!/compatible|support|verified|confirmed|works|try|tested|reads?\b|checked|recommend/i.test(t), `an unsupported claim: “${t}”`)));
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
     console.log('\nQuick-Test Sample Items: only records the server calls ready, compared at once');
 
-    await test('today (approvals.json holds no approval): the heading and one line, no card, no Compare Instantly — and nothing compared', async () => {
+    /* the section gone entirely: hidden, taking no space, nothing of it read out, no empty-state line anywhere */
+    const samplesGone = async (page, why) => {
+      const box = await page.$eval('#ffk', (n) => ({ hidden: n.hidden, rects: n.getClientRects().length, display: getComputedStyle(n).display }));
+      assert.deepStrictEqual(box, { hidden: true, rects: 0, display: 'none' }, why);
+      assert.deepStrictEqual([await page.isVisible('#ffk-title'), (await matched(page, '.ffk-item, .ffk-go')).length, await page.$('#ffk-none')], [false, 0, null], why);
+      const step = await visibleText(page, '#ff-step-target');
+      assert.ok(!/Quick-Test|sample item|Compare Instantly|waiting for review|can’t be loaded/i.test(step), `${why}: ${step}`);
+    };
+
+    await test('today (approvals.json holds no approval): the whole section hidden — no heading, no line, no card, no space — and nothing compared', async () => {
       assert.deepStrictEqual(require('../api/_sizing/approvals.json').approvals, []);
       assert.strictEqual(RECORDS.all().some((r) => RECORDS.summary(r).comparable), false, 'no record is comparable today');
       const page = await openPage();
       await shelfRead(page);
-      assert.strictEqual(await page.textContent('#ffk-title'), 'Quick-Test Sample Items');
-      assert.deepStrictEqual([await page.isVisible('#ffk-none'), await page.textContent('#ffk-none')], [true, 'No sample item is ready to compare yet: Fynd’s sizing records are still waiting for review.']);
-      assert.deepStrictEqual([await page.isHidden('#ffk-list'), (await matched(page, '.ffk-item, .ffk-go')).length], [true, 0]);
-      assert.ok(!/Compare Instantly/.test(await visibleText(page, '#ff-step-target')));
+      await samplesGone(page, 'none ready');
+      /* nothing left under the cards: the box ends with them */
+      const gap = await page.evaluate(() => document.getElementById('ffi-link-box').getBoundingClientRect().bottom - document.getElementById('ff2-cards').getBoundingClientRect().bottom);
+      assert.ok(gap >= 0 && gap < 1, `no room kept for the samples: ${gap}px`);
       assert.strictEqual(comparisons().length, 0);
       assert.deepStrictEqual(page.errors, []);
       await page.context().close();
     });
 
-    await test('the records list unreadable: one line says so, no card', async () => {
-      const page = await openPage({ before: (context) => context.route((u) => /size-recommendation\?records=1$/.test(String(u)), (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })) });
-      await shelfRead(page);
-      assert.deepStrictEqual([await page.isVisible('#ffk-none'), await page.textContent('#ffk-none'), (await matched(page, '.ffk-item')).length], [true, 'Sample items can’t be loaded right now.', 0]);
+    await test('while the list is loading: the section hidden', async () => {
+      let release;
+      const held = new Promise((r) => { release = r; });
+      const page = await openPage({ before: (context) => context.route((u) => /size-recommendation\?records=1$/.test(String(u)), async (route) => { await held; return route.fulfill({ status: 200, contentType: 'application/json', body: '{"records":[]}' }); }) });
+      await samplesGone(page, 'loading');
+      release();
+      await page.waitForTimeout(300);
+      await samplesGone(page, 'answered with none');
       await page.context().close();
     });
+
+    for (const [label, answer] of [['a server error (503)', { status: 503, contentType: 'application/json', body: '{}' }], ['a body that isn’t JSON', { status: 200, contentType: 'text/html', body: '<!doctype html><p>not json' }], ['records that aren’t a list', { status: 200, contentType: 'application/json', body: '{"records":"ready"}' }], ['malformed records only', { status: 200, contentType: 'application/json', body: '{"records":[{"id":"Bad Id!","browse":"ready","comparable":true,"garment":"verified"},null,7]}' }]]) {
+      await test(`the records list unreadable — ${label}: the section hidden, no card`, async () => {
+        const page = await openPage({ before: (context) => context.route((u) => /size-recommendation\?records=1$/.test(String(u)), (route) => route.fulfill(answer)) });
+        await shelfRead(page);
+        await samplesGone(page, label);
+        assert.deepStrictEqual(page.errors, []);
+        await page.context().close();
+      });
+    }
 
     await test('a card only for a record the server calls ready, comparable and garment-verified, all three at once', async () => {
       const page = await openPage();
@@ -400,7 +461,8 @@ const extFragment = () => Payload.encode(Payload.build({
       await page.waitForSelector('#ffk-list:not([hidden]) .ffk-item');
       const cards = await page.$$eval('#ffk-list .ffk-item', (ls) => ls.map((l) => ({ id: l.dataset.recordId, name: l.querySelector('.ffk-name').textContent, brand: l.querySelector('.ffk-brand').textContent, sizes: (l.querySelector('.ffk-sizes') || {}).textContent || null, actions: [...l.querySelectorAll('button')].map((b) => b.textContent) })));
       assert.deepStrictEqual(cards, [{ id: SAMPLE_ID, name: expectName, brand: record.brand, sizes: `Sizes ${record.sizes[0]}–${record.sizes[record.sizes.length - 1]}`, actions: ['Compare Instantly'] }]);
-      assert.strictEqual(await page.isHidden('#ffk-none'), true);
+      /* shown now, with its heading, because the server listed a ready record */
+      assert.deepStrictEqual([await page.isVisible('#ffk'), await page.textContent('#ffk-title'), await page.isVisible('#ffk-title')], [true, 'Quick-Test Sample Items', true]);
       const against = await visibleText(page, '#ff-against-text');
       const answered = page.waitForResponse((res) => /size-recommendation\?product=.*compare=1/.test(res.url()));
       await page.click(`#ffk-list .ffk-go[data-record-id="${SAMPLE_ID}"]`);
@@ -532,24 +594,26 @@ const extFragment = () => Payload.encode(Payload.build({
     console.log('\nlayout');
 
     for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['375px', { width: 375, height: 812 }]]) {
-      await test(`${label}: the launcher, then How it works, then Quick-Test Sample Items; the two store buttons alike; the steps in a row on a desktop, stacked on a phone; readable inks, a visible keyboard focus, no sideways scroll`, async () => {
+      await test(`${label}: the launcher, then How it works, the samples hidden; the six shortcuts alike (three across on a desktop, one column on a phone); the steps in a row on a desktop, stacked on a phone; readable inks, a visible keyboard focus, no sideways scroll`, async () => {
         const page = await openPage({ viewport });
         const box = (id) => page.$eval(`#${id}`, (n) => { const r = n.getBoundingClientRect(); return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }; });
-        const [launcher, how, samples] = [await box('ffl'), await box('ffw'), await box('ffk')];
-        assert.ok(launcher.top < how.top && how.top < samples.top, JSON.stringify([launcher, how, samples]));
-        assert.deepStrictEqual(await page.$$eval('#ff-step-target .btn-primary', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.id)), ['ffl-go', 'ffl-zara']);
-        /* the two buttons: the same size, at least a comfortable tap */
-        const [uq, zara] = [await box('ffl-go'), await box('ffl-zara')];
-        assert.deepStrictEqual([uq.width, uq.height], [zara.width, zara.height], 'the two buttons alike');
-        assert.ok(uq.height >= 44, `tall enough to tap: ${uq.height}px`);
+        const [launcher, how] = [await box('ffl'), await box('ffw')];
+        assert.ok(launcher.top < how.top, JSON.stringify([launcher, how]));
+        assert.strictEqual(await page.isVisible('#ffk'), false, 'no samples ready: none shown');
+        /* the six shortcuts: the same size, each a comfortable tap, its name on one line */
+        const shortcuts = await Promise.all(STORE_IDS.map(box));
+        assert.ok(shortcuts.every((b) => b.width === shortcuts[0].width && b.height === shortcuts[0].height), `all alike: ${JSON.stringify(shortcuts)}`);
+        assert.ok(shortcuts[0].height >= 44 && shortcuts[0].height <= 52, `a comfortable tap, one line: ${shortcuts[0].height}px`);
+        const rows = [...new Set(shortcuts.map((b) => b.top))];
         const steps = [await box('ffw-open'), await box('ffw-click'), await box('ffw-size')];
         if (label === 'desktop') {
-          assert.strictEqual(uq.top, zara.top, 'side by side');
-          assert.ok(uq.left < zara.left);
+          assert.deepStrictEqual(rows.length, 2, `three across: ${JSON.stringify(shortcuts)}`);
+          assert.ok(shortcuts[0].left < shortcuts[1].left && shortcuts[1].left < shortcuts[2].left);
           assert.ok(steps.every((s) => s.top === steps[0].top) && steps[0].left < steps[1].left && steps[1].left < steps[2].left, `the steps in a row: ${JSON.stringify(steps)}`);
         } else {
+          assert.ok(rows.length === 6 && shortcuts.every((b) => b.left === shortcuts[0].left), `one column: ${JSON.stringify(shortcuts)}`);
           assert.ok(steps[0].top < steps[1].top && steps[1].top < steps[2].top && steps.every((s) => s.left === steps[0].left), `the steps stacked: ${JSON.stringify(steps)}`);
-          assert.ok(uq.width >= 240, `full width on a phone: ${uq.width}px`);
+          assert.ok(shortcuts[0].width >= 240, `full width on a phone: ${shortcuts[0].width}px`);
         }
         /* every ink in the cards meets 4.5:1 on the background it sits on */
         const low = await page.evaluate(() => {
@@ -566,12 +630,14 @@ const extFragment = () => Payload.encode(Payload.build({
           return out;
         });
         assert.deepStrictEqual(low, []);
-        /* the keyboard: Tab from one store button to the next, its focus ring shown */
+        /* the keyboard: Tab through all six in order, each with its focus ring shown */
         await page.focus('#ffl-go');
-        await page.keyboard.press('Tab');
-        assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-zara');
-        const ring = await page.$eval('#ffl-zara', (b) => { const s = getComputedStyle(b); return { visible: b.matches(':focus-visible'), style: s.outlineStyle, width: parseFloat(s.outlineWidth) }; });
-        assert.ok(ring.visible && ring.style !== 'none' && ring.width >= 2, JSON.stringify(ring));
+        for (const id of STORE_IDS.slice(1)) {
+          await page.keyboard.press('Tab');
+          assert.strictEqual(await page.evaluate(() => document.activeElement.id), id);
+          const ring = await page.$eval(`#${id}`, (b) => { const s = getComputedStyle(b); return { visible: b.matches(':focus-visible'), style: s.outlineStyle, width: parseFloat(s.outlineWidth) }; });
+          assert.ok(ring.visible && ring.style !== 'none' && ring.width >= 2, `${id}: ${JSON.stringify(ring)}`);
+        }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
         if (process.env.FYND_SHOTS) {
           await page.$eval('#ff-step-target', (n) => n.scrollIntoView({ block: 'start' }));

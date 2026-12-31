@@ -1142,23 +1142,38 @@ reference garment: Nike Club · Size M", with Change), exactly two cards:
 1. **The launcher** (`#ffl`): **Open any clothing product page and click
    Fynd**, the line "Works with clothing stores that publish readable
    finished-garment measurements. Compatibility depends on the store and its
-   product charts—no copying product links required.", and two equal buttons side by
-   side (stacked on a phone): **Try on UNIQLO →**
-   (`https://www.uniqlo.com/us/en/`) and **Open Zara →**
-   (`https://www.zara.com/us/`), each `assets/brand-stores.js`'s own official
-   address, in a new tab. Under them: "Or open a compatible store tab and click
-   the Fynd icon in Chrome.", one tip per store from the extension's own code
-   (UNIQLO's optional on-page button, which needs "Add the button on UNIQLO" in
-   the panel once; Zara's "Product measurements", opened first: its
-   `chartHint`), and "Fynd checks product measurements before comparing.
-   Charts that contain only body-size measurements are not treated as garment
-   measurements."
+   product charts—no copying product links required.", then six store
+   shortcuts (`#ffl-stores`), all alike: **Open UNIQLO →**, **Open Zara →**,
+   **Open Abercrombie & Fitch →**, **Open ASOS →**, **Open Everlane →** and
+   **Open Ralph Lauren →**. Each opens that brand's own `home` address in
+   `assets/brand-stores.js`, in a new tab:
+
+   | Brand id | Address |
+   |---|---|
+   | `uniqlo` | `https://www.uniqlo.com/us/en/` |
+   | `zara` | `https://www.zara.com/us/` |
+   | `abercrombie` | `https://www.abercrombie.com/shop/us` |
+   | `asos` | `https://www.asos.com/us/` |
+   | `everlane` | `https://www.everlane.com/` |
+   | `ralph-lauren` | `https://www.ralphlauren.com/` |
+
+   Three across on a desktop, two on a tablet, one column on a phone. Under
+   them: "These links open each store's official website. Fynd can inspect
+   product pages across stores, but a size comparison requires readable,
+   compatible finished-garment measurements.", "Or open any other clothing
+   store in Chrome and click the Fynd icon in your toolbar.", one tip per
+   store from the extension's own code (UNIQLO's optional on-page button,
+   which needs "Add the button on UNIQLO" in the panel once; Zara's "Product
+   measurements", opened first: its `chartHint`), and "Fynd checks product
+   measurements before comparing. Charts that contain only body-size
+   measurements are not treated as garment measurements."
 2. **How it works** (`#ffw`): three numbered steps, in a row on a desktop and
    stacked on a phone — Open a product; Click Fynd (the toolbar icon, or
    UNIQLO's on-page button); Get your size (in the side panel).
 
 This tab, and the garment kept in step 1, stay as they are. Below the cards,
-quietly and not as a third card: **Quick-Test Sample Items**.
+not as a third card and only when the server lists a ready record: **Quick-Test
+Sample Items**.
 
 **Why.** The item's measurements come from the store page itself. Fynd's server
 reads no store's pages (`api/_sizing/page-access.js` `DOMAINS` is empty), so the
@@ -1188,19 +1203,26 @@ with a garment saved there or on the fit profile.
 The panel's Send to Find Fit still brings a product back to this tab (below);
 step 2 no longer tells the shopper to use it.
 
-**Which stores are named.** Only the two retailers in `extension/retailers.js`
-whose module expects a garment chart: UNIQLO US and Zara US. Naming Zara is
-navigation only: no copy calls it supported, compatible or verified. Any page can be read with
-the toolbar button (`collect.js`, under `activeTab`), but no other store has a
-module, a fixture or a live check, so none is named. H&M and Nike (body-size
-guides only) are not named either. Of the two, only UNIQLO has live evidence:
-`collect.js` output captured from three live UNIQLO product pages
-(`scripts/fixtures/extension-panel/uniqlo-*-live-collect.json`). Zara's module
-(address, product code and chart hint) is checked against invented addresses
-and fixtures only; no live Zara page has been read. So its button says **Open Zara →**, not
-"Try on", and nothing calls Zara verified or supported. UNIQLO keeps **Try on
-UNIQLO →**; the full installed-extension journey there is not verified either
-(see Not built yet).
+**Which stores are named.** The six shortcuts are browsing only: each opens a
+store's official website, and none is a claim that its charts can be read or
+compared. The toolbar button can read any page (`collect.js`, under
+`activeTab`), but reading a page is not interpreting its chart, finding the
+finished-garment measurements in it, or comparing them. The evidence differs:
+- **UNIQLO:** the only store with live evidence, `collect.js` output captured
+  from three live UNIQLO product pages
+  (`scripts/fixtures/extension-panel/uniqlo-*-live-collect.json`). The full
+  installed-extension journey there is still not verified (see Not built yet).
+- **Zara:** has an extension module (address, product code and chart hint),
+  checked against invented addresses and fixtures only. No live Zara page has
+  been read.
+- **Abercrombie & Fitch, ASOS, Everlane, Ralph Lauren:** no extension module,
+  fixture or live check.
+
+So every shortcut says **Open …**, never "Try on", and no copy calls any of
+them supported, compatible or verified. Tips appear only for UNIQLO and Zara,
+the two stores with an extension module. Carhartt and COS have no entry in
+`assets/brand-stores.js`, so they have no shortcut. H&M and Nike (body-size
+guides only) are not named.
 
 **How an item still arrives.** Only by its link, never typed or pasted:
 - Send to Find Fit (`#fynd-chart=…`, `assets/find-fit-item.js`);
@@ -1225,18 +1247,23 @@ demonstration, not a catalogue.
   when the id and the link belong together. An approved record is then
   compared at once against the step 1 garment: one request, by the record
   path, the size the engine's own (`assets/fit-compare.js`).
-- **With no record ready.** Today `approvals.json` holds no approval, so one
-  line says so: "No sample item is ready to compare yet…". No card is drawn,
-  none that can't compare is offered, and none is invented.
+- **With no record ready, the section is hidden.** The whole section
+  (`#ffk`, hidden in the markup) is shown only once the server's list holds
+  at least one ready record. While the list loads, when it holds none (today
+  `approvals.json` holds no approval) and when it fails or can't be read, the
+  heading, list and spacing all stay hidden, with no empty-state line. No card
+  that can't compare is offered, and none is invented.
 - **A forged list.** If a list calls an unapproved record ready, the server
   still refuses it as a record to compare.
 
 
 
 **Tests.** `scripts/test-find-fit-step2-browser.js` (browser shard 1): the two
-cards and their copy, both store addresses, the three steps against the
-extension's code, no outdated or unsupported-store wording, desktop and 375px
-layout, contrast and keyboard focus. The ready path uses an in-memory approval (`scripts/fixtures/as-checked.js`);
+cards and their copy, the six shortcuts against `assets/brand-stores.js` (ids,
+addresses, new tab, accessible names), the three steps against the
+extension's code, no outdated or unsupported-store wording, the sample
+section hidden while loading, with none ready and on a failed or unreadable
+list, desktop and 375px layout, contrast and keyboard focus. The ready path uses an in-memory approval (`scripts/fixtures/as-checked.js`);
 `approvals.json` is never written.
 
 Not built yet:
@@ -4010,8 +4037,8 @@ isn't a fit verdict or a size recommendation, and the line under the bars says
 saved, Enter in its boxes never submits the form, and Compare sizes (W1/W2, the
 engine) is unchanged.
 
-Not built yet: Quick-Test Sample Items shows one line and no card until a
-record is approved. No stored record can be compared on the
+Not built yet: Quick-Test Sample Items stays hidden (no heading, no line, no
+card) until a record is approved. No stored record can be compared on the
 shopper's confirmation: whether a column's method is stated by the product's
 own page (not a general measuring guide) is recorded only in an approval's
 review, so no server rule can clear an unapproved record's columns. The preview doesn't prefill from a saved
@@ -4171,7 +4198,7 @@ are kept apart:
 Either way Use is the shopper's word that this is their garment
 (`canAdvanceToStep2`), not a promise of a size (`canCompare` is the server's
 answer in step 2). Step 2 opens at once (`fynd:reference-use`, heard by
-`assets/find-fit-manual.js`), **Try on UNIQLO** is focused, and **Selected
+`assets/find-fit-manual.js`), **Open UNIQLO** is focused, and **Selected
 reference garment: [brand] [product] · Size [X]** is shown above the launcher with the garment's kind as a pill (**Hoodie**), and **Change**
 back to step 1 (the garment and the item stay as they were). Step 1's one-line
 summary ("Your garment: …") carries the same pill. Under the search's label, a

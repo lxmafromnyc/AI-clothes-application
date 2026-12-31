@@ -1639,7 +1639,7 @@ const linkFromInbox = (pattern) => {
     assert.strictEqual(await page.textContent('label[for="ffr-search"]'), 'Search a garment you own');
     /* step 2 has no search and no link field: its way in is the store page, through the extension */
     assert.deepStrictEqual(await matched(page, '#ffs, #ffs-q, #ffq, #ffq-input, #ffq-live-go, #ffi-link, #ffi-link-go, #ffi-paste-toggle'), []);
-    assert.deepStrictEqual([(await page.textContent('#ffl-go')).replace(/\s+/g, ' ').trim(), (await page.textContent('#ffl-zara')).replace(/\s+/g, ' ').trim()], ['Try on UNIQLO →', 'Open Zara →']);
+    assert.deepStrictEqual(await page.$$eval('#ffl-stores .ffl-store', (as) => as.map((a) => a.textContent.replace(/\s+/g, ' ').trim())), ['Open UNIQLO →', 'Open Zara →', 'Open Abercrombie & Fitch →', 'Open ASOS →', 'Open Everlane →', 'Open Ralph Lauren →']);
     /* step 1: no measurement form — no hand-entry link or area, no unit choice, no field, no cue, no measuring words */
     assert.strictEqual(await formCount(page), 0, 'no measurement form in step 1');
     assert.deepStrictEqual(await page.evaluate(() => { const b = document.getElementById('ffi-chart-paste'); return [Boolean(b.closest('#ff-step-target')), b.hidden]; }), [true, true], 'the paste box is step 2’s, shut');
@@ -1651,7 +1651,7 @@ const linkFromInbox = (pattern) => {
     /* the garment's kind: asked only for a product that doesn't say it — hidden, and not assumed */
     assert.deepStrictEqual([await page.isHidden('#ffr-type-field'), await page.inputValue('#ffr-type')], [true, '']);
     /* the primary actions: Use this garment (only with a product picked), Next (waiting) and Compare sizes (not shown yet) */
-    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ffl-go', 'ffl-zara', 'ff-submit']);
+    assert.deepStrictEqual(await page.$$eval('#ff-form .btn-primary', (bs) => bs.map((b) => b.id)), ['ffr-use', 'ff-next', 'ff-submit']);
     assert.strictEqual(await page.isVisible('#ffr-use'), false, 'nothing to use before a product is picked');
     /* a garment kept with measurements Fynd can use (kept on an earlier visit): Next */
     await describe(page, MY_HOODIE);
@@ -2041,7 +2041,7 @@ const linkFromInbox = (pattern) => {
     return e.defaultPrevented;
   }, [selector, text]);
 
-  await test('no copy-and-paste of links: Next focuses Try on UNIQLO on a desktop (a phone not), and a product link pasted anywhere on the page — on the page, into a field or a textarea — looks nothing up', () => asChecked(UQ_PAIR, async () => {
+  await test('no copy-and-paste of links: Next focuses Open UNIQLO on a desktop (a phone not), and a product link pasted anywhere on the page — on the page, into a field or a textarea — looks nothing up', () => asChecked(UQ_PAIR, async () => {
     const context = await openContext({ byHand: false });
     const page = await context.newPage();
     const charts = [];
@@ -2053,7 +2053,7 @@ const linkFromInbox = (pattern) => {
     /* step 1 kept; Next opens the item step with its one action focused */
     await describe(page, MY_HOODIE);
     await toItem(page);
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'a desktop: Try on UNIQLO focused');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'a desktop: Open UNIQLO focused');
     await page.evaluate(() => {
       const t = document.createElement('textarea'); t.id = 'test-ta'; document.body.append(t);
       const c = document.createElement('div'); c.id = 'test-ce'; c.contentEditable = 'true'; document.body.append(c);

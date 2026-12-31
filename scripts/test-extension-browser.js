@@ -611,16 +611,16 @@ async function launch(extDir) {
   }
   const tabIdOf = (extPage, page) => extPage.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), page.url());
   const lookups = (url) => apiAsked.filter((s) => new URLSearchParams(s).get('chart') === url).length;
-  /* invented: a store's page of links to this machine's fixture shops, each opened in a new tab (UNIQLO's store, as Try on UNIQLO opens it) */
+  /* invented: a store's page of links to this machine's fixture shops, each opened in a new tab (UNIQLO's store, as Open UNIQLO opens it) */
   const SHOPPING = (links) => `<!doctype html><meta charset="utf-8"><title>FIXTURE search results</title><p>FIXTURE — not Google’s page.</p>${links.map((l) => `<a target="_blank" rel="noopener noreferrer" href="${l}">${l}</a>`).join('<br>')}`;
   const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const VISIT = { type: 'hoodies', garment: { favorite: 'perfect', line: null, anchor: { brand: null, size: 'M', measurements: { unit: 'cm', chestWidth: 57, shoulderWidth: 50, bodyLength: 70, sleeveLength: 61 } } } };
 
-  await test('the whole flow, no chart on the page: Find Fit step 2 → Try on UNIQLO → the shop’s page → Send to Find Fit → the same Find Fit tab, not reloaded — its garment kept for the visit still there, the product as its page names it, labelled read from the page, the honest no-chart card; a second product replaces it, a transfer is never taken twice, and nothing is compared', async () => {
-    /* nothing leaves this machine: UNIQLO's store (Try on UNIQLO's destination) and the shops' photos answered here, anything else refused */
+  await test('the whole flow, no chart on the page: Find Fit step 2 → Open UNIQLO → the shop’s page → Send to Find Fit → the same Find Fit tab, not reloaded — its garment kept for the visit still there, the product as its page names it, labelled read from the page, the honest no-chart card; a second product replaces it, a transfer is never taken twice, and nothing is compared', async () => {
+    /* nothing leaves this machine: UNIQLO's store (Open UNIQLO's destination) and the shops' photos answered here, anything else refused */
     const outside = async (route) => {
       const u = route.request().url();
-      if (u === 'https://www.uniqlo.com/us/en/') return route.fulfill({ status: 200, contentType: 'text/html', body: SHOPPING([`${site}/fixtures/send-no-chart.html`, `${site}/fixtures/send-no-image.html`, `${site}/fixtures/send-body-chart.html`]).replace('FIXTURE — not Google’s page.', 'FIXTURE — not UNIQLO’s page: it stands in for the store Try on UNIQLO opens.') });
+      if (u === 'https://www.uniqlo.com/us/en/') return route.fulfill({ status: 200, contentType: 'text/html', body: SHOPPING([`${site}/fixtures/send-no-chart.html`, `${site}/fixtures/send-no-image.html`, `${site}/fixtures/send-body-chart.html`]).replace('FIXTURE — not Google’s page.', 'FIXTURE — not UNIQLO’s page: it stands in for the store Open UNIQLO opens.') });
       if (u.startsWith('https://img.shop.example.test/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
       return route.abort();
     };
@@ -644,7 +644,7 @@ async function launch(extDir) {
       const compares = [];
       ff.on('request', (r) => { if (/[?&](compare|estimate)=1/.test(r.url())) compares.push(r.url()); });
 
-      /* step 2: Try on UNIQLO, UNIQLO's official US store in a new tab (a stand-in page here, holding a link to a fixture shop) */
+      /* step 2: Open UNIQLO, UNIQLO's official US store in a new tab (a stand-in page here, holding a link to a fixture shop) */
       const [shopping] = await Promise.all([context.waitForEvent('page'), ff.click('#ffl-go')]);
       pages.push(shopping);
       await shopping.waitForLoadState('domcontentloaded');

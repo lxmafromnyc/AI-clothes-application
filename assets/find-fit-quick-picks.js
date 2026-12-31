@@ -24,9 +24,11 @@
    the record path, the size the engine's own. Whether anything is
    compared, and what is said, is the lookup's and the engine's alone.
 
-   With no record ready (today: no approval is committed), one line says
-   so and no card is drawn. With a list that can't be read, one line says
-   that instead. Never a card that can't compare.
+   The section (index.html #ffk, hidden in the markup) is shown only once
+   the server's list holds at least one ready record. While the list is
+   loading, when it holds none (today: no approval is committed), and when
+   it can't be read, the whole section stays hidden: its heading, list and
+   spacing — no empty-state line. Never a card that can't compare.
    ========================================================= */
 
 (function (global) {
@@ -35,8 +37,8 @@
   const doc = global.document;
   const $ = (id) => doc.getElementById(id);
   const sizing = global.Account && global.Account.sizing;
-  const shelf = { box: $('ffk'), list: $('ffk-list'), none: $('ffk-none') };
-  if (!shelf.box || !shelf.list || !shelf.none || !sizing || typeof sizing.records !== 'function') return;
+  const shelf = { box: $('ffk'), list: $('ffk-list') };
+  if (!shelf.box || !shelf.list || !sizing || typeof sizing.records !== 'function') return;
 
   const MAX = 4;
   const KINDS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt' };
@@ -44,10 +46,6 @@
   const SIZE = /^[A-Za-z0-9 ./-]{1,12}$/;
   const https = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  const SAY = {
-    none: 'No sample item is ready to compare yet: Fynd’s sizing records are still waiting for review.',
-    unreadable: 'Sample items can’t be loaded right now.'
-  };
 
   /* 'ready' only when the server says all three at once; anything else (null) is left out */
   function kindOf(r) {
@@ -122,11 +120,11 @@
     return li;
   }
 
-  function fill(cards, say) {
+  /* shown only with a card to show: none ready, or the list unread, hides the whole section */
+  function fill(cards) {
     shelf.list.replaceChildren(...cards);
     shelf.list.hidden = cards.length === 0;
-    shelf.none.textContent = cards.length ? '' : say;
-    shelf.none.hidden = cards.length > 0;
+    shelf.box.hidden = cards.length === 0;
   }
 
   async function load() {
@@ -134,7 +132,7 @@
     try { got = await sizing.records(); } catch (e) { got = null; }
     const read = Boolean(got && got.ok && got.data && Array.isArray(got.data.records));
     const records = read ? got.data.records : [];
-    fill(records.filter((r) => kindOf(r) === 'ready').slice(0, MAX).map(card), read ? SAY.none : SAY.unreadable);
+    fill(records.filter((r) => kindOf(r) === 'ready').slice(0, MAX).map(card));
   }
   load();
 

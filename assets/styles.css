@@ -2820,9 +2820,16 @@ strong { font-weight: 600; }
 }
 .ff .ffl-title { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; color: var(--color-text); }
 .ff .ffl-text { margin: -6px 0 0; max-width: 62ch; font-size: 15px; line-height: 1.5; color: var(--color-text-2); }
-.ff .ffl-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
-.ff .ffl-go { flex: 1 1 190px; max-width: 250px; min-height: 50px; padding-inline: 20px; justify-content: center; text-align: center; font-size: 16px; font-weight: 650; }
-.ff .ffl-or { margin: -4px 0 0; font-size: 14px; color: var(--color-text-2); }
+/* six store shortcuts, all alike: three across on a desktop, two on a tablet, one column on a phone */
+.ff .ffl-stores { list-style: none; margin: 2px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ff .ffl-stores > li { display: flex; min-width: 0; }
+.ff .ffl-store {
+  flex: 1 1 auto; min-width: 0; height: auto; min-height: 48px; padding: 10px 14px; gap: 6px;
+  justify-content: center; text-align: center; white-space: normal; line-height: 1.25; font-size: 15px; font-weight: 600;
+}
+.ff .ffl-store-label { min-width: 0; overflow-wrap: break-word; }
+.ff .ffl-links-note { margin: -4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--color-text-2); }
+.ff .ffl-or { margin: -6px 0 0; font-size: 14px; color: var(--color-text-2); }
 .ff .ffl-garment { margin: -10px 0 0; font-size: 13.5px; color: var(--color-text-muted); }
 .ff .ffl-tips { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
 .ff .ffl-tip { display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px; line-height: 1.45; }
@@ -2845,6 +2852,7 @@ strong { font-weight: 600; }
 .ff .ffw-name { font-size: 15px; font-weight: 650; line-height: 1.3; color: var(--color-text); }
 .ff .ffw-text { font-size: 13.5px; line-height: 1.5; color: var(--color-text-2); }
 @media (min-width: 960px) {
+  .ff .ffl-stores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ff .ffw-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .ff .ffw-step { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 16px; }
   .ff .ffw-num { grid-row: auto; margin-bottom: 4px; }
@@ -2852,8 +2860,7 @@ strong { font-weight: 600; }
 
 .ff .ffk { margin-top: 20px; padding-inline: 4px; }
 .ff .ffk-title { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); margin: 0 0 8px; }
-.ff .ffk-none { margin: 0; font-size: 13.5px; color: var(--color-text-2); }
-.ff .ffk-none[hidden], .ff .ffk-list[hidden] { display: none; }
+.ff .ffk[hidden], .ff .ffk-list[hidden] { display: none; }
 .ff .ffk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ff .ffk-item {
   display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 10px; row-gap: 8px; align-items: center;
@@ -2899,7 +2906,7 @@ strong { font-weight: 600; }
   .ff .ffk-list { grid-template-columns: minmax(0, 1fr); }
   .ff .ff2-card { padding: 18px 16px; }
   .ff .ffl-title { font-size: 19px; }
-  .ff .ffl-go { max-width: none; }
+  .ff .ffl-stores { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .ff .ffl-tip { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .ff .ffp-body { grid-template-columns: minmax(0, 1fr); }
   .ff .ffp-diagram { max-width: 150px; justify-self: center; }

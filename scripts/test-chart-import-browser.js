@@ -448,8 +448,8 @@ const GARMENT_CB = 'Garment measurements (laid flat, cm)\nSize\tChest width\tLen
     await test('with nothing approved (today), no record card, no callout and the paste box shut: a stored chart opened by its link is still held — never ticked, no paste or hand entry in its place, never compared; a body guide is information only', async () => {
       const page = await openPage();
       await page.evaluate(() => window.FindFitQuickPicks.reload());
-      /* Quick-Test Sample Items: one line, no card — today nothing is approved */
-      assert.deepStrictEqual([await page.$eval('#ffk-none', (n) => n.hidden), await page.$$eval('[data-record-id]', (ns) => ns.length)], [false, 0], 'today nothing is approved, so no card at all');
+      /* Quick-Test Sample Items: the whole section hidden, no card — today nothing is approved */
+      assert.deepStrictEqual([await page.$eval('#ffk', (n) => n.hidden), await page.$$eval('[data-record-id]', (ns) => ns.length)], [true, 0], 'today nothing is approved, so no card and no section at all');
       assert.strictEqual(await page.$('#ffk-empty, #ffk-paste'), null, 'no paste callout of its own');
       assert.deepStrictEqual(await matched(page, NO_FORM), [], 'no measurement form');
       assert.deepStrictEqual(await pasteShut(page), [true, 0], 'the paste box shut');
