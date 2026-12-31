@@ -3254,7 +3254,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.click('#ff-next');
       assert.deepStrictEqual(await nextNow(page), { next: false, enabled: true, says: STEP1_READY, step2: true });
       assert.strictEqual(await needNow(page), null);
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Try on UNIQLO, focused');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Open UNIQLO, focused');
       assert.strictEqual(await page.isVisible('#ffr-search') || await page.isVisible('#ff-reference .ff-ref--visit'), true, 'the garment stays in view above');
       /* the garment let go: back to step 1 */
       await openManage(page);
@@ -5088,7 +5088,7 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
       await page.waitForSelector('#ffr-search');
       await ownByLabel(page, 'FN3859', 'M');
       assert.strictEqual(await againstNow(page), 'Selected reference garment: Nike Club · Size M');
-      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Try on UNIQLO, focused');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ffl-go', 'Open UNIQLO, focused');
       await pickItem(page, 'carhartt hoodie', 'K121');
       const a = await answerShown(page);
       const want = earlyAnswer(NIKE_ID, 'M', CARHARTT_ID);

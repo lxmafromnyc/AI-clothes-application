@@ -171,20 +171,26 @@
              item once one is shown (Change item brings it back). -->
         <div class="ffi-link" id="ffi-link-box">
           <div class="ff2-cards" id="ff2-cards">
-            <!-- card 1, the launcher: the two stores Fynd's extension has a module for that expects a
-                 garment chart (extension/retailers.js; UNIQLO's read on live pages, Zara's never yet, so its
-                 button is navigation only), each at assets/brand-stores.js's own official address,
-                 in a new tab, leaving this tab and the garment kept in step 1 as they are. The extension and this
-                 site share no channel (no externally_connectable, no script of Fynd's here), so whether it is
+            <!-- card 1, the launcher: six store shortcuts, browsing only — each at assets/brand-stores.js's own
+                 official home address (scripts/test-find-fit-step2-browser.js holds them to it), in a new tab.
+                 None is a claim that a store's charts can be read or compared: only UNIQLO's have been read on
+                 live pages; Zara has an extension module that has never read a live page; the other four have
+                 none. A shortcut opens the store, leaving this tab and the garment kept in step 1 as they are.
+                 The extension and this site share no channel (no externally_connectable, no script of Fynd's here), so whether it is
                  installed, on, or allowed anywhere is never claimed — only how to use it -->
             <section class="ff2-card ffl" id="ffl" aria-labelledby="ffl-title">
               <h3 class="ffl-title" id="ffl-title">Open any clothing product page and click Fynd</h3>
               <p class="ffl-text" id="ffl-text">Works with clothing stores that publish readable finished-garment measurements. Compatibility depends on the store and its product charts&mdash;no copying product links required.</p>
-              <div class="ffl-actions" id="ffl-actions">
-                <a class="btn btn-primary ffl-go" id="ffl-go" href="https://www.uniqlo.com/us/en/" target="_blank" rel="noopener noreferrer">Try on UNIQLO <span aria-hidden="true">&rarr;</span></a>
-                <a class="btn btn-primary ffl-go" id="ffl-zara" href="https://www.zara.com/us/" target="_blank" rel="noopener noreferrer">Open Zara <span aria-hidden="true">&rarr;</span></a>
-              </div>
-              <p class="ffl-or" id="ffl-or">Or open a compatible store tab and click the Fynd icon in Chrome.</p>
+              <ul class="ffl-stores" id="ffl-stores" aria-label="Store shortcuts">
+                <li><a class="btn btn-secondary ffl-store" id="ffl-go" data-brand="uniqlo" href="https://www.uniqlo.com/us/en/" target="_blank" rel="noopener noreferrer" aria-label="Open UNIQLO&rsquo;s official website in a new tab"><span class="ffl-store-label">Open UNIQLO&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+                <li><a class="btn btn-secondary ffl-store" id="ffl-zara" data-brand="zara" href="https://www.zara.com/us/" target="_blank" rel="noopener noreferrer" aria-label="Open Zara&rsquo;s official website in a new tab"><span class="ffl-store-label">Open Zara&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+                <li><a class="btn btn-secondary ffl-store" id="ffl-abercrombie" data-brand="abercrombie" href="https://www.abercrombie.com/shop/us" target="_blank" rel="noopener noreferrer" aria-label="Open Abercrombie &amp; Fitch&rsquo;s official website in a new tab"><span class="ffl-store-label">Open Abercrombie &amp; Fitch&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+                <li><a class="btn btn-secondary ffl-store" id="ffl-asos" data-brand="asos" href="https://www.asos.com/us/" target="_blank" rel="noopener noreferrer" aria-label="Open ASOS&rsquo;s official website in a new tab"><span class="ffl-store-label">Open ASOS&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+                <li><a class="btn btn-secondary ffl-store" id="ffl-everlane" data-brand="everlane" href="https://www.everlane.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Everlane&rsquo;s official website in a new tab"><span class="ffl-store-label">Open Everlane&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+                <li><a class="btn btn-secondary ffl-store" id="ffl-ralph-lauren" data-brand="ralph-lauren" href="https://www.ralphlauren.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Ralph Lauren&rsquo;s official website in a new tab"><span class="ffl-store-label">Open Ralph Lauren&nbsp;<span aria-hidden="true">&rarr;</span></span></a></li>
+              </ul>
+              <p class="ffl-links-note" id="ffl-links-note">These links open each store&rsquo;s official website. Fynd can inspect product pages across stores, but a size comparison requires readable, compatible finished-garment measurements.</p>
+              <p class="ffl-or" id="ffl-or">Or open any other clothing store in Chrome and click the Fynd icon in your toolbar.</p>
               <!-- the extension can't read the garment selected on this page (extension/sidepanel.js LABEL_ONLY): said once, here -->
               <p class="ffl-garment" id="ffl-garment">The extension uses a garment saved in your Fynd profile or extension.</p>
               <!-- what each store needs, as the extension's own code says it: UNIQLO's optional on-page button
@@ -208,11 +214,11 @@
           </div>
           <!-- Quick-Test Sample Items (assets/find-fit-quick-picks.js): only records the server says are ready
                to compare (browse 'ready', comparable, garment 'verified'), each compared at once against the
-               garment kept in step 1 through the same lookup and record path as any item. With none ready,
-               one line says so: no card is offered that can't compare -->
-          <section class="ffk" id="ffk" aria-labelledby="ffk-title">
+               garment kept in step 1 through the same lookup and record path as any item. Otherwise
+               the whole section stays hidden — while the list loads, with none ready, or with the list unread:
+               no empty-state line, no card that can't compare -->
+          <section class="ffk" id="ffk" aria-labelledby="ffk-title" hidden>
             <h3 class="ffk-title" id="ffk-title">Quick-Test Sample Items</h3>
-            <p class="ffk-none" id="ffk-none" role="status" hidden>No sample item is ready to compare yet: Fynd&rsquo;s sizing records are still waiting for review.</p>
             <ul class="ffk-list" id="ffk-list" aria-labelledby="ffk-title" hidden></ul>
           </section>
           <!-- Paste Size Chart (assets/chart-paste.js, read in assets/find-fit-item.js): a chart copied
