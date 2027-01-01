@@ -105,7 +105,15 @@
     /* how the review in hand was read: 'deterministic', 'ai', 'ai-insufficient', 'ai-unavailable', 'skipped', 'manual' */
     path: null,
     aiProblem: null,
-    interpreting: 0
+    interpreting: 0,
+    /* the kind's menu opened by the shopper's Edit (a kind Fynd knows is a badge until then: drawKind) */
+    typeEditing: false,
+    /* what opening the page's own size chart did for this read, or null (openChart) */
+    chartOpen: null,
+    /* the words of the one product-level chart control open-chart.js is sure of, for the next-step card, or null */
+    chartControl: null,
+    /* the size the shopper is looking at in the result (drawSizes): one the engine compared, never a pick of Fynd's */
+    sizePick: null
   };
 
   /* ---------- how much work this took (anonymous counters, api.js metrics) ---------- */
@@ -141,7 +149,7 @@
     $('product-actions').hidden = view !== 'product';
     /* with the size in hand, the garments aren't chosen here: Change goes back to the measurements, the list open */
     $('ref-choose').hidden = view === 'results';
-    drawRecommended();
+    drawSizes();
     placeFindFit();
     /* the product shown (on its own, with its charts, or with the chart in hand), or a page that only
        names one (name-only): Send to Find Fit as it now stands */
@@ -199,6 +207,8 @@
     'empty-result': ['Fynd couldn’t read this page', 'The page didn’t answer. It may still be loading: wait a moment and read it again.'],
     /* the shop moved to another product without loading a page, and the page still shows the last one's (pageBehind) */
     'page-behind': ['This page is still changing to another product', 'The page’s address names one product while the page still shows another’s details, so Fynd read nothing from it and compared nothing. Wait until the product has finished loading, then click Fynd again.'],
+    /* the page moved to another product (or another page) while Fynd opened its size chart (openChart) */
+    'chart-stale': ['This page changed while Fynd opened its size chart', 'The page moved to another product or page while Fynd was opening its size chart, so Fynd read nothing from it and compared nothing. Open the product you mean, then click Fynd again.'],
     'no-product': ['No product found on this page', 'Fynd couldn’t find a product here — its name, brand or sizes. Open the product’s own page, or enter the product by hand.'],
     /* a name and a product page address, and nothing else Fynd reads sizing by: sendable as a product alone */
     'name-only': ['Fynd can’t read this product’s sizing here', 'This product page gives no brand, sizes or product data, so Fynd can’t read its sizing in this panel. You can still send it to Find Fit, or enter the product by hand.'],
@@ -396,12 +406,102 @@
     state.profileState = 'unknown';
     state.result = null;
     state.recommended = null;
+    state.typeEditing = false;
+    state.chartOpen = null;
+    state.chartControl = null;
+    state.sizePick = null;
+    /* a fresh, explicit press on a product page that holds no size table yet: the page's own size-chart control opened,
+       once (openChart), and the page read again — the same product, at the same address, or nothing is read at all */
+    if (pressId && state.product.found && !unsupportedKind() && noChartYet()) {
+      const opened = await openChart(tab, ticket, raw, pressId);
+      if (ticket !== state.reading) return;
+      if (opened.stale) { problem('chart-stale', note('open the size chart', 'the page changed while its size chart opened', opened.stale)); return; }
+      state.chartOpen = opened;
+      if (opened.raw) { raw = opened.raw; state.raw = raw; state.charts = X.charts(raw); }
+    }
+    /* the page's own chart control, for the next-step card's words: only one open-chart.js is sure is the product's
+       (beside its sizes, never the site's navigation, header or footer). Taken from the opening above when there was
+       one; otherwise looked for, clicking nothing. None: the card's neutral words */
+    if (state.product.found && !unsupportedKind() && !usableChart()) {
+      const o = state.chartOpen && state.chartOpen.outcome !== 'once' ? state.chartOpen : await findChartControl(tab);
+      if (ticket !== state.reading) return;
+      state.chartControl = o && CONTROL_NAMED.includes(o.outcome) && o.words ? o.words : null;
+    }
     /* nothing to read sizing by: still a product to send when the page names one (productOnlyPayload) */
     if (!state.product.found) { problem(!productOnlyPayload() ? 'no-product' : state.product.pageIs === 'uncertain' ? 'uncertain' : 'name-only'); return; }
     drawProduct();
     /* the kind of garment as the product's own name says it, never one the shopper chose for an earlier read */
     advance(pressId && state.type && state.type === state.product.type ? { pressId, ticket } : null);
   }
+  /* ---------- the page's own size chart, opened once for a fresh press (open-chart.js) ----------
+     Only for a press of Fynd's toolbar button or its on-page Check Fit (pressId: claimed by this panel, fresh, on this
+     tab), only when the page read holds no size table at all, and at most once per press (chartOpened), however often
+     the press is said or the page read. open-chart.js clicks one control it is sure of and waits, a bounded time, for a
+     chart to render; then the page is read again with collect.js, and that reading is used only when the address is
+     the same and the product the same (its page, name and code, and pageBehind) — otherwise nothing is read. The chart
+     then goes through the one reading and comparison as any other: a body chart stays a body chart. */
+  const CHART_WAIT_MS = typeof FYND_CHART_WAIT_MS === 'number' ? FYND_CHART_WAIT_MS : 5000; // config.js may set it (test copies)
+  const chartOpened = new Set();
+  const noChartYet = () => !(state.charts && ((state.charts.list || []).length || (state.charts.unread || []).length));
+  /* a chart Fynd can use: one that isn't a body chart, or a table only the AI-assisted reading can try */
+  const usableChart = () => Boolean(state.charts && ((state.charts.list || []).some((c) => c.measures !== 'body') || (state.charts.unread || []).length));
+  /* what open-chart.js said of the one control it is sure of: named to the shopper only then */
+  const CONTROL_NAMED = ['found', 'unsafe', 'opened', 'timeout'];
+  async function findChartControl(tab) {
+    try {
+      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fyndOpenChart, args: [{ find: true }] });
+      const got = results && results[0] ? results[0].result : null;
+      return got && typeof got === 'object' ? { outcome: typeof got.outcome === 'string' ? got.outcome : null, words: typeof got.words === 'string' && got.words.trim() ? got.words.trim().slice(0, 60) : null } : null;
+    } catch (err) { note('find the size chart control', err); return null; }
+  }
+  const sameAddress = (a, b) => typeof a === 'string' && typeof b === 'string' && a.split('#')[0] === b.split('#')[0];
+  async function openChart(tab, ticket, raw, pressId) {
+    if (chartOpened.has(pressId)) return { outcome: 'once' };
+    chartOpened.add(pressId);
+    $('reading-text').textContent = 'Opening size chart…';
+    let got = null;
+    try {
+      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fyndOpenChart, args: [{ waitMs: CHART_WAIT_MS }] });
+      got = results && results[0] ? results[0].result : null;
+    } catch (err) { note('open the size chart', err); got = null; }
+    $('reading-text').textContent = 'Reading the page…';
+    if (ticket !== state.reading) return {};
+    if (!got || typeof got !== 'object') return { outcome: 'failed' };
+    const out = { outcome: typeof got.outcome === 'string' ? got.outcome : 'failed', words: typeof got.words === 'string' && got.words.trim() ? got.words.trim().slice(0, 60) : null, clicked: got.clicked === true };
+    if (out.outcome === 'navigated') return Object.assign(out, { stale: { after: 'the click', host: safeHost(raw.url) } });
+    if (out.outcome !== 'opened') return out;
+    let again = null;
+    try {
+      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fyndCollect });
+      again = results && results[0] ? results[0].result : null;
+    } catch (err) { note('read the opened size chart', err); return Object.assign(out, { outcome: 'failed' }); }
+    if (ticket !== state.reading) return {};
+    const was = state.product;
+    const now = again && typeof again === 'object' ? X.detectProduct(again) : null;
+    const same = Boolean(now && now.found && sameAddress(again.url, raw.url) && !pageBehind(again) && now.url === was.url && now.name === was.name && now.code === was.code);
+    if (!same) return Object.assign(out, { stale: { after: 'the chart opened', host: safeHost(raw.url) } });
+    return Object.assign(out, { raw: again });
+  }
+  /* what opening it did, said beside the chart choice — never that a chart was read when none was */
+  function drawOpened() {
+    const o = state.chartOpen;
+    const line = $('measure-opened');
+    const w = o && o.words ? `“${o.words}”` : 'size chart';
+    const list = state.charts ? state.charts.list || [] : [];
+    const readable = list.some((c) => c.measures !== 'body') || (state.charts && (state.charts.unread || []).length);
+    let said = '';
+    if (o && o.outcome === 'opened') {
+      said = readable ? `Fynd opened the page’s ${w} and read it.`
+        : list.length ? `Fynd opened the page’s ${w}: it gives body measurements only. Fynd needs the garment’s own measurements to compare sizes with your garment.`
+          : `Fynd opened the page’s ${w}, but found no size table in it that it could read.`;
+    } else if (o && o.outcome === 'timeout') said = `Fynd opened the page’s ${w}, but no chart appeared in time, so nothing was read from it.`;
+    else if (o && o.outcome === 'ambiguous') said = 'This page has more than one size-chart control, so Fynd didn’t open one itself.';
+    else if (o && o.outcome === 'unsafe') said = `Fynd didn’t open the page’s ${w} itself: it would leave this page or send a form.`;
+    else if (o && o.outcome === 'failed') said = 'Fynd couldn’t open the page’s size chart itself.';
+    line.textContent = said;
+    line.hidden = !said;
+  }
+
   /* straight on to the chart: the kind of garment is known, and one garment chart is clearly the one open.
      auto: this read's claim on a fresh toolbar press — kept only for a chart Fynd chose and read on its own */
   /* Knitwear, a jacket or coat, or a bottom by its name (extract.js kindNamed), with no kind chosen: the product is
@@ -432,7 +532,7 @@
     /* locked: no kind is held for it, and no menu suggests choosing one would make it comparable */
     if (kind) { state.type = null; $('p-type').value = ''; }
     $('p-type').disabled = Boolean(kind);
-    ['p-type-label', 'p-type-pill', 'p-type', 'p-type-note'].forEach((id) => { $(id).hidden = Boolean(kind); });
+    drawKind();
     document.body.dataset.unsupported = kind || '';
     if (state.view === 'review') $('v-reference').hidden = Boolean(kind);
     if (state.view === 'review' || state.view === 'results') $('v-baseline').hidden = Boolean(kind);
@@ -445,6 +545,23 @@
         : 'Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.';
     }
     return kind;
+  }
+  /* The kind, as the card says it. Known (the product's name says a kind Fynd compares, or the shopper chose one): a
+     plain badge, with an Edit button that alone opens the menu — a correction the shopper makes stays theirs (the
+     same product read again keeps it: read). Not known: the menu itself, open, with why. A kind Fynd doesn't compare:
+     neither (drawUnsupported says it once). */
+  function drawKind() {
+    const unsupported = Boolean(unsupportedKind());
+    const words = !unsupported && state.type ? TYPE_WORDS[state.type] : null;
+    const editing = Boolean(words && state.typeEditing);
+    $('p-type-badge').hidden = !words || editing;
+    $('p-type-badge-text').textContent = words || '';
+    $('p-type-edit').setAttribute('aria-label', words ? `Edit kind of garment: ${words}` : 'Edit kind of garment');
+    $('p-type-edit').setAttribute('aria-expanded', String(editing));
+    const menu = !unsupported && (!words || editing);
+    ['p-type-label', 'p-type-pill', 'p-type'].forEach((id) => { $(id).hidden = !menu; });
+    /* why the menu is open: only while Fynd can't tell the kind */
+    $('p-type-note').hidden = unsupported || Boolean(words);
   }
   function advance(auto) {
     if (!state.type && !unsupportedKind()) { show('product'); return; }
@@ -467,19 +584,15 @@
     $('p-brand').value = p.brand || '';
     state.type = state.type || p.type;
     $('p-type').value = state.type || '';
-    $('p-type-note').textContent = p.type ? 'Suggested from the product’s name — change it if it’s wrong.'
+    /* known (by its name, or the shopper's choice): a badge, nothing to say (drawKind) */
+    $('p-type-note').textContent = p.type || state.type ? ''
       /* a kind Fynd doesn't compare by its name: locked, said once at the top, and no menu offered (drawUnsupported) */
       : UNSUPPORTED_WORDS[p.kindSaid] ? ''
         /* unclear: the shopper identifies it — never an override of a kind the name says */
         : 'The product’s name doesn’t say what kind of garment this is. If you know it is a hoodie, sweatshirt or T-shirt, choose which — Fynd still checks every measurement before it compares anything.';
+    drawKind();
     drawPhoto();
-    const list = $('p-sizes');
-    list.replaceChildren(...p.sizes.map((s) => {
-      const li = el('li', 'fp-size', s.size);
-      li.dataset.available = s.available === false ? 'false' : s.available === true ? 'true' : 'unknown';
-      if (s.available === false) li.title = 'Not on offer on the page';
-      return li;
-    }));
+    drawSizes();
     const found = [];
     if (p.from.name) found.push(`name from ${FROM_WORDS[p.from.name] || p.from.name}`);
     if (p.from.brand) found.push(`brand from ${FROM_WORDS[p.from.brand] || p.from.brand}`);
@@ -524,18 +637,127 @@
     img.onerror = () => { if (img.getAttribute('src') === url) { img.hidden = true; tile.dataset.photo = 'none'; } };
     img.src = url;
   }
-  /* The size Fynd's engine returned, marked in the product's sizes — only on the result it came with (drawResults:
-     an OK decision whose size the comparison holds), and only a size the page gives. Words, never a control. */
-  function drawRecommended() {
-    const size = state.view === 'results' && state.recommended ? state.recommended : null;
+  /* ---------- the product's sizes, as pills ----------
+     The sizes the page gives, with any more the chart compared, once each, in apparel order (extract.js orderSizes).
+     Before Fynd's comparison is in, plain pills. On the result, each size the engine compared is a button: pressed,
+     it shows that size's own comparison beside the shopper's garment, as the engine returned it (comparison.sizes —
+     its differences, whether each is within the engine's own tolerance, its rank, or why it wasn't ranked); nothing is
+     worked out here and nothing is asked again. The engine's size — an OK decision's, held in the comparison — is
+     marked Best Fit, and chosen first; choosing another never moves that mark. A size the engine didn't compare stays
+     a plain pill. */
+  const sizeKey = (s) => String(s || '').trim().toLowerCase();
+  /* the engine's sizes, on the result on show only */
+  function comparedSizes() {
+    if (state.view !== 'results' || !state.result) return null;
+    const c = state.result.comparison || {};
+    return Array.isArray(c.sizes) ? c.sizes.filter((s) => s && typeof s.size === 'string' && s.size) : [];
+  }
+  /* the size the decision chose, when it is OK and the comparison holds it — else none */
+  function bestSize() {
+    const sizes = comparedSizes();
+    const d = sizes && state.result.decision ? state.result.decision : null;
+    return d && d.outcome === 'OK' && typeof d.size === 'string' && sizes.some((x) => x.size === d.size) ? d.size : null;
+  }
+  function drawSizes() {
+    const p = state.product;
+    const page = p && Array.isArray(p.sizes) ? p.sizes : [];
+    const compared = comparedSizes();
+    const best = bestSize();
+    if (state.sizePick && !(compared || []).some((x) => x.size === state.sizePick)) state.sizePick = null;
+    const labels = X.orderSizes(page.map((s) => s.size).concat((compared || []).map((s) => s.size)));
     let marked = false;
-    [...$('p-sizes').children].forEach((li) => {
-      const on = Boolean(size) && li.textContent === size;
-      if (on) { li.dataset.recommended = 'true'; marked = true; } else delete li.dataset.recommended;
-    });
-    $('p-recommended').textContent = size ? `Recommended: ${size}` : '';
-    $('p-recommended').hidden = !size;
+    $('p-sizes').replaceChildren(...labels.map((label) => {
+      const offered = page.find((s) => sizeKey(s.size) === sizeKey(label));
+      const row = compared ? compared.find((s) => sizeKey(s.size) === sizeKey(label)) : null;
+      const li = el('li', 'fp-size');
+      li.dataset.available = offered && offered.available === false ? 'false' : offered && offered.available === true ? 'true' : 'unknown';
+      if (row) {
+        const b = el('button', 'fp-size-pill');
+        b.type = 'button';
+        b.dataset.size = row.size;
+        b.setAttribute('aria-pressed', String(state.sizePick === row.size));
+        b.append(el('span', 'fp-size-label', label));
+        if (row.size === best) {
+          li.dataset.best = 'true';
+          marked = true;
+          b.append(el('span', 'fp-size-best', 'Best Fit'));
+        }
+        if (offered && offered.available === false) b.title = 'Not on offer on the page';
+        li.append(b);
+      } else {
+        const s = el('span', 'fp-size-pill', label);
+        if (compared) { li.dataset.compared = 'false'; s.title = 'Not in the chart Fynd compared'; }
+        else if (offered && offered.available === false) s.title = 'Not on offer on the page';
+        li.append(s);
+      }
+      return li;
+    }));
+    $('p-sizes-row').hidden = !labels.length;
+    $('p-sizes-row').dataset.compared = String(Boolean(compared && compared.length));
+    /* the engine's size, said in words only when no pill carries it */
+    $('p-recommended').textContent = best && !marked ? `Best Fit: ${best}` : '';
+    $('p-recommended').hidden = !(best && !marked);
     $('p-recommended').dataset.marked = String(marked);
+    drawSizeDetail();
+  }
+  /* the size chosen: its pill pressed, and its own comparison beside the garment */
+  function pickSize(size) {
+    if (!(comparedSizes() || []).some((x) => x.size === size)) return;
+    state.sizePick = size;
+    [...$('p-sizes').querySelectorAll('button[data-size]')].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
+    drawSizeDetail();
+  }
+  const round1 = (v) => Math.round(v * 10) / 10;
+  function drawSizeDetail() {
+    const box = $('p-size-detail');
+    const compared = comparedSizes();
+    const row = compared && state.sizePick ? compared.find((s) => s.size === state.sizePick) : null;
+    [...$('result-table').querySelectorAll('tbody tr')].forEach((tr) => { if (row && tr.dataset.size === row.size) tr.dataset.selected = 'true'; else delete tr.dataset.selected; });
+    if (!row) { box.replaceChildren(); box.hidden = true; delete box.dataset.size; return; }
+    const c = state.result.comparison || {};
+    const d = state.result.decision || {};
+    const unit = c.unit === 'cm' ? 'cm' : 'in';
+    const dims = Array.isArray(c.dimensionsCompared) ? c.dimensionsCompared : [];
+    const best = bestSize();
+    const head = el('p', 'fp-size-detail-head');
+    head.append(el('span', 'fp-size-detail-size', `Size ${row.size}`));
+    const tag = row.size === best ? 'Best Fit' : d.outcome === 'NO_MATCH' && d.closest === row.size ? 'Closest — not a recommendation' : null;
+    if (tag) {
+      const t = el('span', 'fp-size-detail-tag', tag);
+      t.dataset.kind = row.size === best ? 'best' : 'closest';
+      head.append(t);
+    }
+    const items = dims.map((dim) => {
+      const x = row.dimensions && row.dimensions[dim];
+      const li = el('li', 'fp-size-dim');
+      li.dataset.dim = dim;
+      if (x && x.compared && typeof x.difference === 'number') {
+        /* the engine's own words for the difference, its two values, and whether it is within the engine's tolerance */
+        /* the tolerance said only as the engine said it: no flag, no word about it */
+        const judged = typeof x.withinTolerance === 'boolean';
+        li.dataset.within = judged ? String(x.withinTolerance) : 'unknown';
+        li.append(el('span', 'fp-size-dim-words', typeof x.words === 'string' ? x.words : `${X.LABELS[dim] || dim}: ${round1(x.difference)} ${unit}`));
+        const values = typeof x.candidate === 'number' && typeof x.reference === 'number' ? `${round1(x.candidate)} vs your ${round1(x.reference)} ${unit}` : '';
+        const fit = [judged ? (x.withinTolerance ? 'Within Fynd’s similar range' : 'More than Fynd treats as similar') : '', values].filter(Boolean).join(' · ');
+        if (fit) li.append(el('span', 'fp-size-dim-fit', fit));
+      } else {
+        li.dataset.within = 'not-compared';
+        li.append(el('span', 'fp-size-dim-words', `${X.LABELS[dim] || dim}: not compared${x && typeof x.why === 'string' && x.why ? ` — ${x.why}` : ''}`));
+      }
+      return li;
+    });
+    const list = el('ul', 'fp-size-dims');
+    list.append(...items);
+    const ranked = compared.filter((s) => typeof s.rank === 'number').length;
+    const foot = typeof row.unranked === 'string' && row.unranked ? row.unranked
+      : typeof row.rank === 'number' ? `Ranked ${row.rank} of ${ranked} by Fynd’s comparison.` : '';
+    const offered = (state.product && Array.isArray(state.product.sizes) ? state.product.sizes : []).find((s) => sizeKey(s.size) === sizeKey(row.size));
+    const parts = [head, list];
+    if (foot) parts.push(el('p', 'fp-small', foot));
+    if (offered && offered.available === false) parts.push(el('p', 'fp-small', 'Not on offer on the page.'));
+    box.replaceChildren(...parts);
+    box.dataset.size = row.size;
+    box.hidden = false;
   }
   function confirmProduct(event) {
     event.preventDefault();
@@ -560,7 +782,9 @@
   /* ---------- 3. the size charts on the page ---------- */
   const KIND_WORDS = { 'finished-garment': 'Garment measurements', body: 'Body measurements', 'not-stated': 'Doesn’t say' };
   /* What to open on the page for the garment's own measurements: this retailer's own instruction (retailers.js),
-     else the size-guide button collect.js found on the page, by its words; else nothing. Fynd opens nothing itself.
+     else the page's own product-level chart control, by its words (state.chartControl: open-chart.js's rules — beside
+     the sizes, never the site's navigation, header or footer); else nothing. Fynd opens nothing itself here
+     (only a fresh press may open the page's own chart control, once: openChart).
      The instruction ends with the card's own primary action, Read again (read({ how: 'retry' })): it reads the page
      again and shows the chart, and the shopper's Compare compares — it never compares on its own (only a fresh press
      of the toolbar or the on-page button does, autoCompare). So no instruction here sends the shopper back to Fynd's
@@ -575,7 +799,8 @@
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
     if (known && known.retailer && READ_AGAIN[known.retailer.id]) return READ_AGAIN[known.retailer.id];
     if (known && known.retailer && known.retailer.chartHint) return known.retailer.chartHint.replace(/click Fynd again/g, 'click Read again');
-    const button = state.raw && Array.isArray(state.raw.guideButtons) ? state.raw.guideButtons.find((w) => typeof w === 'string' && w.trim()) : null;
+    /* the one product-level chart control open-chart.js is sure of (state.chartControl), never the first one the page has */
+    const button = typeof state.chartControl === 'string' && state.chartControl.trim() ? state.chartControl : null;
     return button ? `This page has “${button.trim().slice(0, 60)}”: open it, show the garment’s own measurements (often “product” or “garment” measurements, not body sizes), then click Read again.` : null;
   }
   /* The next-step card's heading, when no chart Fynd can use is on the page yet: this retailer's own control, only for a
@@ -587,7 +812,8 @@
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
     if (known && known.retailer && OPEN_WORDS[known.retailer.id]) return OPEN_WORDS[known.retailer.id];
     if (known && known.retailer && /body measurements only/i.test(known.retailer.chartHint || '')) return 'Only body sizes on this page';
-    const button = state.raw && Array.isArray(state.raw.guideButtons) ? state.raw.guideButtons.find((w) => typeof w === 'string' && w.trim()) : null;
+    /* the one product-level chart control open-chart.js is sure of (state.chartControl), never the first one the page has */
+    const button = typeof state.chartControl === 'string' && state.chartControl.trim() ? state.chartControl : null;
     if (button) return `Open the page’s “${button.trim().slice(0, 40)}”`;
     return bodyOnly ? 'Only body sizes on this page' : 'Open the product’s size chart';
   }
@@ -603,6 +829,7 @@
     const unread = state.charts && state.charts.unread ? state.charts.unread : [];
     const box = $('charts');
     box.replaceChildren();
+    drawOpened();
     const hint = chartWhere();
     drawMeasureStep(!list.some((c) => c.measures !== 'body') && !unread.length, list.length > 0 && !unread.length);
     /* typed-in measurements would be a comparison Fynd doesn't make for this kind */
@@ -1683,8 +1910,9 @@
     $('result-with').textContent = w ? `Compared with your ${garmentWords(w)}, ${w.source === 'guest' ? 'saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there' : 'on your Fynd fit profile'}.${state.autoResult ? ' Fynd compared it automatically when you clicked Fynd, as nothing on this page’s chart needed your check. To compare with another garment, change it below.' : ''}` : '';
     $('result-with').dataset.auto = String(Boolean(state.autoResult));
     state.recommended = ok ? d.size : null;
+    /* the size pills (drawSizes, on show): the engine's size chosen first, when it gave one — else none */
+    state.sizePick = ok ? d.size : null;
     drawRefSummary();
-    drawRecommended();
     drawMeasureMore(data);
     /* every size, as the engine set it beside the garment: never a pick the decision didn't make */
     const table = $('result-table');
@@ -1887,14 +2115,41 @@
     if (t && t.id === 'ref-unit') { keepEditorValues(); drawMeasureFields(); }
   });
   /* the product, edited where it is shown */
+  /* a kind Fynd knows, corrected: the menu only on the shopper's Edit, closed again by a choice or Escape */
+  $('p-type-edit').addEventListener('click', () => {
+    if (unsupportedKind() || !state.type) return;
+    state.typeEditing = true;
+    drawKind();
+    $('p-type').focus();
+  });
+  $('p-type').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !state.typeEditing) return;
+    state.typeEditing = false;
+    drawKind();
+    $('p-type-edit').focus();
+  });
+  /* a size the engine compared: its own comparison shown, at once — nothing asked of Fynd again */
+  $('p-sizes').addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('button[data-size]');
+    if (b) pickSize(b.dataset.size);
+  });
   $('p-type').addEventListener('change', () => {
     /* locked (a known unsupported kind): the choice is undone, and nothing else changes */
     if (unsupportedKind()) { drawUnsupported(); return; }
+    /* chosen: the menu closes back to the badge, which says the shopper's own choice */
+    state.typeEditing = false;
     /* the kind of garment was the one thing the product step waited for: choosing it goes on to the chart, the
        measurements and your garment, exactly as "This is the product" does (confirmProduct) — never a choice made that
        leaves the panel where it was */
     if (state.view === 'product') { if ($('p-type').value) $('product-form').requestSubmit(); return; }
-    if (state.view !== 'review') return;
+    /* corrected beside the chart list: kept, and the list drawn again; beside a result: back to the measurements, as the
+       result was for the kind before — nothing is compared until the shopper's Compare */
+    if (state.view === 'measure' || state.view === 'results') {
+      state.type = $('p-type').value || null;
+      if (state.view === 'results') drawReview(); else drawCharts();
+      return;
+    }
+    if (state.view !== 'review') { drawKind(); return; }
     state.type = $('p-type').value || null;
     drawUnsupported();
     drawReviewProblems();

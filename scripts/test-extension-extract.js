@@ -256,6 +256,26 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(page('https://shop.example.test/products/loop-back-hoodie', { ldTypes: ['Product', 'ItemList'], ldProducts: 1 }, fromLd).pageIs, 'product');
   });
 
+  await test('a product’s sizes in the order a shopper reads them: letters on the apparel scale (XXS → 4XL, “2XL” the step of “XXL”), numbers by their value never their characters, each repeat once (case aside), and a label that is neither kept where the page put it — nothing renamed, merged or dropped', () => {
+    assert.deepStrictEqual(X.orderSizes(['XL', 'S', 'XXS', '3XL', 'M', 'L', 'XS', 'XXL', '4XL']), ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL']);
+    assert.deepStrictEqual(X.orderSizes(['Large', 'Small', 'X-Large', 'Medium']), ['Small', 'Medium', 'Large', 'X-Large'], 'words for the same steps, spelled as given');
+    /* numbers: 10 after 8, never "10" < "8" as text; a decimal kept */
+    assert.deepStrictEqual(X.orderSizes(['10', '8', '12', '2', '0', '14', '4', '6']), ['0', '2', '4', '6', '8', '10', '12', '14']);
+    assert.deepStrictEqual(X.orderSizes(['34', '30', '32', '36', '28']), ['28', '30', '32', '34', '36']);
+    assert.deepStrictEqual(X.orderSizes(['9.5', '10', '8']), ['8', '9.5', '10']);
+    /* repeats: once each, the first spelling kept */
+    assert.deepStrictEqual(X.orderSizes(['M', 'S', 'm', ' S ', 'L', 'M']), ['S', 'M', 'L']);
+    /* labels that are neither keep their own places; the known ones are ordered in the places left */
+    assert.deepStrictEqual(X.orderSizes(['M', 'One Size', 'S', 'L Tall', 'XL']), ['S', 'One Size', 'M', 'L Tall', 'XL']);
+    assert.deepStrictEqual(X.orderSizes(['32x30', '30x32', 'Petite']), ['32x30', '30x32', 'Petite'], 'nothing guessed about labels it doesn’t know');
+    /* two spellings of one step: both kept, in the page's order — never merged into one */
+    assert.deepStrictEqual(X.orderSizes(['2XL', 'L', 'XXL']), ['L', '2XL', 'XXL']);
+    /* letters and numbers each ordered among their own places */
+    assert.deepStrictEqual(X.orderSizes(['L', '10', 'S', '8']), ['S', '8', 'L', '10']);
+    assert.deepStrictEqual([X.orderSizes([]), X.orderSizes(null), X.orderSizes(['', null, 5])], [[], [], ['5']]);
+    assert.deepStrictEqual(['XXL', '2XL', 'XXXL', 'OS', '12'].map((s) => X.sizeStep(s)), [{ kind: 'letter', at: 6 }, { kind: 'letter', at: 6 }, { kind: 'letter', at: 7 }, { kind: null, at: null }, { kind: 'number', at: 12 }]);
+  });
+
   await test('the kind of garment from the product’s name: a sweat top by its form (UNIQLO’s “Sweat Half-Zip Pullover”) is a sweatshirt; a form, a material or knitwear alone is no kind, and a sweater is never a sweatshirt', () => {
     /* the live product's own name, as UNIQLO's page gives it */
     assert.strictEqual(X.guessType('Sweat Half-Zip Pullover'), 'sweatshirts');

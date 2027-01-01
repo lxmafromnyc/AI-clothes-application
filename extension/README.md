@@ -609,14 +609,29 @@ in a fold:
 1. **The product**, as one card: the product's photo on the left (the page's
    own `og:image` or Product image, https only, as `collect.js` already read
    it; loaded from the address the page names, with no referrer, and sent
-   nowhere), its brand in small capitals, its name, and its kind as an
-   editable pill (**Hoodie ▾**) or, for a kind Fynd doesn't compare, said in
-   words (**Bottoms · Unsupported**). With no photo, or one that doesn't load,
-   a plain tile stands in its place. Under it, **Available sizes: S · M · L ·
-   XL**: the sizes the page gives, in its order, as words and never buttons,
-   because Fynd compares every size at once. On Fynd's OK result the engine's
-   size is marked in that row, **Recommended: L**. Nothing is marked for any
-   other answer, or once you go back to the measurements. **Product details**
+   nowhere), its brand in small capitals, its name, and its kind. A kind
+   Fynd knows (from the product's name, or the shopper's own choice) is a
+   static badge (**Hoodie**) with a small Edit icon: only Edit opens the
+   kind menu, a choice closes it back to the badge, Escape closes it
+   unchanged, and the shopper's correction is kept when the same product is
+   read again. A kind Fynd can't tell keeps the menu open, with why. A kind
+   Fynd doesn't compare is said in words (**Bottoms · Unsupported**), with
+   neither badge nor menu. With no photo, or one that doesn't load, a plain
+   tile stands in its place. Under it, **Sizes**: compact pills for the sizes
+   the page gives (and any more the compared chart has), once each, in apparel
+   order (`extract.js orderSizes`: XXS → XS → S → M → L → XL → XXL → 3XL →
+   4XL, numbers by value; a label it doesn't know, such as "One Size" or
+   "L Tall", keeps its place). Before a comparison they are plain pills. On a
+   result, every size the engine compared is a button. Pressing one shows
+   that size's own comparison under the pills, exactly as the engine
+   returned it in `comparison.sizes`: its words for each difference, the two
+   values, whether each is within the engine's own tolerance ("Within Fynd's
+   similar range"), its rank, or why it wasn't ranked. Nothing is worked out
+   in the panel and nothing is asked of Fynd again. An OK decision's size is
+   marked **Best Fit** and chosen first; choosing another size never moves
+   that mark or the recommendation. On NO_MATCH nothing is Best Fit or chosen,
+   and the closest size says "Closest — not a recommendation". A size the
+   engine didn't compare stays a plain, dashed pill. **Product details**
    (closed) holds the name and brand fields, for corrections, the product's
    colour, code and page, and where each part was read from.
 2. **The recommendation, or the next step.**
@@ -634,9 +649,11 @@ in a fold:
      measurements manually** (the existing hand entry) beside it. The heading
      names the shop's own control only for a shop whose page Fynd knows
      (`retailers.js`): **Open UNIQLO's "Size guide"**, **Open Zara's "Product
-     measurements"**. For any other shop it is the page's own size-guide button
-     by its words, or a neutral **Open the product's size chart**; with only a
-     body chart, **Only body sizes on this page**.
+     measurements"**. For any other shop it is the product's own size-chart
+     control by its words, only when `open-chart.js` is sure of it (beside the
+     size selector, never the site's navigation, header or footer), or a
+     neutral **Open the product's size chart**; with only a body chart, **Only
+     body sizes on this page**.
 3. **Your garment**, in its own card straight under the product, with the
    measurements and on the result: **Comparing to Owned Brand hoodie · Size L**
    with **Change**, which opens your saved garments, the links to your profile
@@ -675,7 +692,7 @@ time. Every colour is a token in `popup.css` or `sidepanel.css`.
 | A page that names something at a product-like address and says nothing of what kind of page it is | "Fynd can't tell whether this page is one product", with hand entry. **Send to Find Fit** stays disabled until the shopper ticks "This page is one specific product" |
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
-| No chart on the page | The next-step card (above). It says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. The instruction ends with **Read again**, the card's own action: it reads the page again and shows the chart, and **Compare** compares (a fresh click of Fynd's toolbar or on-page button also reads it, and compares by itself when nothing is left to check). Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
+| No chart on the page | The next-step card (above). It says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the product's own size-chart control by its words (only one `open-chart.js` is sure of, never the site's navigation, header or footer), else a size guide in general. The instruction ends with **Read again**, the card's own action: it reads the page again and shows the chart, and **Compare** compares (a fresh click of Fynd's toolbar or on-page button also reads it, and compares by itself when nothing is left to check). Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
 | Knitwear, a jacket or coat, or pants, jeans, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One card under the product: **Bottoms aren't supported yet** (or **Outerwear isn't supported yet**, **Knitwear isn't supported yet**), "Fynd currently compares T-shirts, hoodies, and sweatshirts." The product card says its kind (**Bottoms · Unsupported**), with no kind menu, no "Choose kind…" and no "This is the product". The kind is never set to one Fynd compares. With a garment chart Fynd reads on its own, the measurements read from the page stay folded under **Measurements read from the page**, there to open; with none, the card is all there is: no chart to look for or choose, and no hand entry. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
 | A name that doesn't say what kind of garment it is ("Half-Zip Pullover") | The kind menu, explained as identifying an unclear product: "The product's name doesn't say what kind of garment this is…". Every check of the chart and the garment still applies, and Fynd compares only on your **Compare** |
 | The shop moved to another product without a reload, and the page still shows the last one's details | Read again a few times; if it never catches up, "This page is still changing to another product". Nothing shown, sent or compared |
@@ -709,7 +726,8 @@ ever called checked.
 | `onpage.js` | The optional **Check Fit with Fynd** button: on UNIQLO product pages (it reads nothing from the page), and, with **Auto-show Check Fit on clothing sites** on, on pages `clothing-page.js` calls one clothing product. A real click asks the worker to open the panel for that tab |
 | `clothing-page.js` | Whether a page is one clothing product with sizes (`FyndClothingPage.detect`, conservative), and a page's key (`pageKey`: a hash of its origin, path and query). It reads, never writes, keeps or sends |
 | `config.js` | `FYND_SITE` / `FYND_API`: Fynd's address |
-| `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables |
+| `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables. Clicks nothing |
+| `open-chart.js` | Runs in the page only for a fresh press on a product page with no size table yet (`sidepanel.js openChart`): clicks the page's one clear **Size Chart** / **Size Guide** / **Sizing Guide** control beside its size selector, once, if it stays on the page, then waits (bounded) for the chart to render. Reads no field, goes nowhere, asks nothing |
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
 | `api.js` | The three requests (saved garments, the comparison, the AI-assisted reading), their timeouts, and the failures they name |
 | `sidepanel.html` / `.js` / `.css` | The panel and its states. Under the product it offers **Send to Find Fit** (`syncFindFit`): the product as its page names it, with its chart only under the popup's rule (`readyForFindFit`), else alone (`productOnly`, with why no chart came: `chartAbsent`). The same block moves under the "can't read this product's sizing" card for a page that only names a product (`placeFindFit`) |

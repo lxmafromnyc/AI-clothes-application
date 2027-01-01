@@ -24,8 +24,8 @@
        real origin, through api/_cors.js's own allow-list. Nothing
        reaches the real Vercel deployment.
      - The panel is then driven like a shopper would: open a product
-       page, click Fynd, confirm the product, open the page's size guide,
-       read it again, check the measurements, choose a saved garment,
+       page, click Fynd (which opens the page's own closed size guide for
+       that click, once), check the measurements, choose a saved garment,
        compare every size; then other pages, a page on another site, a
        page Chrome won't let any extension read, and signing out. Every
        request the panel makes and every console error is recorded.
@@ -454,13 +454,16 @@ async function launch(display, port, apiPort) {
     await shop.bringToFront();
     shot('00-shop-before-click');
     await clickFynd();
-    /* its kind known from its name: no step to confirm it — the product shown above where its chart goes */
-    await view('measure');
+    /* its kind known from its name: no step to confirm it — the product shown above its chart, which Fynd opened on the
+       page itself for this click (the page's own “Size guide”: sidepanel.js openChart) */
+    await view('review', 20000);
     assert.strictEqual(await panel.isVisible('#v-product'), true);
     assert.strictEqual(await panel.isHidden('#confirm-product'), true);
     assert.strictEqual(await panel.inputValue('#p-name'), 'Everyday Crew Tee');
     assert.strictEqual(await panel.inputValue('#p-brand'), 'Northwind');
     assert.strictEqual(await panel.inputValue('#p-type'), 'tshirts');
+    /* a kind known from its name: a badge, its menu behind Edit */
+    assert.deepStrictEqual([await panel.textContent('#p-type-badge-text'), await panel.isVisible('#p-type-badge'), await panel.isVisible('#p-type')], ['T-shirt', true, false]);
     assert.deepStrictEqual(await texts('#p-sizes li'), ['XS', 'S', 'M', 'L', 'XL', 'XXL']);
     /* one click, straight to the panel: no popup in between */
     const targets = await (await fetch(`http://127.0.0.1:${debug}/json/list`)).json();
@@ -468,19 +471,15 @@ async function launch(display, port, apiPort) {
     shot('01-panel-product');
   });
 
-  await test('the size guide is closed: no chart found, and the panel says to open it on the page', async () => {
-    await view('measure');
-    /* the page's own size-guide button, named, and what to do with it; and the shopper's garment, said beside it */
-    assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Read again\./);
-    await panel.waitForFunction(() => /^Your garment: Owned Brand t-shirt, size L, on your Fynd fit profile\./.test(document.getElementById('measure-garment').textContent), null, { timeout: 10000 })
-      .catch(async () => { throw new Error(`the garment line says “${await panel.textContent('#measure-garment')}”`); });
-    shot('02-guide-closed');
+  await test('the size guide was closed: Fynd opened it on the page once, for the click, and read it — no Read again', async () => {
+    await view('review');
+    assert.strictEqual(await shop.evaluate(() => document.getElementById('guide').open), true, 'the page’s own guide, opened');
+    shot('02-guide-opened-by-fynd');
   });
 
-  await test('the shopper opens the size guide and reads the page again: the product table is offered, the body table shown but not choosable', async () => {
-    await shop.click('#open-guide');
-    await panel.click('#measure-reread');
+  await test('back to the chart list: the product table is offered, the body table shown but not choosable — and the panel says it opened the guide', async () => {
     await toChooser();
+    assert.strictEqual(await panel.textContent('#measure-opened'), 'Fynd opened the page’s “Size guide” and read it.');
     const options = await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => ({ kind: x.querySelector('.fp-kind').dataset.kind, disabled: x.querySelector('input').disabled, checked: x.querySelector('input').checked })));
     assert.deepStrictEqual(options.map((o) => o.kind).sort(), ['body', 'finished-garment']);
     assert.ok(options.every((o) => (o.kind === 'body') === o.disabled), JSON.stringify(options));
@@ -607,13 +606,10 @@ async function launch(display, port, apiPort) {
     await context.clearCookies();
     await shop.goto(local('/shop/tee.html'));
     await tabSettled('tee again');
+    /* the guide closed again on a fresh page: Fynd opens it for this click, and the chart is read */
     await clickFynd();
-    await view('measure');
-    await shop.click('#open-guide');
-    await panel.click('#measure-reread');
-    await toChooser();
-    await panel.click('#use-chart');
-    await view('review');
+    await view('review', 20000);
+    assert.strictEqual(await shop.evaluate(() => document.getElementById('guide').open), true);
     await panel.check('#review-confirm');
     await panel.check('#review-check-confirm');
     await panel.waitForSelector('#ref-editor:not([hidden])', { timeout: 10000 });

@@ -61,6 +61,39 @@
     return u.href;
   }
 
+  /* ---------- a product's sizes, in the order a shopper reads them ----------
+     Letter sizes on the usual apparel scale (XXS → XS → S → M → L → XL → XXL → 3XL → 4XL…, "2XL" the same step as
+     "XXL"), and plain numbers by their value — never by their characters, so 10 follows 8. Each kind is ordered only
+     among its own places in the list: a label that is neither ("One Size", "L Tall", "32x30") keeps its place, and
+     every label keeps its own spelling. Only an order, for showing: no size is renamed, merged with another or dropped
+     but an exact repeat (case aside) of one already listed. */
+  const LETTER_STEPS = { XXXS: -1, '3XS': -1, XXS: 0, '2XS': 0, XS: 1, S: 2, SMALL: 2, M: 3, MEDIUM: 3, L: 4, LARGE: 4, XL: 5, XLARGE: 5, EXTRALARGE: 5, XXL: 6, '2XL': 6, XXLARGE: 6, XXXL: 7, '3XL': 7, XXXXL: 8, '4XL': 8, '5XL': 9, '6XL': 10 };
+  function sizeStep(label) {
+    const t = clean(label, 20);
+    const letters = t.toUpperCase().replace(/[\s.\-]/g, '');
+    if (Object.prototype.hasOwnProperty.call(LETTER_STEPS, letters)) return { kind: 'letter', at: LETTER_STEPS[letters] };
+    if (/^\d{1,3}(?:\.\d)?$/.test(t)) return { kind: 'number', at: Number(t) };
+    return { kind: null, at: null };
+  }
+  function orderSizes(labels) {
+    const seen = new Set();
+    const list = (Array.isArray(labels) ? labels : []).map((x) => clean(x, 20)).filter((x) => {
+      const key = x.toLowerCase();
+      if (!x || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const steps = list.map(sizeStep);
+    const out = list.slice();
+    ['letter', 'number'].forEach((kind) => {
+      const places = steps.map((s, i) => (s.kind === kind ? i : -1)).filter((i) => i >= 0);
+      /* a stable sort: two spellings of one step ("XXL", "2XL") keep the page's own order */
+      const sorted = places.slice().sort((a, b) => steps[a].at - steps[b].at || a - b).map((i) => list[i]);
+      places.forEach((p, n) => { out[p] = sorted[n]; });
+    });
+    return out;
+  }
+
   /* ---------- the product ---------- */
   function detectProduct(raw) {
     const r = raw || {};
@@ -633,5 +666,5 @@
     && !(review.checks && review.checks.length) && review.measuresConfirmed && confirmable(review) && Boolean(review.unit)
     && review.columns.some((c) => c.dim) && review.columns.filter((c) => c.dim).every((c) => c.method);
 
-  return { isAutomatic, isKnitwear, kindNamed, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
+  return { orderSizes, sizeStep, isAutomatic, isKnitwear, kindNamed, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
 });

@@ -100,7 +100,7 @@ const raw = (tables, extra) => Object.assign({
   });
 
   await test('the popup and the page collector make no request and run nothing they read', () => {
-    for (const f of ['popup.js', 'collect.js', 'config.js', 'retailers.js', 'onpage.js']) {
+    for (const f of ['popup.js', 'collect.js', 'open-chart.js', 'config.js', 'retailers.js', 'onpage.js']) {
       const src = fs.readFileSync(path.join(EXT, f), 'utf8');
       assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|insertAdjacentHTML|document\.write/.test(src), f);
     }
@@ -201,6 +201,29 @@ const raw = (tables, extra) => Object.assign({
     assert.strictEqual(F.target({ productId: 'your-candidate' }), null, 'typed by hand, no link: nothing to tie it to');
   });
 
+  await test('opening the page’s own size chart: one place in the panel, only for a fresh press this panel claimed, on a product with no size table yet, at most once a press — and the page function clicks one control, reads no field, goes nowhere and asks nothing', () => {
+    const panel = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.deepStrictEqual(panel.match(/func: fyndOpenChart, args: [^\n]*?\] \}/g), ['func: fyndOpenChart, args: [{ find: true }] }', 'func: fyndOpenChart, args: [{ waitMs: CHART_WAIT_MS }] }'], 'one call that may click, with the bounded wait; one that only finds');
+    /* the next-step card names only that control — never collect.js's first size-guide button, which may be the site navigation's */
+    assert.ok(!/guideButtons/.test(panel), 'the hint never takes collect.js guideButtons');
+    assert.match(panel, /const button = typeof state\.chartControl === 'string' && state\.chartControl\.trim\(\) \? state\.chartControl : null;/);
+    assert.match(panel, /if \(pressId && state\.product\.found && !unsupportedKind\(\) && noChartYet\(\)\) \{\s*const opened = await openChart\(tab, ticket, raw, pressId\);/);
+    assert.match(panel, /async function openChart\(tab, ticket, raw, pressId\) \{\s*if \(chartOpened\.has\(pressId\)\) return \{ outcome: 'once' \};\s*chartOpened\.add\(pressId\);/, 'once a press, marked before the click');
+    /* the page read again after it opened is used only for the same address and the same product */
+    assert.match(panel, /const same = Boolean\(now && now\.found && sameAddress\(again\.url, raw\.url\) && !pageBehind\(again\) && now\.url === was\.url && now\.name === was\.name && now\.code === was\.code\);/);
+    const src = fs.readFileSync(path.join(EXT, 'open-chart.js'), 'utf8');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.deepStrictEqual(code.match(/\.click\(/g), ['.click('], 'one click');
+    assert.match(code, /if \(near\.length > 1\) return \{ outcome: 'ambiguous', clicked: false/);
+    /* find mode returns before the click, by the same rules */
+    assert.ok(code.indexOf("if (o.find === true) return { outcome: stays ? 'found' : 'unsafe', clicked: false, words };") > -1 && code.indexOf('if (o.find === true)') < code.indexOf('control.click()'));
+    assert.ok(!/\.value\b|\.submit\(|requestSubmit|window\.open|location\.(assign|replace)|location\.href\s*=|dispatchEvent|\bchrome\./.test(code), 'no field read, no form sent, nowhere opened, no extension API');
+    assert.match(code, /const WAIT_MS = Math\.min\(Math\.max\(Number\(o\.waitMs\) \|\| 5000, 300\), 10000\);/, 'a bounded wait');
+    /* the page collector still clicks nothing */
+    assert.ok(!/\.click\(/.test(fs.readFileSync(path.join(EXT, 'collect.js'), 'utf8')));
+    const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
+    assert.ok(html.indexOf('src="open-chart.js"') > html.indexOf('src="collect.js"') && html.indexOf('src="open-chart.js"') < html.indexOf('src="sidepanel.js"'));
+  });
   await test('the collector reads no form field and skips any table holding one', () => {
     const src = fs.readFileSync(path.join(EXT, 'collect.js'), 'utf8');
     assert.ok(!/\.value\b/.test(src.replace(/fitProp\.value/g, '')), 'never reads a field’s value (the only .value is a JSON-LD property’s)');
