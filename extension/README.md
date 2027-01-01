@@ -8,10 +8,15 @@ product, its measurements, your garment, and **Compare**. It goes through:
 1. **Product.** Fynd reads the product: its name, brand, colour, code and the
    sizes on offer. You correct it where it's shown. You're asked to confirm it
    as its own step only when Fynd can't tell what kind of garment it is.
-   Choosing the kind there goes straight on to the measurements. A sweater,
-   cardigan or knit is recognised as knitwear: the panel goes on to its chart
-   and your garment without asking for a kind, says knitwear comparison isn't
-   supported yet, and compares nothing.
+   Choosing the kind there goes straight on to the measurements. A press of
+   Fynd's toolbar button or its on-page button never adds a step of its own:
+   a product whose name says its kind goes straight on, and only a name that
+   says no kind asks. A sweater, cardigan or knit (knitwear), a jacket or coat
+   (outerwear), or pants, jeans, shorts or a skirt (bottoms), singular or plural
+   ("Sweatpant", "Relaxed Pant", "90s Relaxed Jean", "Sweat Short"), is
+   recognised by its name: the panel says at once that the kind isn't
+   supported yet, asks no kind and no "This is the product", and compares
+   nothing.
 2. **Measurements.** Fynd finds the size tables on the page and says whether
    each one measures the **finished garment**, the **body**, or doesn't say.
    It uses the open chart straight away when one garment chart is clearly it
@@ -480,7 +485,9 @@ AI reading, not one typed by hand), "Share this chart with Fynd" opens a view
 of exactly what would be sent:
 
 - the page address;
-- the product's name, brand and code, and its photo address;
+- the product's name, brand and code, and its photo address (the panel also
+  shows that photo, loaded from that address with no referrer; nothing else
+  is sent for it);
 - the chart as the page shows it;
 - apart from the chart, what you confirmed or corrected.
 
@@ -599,12 +606,19 @@ checked again on every use and spends no allowance.
 By default the panel shows four sections. Everything else is one click away,
 in a fold:
 
-1. **The product**, in one compact summary: its name, its brand as a small
-   badge, its kind as an editable pill (**Hoodie ▾**) and the sizes its page
-   gives, as pills. Only sizes read from the page are shown; with none, no
-   row. **Product details** (closed) holds the name and brand fields, for
-   corrections, the product's colour, code and page, and where each part was
-   read from.
+1. **The product**, as one card: the product's photo on the left (the page's
+   own `og:image` or Product image, https only, as `collect.js` already read
+   it; loaded from the address the page names, with no referrer, and sent
+   nowhere), its brand in small capitals, its name, and its kind as an
+   editable pill (**Hoodie ▾**) or, for a kind Fynd doesn't compare, said in
+   words (**Bottoms · Unsupported**). With no photo, or one that doesn't load,
+   a plain tile stands in its place. Under it, **Available sizes: S · M · L ·
+   XL**: the sizes the page gives, in its order, as words and never buttons,
+   because Fynd compares every size at once. On Fynd's OK result the engine's
+   size is marked in that row, **Recommended: L**. Nothing is marked for any
+   other answer, or once you go back to the measurements. **Product details**
+   (closed) holds the name and brand fields, for corrections, the product's
+   colour, code and page, and where each part was read from.
 2. **The recommendation, or the next step.**
    - After a comparison, directly under the product: **Recommended size**, the
      engine's size, one line of its explanation, and **Measurement breakdown**
@@ -623,13 +637,18 @@ in a fold:
      measurements"**. For any other shop it is the page's own size-guide button
      by its words, or a neutral **Open the product's size chart**; with only a
      body chart, **Only body sizes on this page**.
-3. **Your garment**, in one row: **Baseline: Owned Brand hoodie · Size L** with
-   **Change**, which opens your saved garments, the links to your profile and
-   **Add a reference garment**. With none chosen yet, the row says so with
-   **Choose reference garment**. The list opens by itself while there is
-   something to do there: no garment chosen, or the one chosen can't be
-   compared with this chart (what's missing is listed under the row). After a
-   result, the row's **Change** goes back to the measurements and the garment.
+3. **Your garment**, in its own card straight under the product, with the
+   measurements and on the result: **Comparing to Owned Brand hoodie · Size L**
+   with **Change**, which opens your saved garments, the links to your profile
+   and **Add a reference garment** in the same card. With none chosen yet, the
+   row says so with **Choose reference garment**. The list opens by itself
+   while there is something to do there: no garment chosen, or the one chosen
+   can't be compared with this chart (what's missing is listed beside
+   **Compare**). On a result the row names the garment it was compared with,
+   and **Change** goes back to the measurements with the list open.
+   **Change** sets `aria-expanded` in the same press, and the list's own
+   summary (by click or keyboard) keeps it in step too. Before a chart is read,
+   the next-step card names your garment in its own words instead.
 4. **Settings & Store Access** (closed): **Send to Find Fit**, **Fynd's button
    on UNIQLO** and **Auto-show Check Fit on clothing sites**, with their
    permission status and controls, unchanged.
@@ -641,8 +660,10 @@ in a fold:
    - It also opens when **Send to Find Fit** is the way on for a page: one
      that names a product and gives nothing else Fynd can read sizing from.
 
-The panel works at narrow side-panel widths (checked at 320px) without
-sideways scrolling.
+The panel works at narrow side-panel widths (checked at 320px and 420px)
+without sideways scrolling. It uses one warm stone surface with white cards,
+hairline borders and a soft shadow, one type scale, and one primary action at a
+time. Every colour is a token in `popup.css` or `sidepanel.css`.
 
 ## What the panel shows
 
@@ -655,7 +676,7 @@ sideways scrolling.
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
 | No chart on the page | The next-step card (above). It says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. The instruction ends with **Read again**, the card's own action: it reads the page again and shows the chart, and **Compare** compares (a fresh click of Fynd's toolbar or on-page button also reads it, and compares by itself when nothing is left to check). Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
-| Knitwear, a jacket or coat, or pants, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One line at the top: "Comparison unavailable: Fynd doesn't compare … yet — only T-shirts, hoodies and sweatshirts." The kind is never set to one Fynd compares. The measurements read from the page stay folded under **Measurements read from the page**, there to open. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
+| Knitwear, a jacket or coat, or pants, jeans, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One card under the product: **Bottoms aren't supported yet** (or **Outerwear isn't supported yet**, **Knitwear isn't supported yet**), "Fynd currently compares T-shirts, hoodies, and sweatshirts." The product card says its kind (**Bottoms · Unsupported**), with no kind menu, no "Choose kind…" and no "This is the product". The kind is never set to one Fynd compares. With a garment chart Fynd reads on its own, the measurements read from the page stay folded under **Measurements read from the page**, there to open; with none, the card is all there is: no chart to look for or choose, and no hand entry. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
 | A name that doesn't say what kind of garment it is ("Half-Zip Pullover") | The kind menu, explained as identifying an unclear product: "The product's name doesn't say what kind of garment this is…". Every check of the chart and the garment still applies, and Fynd compares only on your **Compare** |
 | The shop moved to another product without a reload, and the page still shows the last one's details | Read again a few times; if it never catches up, "This page is still changing to another product". Nothing shown, sent or compared |
 | Body chart only | Shown, labelled *Body measurements*, and can't be chosen, with what to open for the garment's measurements, as above, and your garment beside it. Never compared |

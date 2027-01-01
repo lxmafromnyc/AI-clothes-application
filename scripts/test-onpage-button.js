@@ -402,7 +402,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     const note = await side.panel.textContent('#review-findfit-note');
     assert.match(note, /Fynd has read this page’s garment chart and compares it here, in this panel\. Only the product goes to Find Fit/);
     assert.ok(!/No chart goes with it|No size chart was found/.test(note), note);
-    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-reference').textContent), null, { timeout: 8000 });
+    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-baseline').textContent), null, { timeout: 8000 });
     assert.match(await side.panel.textContent('#v-reference'), /Fynd needs at least three measurements taken the same way on both, chest included/);
     assert.strictEqual(await side.panel.isDisabled('#compare'), true);
     await sleep(1500);
@@ -511,28 +511,37 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
 
   /* ---------- the live product "Cashmere Quarter-Zip Sweater" (E474146), on UNIQLO's captured drawers (see CASHMERE) ---------- */
   const shown = (sel) => side.panel.isVisible(sel);
+  const FYND_COMPARES = 'Fynd currently compares T-shirts, hoodies, and sweatshirts.';
   const BLOCKER = {
-    knitwear: 'Comparison unavailable: Fynd doesn’t compare knitwear (sweaters, cardigans and knits) yet — only T-shirts, hoodies and sweatshirts.',
-    outerwear: 'Comparison unavailable: Fynd doesn’t compare jackets and coats yet — only T-shirts, hoodies and sweatshirts.',
-    bottoms: 'Comparison unavailable: Fynd doesn’t compare pants, shorts and skirts yet — only T-shirts, hoodies and sweatshirts.'
+    knitwear: ['Knitwear isn’t supported yet', FYND_COMPARES],
+    outerwear: ['Outerwear isn’t supported yet', FYND_COMPARES],
+    bottoms: ['Bottoms aren’t supported yet', FYND_COMPARES]
   };
-  /* what the panel shows for a kind Fynd doesn't compare: one blocker at the top, said once; the measurements folded
-     (open from their summary); no list of what the chart still needs, no garment, no Compare */
+  const KIND_TAG = { knitwear: 'Knitwear · Unsupported', outerwear: 'Outerwear · Unsupported', bottoms: 'Bottoms · Unsupported' };
+  /* the card's heading and its line, as shown */
+  const blocker = () => side.panel.evaluate(() => ['p-unsupported-title', 'p-unsupported-text'].map((id) => document.getElementById(id).textContent));
+  /* what the panel shows for a kind Fynd doesn't compare: one card under the product, said once; the measurements
+     folded (open from their summary); no list of what the chart still needs, no garment, no Compare */
   async function compactBlocker(kind) {
     assert.ok(await shown('#p-unsupported'), 'the blocker shown');
-    assert.strictEqual(await side.panel.textContent('#p-unsupported'), BLOCKER[kind]);
-    /* at the very top: the first thing on screen in the first card */
-    const first = await side.panel.evaluate(() => { const card = [...document.querySelectorAll('.fp-main > section')].find((x) => x.getClientRects().length); return [card.id, [...card.children].find((x) => x.getClientRects().length).id]; });
-    assert.deepStrictEqual(first, ['v-product', 'p-unsupported']);
+    assert.deepStrictEqual(await blocker(), BLOCKER[kind]);
+    /* the product's own kind, said where a kind Fynd compares would be its pill */
+    assert.deepStrictEqual([await shown('#p-kind-tag'), await side.panel.textContent('#p-kind-tag')], [true, KIND_TAG[kind]]);
+    /* in the first card, straight under the product: nothing but the product's own header and sizes before it */
+    const first = await side.panel.evaluate(() => { const card = [...document.querySelectorAll('.fp-main > section')].find((x) => x.getClientRects().length); return [card.id, [...card.children].filter((x) => x.getClientRects().length && !x.classList.contains('sr-only')).map((x) => x.id || x.className).slice(0, 3)]; });
+    assert.strictEqual(first[0], 'v-product');
+    assert.ok(first[1].includes('p-unsupported') && first[1].indexOf('p-unsupported') <= 2 && first[1][0] === 'fp-prod-head', JSON.stringify(first));
     /* the blocker's own words (the Send to Find Fit note, when the shopper opens it, speaks of Find Fit, not of this panel) */
-    const said = await side.panel.evaluate(() => (document.body.innerText.match(/Comparison unavailable|not supported yet|isn’t compared|aren’t compared|compares nothing for it:/gi) || []).length);
-    assert.strictEqual(said, 1, `said once, nowhere else: ${await side.panel.evaluate(() => (document.body.innerText.match(/.{0,80}(Comparison unavailable|not supported yet|isn’t compared|aren’t compared|compares nothing for it:).{0,40}/gi) || []).join(' || '))}`);
+    const said = await side.panel.evaluate(() => (document.body.innerText.match(/Comparison unavailable|supported yet|isn’t compared|aren’t compared|compares nothing for it:/gi) || []).length);
+    assert.strictEqual(said, 1, `said once, nowhere else: ${await side.panel.evaluate(() => (document.body.innerText.match(/.{0,80}(Comparison unavailable|supported yet|isn’t compared|aren’t compared|compares nothing for it:).{0,40}/gi) || []).join(' || '))}`);
     assert.deepStrictEqual([await side.panel.evaluate(() => document.getElementById('review-details').open), await shown('#review-table'), await shown('#review-details-summary')], [false, false, true], 'the measurements folded, their summary there');
     assert.strictEqual(await side.panel.textContent('#review-details-summary'), 'Measurements read from the page');
-    assert.deepStrictEqual([await shown('#review-problems'), await shown('#v-reference'), await shown('#compare')], [false, false, false], 'nothing asked, no garment, no Compare');
+    assert.deepStrictEqual([await shown('#review-problems'), await shown('#v-reference'), await shown('#v-baseline'), await shown('#compare')], [false, false, false, false], 'nothing asked, no garment, no Compare');
     assert.strictEqual(await side.panel.inputValue('#p-type'), '', 'never made a hoodie, sweatshirt or T-shirt');
     /* no kind menu that would suggest choosing one makes it comparable */
-    assert.deepStrictEqual([await shown('#p-type'), await shown('#p-type-label'), await shown('#p-type-note')], [false, false, false], 'no kind menu offered');
+    assert.deepStrictEqual([await shown('#p-type'), await shown('#p-type-pill'), await shown('#p-type-label'), await shown('#p-type-note')], [false, false, false, false], 'no kind menu offered');
+    assert.ok(!/Choose kind/.test(await side.panel.evaluate(() => document.querySelector('main').innerText)), 'no “Choose kind…”');
+    assert.strictEqual(await shown('#confirm-product'), false, 'no “This is the product”');
   }
   await test('“Cashmere Quarter-Zip Sweater”, one real click: knitwear by its name — one concise blocker at the top saying comparison is unavailable, the measurement table folded, nothing asked, no garment and no Compare; no comparison requested', async () => {
     assert.ok(side, 'the panel from the first click');
@@ -558,7 +567,8 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
   await test('moving between the panel’s views keeps the chart and what the product is: “Choose another chart”, then “Use this chart”, is the same chart, still knitwear — the one blocker, folded, no garment', async () => {
     await side.panel.click('#review-back');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 5000 });
-    assert.strictEqual(await side.panel.textContent('#p-unsupported'), BLOCKER.knitwear, 'said in the chart list too');
+    assert.deepStrictEqual(await blocker(), BLOCKER.knitwear, 'said in the chart list too');
+    assert.strictEqual(await shown('#manual-entry'), false, 'no hand entry for a kind Fynd doesn’t compare');
     await side.panel.click('#use-chart');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'review', null, { timeout: 5000 });
     await compactBlocker('knitwear');
@@ -625,7 +635,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
       const start = compares().length;
       await shop.click('#fynd-check-fit');
       await side.panel.waitForFunction((n) => document.body.dataset.view === 'review' && document.getElementById('p-name').value === n, name, { timeout: 15000 });
-      assert.strictEqual(await side.panel.textContent('#p-unsupported'), BLOCKER[kind]);
+      assert.deepStrictEqual(await blocker(), BLOCKER[kind]);
       const held = await tryToUnlock(forced);
       /* the bypass itself, checked first */
       assert.strictEqual(compares().length - start, 0, `no comparison request for ${kind} with ${forced} forced`);
@@ -657,7 +667,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
 
   await test('ambiguous, identified as a sweatshirt: every existing check still applies — a garment without the measurements this chart needs keeps Compare off and says what is missing (no request); a garment measured the same way compares once, as a sweatshirt, on the shopper’s own Compare (never on its own)', async () => {
     const start = compares().length;
-    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-reference').innerText), null, { timeout: 8000 });
+    await side.panel.waitForFunction(() => /Owned Brand hoodie, size L/.test(document.getElementById('v-baseline').innerText), null, { timeout: 8000 });
     assert.match(await side.panel.textContent('#reference-problems'), /Fynd needs at least three measurements taken the same way on both, chest included/);
     assert.strictEqual(await side.panel.isDisabled('#compare'), true);
     await side.panel.click('#compare', { force: true });
@@ -666,7 +676,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     /* a garment measured as the chart measures; the page read again keeps the kind the shopper chose */
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
     await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt(, size M| · Size M)/.test(document.getElementById('v-reference').innerText), null, { timeout: 15000 });
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt(, size M| · Size M)/.test(document.getElementById('v-baseline').innerText), null, { timeout: 15000 });
     assert.strictEqual(await side.panel.inputValue('#p-type'), 'sweatshirts');
     await sleep(1500);
     assert.strictEqual(compares().length - start, 0, 'a kind the shopper chose is never compared on its own');
@@ -678,16 +688,14 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(compares().slice(-1)[0].body.chart.type, 'sweatshirts');
   });
 
-  await test('UNIQLO’s Body Size view only (its captured drawer), under the knitwear product: a body chart, never the garment’s — it can’t be chosen, and nothing is compared', async () => {
+  await test('UNIQLO’s Body Size view only (its captured drawer), under the knitwear product: knitwear’s one card straight away — no chart list, no chart to choose, no hand entry — and nothing is compared', async () => {
     const start = compares().length;
     await shop.goto(CASHMERE_BODY);
     await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
     await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.getElementById('p-name').value === 'Cashmere Quarter-Zip Sweater' && document.body.dataset.view === 'measure', null, { timeout: 15000 });
-    assert.ok(await shown('#measure-text'));
-    assert.match(await side.panel.textContent('#measure-text'), /measures the body/);
-    assert.strictEqual(await side.panel.isDisabled('input[name="chart"]'), true, 'the body chart can’t be chosen');
-    assert.strictEqual(await shown('#v-review'), false);
+    await side.panel.waitForFunction(() => document.getElementById('p-name').value === 'Cashmere Quarter-Zip Sweater' && document.body.dataset.view === 'unsupported', null, { timeout: 15000 });
+    assert.deepStrictEqual(await blocker(), BLOCKER.knitwear);
+    assert.deepStrictEqual([await shown('#v-measure'), await shown('input[name="chart"]'), await shown('#manual-entry'), await shown('#v-review'), await shown('#confirm-product')], [false, false, false, false, false]);
     await sleep(1200);
     assert.strictEqual(compares().length - start, 0);
   });

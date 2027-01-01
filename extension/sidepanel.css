@@ -7,6 +7,9 @@
   --color-accent-ink: #3553C6;
   --color-accent-soft: #EEF1FC;
   --color-warning: #B7852D;
+  /* the panel's hairline and its cards' soft shadow */
+  --color-hairline: rgba(0, 0, 0, .08);
+  --color-shadow: rgba(0, 0, 0, .04);
 }
 
 body { width: auto; min-width: 300px; max-height: none; }
@@ -40,11 +43,17 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-more > summary { cursor: pointer; font-size: 12.5px; color: var(--color-text-2); }
 .fp-diag { max-height: 160px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; color: var(--color-text-2); }
 
-/* the sizes the page offers */
-.fp-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.fp-sizes li { padding: 3px 9px; border: 1px solid var(--color-border-strong); border-radius: 999px; font-size: 13px; color: var(--color-text); }
+/* the sizes the page offers: words in a row, never buttons — Fynd compares every size at once */
+.fp-sizes-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; color: var(--color-text-muted); }
+.fp-sizes-row[hidden] { display: none; }
+.fp-sizes { display: inline-flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.fp-sizes li { font-size: 12.5px; font-weight: 500; color: var(--color-text-2); }
+.fp-sizes li + li::before { content: '·'; display: inline-block; margin: 0 6px; color: var(--color-text-muted); }
 .fp-sizes li[data-available="false"] { color: var(--color-text-muted); text-decoration: line-through; }
-.fp-sizes:empty::after { content: 'None found on the page'; font-size: 13px; color: var(--color-text-muted); }
+/* the engine's own size, on its result only (sidepanel.js drawRecommended) */
+.fp-sizes li[data-recommended="true"] { color: var(--color-accent-ink); font-weight: 700; }
+.fp-rec-tag { padding: 1px 8px; border-radius: 999px; background: var(--color-accent-soft); font-weight: 600; color: var(--color-accent-ink); }
+.fp-rec-tag[hidden] { display: none; }
 
 /* a choice: a chart, or a garment */
 .fp-options { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -142,17 +151,12 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-prod-name { font-size: 17px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; color: var(--color-text); overflow-wrap: anywhere; }
 .fp-prod-name[data-missing="true"] { font-weight: 600; color: var(--color-text-muted); }
 .fp-prod-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fp-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 6px; background: var(--color-bg-subtle); border: 1px solid var(--color-border); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); }
-.fp-badge[hidden] { display: none; }
 .fp-pill-select { position: relative; display: inline-flex; }
 .fp-pill { appearance: none; -webkit-appearance: none; min-height: 28px; padding: 0 26px 0 11px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--color-text); cursor: pointer; }
 .fp-pill:hover { border-color: var(--color-text-muted); }
 .fp-pill:disabled { cursor: default; color: var(--color-text-muted); }
 .fp-pill-select::after { content: '▾'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--color-text-2); pointer-events: none; }
 .fp-pill[hidden], .fp-pill-select:has(.fp-pill[hidden]) { display: none; }
-.fp-sizes[hidden] { display: none; }
-.fp-sizes li { min-width: 32px; text-align: center; font-weight: 600; background: var(--color-surface); }
-.fp-sizes:empty::after { content: none; }
 #p-type-note { margin-top: -2px; }
 
 /* the quiet folds: details one click away, never a second card inside the card */
@@ -197,6 +201,51 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-setting .pop-text { margin-top: 0; font-size: 13px; }
 #settings-findfit .fp-fold { margin: 0; border: 0; padding: 0; }
 #settings-findfit .fp-fold-summary { min-height: 32px; font-size: 14px; }
+
+/* ---------- quiet luxury: one warm surface, white cards, hairlines ----------
+   A stone panel, white cards with a hairline and a soft shadow, one type scale, one primary action at a time. No
+   gradients, no decoration. Every colour is a token. */
+body { background: var(--color-bg-subtle); }
+.pop-head { background: var(--color-bg-subtle); border-bottom-color: var(--color-hairline); }
+.fp-main { gap: 10px; }
+.fp-card, .fp-drawer { border: 1px solid var(--color-hairline); border-radius: 12px; background: var(--color-surface); box-shadow: 0 1px 2px var(--color-shadow), 0 6px 16px var(--color-shadow); }
+.fp-card { padding: 16px; gap: 12px; }
+.fp-problem { border-color: var(--color-warning-line); background: var(--color-warning-soft); box-shadow: none; }
+.fp-action[data-next="true"] { border-color: var(--color-hairline); }
+.fp-action[data-next="true"] .fp-h2 { font-size: 15px; }
+.fp-h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.fp-eyebrow, .fp-brand-label, .fp-ref-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); }
+.btn { border-radius: 10px; }
+.btn-secondary { border-color: var(--color-hairline); }
+.btn-secondary:hover { border-color: var(--color-border-strong); }
+.fp-input, .fp-edit-table select, .fp-edit-table input { border-color: var(--color-border-strong); }
+
+/* the product card: its photo, its brand, its name, what it is, its sizes */
+.fp-product { gap: 10px; }
+.fp-prod-head { display: flex; align-items: flex-start; gap: 12px; }
+.fp-thumb { flex: none; width: 64px; height: 80px; overflow: hidden; border: 1px solid var(--color-hairline); border-radius: 8px; background: var(--color-bg-subtle); }
+.fp-thumb-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fp-prod-text { display: grid; gap: 4px; min-width: 0; }
+.fp-brand-label[hidden] { display: none; }
+.fp-prod-name { font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+.fp-kind-tag { font-size: 12.5px; color: var(--color-text-muted); }
+.fp-kind-tag[hidden] { display: none; }
+.fp-pill { min-height: 26px; border-color: var(--color-hairline); font-size: 12.5px; font-weight: 500; }
+.fp-pill:hover { border-color: var(--color-border-strong); }
+/* a kind Fynd doesn't compare: one clear, quiet card under the product */
+.fp-blocker { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; font-weight: 400; }
+.fp-blocker-title { font-size: 14px; font-weight: 600; color: var(--color-warning-ink); }
+.fp-blocker-text { font-size: 13px; color: var(--color-warning-ink); }
+.fp-fold, .fp-fold.fp-quiet { border-color: var(--color-hairline); }
+
+/* the baseline: the garment it is compared with, one row, under the product */
+.fp-baseline { padding: 12px 16px; gap: 0; }
+.fp-baseline .fp-ref-row { padding: 0; border: 0; border-radius: 0; background: none; }
+.fp-baseline .fp-ref-text { display: grid; gap: 2px; }
+.fp-ref-name { font-size: 14px; font-weight: 600; color: var(--color-text); }
+.fp-baseline .fp-ref-change { padding: 0 12px; text-decoration: none; border: 1px solid var(--color-hairline); border-radius: 999px; }
+.fp-baseline .fp-ref-change:hover { border-color: var(--color-border-strong); }
+.fp-baseline #ref-choose { margin-top: 10px; }
 
 /* the reduce-motion setting is the shopper's */
 @media (prefers-reduced-motion: reduce) { .fp-fold-summary::after, .fp-drawer-summary::after { transition: none; } }
