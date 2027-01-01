@@ -219,6 +219,9 @@ const raw = (tables, extra) => Object.assign({
     assert.ok(code.indexOf("if (o.find === true) return { outcome: stays ? 'found' : 'unsafe', clicked: false, words };") > -1 && code.indexOf('if (o.find === true)') < code.indexOf('control.click()'));
     assert.ok(!/\.value\b|\.submit\(|requestSubmit|window\.open|location\.(assign|replace)|location\.href\s*=|dispatchEvent|\bchrome\./.test(code), 'no field read, no form sent, nowhere opened, no extension API');
     assert.match(code, /const WAIT_MS = Math\.min\(Math\.max\(Number\(o\.waitMs\) \|\| 5000, 300\), 10000\);/, 'a bounded wait');
+    /* open shadow roots only, as the page gives them: never a closed one, never the page's own shadow API patched */
+    assert.ok(!/openOrClosedShadowRoot|attachShadow|chrome\.dom/.test(code), 'no way into a closed shadow root');
+    assert.match(code, /if \(el\.shadowRoot\) walk\(el\.shadowRoot\);/);
     /* the page collector still clicks nothing */
     assert.ok(!/\.click\(/.test(fs.readFileSync(path.join(EXT, 'collect.js'), 'utf8')));
     const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');

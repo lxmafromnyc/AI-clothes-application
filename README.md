@@ -5287,18 +5287,29 @@ The extension reads; Fynd's server compares. In short:
   Fynd's toolbar button or its on-page **Check Fit with Fynd** that this
   panel claimed (fresh, on this tab, this product), on a product page that
   holds no size table at all, the panel shows **Opening size chart…** and
-  runs `fyndOpenChart` in the page once. It clicks one control only when it
-  is sure of it:
-  - its accessible name or words are a size chart's and nothing else
-    (**Size Chart**, **Size Guide**, **Sizing Guide**, optionally after
-    View / Open / See / Show);
+  runs `fyndOpenChart` in the page once. It names no retailer and knows no
+  brand: it looks through the page and every open shadow root in it (a
+  shop's web components) and clicks one control only when it is sure of it:
+  - it can be pressed: a button, a link, a summary, or any element — a
+    custom element too — that says it is one (a `button` or `link` role,
+    `aria-haspopup`, a place in the tab order);
+  - its accessible name (`aria-labelledby`, `aria-label`, its words,
+    `title`; for an icon with none, the name of what its `aria-controls`
+    opens) or its words are a size guide's and nothing else (**Size Chart**,
+    **Size Guide**, **Sizing Guide**, **Size Measurements**, **Size
+    Information**, **Measurements**, optionally after View / Open / See /
+    Show) — a help link ("Size help") is not;
   - it is shown and enabled, beside the product's own size selector (a group
-    the page labels "size"), never one of the sizes, and never in the site's
-    navigation, header or footer;
-  - it stays on the page: a plain button (never one that would submit a
-    form such as Add to Bag), a summary, or a link to this page's own
-    fragment — never a link elsewhere, a new tab or a download;
-  - it is the only such control (two or more: none is clicked).
+    the page labels "size", in the page or a shadow root), never one of the
+    sizes, and never in the site's navigation, header or footer;
+  - it stays on the page, itself and any link or button it sits in: a plain
+    button (never one that would submit a form such as Add to Bag), a
+    summary, or a link to this page's own fragment — never a link elsewhere,
+    a new tab or a download;
+  - it is the only such control: two or more (the product's guide beside an
+    unrelated product's own sizes and guide, say), and none is clicked.
+
+  A closed shadow root gives no way in, and none is tried.
 
   It then waits, at most 5 s (`FYND_CHART_WAIT_MS`), for a size-chart-shaped
   table that wasn't shown before to render and stop changing — a dialog's
@@ -5306,9 +5317,23 @@ The extension reads; Fynd's server compares. In short:
   `collect.js` and uses that reading only when the address and the product
   (page, name and code, and `pageBehind`) are still the same; otherwise it
   says the page changed and reads nothing. The chart then goes through the
-  one reading, review and comparison like any other: a **Body Size** chart
-  stays a body chart, is never offered as the garment's, and the panel says
-  Fynd needs the garment's own measurements. At most one click per press
+  one reading, review and comparison like any other. What a chart measures
+  comes only from the shared reader's words (`assets/sizing-tables.js
+  kindOf`), never from its columns alone or the retailer's name: "Body
+  Measurements", "Body Size", "To fit" and columns named as the body
+  ("Body Chest", "Body Waist", "Body Hip" — never a garment's "body length"
+  or "body width") make a body chart; "Garment" or "Finished Garment
+  Measurements", "laid flat" and the like make a garment chart; a bare
+  "Product" or "Actual Product Measurements" does only over the garment's
+  own geometry; anything else says neither, is offered with why ("Fynd
+  can't verify what the measurements represent") and is never compared on
+  its own. A body and a garment chart in one guide are each read as their
+  own. A body-only chart Fynd opened is said in one message about that
+  chart alone — "Illustrative Atelier's displayed size chart lists body
+  measurements, not garment dimensions." — with the brand only as the
+  page's own product data or tags name it, and nothing is compared. With no
+  control Fynd is sure of, the card says it couldn't identify an accessible
+  size chart on this product page, and names no other control. At most one click per press
   (`chartOpened`): the same press said again, **Read again**, a newer press on
   a page whose chart is now open, or a read with no press click nothing.
   When nothing is clicked or nothing renders, the chart card says so
@@ -5318,8 +5343,12 @@ The extension reads; Fynd's server compares. In short:
 
   Not built yet: it has been tried only on invented fixture pages
   (`scripts/fixtures/fit-panel/chart-button-hoodie.html`, shaped like Ralph
-  Lauren's "Size Chart" beside the size selector, and the real-Chrome
-  suite's tee page), never on a live Ralph Lauren page. A control that opens a
+  Lauren's "Size Chart" beside the size selector;
+  `size-guide-variants.html`, a control of each shape; and the real-Chrome
+  suite's tee page), never on a live retailer page. A chart drawn inside a
+  shadow root is seen to render but not read (`collect.js` reads the light
+  DOM only), so the panel says it found no table it could read. Charts that
+  are only an image are not read (no OCR). A control that opens a
   chart in another tab or an iframe is not followed, and nothing is clicked
   inside the opened guide: a garment table the guide draws only after a second
   click (a Product tab built on demand) stays for the shopper to open and

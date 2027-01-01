@@ -256,6 +256,37 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(page('https://shop.example.test/products/loop-back-hoodie', { ldTypes: ['Product', 'ItemList'], ldProducts: 1 }, fromLd).pageIs, 'product');
   });
 
+  await test('body or garment, by the words with the table and never by its columns alone: “Body Measurements”, “Body Size”, “To fit body” and columns named as the body (“Body Chest”) are body; “Garment”, “Finished Garment” and “Actual Product Measurements” over the garment’s own geometry are the garment; chest, waist and length alone, a bare “Product Measurements” over body-like columns, or a retailer’s name say neither', () => {
+    const SIZES = [['S', '36', '30', '27'], ['M', '39', '32', '28'], ['L', '42', '35', '29']];
+    const table = (before, header, caption) => {
+      const grid = [header].concat(SIZES.map((r) => r.slice(0, header.length)));
+      return { rows: grid, grid, caption: caption || null, before, heading: null, tab: null, visible: true, inDialog: true, unitSwitch: null };
+    };
+    /* each table by its own index (the list itself is ranked, a garment chart first) */
+    const kind = (...tables) => X.charts({ url: 'https://shop.example.test/p/1', product: { name: 'Illustrative Hoodie', sizes: ['S', 'M', 'L'], from: { name: 'json-ld' } }, tables }).list.map((c) => [c.rawIndex, c.measures]).sort((x, y) => x[0] - y[0]);
+    const BODY_COLS = ['Size', 'Chest', 'Waist', 'Hip'];
+    const GARMENT_COLS = ['Size', 'Chest width', 'Body length', 'Sleeve length'];
+    assert.deepStrictEqual(kind(table('Body Measurements (in)', BODY_COLS)), [[0, 'body']]);
+    assert.deepStrictEqual(kind(table('Body Size, inches', BODY_COLS)), [[0, 'body']]);
+    assert.deepStrictEqual(kind(table('To fit body, inches', ['Size', 'Chest', 'Waist'])), [[0, 'body']]);
+    /* columns named as the body's own dimensions, with nothing else said */
+    assert.deepStrictEqual(kind(table('Size chart, inches', ['Size', 'Body Chest', 'Body Waist', 'Length'])), [[0, 'body']]);
+    /* a garment's own "body length" / "body width" is never the wearer's body */
+    assert.deepStrictEqual(kind(table('Garment measurements, inches', ['Size', 'Body width', 'Body length', 'Sleeve length'])), [[0, 'finished-garment']]);
+    assert.deepStrictEqual(kind(table('Garment Measurements (in)', GARMENT_COLS)), [[0, 'finished-garment']]);
+    assert.deepStrictEqual(kind(table('Finished Garment Measurements, inches', GARMENT_COLS)), [[0, 'finished-garment']]);
+    assert.deepStrictEqual(kind(table('Actual Product Measurements, inches', GARMENT_COLS)), [[0, 'finished-garment']]);
+    /* a bare product label over columns that could be the wearer's: not proof */
+    assert.deepStrictEqual(kind(table('Product Measurements, inches', BODY_COLS)), [[0, 'not-stated']]);
+    /* chest, waist and length columns alone, or a retailer's name, never make a garment chart */
+    assert.deepStrictEqual(kind(table('Size chart, inches', ['Size', 'Chest', 'Waist', 'Length'])), [[0, 'not-stated']]);
+    assert.deepStrictEqual(kind(table('UNIQLO size chart, inches', GARMENT_COLS)), [[0, 'not-stated']]);
+    /* a body and a garment chart on one page: each by its own words */
+    assert.deepStrictEqual(kind(table('Body Measurements (in)', BODY_COLS), table('Garment Measurements (in)', GARMENT_COLS)), [[0, 'body'], [1, 'finished-garment']]);
+    /* body and garment said of one table: neither */
+    assert.deepStrictEqual(kind(table('Body measurements and garment measurements, inches', GARMENT_COLS)), [[0, 'not-stated']]);
+  });
+
   await test('a product’s sizes in the order a shopper reads them: letters on the apparel scale (XXS → 4XL, “2XL” the step of “XXL”), numbers by their value never their characters, each repeat once (case aside), and a label that is neither kept where the page put it — nothing renamed, merged or dropped', () => {
     assert.deepStrictEqual(X.orderSizes(['XL', 'S', 'XXS', '3XL', 'M', 'L', 'XS', 'XXL', '4XL']), ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL']);
     assert.deepStrictEqual(X.orderSizes(['Large', 'Small', 'X-Large', 'Medium']), ['Small', 'Medium', 'Large', 'X-Large'], 'words for the same steps, spelled as given');
