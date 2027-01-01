@@ -661,7 +661,7 @@ async function launch(extDir) {
       const panel = await panelFor(shop);
       pages.push(panel);
       assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'measure');
-      assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\./);
+      assert.match(await panel.textContent('#measure-text'), /^Fynd couldn’t identify an accessible size chart on this product page\./);
       await showSettings(panel);
       assert.strictEqual(await panel.isVisible('#review-findfit'), true);
       assert.strictEqual((await panel.textContent('#review-findfit')).trim(), 'Send to Find Fit');

@@ -482,6 +482,15 @@
     if (!same) return Object.assign(out, { stale: { after: 'the chart opened', host: safeHost(raw.url) } });
     return Object.assign(out, { raw: again });
   }
+  /* a chart Fynd opened itself, read, with body measurements only and nothing it could compare */
+  const openedBodyOnly = () => Boolean(state.chartOpen && state.chartOpen.outcome === 'opened' && state.charts && (state.charts.list || []).length && !usableChart());
+  /* the brand as the page's own product data or tags name it (collect.js), never one typed or guessed */
+  function pageBrand() {
+    const p = state.raw && state.raw.product;
+    const from = p && p.from ? p.from.brand : null;
+    const b = p && typeof p.brand === 'string' ? p.brand.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    return b && (from === 'json-ld' || from === 'meta') ? b : null;
+  }
   /* what opening it did, said beside the chart choice — never that a chart was read when none was */
   function drawOpened() {
     const o = state.chartOpen;
@@ -491,8 +500,9 @@
     const readable = list.some((c) => c.measures !== 'body') || (state.charts && (state.charts.unread || []).length);
     let said = '';
     if (o && o.outcome === 'opened') {
+      /* a body-only chart is said once, in the card's own text (drawCharts) */
       said = readable ? `Fynd opened the page’s ${w} and read it.`
-        : list.length ? `Fynd opened the page’s ${w}: it gives body measurements only. Fynd needs the garment’s own measurements to compare sizes with your garment.`
+        : list.length ? ''
           : `Fynd opened the page’s ${w}, but found no size table in it that it could read.`;
     } else if (o && o.outcome === 'timeout') said = `Fynd opened the page’s ${w}, but no chart appeared in time, so nothing was read from it.`;
     else if (o && o.outcome === 'ambiguous') said = 'This page has more than one size-chart control, so Fynd didn’t open one itself.';
@@ -808,6 +818,8 @@
      step. The instruction under it is measure-text's, as ever */
   const OPEN_WORDS = { 'uniqlo-us': 'Open UNIQLO’s “Size guide”', 'zara-us': 'Open Zara’s “Product measurements”' };
   function nextStepTitle(bodyOnly) {
+    /* a chart Fynd opened itself and read: it lists body measurements only — said as that chart, never the brand's */
+    if (openedBodyOnly()) return 'Body measurements only';
     const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
     if (known && known.retailer && OPEN_WORDS[known.retailer.id]) return OPEN_WORDS[known.retailer.id];
@@ -836,7 +848,10 @@
     $('manual-entry').hidden = Boolean(unsupportedKind());
     if (!list.length && !unread.length) {
       track('extraction_unavailable');
-      $('measure-text').textContent = `No size chart found on this page. ${hint || 'If the shop keeps its chart in a size guide, open the guide on the page, show the garment’s own measurements (not body sizes), then click Read again.'} Or enter the garment’s measurements by hand from its chart.`;
+      /* no control Fynd is sure is this product's (open-chart.js): said as that, never a control elsewhere on the page */
+      $('measure-text').textContent = hint
+        ? `No size chart found on this page. ${hint} Or enter the garment’s measurements by hand from its chart.`
+        : 'Fynd couldn’t identify an accessible size chart on this product page. If the page has one for this product, open it and show the garment’s own measurements (not body sizes), then click Read again. Or enter the garment’s measurements by hand from its chart.';
       $('use-chart').hidden = true;
       show('measure');
       ensureReferences();
@@ -844,11 +859,16 @@
     }
     const usable = list.filter((c) => c.measures !== 'body');
     if (!usable.length && !unread.length) track('extraction_body_only');
+    /* a table whose words say neither garment nor body: offered, and said so — never taken for the garment's */
+    const unstated = usable.length && !usable.some((c) => c.measures === 'finished-garment') ? ' Its words don’t say whether it measures the garment or the body, so Fynd can’t verify what the measurements represent.' : '';
     $('measure-text').textContent = usable.length
-      ? (list.length + unread.length > 1 ? 'Fynd found more than one table. Choose the one with the garment’s own measurements.' : 'Fynd found this table on the page.')
+      ? `${list.length + unread.length > 1 ? 'Fynd found more than one table. Choose the one with the garment’s own measurements.' : 'Fynd found this table on the page.'}${unstated}`
       : unread.length
         ? 'Fynd found a table that looks like a size chart, but couldn’t read its headings on its own. It can ask its AI to suggest how to read it, for you to check.'
-        : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page, then click Read again.'} Or enter the garment’s measurements by hand.`;
+        /* the chart Fynd opened itself: what that chart lists — never that the brand publishes no garment measurements */
+        : openedBodyOnly()
+          ? `${pageBrand() ? `${pageBrand()}’s` : 'This product’s'} displayed size chart lists body measurements, not garment dimensions. Fynd compares only a garment’s own measurements with yours, so it hasn’t compared this product.`
+          : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page, then click Read again.'} Or enter the garment’s measurements by hand.`;
     $('use-chart').hidden = !usable.length && !unread.length;
     const preferred = list.find((c) => c.measures === 'finished-garment') || usable[0] || null;
     list.forEach((c) => {

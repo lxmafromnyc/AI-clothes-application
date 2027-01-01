@@ -8,17 +8,27 @@
    itself, so it uses nothing from outside its own body.
 
    It clicks at most one control, and only one it is sure of:
-     * its accessible name or visible words are a size chart's and
-       nothing else: "Size Chart", "Size Guide", "Sizing Guide" (with an
-       optional "View" / "Open" / "See" / "Show" before them)
+     * it can be pressed: a button, a link, a summary, or any element —
+       a shop's own custom element too — that says it is one (a button
+       or link role, aria-haspopup, a place in the tab order)
+     * its accessible name (aria-labelledby, aria-label, its words,
+       title; for an icon with none, the name of what its aria-controls
+       opens) or its visible words are a size guide's and nothing else:
+       "Size Chart", "Size Guide", "Sizing Guide", "Size Measurements",
+       "Size Information", "Measurements", with an optional "View" /
+       "Open" / "See" / "Show" before them
      * it is shown, enabled and not hidden from assistive technology
      * it sits beside the product's own size selector (a group the page
        labels "size"), never in the site's navigation, header or footer,
        and never one of the sizes itself
-     * it stays on this page: a button that submits no form, a summary,
-       or a link to this page's own fragment — never a link elsewhere,
-       a new tab or a download
+     * it stays on this page — itself and any link or button it sits
+       in: a button that submits no form, a summary, or a link to this
+       page's own fragment; never a link elsewhere, a new tab or a
+       download
      * it is the only such control: two or more, and none is clicked
+   The page is looked through with the open shadow roots it holds (a
+   shop's web components); a closed shadow root gives no way in, and
+   none is tried.
    Having clicked, it waits, a bounded time, for a size-chart-shaped table that
    wasn't shown before the click to appear and stop changing — never
    only a dialog's shell — and says what happened. It reads nothing but
@@ -37,73 +47,111 @@ async function fyndOpenChart(opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
   const WAIT_MS = Math.min(Math.max(Number(o.waitMs) || 5000, 300), 10000);
   const SETTLE_MS = 150;
+  const MAX_NODES = 20000;
   const fold = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80);
-  const NAME = /^(?:(?:view|open|see|show)\s+(?:the\s+)?)?(?:size|sizing)\s+(?:chart|guide)s?$/i;
+  /* a size guide's own words, and nothing else: "Size Chart", "Size Guide", "Sizing Guide", "Size Measurements",
+     "Size Information", "Measurements" — with an optional "View" / "Open" / "See" / "Show" before them */
+  const NAME = /^(?:(?:view|open|see|show)\s+(?:the\s+)?)?(?:(?:size|sizing)\s+(?:chart|guide|measurements?|information|info)s?|measurements)$/i;
   const PURCHASE = /\b(add to (bag|cart|basket)|buy|checkout|check out|purchase|pay)\b/i;
   const AWAY = 'nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"], [role="menu"], [role="menubar"]';
+  /* what can be pressed: a button, a link, a summary, or any element — a shop's own custom element included — that
+     says it is one (a button or link role, a popup it opens, a place in the tab order) */
+  const INTERACTIVE = 'button, a, summary, [role="button"], [role="link"], [aria-haspopup]:not([aria-haspopup="false"]), [tabindex]:not([tabindex="-1"])';
+  const FIELDS = 'input, select, textarea, option, label';
+  const GROUPS = 'fieldset, [role="radiogroup"], [role="group"], [role="listbox"], select, [data-size-picker]';
+  const TABLES = 'table, [role="table"], [role="grid"]';
   const start = location.href.split('#')[0];
 
+  /* ---- the page, with every open shadow root in it: a closed one gives no way in, and none is tried ---- */
+  const everything = () => {
+    const out = [];
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('*')) {
+        if (out.length >= MAX_NODES) return;
+        out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return out;
+  };
+  /* the element an element sits in, across a shadow root's edge to its host */
+  const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
+  const within = (el, test) => { for (let n = el; n; n = up(n)) if (test(n)) return n; return null; };
+  const inside = (outer, el) => Boolean(within(el, (n) => n === outer));
   const shown = (el) => {
     if (!el || !el.getClientRects().length) return false;
     const style = getComputedStyle(el);
-    return style.visibility !== 'hidden' && style.display !== 'none' && !el.closest('[hidden], [aria-hidden="true"], [inert]');
+    return style.visibility !== 'hidden' && style.display !== 'none' && !within(el, (n) => n.hasAttribute('hidden') || n.getAttribute('aria-hidden') === 'true' || n.hasAttribute('inert'));
   };
-  const byIds = (ids) => fold(String(ids || '').split(/\s+/).filter(Boolean).map((id) => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' '));
-  const accessibleName = (el) => byIds(el.getAttribute('aria-labelledby')) || fold(el.getAttribute('aria-label')) || fold(el.textContent) || fold(el.getAttribute('title'));
+  /* an id, in the document or shadow root the element is in */
+  const byId = (el, id) => { const root = el.getRootNode(); return root && typeof root.getElementById === 'function' ? root.getElementById(id) : document.getElementById(id); };
+  const byIds = (el, ids) => fold(String(ids || '').split(/\s+/).filter(Boolean).map((id) => { const n = byId(el, id); return n ? n.textContent : ''; }).join(' '));
+  const accessibleName = (el) => byIds(el, el.getAttribute('aria-labelledby')) || fold(el.getAttribute('aria-label')) || fold(el.textContent) || fold(el.getAttribute('title'));
+  /* a control with no name of its own (an icon): the name of what it opens, by aria-controls */
+  const relatedName = (el) => {
+    const id = fold(el.getAttribute('aria-controls')).split(' ')[0];
+    const t = id ? byId(el, id) : null;
+    if (!t) return '';
+    return byIds(t, t.getAttribute('aria-labelledby')) || fold(t.getAttribute('aria-label')) || fold((t.querySelector('h1, h2, h3, h4, [role="heading"]') || {}).textContent);
+  };
+  const all = everything();
 
   /* ---- the product's own size selector: a group the page labels "size" (as collect.js reads it) ---- */
   const labelled = (el) => fold([el.getAttribute('aria-label'), el.getAttribute('name'), el.id, el.querySelector && (el.querySelector('legend, [role="heading"]') || {}).textContent,
-    byIds(el.getAttribute('aria-labelledby'))].filter(Boolean).join(' '), 120);
-  const sizeGroups = Array.from(document.querySelectorAll('fieldset, [role="radiogroup"], [role="group"], [role="listbox"], select, [data-size-picker]')).slice(0, 30)
+    byIds(el, el.getAttribute('aria-labelledby'))].filter(Boolean).join(' '), 120);
+  const sizeGroups = all.filter((g) => g.matches(GROUPS)).slice(0, 30)
     .filter((g) => (/\bsize\b/i.test(labelled(g)) || g.hasAttribute('data-size-picker')) && shown(g));
   if (!sizeGroups.length) return { outcome: 'no-size-selector', clicked: false };
   /* beside it: the control and the selector share a container within a few levels of the control */
   const NEAR_LEVELS = 6;
   const nearSizes = (el) => {
-    let node = el.parentElement;
-    for (let i = 0; node && node !== document.body && node !== document.documentElement && i < NEAR_LEVELS; i++, node = node.parentElement) {
-      if (sizeGroups.some((g) => node.contains(g))) return true;
+    let node = up(el);
+    for (let i = 0; node && node !== document.body && node !== document.documentElement && i < NEAR_LEVELS; i++, node = up(node)) {
+      if (sizeGroups.some((g) => inside(node, g))) return true;
     }
     return false;
   };
 
-  /* ---- the controls whose words are a size chart's ---- */
-  const named = Array.from(document.querySelectorAll('button, [role="button"], a, summary')).slice(0, 3000).filter((el) => {
-    const name = accessibleName(el);
+  /* ---- the controls whose words are a size guide's ---- */
+  const named = all.filter((el) => el.matches(INTERACTIVE) && !el.matches(FIELDS)).slice(0, 3000).filter((el) => {
+    const name = accessibleName(el) || relatedName(el);
     const words = fold(el.textContent);
     if (!(NAME.test(name) || NAME.test(words)) || PURCHASE.test(`${name} ${words}`)) return false;
-    if (!shown(el) || el.closest(AWAY)) return false;
+    if (!shown(el) || within(el, (n) => n.matches(AWAY))) return false;
     /* never one of the sizes, or a control inside the selector */
-    if (sizeGroups.some((g) => g.contains(el))) return false;
+    if (sizeGroups.some((g) => inside(g, el))) return false;
     return true;
   });
-  /* a control nested in another (a span-wrapped button in a link) counts once: the outermost */
-  const controls = named.filter((el) => !named.some((other) => other !== el && other.contains(el)));
+  /* a control wrapped in another (a button inside a custom element that says it is one) counts once: the innermost,
+     whose click reaches both — and whatever it sits in is checked below as well */
+  const controls = named.filter((el) => !named.some((other) => other !== el && inside(el, other)));
   if (!controls.length) return { outcome: 'none', clicked: false };
   const near = controls.filter(nearSizes);
   if (!near.length) return { outcome: 'not-near', clicked: false, count: controls.length };
   if (near.length > 1) return { outcome: 'ambiguous', clicked: false, count: near.length };
   const control = near[0];
-  const words = accessibleName(control).slice(0, 60);
+  const words = (accessibleName(control) || relatedName(control)).slice(0, 60);
 
-  /* ---- only a control that stays on this page ---- */
-  const disabled = control.disabled || control.getAttribute('aria-disabled') === 'true';
+  /* ---- only a control that stays on this page — itself, and any link or button it sits in ---- */
+  const disabled = control.disabled === true || control.getAttribute('aria-disabled') === 'true';
   let stays = !disabled;
-  if (control.tagName === 'A') {
-    const href = control.getAttribute('href');
-    const target = fold(control.getAttribute('target')).toLowerCase();
-    const inPage = href === null || /^#/.test(href.trim()) || /^javascript:\s*(void\s*\(\s*0\s*\)\s*;?|;)?$/i.test(href.trim());
-    stays = stays && inPage && !control.hasAttribute('download') && (!target || target === '_self');
+  const link = within(control, (n) => n.tagName === 'A' && n.hasAttribute('href'));
+  if (link) {
+    const href = link.getAttribute('href').trim();
+    const target = fold(link.getAttribute('target')).toLowerCase();
+    const inPage = /^#/.test(href) || /^javascript:\s*(void\s*\(\s*0\s*\)\s*;?|;)?$/i.test(href);
+    stays = stays && inPage && !link.hasAttribute('download') && (!target || target === '_self');
   }
   /* a button in a form submits it unless the page says it is a plain button */
-  if (control.tagName === 'BUTTON' && control.form && String(control.getAttribute('type') || '').toLowerCase() !== 'button') stays = false;
+  const button = within(control, (n) => n.tagName === 'BUTTON');
+  if (button && button.form && String(button.getAttribute('type') || '').toLowerCase() !== 'button') stays = false;
   /* opts.find: only which control is the product's own, by the same rules — for the panel's words to the shopper
      (sidepanel.js findChartControl). Nothing is clicked. */
   if (o.find === true) return { outcome: stays ? 'found' : 'unsafe', clicked: false, words };
   if (!stays) return { outcome: 'unsafe', clicked: false, words };
 
   /* ---- a size chart's shape: a table (or ARIA grid) shown, with rows of numbers, no form control ---- */
-  const TABLES = 'table, [role="table"], [role="grid"]';
   const chartLike = (t) => {
     if (t.querySelector('input, select, textarea, button')) return false;
     const rows = t.tagName === 'TABLE' ? Array.from(t.rows) : Array.from(t.querySelectorAll('[role="row"]'));
@@ -111,24 +159,25 @@ async function fyndOpenChart(opts) {
     const numeric = rows.reduce((n, r) => n + Array.from(r.tagName === 'TR' ? r.cells : r.querySelectorAll('[role="cell"], [role="gridcell"]')).filter((c) => /\d/.test(c.textContent || '')).length, 0);
     return numeric >= 4;
   };
-  const charts = () => Array.from(document.querySelectorAll(TABLES)).slice(0, 60).filter((t) => (t.tagName === 'TABLE' || !t.closest('table')) && shown(t) && chartLike(t));
+  /* in the page and its open shadow roots: a chart drawn in a shadow root is seen here, though collect.js reads only
+     the page's own light DOM — the panel then says it found no table it could read */
+  const charts = () => everything().filter((t) => t.matches(TABLES) && (t.tagName === 'TABLE' || !(up(t) && within(up(t), (n) => n.tagName === 'TABLE'))))
+    .slice(0, 60).filter((t) => shown(t) && chartLike(t));
   const before = new Set(charts());
   const rowsOf = (list) => list.map((t) => (t.tagName === 'TABLE' ? t.rows.length : t.querySelectorAll('[role="row"]').length)).join(',');
 
   control.click();
 
-  /* ---- the chart itself, rendered: watched for a bounded time, then let go ---- */
+  /* ---- the chart itself, rendered: looked for every 100 ms for a bounded time, then let go ---- */
   return new Promise((resolve) => {
     const began = Date.now();
     let last = null;
     let steadySince = 0;
     let done = false;
-    let observer = null;
     let timer = null;
     const finish = (out) => {
       if (done) return;
       done = true;
-      if (observer) observer.disconnect();
       if (timer) clearInterval(timer);
       resolve(Object.assign({ clicked: true, words }, out));
     };
@@ -142,13 +191,11 @@ async function fyndOpenChart(opts) {
         else if (Date.now() - steadySince >= SETTLE_MS) { finish({ outcome: 'opened', tables: fresh.length }); return; }
       }
       if (Date.now() - began >= WAIT_MS) {
-        const dialog = Boolean(document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]'));
+        const dialog = everything().some((n) => n.matches('dialog[open], [role="dialog"], [aria-modal="true"]'));
         finish({ outcome: 'timeout', dialog });
       }
     };
-    observer = new MutationObserver(look);
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
-    timer = setInterval(look, 50);
+    timer = setInterval(look, 100);
     look();
   });
 }

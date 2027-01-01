@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Illustrative Loop-Back Hoodie | Illustrative Atelier</title>
+<meta property="og:site_name" content="Illustrative Atelier">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Illustrative Loop-Back Hoodie","brand":{"@type":"Brand","name":"Illustrative Atelier"},"productID":"FIX-SG-1","offers":[{"@type":"Offer","size":"S","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"M","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"L","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"XL","availability":"https://schema.org/InStock"}]}</script>
+<style>dialog { padding: 16px; } .pdp-sizes button { min-width: 40px; min-height: 36px; } .sg, x-size-trigger, x-guide-host { display: inline-block; min-width: 24px; min-height: 24px; cursor: pointer; }</style>
+</head>
+<body>
+<!-- FIXTURE — invented for Fynd's Fit panel tests: one product page whose size guide is opened by a control of a
+     different shape in each ?control= mode (an icon with only an ARIA name, aria-labelledby, a custom element, open and
+     closed shadow DOM, aria-controls, an in-page link, an unrelated product's own guide, a help link), and whose guide
+     shows a different chart in each ?chart= mode (garment, body, body-named columns, both, one that says neither). Not a
+     real retailer's page; no real product or measurement. -->
+<p class="fixture-banner">FIXTURE — invented for Fynd’s Fit panel tests. Not a real retailer’s page; no real product or measurement.</p>
+<header><a href="#top">Illustrative Atelier</a> <button type="button">Size Guide</button></header>
+<nav aria-label="Site"><a href="/shop/size-guide.html">Size Chart</a> <a href="#top">Men</a></nav>
+<main>
+<h1 id="name">Illustrative Loop-Back Hoodie</h1>
+<form id="buy" action="/cart" method="post" onsubmit="window.__clicks.push('submit'); return false;">
+  <div class="pdp-size-head" id="size-head">
+    <div role="radiogroup" aria-label="Size" class="pdp-sizes" id="sizes">
+      <button type="button" role="radio" aria-checked="false" data-size="S">S</button>
+      <button type="button" role="radio" aria-checked="false" data-size="M">M</button>
+      <button type="button" role="radio" aria-checked="false" data-size="L">L</button>
+      <button type="button" role="radio" aria-checked="false" data-size="XL">XL</button>
+    </div>
+    <span id="guides"></span>
+  </div>
+  <button type="submit" id="add">Add to Bag</button>
+  <button type="button" id="buy-now">Buy Now</button>
+</form>
+<section id="related" aria-label="You may also like" hidden>
+  <h2>You may also like</h2>
+  <div class="tile"><p>Illustrative Crew Sweatshirt</p>
+    <div role="radiogroup" aria-label="Size" class="pdp-sizes"><button type="button" role="radio" aria-checked="false">S</button><button type="button" role="radio" aria-checked="false">M</button></div>
+    <button type="button" class="related-guide">Size Guide</button>
+  </div>
+</section>
+</main>
+<footer><a href="/shop/size-guide.html">Size Guide</a> <a href="#help">Help</a></footer>
+<dialog id="chart-dialog" aria-labelledby="chart-dialog-title"><h2 id="chart-dialog-title">Size Chart</h2><div id="chart-body"></div></dialog>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var mode = q.get('control') || 'aria';
+  var chart = q.get('chart') || 'garment';
+  window.__clicks = [];
+  window.__chartClicks = 0;
+  /* every press on the page, its innermost element (inside a shadow root too) */
+  document.addEventListener('click', function (e) {
+    var first = e.composedPath()[0];
+    var t = first && first.closest ? first.closest('button, a, [role="button"], x-size-trigger') : null;
+    if (t) window.__clicks.push(t.id || t.getAttribute('data-size') || t.getAttribute('aria-label') || t.textContent.trim());
+    if (t && t.tagName === 'A' && t.getAttribute('href') && t.getAttribute('href').charAt(0) !== '#') e.preventDefault();
+  }, true);
+  var ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 8h12" stroke="currentColor"/></svg>';
+  var guides = document.getElementById('guides');
+  var opener = null;
+  function shadowHost(tag, closed, html) {
+    var host = document.createElement(tag);
+    var root = host.attachShadow({ mode: closed ? 'closed' : 'open' });
+    root.innerHTML = html;
+    return { host: host, root: root };
+  }
+  if (mode === 'aria') { guides.innerHTML = '<button type="button" class="sg" aria-label="Size guide">' + ICON + '</button>'; opener = guides.firstChild; }
+  if (mode === 'labelledby') { guides.innerHTML = '<span id="sg-l" hidden>View Size Chart</span><span role="button" tabindex="0" class="sg" aria-labelledby="sg-l">' + ICON + '</span>'; opener = guides.querySelector('.sg'); }
+  if (mode === 'custom') { guides.innerHTML = '<x-size-trigger role="button" tabindex="0">Size Measurements</x-size-trigger>'; opener = guides.firstChild; }
+  if (mode === 'shadow' || mode === 'closed') {
+    var s = shadowHost('x-guide-host', mode === 'closed', '<button type="button">Size Information</button>');
+    guides.appendChild(s.host); opener = s.root.querySelector('button');
+  }
+  if (mode === 'shadow-selector') {
+    /* the size selector and its guide both inside a shop's web component */
+    document.getElementById('sizes').remove();
+    var p = shadowHost('x-size-picker', false, '<div role="radiogroup" aria-label="Size"><button type="button" role="radio" aria-checked="false">S</button><button type="button" role="radio" aria-checked="false">M</button><button type="button" role="radio" aria-checked="false">L</button><button type="button" role="radio" aria-checked="false">XL</button></div><button type="button" class="in-shadow">Sizing Guide</button>');
+    document.getElementById('size-head').prepend(p.host); opener = p.root.querySelector('.in-shadow');
+  }
+  if (mode === 'controls') { guides.innerHTML = '<button type="button" class="sg" aria-controls="chart-dialog">' + ICON + '</button>'; opener = guides.firstChild; }
+  if (mode === 'link') { guides.innerHTML = '<a href="#size-guide" class="sg" aria-haspopup="dialog">Measurements</a>'; opener = guides.firstChild; }
+  if (mode === 'unrelated') {
+    guides.innerHTML = '<button type="button" class="sg">Size Chart</button>'; opener = guides.firstChild;
+    document.getElementById('related').hidden = false;
+  }
+  if (mode === 'help') guides.innerHTML = '<a href="#help" class="sg">Size help</a> <button type="button" class="sg">Need help?</button>';
+
+  var GARMENT = '<h3>Garment measurements</h3><p>Measured laid flat, in centimetres.</p><table><caption>Product size (cm)</caption>'
+    + '<tr><th>Size</th><th>Chest (½)</th><th>Shoulder (seam to seam)</th><th>Length (HPS)</th><th>Sleeve (centre back)</th></tr>'
+    + '<tr><td>S</td><td>53</td><td>45</td><td>64</td><td>81</td></tr><tr><td>M</td><td>55.5</td><td>47.5</td><td>66</td><td>82.5</td></tr>'
+    + '<tr><td>L</td><td>58</td><td>50</td><td>68</td><td>84</td></tr><tr><td>XL</td><td>60.5</td><td>52.5</td><td>70</td><td>85.5</td></tr></table>';
+  var BODY = '<h3>Body Measurements</h3><p>Inches.</p><table><tr><th>Size</th><th>Chest</th><th>Waist</th><th>Hip</th></tr>'
+    + '<tr><td>S</td><td>36</td><td>30</td><td>37</td></tr><tr><td>M</td><td>39</td><td>32</td><td>39</td></tr>'
+    + '<tr><td>L</td><td>42</td><td>35</td><td>42</td></tr><tr><td>XL</td><td>45</td><td>38</td><td>45</td></tr></table>';
+  var BODYCOLS = '<h3>Size chart</h3><p>Inches.</p><table><tr><th>Size</th><th>Body Chest</th><th>Body Waist</th><th>Length</th></tr>'
+    + '<tr><td>S</td><td>36</td><td>30</td><td>27</td></tr><tr><td>M</td><td>39</td><td>32</td><td>28</td></tr>'
+    + '<tr><td>L</td><td>42</td><td>35</td><td>29</td></tr><tr><td>XL</td><td>45</td><td>38</td><td>30</td></tr></table>';
+  var NEITHER = '<h3>Size chart</h3><p>Inches.</p><table><tr><th>Size</th><th>Chest</th><th>Waist</th><th>Length</th></tr>'
+    + '<tr><td>S</td><td>36</td><td>30</td><td>27</td></tr><tr><td>M</td><td>39</td><td>32</td><td>28</td></tr>'
+    + '<tr><td>L</td><td>42</td><td>35</td><td>29</td></tr><tr><td>XL</td><td>45</td><td>38</td><td>30</td></tr></table>';
+  var CHARTS = { garment: GARMENT, body: BODY, bodycols: BODYCOLS, both: '<section>' + BODY + '</section><section>' + GARMENT + '</section>', neither: NEITHER };
+  function open() {
+    window.__chartClicks += 1;
+    document.getElementById('chart-dialog').show();
+    setTimeout(function () { document.getElementById('chart-body').innerHTML = CHARTS[chart] || GARMENT; }, 250);
+  }
+  if (opener) opener.addEventListener('click', function (e) { if (opener.tagName === 'A') e.preventDefault(); open(); });
+  /* the unrelated product's own guide, and the header's, open this dialog too: a click on them would show */
+  document.querySelectorAll('.related-guide, header button').forEach(function (b) { b.addEventListener('click', open); });
+})();
+</script>
+</body></html>

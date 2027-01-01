@@ -588,7 +588,7 @@ async function launch(display, port, apiPort) {
     await clickFynd();
     await view('measure');
     assert.strictEqual(await panel.inputValue('#p-name'), 'Pocket Tee');
-    assert.match(await panel.textContent('#measure-text'), /No size chart found/);
+    assert.match(await panel.textContent('#measure-text'), /^Fynd couldn’t identify an accessible size chart on this product page\./);
     assert.strictEqual(await panel.isHidden('#manual-entry'), false);
     shot('09-no-chart');
   });

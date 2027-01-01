@@ -88,7 +88,9 @@
      chart that mixes the two can't say which each value is. */
   const SAYS_GARMENT = /\bgarment\s+(measurements?|size|dimensions?)\b|\blaid flat\b|\bmeasured flat\b|\bflat measurements?\b|\bfrom (the )?cent(?:er|re) back\b|\bbody width\b|\bactual measurements of the (product|garment|item)\b/i;
   const LABELS_GARMENT = /\b(product|item|clothing)\s+(measurements?|size|dimensions?)\b/i;
-  const SAYS_BODY = /\bbody (measurements?|size)\b|\byour (body|measurements)\b|\bmeasure (yourself|your body)\b|\bto fit\b|\bbody chart\b/i;
+  /* the wearer's own body, as the page says it — a table, or a column named "Body chest", "Body waist", "Body hip"
+     (never "body length" or "body width": a garment's own geometry) */
+  const SAYS_BODY = /\bbody (measurements?|size)\b|\byour (body|measurements)\b|\bmeasure (yourself|your body)\b|\bto fit\b|\bbody chart\b|\bbody (chest|bust|waist|hips?)\b/i;
   const WEARER_COLUMN = /\b(height|weight)\b/i;
   const EITHER_COLUMN = /\b(bust|hips?|seat)\b/i;
   const FLAT_COLUMN = /\b(width|flat|half|across)\b/i;
