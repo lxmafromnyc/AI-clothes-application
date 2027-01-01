@@ -57,7 +57,7 @@ const raw = (tables, extra) => Object.assign({
 (async () => {
   section('what the extension may do');
 
-  await test('Manifest V3 with only what the Fit panel needs: Fynd’s own API the one host at install, UNIQLO US the one optional host, no declared content scripts, a background worker that opens the panel', () => {
+  await test('Manifest V3 with only what the Fit panel needs: Fynd’s own API the one host at install, UNIQLO US and every https site only as optional hosts, no declared content scripts, a background worker that opens the panel', () => {
     const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
     assert.strictEqual(m.manifest_version, 3);
     /* activeTab + scripting: read a page only after the toolbar press;
@@ -65,8 +65,10 @@ const raw = (tables, extra) => Object.assign({
     assert.deepStrictEqual(m.permissions, ['activeTab', 'scripting', 'sidePanel', 'storage']);
     /* one host at install: Fynd's own API, for the saved garments and the comparison — no shop's */
     assert.deepStrictEqual(m.host_permissions, ['https://ai-clothes-application.vercel.app/*']);
-    /* one shop's site, and only on the shopper's press of "Add the button on UNIQLO" in the panel: for the on-page button */
-    assert.deepStrictEqual(m.optional_host_permissions, ['https://www.uniqlo.com/*'], 'UNIQLO US alone: never another shop, a wildcard or <all_urls>');
+    /* optional only, each asked for on the shopper's own press in the panel: UNIQLO's site ("Add the button on UNIQLO"),
+       and every https site ("Auto-show Check Fit on clothing sites") — never http, <all_urls>, or any host at install */
+    assert.deepStrictEqual(m.optional_host_permissions, ['https://www.uniqlo.com/*', 'https://*/*'], 'UNIQLO US, and every https site — optional, never required');
+    assert.ok(!m.host_permissions.some((h) => /\*/.test(new URL(h.replace('*.', 'x.')).host) || h === '<all_urls>' || h === 'https://*/*'), 'no wildcard host is required');
     assert.strictEqual(m.optional_permissions, undefined);
     /* the key pins the extension's ID, the one origin api/_cors.js lets in */
     const crypto = require('crypto');
@@ -86,9 +88,13 @@ const raw = (tables, extra) => Object.assign({
     assert.match(m.content_security_policy.extension_pages, /script-src 'self'/);
     Object.values(m.icons).forEach((f) => assert.ok(fs.existsSync(path.join(EXT, f)), f));
     const bg = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8');
-    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|storage\.local|permissions\.request/.test(bg), 'the worker reads nothing and fetches nothing');
-    /* the one script the worker runs in a page: the UNIQLO button's own (retailers.js + onpage.js), when Fynd is allowed again */
-    assert.deepStrictEqual(bg.match(/executeScript\([^)]*\)/g), ['executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js })']);
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|permissions\.request|storage\.sync|localStorage|indexedDB/.test(bg), 'the worker reads nothing and fetches nothing');
+    /* kept on the device by the worker: the shopper's "Turn on" for the universal button — one boolean under one key, and nothing else */
+    assert.deepStrictEqual(bg.match(/storage\.local\.\w+\([^)]*\)/g), ['storage.local.get(CHOICE)', 'storage.local.set({ [CHOICE]: true })', 'storage.local.remove(CHOICE)']);
+    assert.match(bg, /const CHOICE = 'fyndAutoShow';/);
+    /* the only scripts the worker runs in a page: the UNIQLO button's own (retailers.js + onpage.js), when Fynd is allowed
+       again, and the universal button's (with clothing-page.js), in the page open in each window as it is turned on */
+    assert.deepStrictEqual(bg.match(/executeScript\([^)]*\)/g), ['executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js })', 'executeScript({ target: { tabId: t.id }, files: ALL_SCRIPT.js })']);
     /* sidePanel.open is the first thing in the click, before any await */
     assert.match(bg, /onClicked\.addListener\(\(tab\) => \{\s*const opening = chrome\.sidePanel\.open\(/);
   });
@@ -117,9 +123,14 @@ const raw = (tables, extra) => Object.assign({
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|chrome\.|storage\.sync|localStorage/.test(refs), 'references.js: no network, no store of its own — only the one it is handed');
     assert.deepStrictEqual(refs.match(/storage\.(get|set)\(/g).sort(), ['storage.get(', 'storage.set(', 'storage.set('], 'read and written under its one key');
     assert.match(refs, /const KEY = 'fyndGuestGarments';/);
-    /* site access asked for once: UNIQLO US alone, for the on-page button, on the shopper's press of "Add the button on UNIQLO" */
-    assert.deepStrictEqual(code.match(/permissions\.request\([^)]*\)/g), ['permissions.request(PAGE_BUTTON)'], 'one request for site access');
+    /* site access asked for twice, each on the shopper's own press: UNIQLO US for its on-page button ("Add the button on
+       UNIQLO"), and every https site for the universal one ("Turn on" under "Auto-show Check Fit on clothing sites") */
+    assert.deepStrictEqual(code.match(/permissions\.request\([^)]*\)/g), ['permissions.request(PAGE_BUTTON)', 'permissions.request(ALL_SITES)'], 'two requests for site access');
     assert.match(src, /const PAGE_BUTTON = \{ origins: \['https:\/\/www\.uniqlo\.com\/\*'\] \};/);
+    assert.match(src, /const ALL_SITES = \{ origins: \['https:\/\/\*\/\*'\] \};/);
+    /* the universal request is the first thing in the click: nothing awaited before it, and not asked again once held */
+    assert.match(src, /function toggleAutoShow\(\) \{[\s\S]*?const asking = autoAccess === 'granted' \? Promise\.resolve\(true\) : chrome\.permissions\.request\(ALL_SITES\);/);
+    assert.ok(!/\bawait\b/.test(src.match(/function toggleAutoShow\(\) \{[\s\S]*?const asking =/)[0]), 'nothing awaited before the request');
     /* api.js: the only fetch in the extension, to FYND_API, existing endpoints only — the
        account (for the CSRF token) and the fit profile's feedback are the site's own */
     const api = fs.readFileSync(path.join(EXT, 'api.js'), 'utf8');
@@ -763,13 +774,17 @@ const raw = (tables, extra) => Object.assign({
      the worker's own wiring, not Chrome: whether Chrome lets a click open the panel is test-onpage-button's (Chromium) */
   const vm = require('vm');
   const UNIQLO = ['https://www.uniqlo.com/*'];
+  const ALL = ['https://*/*'];
   function worker(opts) {
     const o = opts || {};
     const calls = [];
     const listeners = {};
     const on = (name) => ({ addListener: (fn) => { (listeners[name] = listeners[name] || []).push(fn); } });
-    let registered = o.registered ? [{ id: 'fynd-onpage-uniqlo' }] : [];
+    let registered = (o.registered === true ? ['fynd-onpage-uniqlo'] : (o.registered || [])).map((id) => ({ id }));
     let granted = Boolean(o.granted);
+    /* every https site (the universal button), given separately; it covers UNIQLO's site too, as Chrome counts it */
+    let grantedAll = Boolean(o.grantedAll);
+    const local = o.kept ? { fyndAutoShow: true } : {};
     let failing = false;
     /* o.holdContains: Chrome's answers wait, each as it was when asked, until released one by one (releaseFirst) */
     let held = o.holdContains ? [] : null;
@@ -780,7 +795,15 @@ const raw = (tables, extra) => Object.assign({
       runtime: { id: 'fynd-test-id', onInstalled: on('installed'), onStartup: on('startup'), onMessage: on('message'), sendMessage: (m) => { calls.push(['sendMessage', m]); return Promise.resolve(); } },
       action: { onClicked: on('clicked') },
       sidePanel: { open: (a) => { calls.push(['open', a]); return Promise.resolve(); } },
-      storage: { session: { set: (v) => { calls.push(['session.set', v]); return Promise.resolve(); }, remove: () => Promise.resolve() } },
+      storage: {
+        session: { set: (v) => { calls.push(['session.set', v]); return Promise.resolve(); }, remove: () => Promise.resolve() },
+        /* the worker's one kept choice (o.kept: the shopper turned the universal button on in an earlier session) */
+        local: {
+          get: (k) => Promise.resolve(k in local ? { [k]: local[k] } : {}),
+          set: (v) => { calls.push(['local.set', v]); Object.assign(local, v); return Promise.resolve(); },
+          remove: (k) => { calls.push(['local.remove', k]); delete local[k]; return Promise.resolve(); }
+        }
+      },
       tabs: {
         onCreated: on('tabCreated'), onRemoved: on('tabRemoved'),
         /* open tabs: o.tabs ([{ id, url }]); a uniqlo url filter as Chrome applies it; o.listening: the ids where onpage.js runs */
@@ -790,7 +813,8 @@ const raw = (tables, extra) => Object.assign({
       permissions: {
         contains: (p) => {
           if (failing) return Promise.reject(new Error('Chrome did not answer'));
-          const answer = granted && JSON.stringify(p.origins) === JSON.stringify(UNIQLO);
+          const asked = JSON.stringify(p.origins);
+          const answer = (asked === JSON.stringify(UNIQLO) && (granted || grantedAll)) || (asked === JSON.stringify(ALL) && grantedAll);
           return held ? new Promise((r) => held.push(() => r(answer))) : Promise.resolve(answer);
         },
         onAdded: on('permAdded'), onRemoved: on('permRemoved')
@@ -798,16 +822,16 @@ const raw = (tables, extra) => Object.assign({
       scripting: {
         getRegisteredContentScripts: (f) => Promise.resolve(registered.filter((x) => !f || !f.ids || f.ids.includes(x.id))),
         /* o.holdScripting: each registration change takes effect only when released (releaseScripting), in the order the test picks */
-        registerContentScripts: (list) => { calls.push(['register', list]); return change(() => { registered = list.map((x) => ({ id: x.id })); }); },
-        unregisterContentScripts: (f) => { calls.push(['unregister', f]); return change(() => { registered = []; }); },
+        registerContentScripts: (list) => { calls.push(['register', list]); return change(() => { registered = registered.filter((x) => !list.some((y) => y.id === x.id)).concat(list.map((x) => ({ id: x.id }))); }); },
+        unregisterContentScripts: (f) => { calls.push(['unregister', f]); return change(() => { registered = registered.filter((x) => f && f.ids && !f.ids.includes(x.id)); }); },
         executeScript: (x) => { calls.push(['executeScript', x]); return Promise.resolve([]); }
       }
     };
     const sandbox = { chrome, console: { warn() {} }, crypto: { randomUUID: () => { n += 1; return `press-${n}`; } }, URL, Date, Promise };
-    sandbox.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), sandbox);
+    sandbox.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), sandbox));
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), sandbox);
-    return { calls, listeners, grant: (v) => { granted = v; }, failContains: (v) => { failing = v; }, releaseFirst: () => { const f = held && held.shift(); if (f) f(); }, releaseScripting: (i) => { const [f] = scripting.splice(i || 0, 1); if (f) f(); }, heldScripting: () => scripting.length, registered: () => registered.slice() };
+    return { calls, listeners, local, grant: (v) => { granted = v; }, grantAll: (v) => { grantedAll = v; }, failContains: (v) => { failing = v; }, releaseFirst: () => { const f = held && held.shift(); if (f) f(); }, releaseScripting: (i) => { const [f] = scripting.splice(i || 0, 1); if (f) f(); }, heldScripting: () => scripting.length, registered: () => registered.slice() };
   }
   const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
   const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -1102,9 +1126,11 @@ const raw = (tables, extra) => Object.assign({
 
   await test('the panel: a click marked by the page’s button and not yet followed by a press reads no earlier press; it asks Chrome and says access is off, never reading', () => {
     const src = fs.readFileSync(path.join(EXT, 'sidepanel.js'), 'utf8');
-    assert.match(src, /if \(!fixedTab && await pagePressFirst\(mark, pressed\)\) \{\s*let allowed = false;\s*try \{ allowed = await chrome\.permissions\.contains\(PAGE_BUTTON\); \} catch \(err\) \{ allowed = false; \}\s*if \(!allowed\) pageOff\(\);\s*return;\s*\}/);
-    assert.match(src, /if \(msg\.type === 'fynd:page-refused'\) pageOff\(\);/);
-    assert.match(src, /function pageOff\(\) \{\s*state\.reading \+= 1;\s*state\.auto = null;\s*state\.comparing = 0;\s*show\('pageoff'\);/);
+    /* the click's own button is asked about: UNIQLO's permission, or the universal one's permission and registration */
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.match(code, /if \(!fixedTab && await pagePressFirst\(mark, pressed\)\) \{\s*let allowed = false;\s*const universal = mark\.scope === 'universal';\s*try \{\s*allowed = universal\s*\? \(await chrome\.permissions\.contains\(ALL_SITES\)\) === true && \(await chrome\.scripting\.getRegisteredContentScripts\(\{ ids: \[AUTOSHOW_ID\] \}\)\)\.length > 0\s*: await chrome\.permissions\.contains\(PAGE_BUTTON\);\s*\} catch \(err\) \{ allowed = false; \}\s*if \(!allowed\) pageOff\(universal \? 'universal' : undefined\);\s*return;\s*\}/);
+    assert.match(src, /if \(msg\.type === 'fynd:page-refused'\) pageOff\(msg\.scope\);/);
+    assert.match(src, /function pageOff\(scope\) \{\s*state\.reading \+= 1;\s*state\.auto = null;\s*state\.comparing = 0;[\s\S]*?show\('pageoff'\);/);
     const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
     assert.match(html, /<h2 class="fp-h2" id="pageoff-title">Fynd’s access to UNIQLO is off<\/h2>/);
   });
@@ -1127,6 +1153,211 @@ const raw = (tables, extra) => Object.assign({
     assert.match(src, /chrome\.runtime\.sendMessage\(\{ type: 'fynd:page-allowed' \}\)/);
     assert.match(src, /if \(window\.fyndOnPage && typeof window\.fyndOnPage\.on === 'function'\) \{ window\.fyndOnPage\.on\(\); return; \}/);
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|innerHTML|querySelector\(|document\.forms|\.value\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'reads nothing of the page');
+  });
+
+  section('the universal “Check Fit with Fynd” button (background.js, with Chrome’s APIs stubbed)');
+
+  const UNIVERSAL = 'fynd-onpage-universal';
+  const SHOP = 'https://shop.example.test/products/heavyweight-hoodie?colour=grey';
+  const shopSender = (extra) => Object.assign({ id: 'fynd-test-id', frameId: 0, origin: 'https://shop.example.test', url: 'https://shop.example.test/', tab: { id: 21, windowId: 4, url: SHOP } }, extra || {});
+  const UPRESS = { type: 'fynd:page-press', href: SHOP };
+  /* the Fit panel's own message: this extension's page, no tab */
+  const fromPanel = { id: 'fynd-test-id', origin: 'chrome-extension://fynd-test-id', url: 'chrome-extension://fynd-test-id/sidepanel.html' };
+  const ask = (w, msg, from) => new Promise((resolve) => { let got; w.listeners.message.forEach((fn) => { const r = fn(msg, from, (a) => resolve(a)); if (r === true) got = true; }); if (!got) setTimeout(() => resolve('no answer'), 30); });
+  const regOf = (w, id) => w.calls.filter((c) => c[0] === 'register' && c[1].some((x) => x.id === id));
+  const Clothing = (() => { const sb = { URL }; vm.createContext(sb); vm.runInContext(`${fs.readFileSync(path.join(EXT, 'clothing-page.js'), 'utf8')}; this.FyndClothingPage = FyndClothingPage;`, sb); return sb.FyndClothingPage; })();
+
+  await test('the permission alone turns nothing on: Chrome granting every https site (say on chrome://extensions) registers nothing until the shopper’s own “Turn on”', async () => {
+    const w = worker({ grantedAll: true });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(regOf(w, UNIVERSAL)), []);
+    w.listeners.permAdded.forEach((fn) => fn({ origins: ALL, permissions: [] }));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(regOf(w, UNIVERSAL)), [], 'still nothing');
+  });
+
+  await test('“Turn on” from the panel, permission granted: the script registered once for every https site but UNIQLO’s and the never-shops, top frames only, kept across sessions — and pages already open get the button now, never UNIQLO’s, an http page, Google or a cart', async () => {
+    const tabs = [{ id: 21, url: SHOP }, { id: 22, url: 'https://www.uniqlo.com/us/en/products/E475378-000/00' }, { id: 23, url: 'http://plain.example.test/products/tee' }, { id: 24, url: 'https://www.google.com/search?q=hoodie' }, { id: 25, url: 'https://shop.example.test/cart' }];
+    const w = worker({ grantedAll: true, tabs, listening: [] });
+    await settle(); await settle();
+    const answer = await ask(w, { type: 'fynd:autoshow', on: true }, fromPanel);
+    assert.deepStrictEqual(plain(answer), { on: true });
+    const reg = regOf(w, UNIVERSAL);
+    assert.strictEqual(reg.length, 1);
+    assert.deepStrictEqual(plain(reg[0][1]), [{ id: UNIVERSAL, matches: ['https://*/*'], excludeMatches: ['https://www.uniqlo.com/*', 'https://*.google.com/*', 'https://*.youtube.com/*', 'https://*.youtu.be/*', 'https://*.gmail.com/*'], js: ['retailers.js', 'clothing-page.js', 'onpage.js'], runAt: 'document_idle', allFrames: false, persistAcrossSessions: true }]);
+    /* told first (no script there yet), then the script run — in the shop's product tab only */
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'tabMessage' && c[2].scope === 'universal')), [['tabMessage', 21, { type: 'fynd:page-on', scope: 'universal' }]]);
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'executeScript')), [['executeScript', { target: { tabId: 21 }, files: ['retailers.js', 'clothing-page.js', 'onpage.js'] }]]);
+    /* on again: never a second registration */
+    await ask(w, { type: 'fynd:autoshow', on: true }, fromPanel);
+    await fire(w, 'startup');
+    assert.strictEqual(regOf(w, UNIVERSAL).length, 1, 'registered once');
+    /* the UNIQLO button's registration is its own, untouched */
+    assert.ok(w.registered().some((x) => x.id === 'fynd-onpage-uniqlo'), 'UNIQLO’s site is covered, so its own button is registered as ever');
+  });
+
+  await test('“Turn on” with the permission refused: nothing registered, answered off; and a content script can’t turn it on', async () => {
+    const w = worker({ grantedAll: false });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(await ask(w, { type: 'fynd:autoshow', on: true }, fromPanel)), { on: false });
+    assert.deepStrictEqual(plain(regOf(w, UNIVERSAL)), []);
+    const w2 = worker({ grantedAll: true });
+    await settle(); await settle();
+    assert.strictEqual(await ask(w2, { type: 'fynd:autoshow', on: true }, shopSender()), 'no answer', 'a page’s own script is never the panel');
+    assert.deepStrictEqual(plain(regOf(w2, UNIVERSAL)), []);
+  });
+
+  await test('the choice is kept (fyndAutoShow, one boolean), not the registration: Turn on keeps it; a worker starting after a browser restart or an extension update (Chrome cleared the registration) registers it again, once; registered and granted, it is left as it is; the permission gone, or no choice kept, it is unregistered', async () => {
+    const w = worker({ grantedAll: true });
+    await settle(); await settle();
+    await ask(w, { type: 'fynd:autoshow', on: true }, fromPanel);
+    assert.deepStrictEqual(plain(w.local), { fyndAutoShow: true });
+    /* restarted or updated: the registration cleared, the choice kept */
+    const again = worker({ grantedAll: true, kept: true });
+    await settle(); await settle(); await settle();
+    assert.strictEqual(regOf(again, UNIVERSAL).length, 1, 'registered again');
+    await fire(again, 'startup');
+    await fire(again, 'installed');
+    assert.strictEqual(regOf(again, UNIVERSAL).length, 1, 'once, however often the worker looks');
+    const kept = worker({ grantedAll: true, kept: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    assert.deepStrictEqual([regOf(kept, UNIVERSAL).length, kept.calls.filter((c) => c[0] === 'unregister').length], [0, 0], 'left as it is');
+    const gone = worker({ grantedAll: false, kept: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(gone.calls.filter((c) => c[0] === 'unregister')), [['unregister', { ids: [UNIVERSAL] }]]);
+    /* a registration with no choice kept is never trusted */
+    const stray = worker({ grantedAll: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(stray.calls.filter((c) => c[0] === 'unregister')), [['unregister', { ids: [UNIVERSAL] }]]);
+  });
+
+  await test('“Turn off”, and Chrome taking the permission back: the script unregistered and every page told to take the universal button away — UNIQLO’s own button told nothing while its own permission stands', async () => {
+    const tabs = [{ id: 21, url: SHOP }, { id: 22, url: 'https://www.uniqlo.com/us/en/products/E475378-000/00' }];
+    const w = worker({ granted: true, grantedAll: true, kept: true, registered: [UNIVERSAL, 'fynd-onpage-uniqlo'], tabs, listening: [21, 22] });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(await ask(w, { type: 'fynd:autoshow', on: false }, fromPanel)), { on: false });
+    assert.deepStrictEqual(plain(w.local), {}, 'the choice cleared');
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'unregister')), [['unregister', { ids: [UNIVERSAL] }]]);
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'tabMessage')), [['tabMessage', 21, { type: 'fynd:page-off', scope: 'universal' }], ['tabMessage', 22, { type: 'fynd:page-off', scope: 'universal' }]]);
+    /* revoked on chrome://extensions */
+    const r = worker({ granted: true, grantedAll: true, kept: true, registered: [UNIVERSAL, 'fynd-onpage-uniqlo'], tabs, listening: [21, 22] });
+    await settle(); await settle();
+    r.grantAll(false);
+    r.listeners.permRemoved.forEach((fn) => fn({ origins: ALL, permissions: [] }));
+    await settle(); await settle(); await settle();
+    assert.ok(!r.registered().some((x) => x.id === UNIVERSAL), 'unregistered');
+    assert.deepStrictEqual(plain(r.local), {}, 'the choice cleared: a later grant alone turns nothing on');
+    assert.ok(r.registered().some((x) => x.id === 'fynd-onpage-uniqlo'), 'UNIQLO’s own permission stands: its button stays');
+    assert.deepStrictEqual(plain(r.calls.filter((c) => c[0] === 'tabMessage').map((c) => c[2])), [{ type: 'fynd:page-off', scope: 'universal' }, { type: 'fynd:page-off', scope: 'universal' }]);
+    /* given again on chrome://extensions alone: not back on */
+    r.grantAll(true);
+    r.listeners.permAdded.forEach((fn) => fn({ origins: ALL, permissions: [] }));
+    await settle(); await settle();
+    assert.ok(!r.registered().some((x) => x.id === UNIVERSAL), 'waits for “Turn on” again');
+  });
+
+  await test('the universal grant the only one covering UNIQLO, then taken back: UNIQLO’s button goes too', async () => {
+    const tabs = [{ id: 22, url: 'https://www.uniqlo.com/us/en/products/E475378-000/00' }];
+    const w = worker({ grantedAll: true, kept: true, registered: [UNIVERSAL, 'fynd-onpage-uniqlo'], tabs, listening: [22] });
+    await settle(); await settle();
+    w.grantAll(false);
+    w.listeners.permRemoved.forEach((fn) => fn({ origins: ALL, permissions: [] }));
+    for (let i = 0; i < 4; i++) await settle();
+    assert.deepStrictEqual(plain(w.registered()), []);
+    assert.ok(w.calls.some((c) => c[0] === 'tabMessage' && c[2].type === 'fynd:page-off' && !c[2].scope), 'UNIQLO’s pages told too');
+  });
+
+  await test('a press of the universal button: the panel opened in the click itself for Chrome’s own tab, before anything is awaited; the click marked with its scope; then the press kept with the page’s key — never its address — and said to the panel as fynd:read', async () => {
+    const w = worker({ grantedAll: true, kept: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    const before = w.calls.length;
+    press(w, UPRESS, shopSender());
+    assert.deepStrictEqual(plain(w.calls.slice(before)[0]), ['open', { tabId: 21 }], 'the very first call, in the click');
+    await settle(); await settle();
+    const mark = w.calls.slice(before)[1][1].fyndPagePress;
+    assert.deepStrictEqual([Object.keys(mark).sort(), mark.tabId, mark.windowId, mark.scope], [['at', 'scope', 'tabId', 'windowId'], 21, 4, 'universal']);
+    const kept = w.calls.slice(before).find((c) => c[0] === 'session.set' && c[1].fyndPressed)[1].fyndPressed;
+    assert.deepStrictEqual(Object.keys(kept).sort(), ['at', 'code', 'id', 'page', 'tabId', 'windowId']);
+    assert.deepStrictEqual([kept.tabId, kept.windowId, kept.code, kept.page], [21, 4, null, Clothing.pageKey(SHOP)]);
+    assert.ok(!JSON.stringify(kept).includes('shop.example.test'), 'no address kept');
+    assert.deepStrictEqual(plain(w.calls.slice(before).find((c) => c[0] === 'sendMessage')[1]), { type: 'fynd:read', tabId: 21, windowId: 4, pressId: kept.id });
+  });
+
+  await test('a universal press opens nothing from a page that is no product by its address (home, cart, checkout, search), another origin, http, a frame, a tab already on another page, or no tab', async () => {
+    const w = worker({ grantedAll: true, kept: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    const at = (href, tabUrl) => [Object.assign({}, UPRESS, { href }), shopSender({ tab: { id: 21, windowId: 4, url: tabUrl || href } })];
+    [
+      at('https://shop.example.test/'), at('https://shop.example.test/cart'), at('https://shop.example.test/checkout/step-1'), at('https://shop.example.test/search?q=hoodie'),
+      at('https://other.example.test/products/heavyweight-hoodie'), at('http://shop.example.test/products/heavyweight-hoodie'),
+      at(SHOP, 'https://shop.example.test/products/another-hoodie'),
+      [UPRESS, shopSender({ frameId: 3 })], [UPRESS, shopSender({ tab: undefined })], [{ type: 'fynd:page-press' }, shopSender()]
+    ].forEach(([m, from]) => press(w, m, from));
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(w.calls.filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+    /* another query (a shop naming its product there, /p?id=…): another page — nothing */
+    press(w, UPRESS, shopSender({ tab: { id: 21, windowId: 4, url: 'https://shop.example.test/products/heavyweight-hoodie?colour=navy' } }));
+    await settle(); await settle();
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'open').length, 0, 'the tab already on another query');
+    /* the same page, only a hash apart: the same press */
+    press(w, Object.assign({}, UPRESS, { href: `${SHOP}#reviews` }), shopSender({ tab: { id: 21, windowId: 4, url: SHOP } }));
+    await settle(); await settle();
+    assert.strictEqual(w.calls.filter((c) => c[0] === 'open').length, 1);
+  });
+
+  await test('a universal press while it is off: known off, nothing opens and the page is told to go; not registered (or the permission gone), the panel opens in the click, keeps no press and is told the button is off', async () => {
+    const off = worker({ grantedAll: true });
+    await settle(); await settle();
+    /* the worker has looked: registered nothing, so off — refused at once */
+    press(off, UPRESS, shopSender());
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(off.calls.filter((c) => c[0] === 'open' || c[0] === 'session.set')), []);
+    assert.deepStrictEqual(plain(off.calls.filter((c) => c[0] === 'tabMessage')), [['tabMessage', 21, { type: 'fynd:page-off', scope: 'universal' }]]);
+    /* a worker just started (hasn't looked yet): the panel opened in the click, then Chrome asked — not on, so refused */
+    const fresh = worker({ grantedAll: true, holdContains: true });
+    press(fresh, UPRESS, shopSender());
+    assert.deepStrictEqual(plain(fresh.calls[0]), ['open', { tabId: 21 }]);
+    for (let i = 0; i < 6; i++) { fresh.releaseFirst(); await settle(); }
+    assert.ok(!fresh.calls.some((c) => c[0] === 'session.set' && c[1].fyndPressed), 'no press kept');
+    assert.ok(fresh.calls.some((c) => c[0] === 'sendMessage' && c[1].type === 'fynd:page-refused' && c[1].scope === 'universal'), 'the panel told the button is off');
+  });
+
+  await test('a universal page asking whether it is still on gets Chrome’s answer and the registration’s together', async () => {
+    const on = worker({ grantedAll: true, kept: true, registered: [UNIVERSAL] });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(await ask(on, { type: 'fynd:page-allowed' }, shopSender())), { allowed: true });
+    const off = worker({ grantedAll: true });
+    await settle(); await settle();
+    assert.deepStrictEqual(plain(await ask(off, { type: 'fynd:page-allowed' }, shopSender())), { allowed: false });
+  });
+
+  await test('onpage.js: each message is for one button — UNIQLO’s unscoped, as ever, the universal one scoped — and the universal page’s own reading of the page is clothing-page.js’s, which keeps and sends nothing', () => {
+    const src = fs.readFileSync(path.join(EXT, 'onpage.js'), 'utf8');
+    assert.match(src, /const MODE = location\.hostname === 'www\.uniqlo\.com' \? 'uniqlo' : 'universal';/);
+    assert.match(src, /if \(\(msg\.scope \|\| 'uniqlo'\) !== MODE\) return;\s*if \(msg\.type === 'fynd:page-off'\) stop\(\);/);
+    /* the universal pill: its own words, and a visible keyboard focus ring in its own (closed, isolated) style */
+    assert.match(src, /button\.append\(mark, document\.createTextNode\('Check Fit with Fynd'\)\);/);
+    assert.match(src, / button:focus-visible \{ outline: 3px solid #3e5bd8; outline-offset: 3px; \}/);
+    assert.match(src, /const root = h\.attachShadow\(\{ mode: 'closed' \}\);/);
+    /* no page-world override: nothing of the page's history or scripts is wrapped */
+    assert.ok(!/history\.(pushState|replaceState)\s*=|Object\.defineProperty\(history|document\.createElement\('script'\)/.test(src));
+    const det = fs.readFileSync(path.join(EXT, 'clothing-page.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|chrome\.|localStorage|sessionStorage|indexedDB|document\.cookie|innerHTML|\.click\(|dispatchEvent|\beval\s*\(|new Function|setAttribute|\.remove\(|\.append|textContent\s*=/.test(det), 'reads, never writes, keeps or sends');
+    /* no form field's value: the one .value read is an additionalProperty's value in the page's own JSON-LD */
+    assert.deepStrictEqual(det.match(/[\w\]]+\.value\b/g), ['a.value']);
+    assert.match(det, /\(Array\.isArray\(p\.additionalProperty\) \? p\.additionalProperty : \[\]\)\.forEach\(\(a\) => \{ if \(a && \/size\/i\.test\(textOf\(a\.name\)\)\) add\(a\.value\); \}\);/);
+  });
+
+  await test('clothing-page.js: the addresses that are never one product — search engines, video, mail, social sites, home pages, carts, checkouts, searches, accounts', () => {
+    const says = (u) => Clothing.addressSays(new URL(u));
+    ['https://www.google.com/search?q=hoodie', 'https://www.google.co.uk/', 'https://mail.google.com/mail/u/0/', 'https://www.youtube.com/watch?v=x', 'https://m.youtube.com/', 'https://www.gmail.com/', 'https://www.reddit.com/r/malefashionadvice/', 'https://en.wikipedia.org/wiki/Hoodie',
+      'https://shop.example.test/collections/hoodies', 'https://shop.example.test/c/men/sweatshirts', 'https://shop.example.test/category/tops', 'https://shop.example.test/', 'https://shop.example.test/us/en/', 'https://shop.example.test/en-gb', 'https://shop.example.test/cart', 'https://shop.example.test/checkout', 'https://shop.example.test/bag', 'https://shop.example.test/search?q=hoodie', 'https://shop.example.test/account/orders', 'http://shop.example.test/products/hoodie']
+      .forEach((u) => assert.ok(says(u), u));
+    ['https://shop.example.test/products/heavyweight-hoodie', 'https://shop.example.test/us/en/men/hoodies/p/123', 'https://shop.example.test/products/bag-strap-hoodie', 'https://shop.example.test/collections/hoodies/products/heavyweight-hoodie'].forEach((u) => assert.strictEqual(says(u), null, u));
+    assert.strictEqual(Clothing.pageKey('https://shop.example.test/products/a?x=1#y'), Clothing.pageKey('https://SHOP.example.test/products/a?x=1#z'), 'a hash apart, the same page');
+    assert.notStrictEqual(Clothing.pageKey('https://shop.example.test/p?id=1'), Clothing.pageKey('https://shop.example.test/p?id=2'), 'a product named in the query is its own page');
+    assert.notStrictEqual(Clothing.pageKey('https://shop.example.test/products/a'), Clothing.pageKey('https://shop.example.test/products/b'));
+    assert.match(Clothing.pageKey('https://shop.example.test/products/a'), /^[0-9a-f]{8}$/);
   });
 
   out(`\n${passed} passed, ${failures.length} failed\n`);

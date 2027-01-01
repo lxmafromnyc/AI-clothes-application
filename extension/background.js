@@ -17,8 +17,9 @@
 
 'use strict';
 
-/* FyndRetailers.match: the one place that says whether an address is a shop's product page (retailers.js) */
-importScripts('retailers.js');
+/* FyndRetailers.match: the one place that says whether an address is a shop's product page (retailers.js);
+   FyndClothingPage.pageKey: which page a universal button's press was made on, without keeping its address */
+importScripts('retailers.js', 'clothing-page.js');
 
 /* Each press has its own random id. The panel compares on its own at most once per press id
    (sidepanel.js autoCompare), and only for the press it was given — never for a panel reopened, a
@@ -27,10 +28,13 @@ importScripts('retailers.js');
    `code`: the product the press was made on, as FyndRetailers reads it from the address at the click (null on a
    page no retailer module knows). A product code only, never the address: the panel reads the tab as it is when
    it gets there, and compares on its own only while that is still this product (UNIQLO moves between products
-   without loading a page, so the tab may have moved on). */
+   without loading a page, so the tab may have moved on).
+   `page` (the universal button only): FyndClothingPage.pageKey of the click's address — a short hash of its origin and
+   path, never the address — so the panel compares on its own only while the tab is still on that page. */
 const productCode = (href) => { const m = href ? FyndRetailers.match(href) : null; return m && m.product ? m.product.code : null; };
-function keepPress(tab, opening, code) {
+function keepPress(tab, opening, code, page) {
   const pressed = { tabId: tab.id, windowId: tab.windowId, at: Date.now(), id: crypto.randomUUID(), code: code || null };
+  if (page) pressed.page = page;
   const kept = chrome.storage.session.set({ fyndPressed: pressed }).catch((err) => console.warn('[Fynd] could not keep the pressed tab', err));
   opening
     .then(() => kept)
@@ -62,10 +66,12 @@ let pageSeq = 0;
 const mentionsPage = (p) => Boolean(p && Array.isArray(p.origins) && p.origins.some((o) => PAGE_ORIGINS.includes(o)));
 /* Every open tab is told; only a tab where onpage.js runs hears it (the others' "no receiving end" is let go). No
    host access is needed to tell it, so this reaches pages Fynd may no longer read. */
-async function tellPages(type) {
+async function tellPages(type, scope) {
   let tabs = [];
   try { tabs = await chrome.tabs.query({}); } catch (err) { tabs = []; }
-  return Promise.all(tabs.filter((t) => typeof t.id === 'number').map((t) => chrome.tabs.sendMessage(t.id, { type }).then(() => true, () => false)));
+  /* no scope: UNIQLO's button, as ever; 'universal': the universal one (onpage.js hears only its own) */
+  const msg = scope ? { type, scope } : { type };
+  return Promise.all(tabs.filter((t) => typeof t.id === 'number').map((t) => chrome.tabs.sendMessage(t.id, msg).then(() => true, () => false)));
 }
 /* allowed again: pages still open on UNIQLO get the button back without a reload — said to the script already there,
    or the script run for the first time in a page opened while Fynd wasn't allowed (never twice: onpage.js) */
@@ -99,15 +105,94 @@ async function syncPageButtonOnce() {
    script unregistered; given again: registered, and the pages still open told */
 chrome.permissions.onRemoved.addListener((p) => {
   if (mentionsPage(p)) { pageSeq += 1; pageAllowed = false; tellPages('fynd:page-off'); }
+  /* the universal permission taken back (turned off in the panel, or on chrome://extensions): the universal button
+     goes at once from every page, its script is unregistered — and UNIQLO's, if only the universal grant covered it */
+  if (mentionsAll(p)) {
+    allSeq += 1;
+    allOn = false;
+    /* a later grant on chrome://extensions alone doesn't turn it back on: that waits for "Turn on" again */
+    allWanted = false;
+    keepChoice(false);
+    tellPages('fynd:page-off', 'universal');
+    syncPageButton().then(() => { if (pageAllowed === false && !mentionsPage(p)) tellPages('fynd:page-off'); });
+    syncUniversal();
+    return;
+  }
   syncPageButton();
 });
 chrome.permissions.onAdded.addListener((p) => {
   if (mentionsPage(p)) { pageSeq += 1; pageAllowed = true; syncPageButton().then(restorePages); return; }
+  /* the universal permission given: the universal button still waits for the shopper's own "Turn on" in the panel
+     (a grant made on chrome://extensions alone turns nothing on) */
+  if (mentionsAll(p)) { allSeq += 1; syncUniversal(); syncPageButton().then(() => { if (pageAllowed) restorePages(); }); return; }
   syncPageButton();
 });
-chrome.runtime.onInstalled.addListener(() => { syncPageButton(); });
-chrome.runtime.onStartup.addListener(() => { syncPageButton(); });
+chrome.runtime.onInstalled.addListener(() => { syncPageButton(); syncUniversal(); });
+chrome.runtime.onStartup.addListener(() => { syncPageButton(); syncUniversal(); });
 syncPageButton();
+
+/* ---------- the universal "Check Fit with Fynd" button: every https site, only once the shopper turns it on ----------
+   The manifest asks for nothing at install: https://* (every https site) is an optional host permission, requested only by the
+   shopper's press of "Turn on" under "Auto-show Check Fit on clothing sites" in the Fit panel (sidepanel.js, in that
+   click). Chrome grants it for every https site; Fynd's script then decides page by page (clothing-page.js) whether a
+   page is one clothing product, and shows its button only there.
+   Whether it is on is two things at once: Chrome's own answer (permissions.contains, always asked again, never
+   remembered in its place) and the shopper's choice — their "Turn on" (fynd:autoshow), kept as one boolean
+   (fyndAutoShow) in chrome.storage.local, so it outlives browser restarts and extension updates (Chrome clears
+   dynamically registered scripts when the extension is reloaded or updated: seen in Chromium 153, so the registration
+   alone can't be the choice). The script is registered while both hold, again at every worker start if Chrome has
+   cleared it, and unregistered on "Turn off" or when Chrome's permission goes (the choice then cleared too). A
+   permission given on chrome://extensions alone registers nothing. The worker keeps nothing else there.
+   UNIQLO keeps its own registration (above): this one leaves www.uniqlo.com out, and the sites that are never a shop. */
+const ALL_ORIGINS = ['https://*/*'];
+const ALL_SCRIPT = {
+  id: 'fynd-onpage-universal',
+  matches: ALL_ORIGINS,
+  excludeMatches: [`${PAGE_ORIGIN}/*`, 'https://*.google.com/*', 'https://*.youtube.com/*', 'https://*.youtu.be/*', 'https://*.gmail.com/*'],
+  js: ['retailers.js', 'clothing-page.js', 'onpage.js'],
+  runAt: 'document_idle',
+  allFrames: false,
+  persistAcrossSessions: true
+};
+const mentionsAll = (p) => Boolean(p && Array.isArray(p.origins) && p.origins.some((o) => ALL_ORIGINS.includes(o)));
+/* on (registered and granted), off, or null while the worker hasn't looked since it started. Like pageAllowed it only
+   lets a press be refused at once; a press is never taken on it alone — Chrome is asked again for every one */
+let allOn = null;
+let allSeq = 0;
+/* the shopper's last choice in this worker's life: true (Turn on), false (Turn off), or null — then the one kept */
+let allWanted = null;
+const CHOICE = 'fyndAutoShow';
+const keptChoice = () => chrome.storage.local.get(CHOICE).then((x) => Boolean(x && x[CHOICE] === true), () => false);
+const keepChoice = (on) => (on ? chrome.storage.local.set({ [CHOICE]: true }) : chrome.storage.local.remove(CHOICE)).catch((err) => console.warn('[Fynd] could not keep the Check Fit choice', err));
+function syncUniversal() {
+  const run = syncing.then(syncUniversalOnce);
+  syncing = run.catch(() => {});
+  return run;
+}
+async function syncUniversalOnce() {
+  const seq = allSeq;
+  let granted = false;
+  try { granted = await chrome.permissions.contains({ origins: ALL_ORIGINS }); } catch (err) { granted = false; }
+  let registered = [];
+  try { registered = await chrome.scripting.getRegisteredContentScripts({ ids: [ALL_SCRIPT.id] }); } catch (err) { registered = []; }
+  const wanted = allWanted === null ? await keptChoice() : allWanted;
+  if (granted && wanted && !registered.length) await chrome.scripting.registerContentScripts([ALL_SCRIPT]).catch((err) => console.warn('[Fynd] could not add the Check Fit button', err));
+  if ((!granted || !wanted) && registered.length) await chrome.scripting.unregisterContentScripts({ ids: [ALL_SCRIPT.id] }).catch((err) => console.warn('[Fynd] could not remove the Check Fit button', err));
+  if (seq === allSeq) allOn = Boolean(granted && wanted);
+  return Boolean(granted && wanted);
+}
+/* turned on: pages already open get the button now, without a reload (onpage.js never adds two) — every open https tab
+   but UNIQLO's and those whose address is never one product; the script decides for each page, as on any other */
+async function showOnOpenTabs() {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch (err) { tabs = []; }
+  /* Chrome's own address of each tab (granted now), to leave out UNIQLO's and the pages that are never a product */
+  const eligible = tabs.filter((tab) => typeof tab.id === 'number' && typeof tab.url === 'string' && /^https:\/\//.test(tab.url)
+    && !tab.url.startsWith(`${PAGE_ORIGIN}/`) && !FyndClothingPage.addressSays(new URL(tab.url)));
+  await Promise.all(eligible.map((t) => chrome.tabs.sendMessage(t.id, { type: 'fynd:page-on', scope: 'universal' })
+    .catch(() => chrome.scripting.executeScript({ target: { tabId: t.id }, files: ALL_SCRIPT.js }).catch(() => {}))));
+}
+syncUniversal();
 
 /* A press of the on-page button: the shopper's click, carried from onpage.js. The tab is Chrome's (sender): this
    extension's own content script, in a tab's top frame of https://www.uniqlo.com. The address is the one onpage.js
@@ -124,14 +209,76 @@ const uniqloProduct = (href) => {
   const known = u.origin === PAGE_ORIGIN ? FyndRetailers.match(u.href) : null;
   return known && known.retailer.id === 'uniqlo-us' && known.product ? known.product : null;
 };
+/* "Turn on" / "Turn off" under "Auto-show Check Fit on clothing sites": from the Fit panel only (this extension's own
+   page), after the panel has asked Chrome for the permission (or taken it back) in the shopper's click. On:
+   registered only if Chrome granted it, and pages already open get the button now. Off: unregistered, and
+   every page takes the universal button away. Answered with whether it is now on. */
+chrome.runtime.onMessage.addListener((msg, sender, answer) => {
+  /* this extension's own page (the Fit panel, in the side panel or a tab): its id and its own origin — a content script's
+     message comes from its page's origin, never this one */
+  if (!msg || msg.type !== 'fynd:autoshow' || !sender || sender.id !== chrome.runtime.id || sender.origin !== `chrome-extension://${chrome.runtime.id}`) return undefined;
+  allSeq += 1;
+  allWanted = msg.on === true;
+  /* kept before it is acted on: a worker stopped midway starts again with the shopper's choice */
+  keepChoice(allWanted).then(syncUniversal).then(async (on) => {
+    if (on) await showOnOpenTabs();
+    else await tellPages('fynd:page-off', 'universal');
+    answer({ on });
+  }, () => answer({ on: false }));
+  return true;
+});
+
+/* A press of the universal button, on any https site but UNIQLO's (whose own button is below). The tab is Chrome's
+   (sender); the address is the one onpage.js read in the click, on the sender's own origin, and — where Chrome shows
+   the tab's address now — on the same page (origin, path and query): a press that raced a move to another page opens
+   nothing. Never a page clothing-page.js would never call one product (a home page, cart, checkout, search…).
+   sidePanel.open() is called first, before anything is awaited, so it is still in the shopper's click. Then, as for
+   UNIQLO: the click marked (fyndPagePress, with its scope), Chrome asked whether the universal permission is still
+   granted and the button still on, and only then the press kept — with the page's key, never its address — and said
+   to the panel exactly as for the toolbar. Not on (or Chrome didn't answer): nothing kept, read or compared; the
+   page is told to take its button away, and the panel says the button is off. */
+const universalSender = (sender) => typeof sender.origin === 'string' && /^https:\/\//.test(sender.origin) && sender.origin !== PAGE_ORIGIN;
+const urlOf = (href) => { try { return typeof href === 'string' ? new URL(href) : null; } catch (err) { return null; } };
+const universalOn = () => Promise.all([chrome.permissions.contains({ origins: ALL_ORIGINS }), chrome.scripting.getRegisteredContentScripts({ ids: [ALL_SCRIPT.id] })])
+  .then(([ok, reg]) => ok === true && Array.isArray(reg) && reg.length > 0);
+function universalPress(msg, sender) {
+  const tab = sender.tab;
+  if (!tab || typeof tab.id !== 'number' || typeof tab.windowId !== 'number') return undefined;
+  const at = urlOf(msg.href);
+  if (!at || at.protocol !== 'https:' || at.origin !== sender.origin || FyndClothingPage.addressSays(at)) return undefined;
+  if (typeof tab.url === 'string' && tab.url) {
+    const now = urlOf(tab.url);
+    if (!now || now.origin !== at.origin || now.pathname !== at.pathname || now.search !== at.search) return undefined;
+  }
+  /* turned off: a button left on a page that missed being told opens nothing, and is told again */
+  if (allOn === false) { chrome.tabs.sendMessage(tab.id, { type: 'fynd:page-off', scope: 'universal' }).catch(() => {}); return undefined; }
+  const opening = chrome.sidePanel.open({ tabId: tab.id });
+  const seq = allSeq;
+  chrome.storage.session.set({ fyndPagePress: { tabId: tab.id, windowId: tab.windowId, at: Date.now(), scope: 'universal' } }).catch(() => {});
+  const refuse = () => {
+    chrome.tabs.sendMessage(tab.id, { type: 'fynd:page-off', scope: 'universal' }).catch(() => {});
+    opening
+      .then(() => chrome.runtime.sendMessage({ type: 'fynd:page-refused', tabId: tab.id, windowId: tab.windowId, scope: 'universal' }))
+      .catch(() => {});
+  };
+  universalOn().then((on) => {
+    if (seq === allSeq) allOn = on;
+    if (on) keepPress(tab, opening, productCode(at.href), FyndClothingPage.pageKey(at.href));
+    else refuse();
+  }, refuse);
+  return undefined;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, answer) => {
   if (!msg || !sender || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return undefined;
-  /* the button's page, back in view, asking whether Fynd is still allowed there */
+  /* the button's page, back in view, asking whether Fynd is still allowed there (the universal button: still on) */
   if (msg.type === 'fynd:page-allowed') {
+    if (universalSender(sender)) { universalOn().then((ok) => answer({ allowed: ok }), () => answer({ allowed: false })); return true; }
     chrome.permissions.contains({ origins: PAGE_ORIGINS }).then((ok) => answer({ allowed: ok }), () => answer({ allowed: false }));
     return true;
   }
   if (msg.type !== 'fynd:page-press') return undefined;
+  if (universalSender(sender)) return universalPress(msg, sender);
   /* taken back: a button left on a page that missed being told opens nothing, and is told again */
   if (pageAllowed === false) { chrome.tabs.sendMessage(sender.tab.id, { type: 'fynd:page-off' }).catch(() => {}); return undefined; }
   const tab = sender.tab;
