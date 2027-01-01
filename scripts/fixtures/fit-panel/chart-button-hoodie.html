@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Illustrative Fleece Hoodie | Illustrative House</title>
+<meta property="og:site_name" content="Illustrative House">
+<script type="application/ld+json" id="ld">{"@context":"https://schema.org","@type":"Product","name":"Illustrative Fleece Hoodie","brand":{"@type":"Brand","name":"Illustrative House"},"productID":"FIX-RL-1","offers":[{"@type":"Offer","size":"XL","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"S","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"M","availability":"https://schema.org/InStock"},{"@type":"Offer","size":"L","availability":"https://schema.org/InStock"}]}</script>
+<style>dialog { padding: 16px; } .pdp-sizes button { min-width: 40px; min-height: 36px; }</style>
+</head>
+<body>
+<!-- FIXTURE — invented for Fynd's Fit panel tests: a page whose size chart is only in a dialog opened by a "Size Chart"
+     control beside the size selector (the way some shops, such as Ralph Lauren, show theirs). Not a real retailer's page;
+     no real product or measurement. ?mode= picks how the control and the dialog behave (see the script below). -->
+<p class="fixture-banner">FIXTURE — invented for Fynd’s Fit panel tests. Not a real retailer’s page; no real product or measurement.</p>
+<nav><a href="#top">Men</a> <a href="#top">Women</a> <button type="button" class="nav-guide" data-far>Size Guide</button></nav>
+<main>
+<h1 id="name">Illustrative Fleece Hoodie</h1>
+<form id="buy" action="/cart" method="post" onsubmit="window.__clicks.push('submit'); return false;">
+  <div class="pdp-size-head">
+    <div role="radiogroup" aria-label="Size" class="pdp-sizes" id="sizes">
+      <button type="button" role="radio" aria-checked="false" data-size="S">S</button>
+      <button type="button" role="radio" aria-checked="false" data-size="M">M</button>
+      <button type="button" role="radio" aria-checked="false" data-size="L">L</button>
+      <button type="button" role="radio" aria-checked="false" data-size="XL">XL</button>
+    </div>
+    <span id="guides"></span>
+  </div>
+  <button type="submit" id="add">Add to Bag</button>
+</form>
+</main>
+<footer><a href="/size-guide.html">Size Chart</a></footer>
+<dialog id="chart-dialog" aria-labelledby="chart-dialog-title"><h2 id="chart-dialog-title">Size Chart</h2><div id="chart-body"></div></dialog>
+<script>
+(function () {
+  var mode = new URLSearchParams(location.search).get('mode') || 'garment';
+  window.__clicks = [];
+  window.__chartClicks = 0;
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button, a');
+    if (t) window.__clicks.push(t.id || t.getAttribute('data-size') || t.textContent.trim());
+    if (t && t.tagName === 'A' && t.getAttribute('href') && t.getAttribute('href').charAt(0) !== '#') e.preventDefault();
+  }, true);
+  var guides = document.getElementById('guides');
+  var control;
+  if (mode === 'link') { control = document.createElement('a'); control.href = '/shop/size-guide.html'; }
+  else { control = document.createElement('button'); if (mode !== 'submit') control.type = 'button'; }
+  control.className = 'pdp-size-chart';
+  control.textContent = 'Size Chart';
+  guides.appendChild(control);
+  if (mode === 'two') { var b2 = document.createElement('button'); b2.type = 'button'; b2.textContent = 'Size Guide'; guides.appendChild(b2); }
+  if (mode === 'none') guides.replaceChildren();
+
+  var GARMENT = '<h3>Garment measurements</h3><p>Measured laid flat, in centimetres.</p><table><caption>Product size (cm)</caption>'
+    + '<tr><th>Size</th><th>Chest (½)</th><th>Shoulder (seam to seam)</th><th>Length (HPS)</th><th>Sleeve (centre back)</th></tr>'
+    + '<tr><td>S</td><td>53</td><td>45</td><td>64</td><td>81</td></tr>'
+    + '<tr><td>M</td><td>55.5</td><td>47.5</td><td>66</td><td>82.5</td></tr>'
+    + '<tr><td>L</td><td>58</td><td>50</td><td>68</td><td>84</td></tr>'
+    + '<tr><td>XL</td><td>60.5</td><td>52.5</td><td>70</td><td>85.5</td></tr></table>';
+  var BODY = '<h3>Body Size</h3><p>Inches.</p><table>'
+    + '<tr><th>Size</th><th>Chest</th><th>Waist</th><th>Hip</th></tr>'
+    + '<tr><td>S</td><td>36</td><td>30</td><td>37</td></tr>'
+    + '<tr><td>M</td><td>39</td><td>32</td><td>39</td></tr>'
+    + '<tr><td>L</td><td>42</td><td>35</td><td>42</td></tr>'
+    + '<tr><td>XL</td><td>45</td><td>38</td><td>45</td></tr></table>';
+  function open() {
+    window.__chartClicks += 1;
+    var dialog = document.getElementById('chart-dialog');
+    dialog.show();
+    if (mode === 'never') return;
+    if (mode === 'navigate') { history.pushState({}, '', location.pathname.replace('chart-button-hoodie', 'chart-button-other') + location.search); return; }
+    if (mode === 'swap') {
+      document.getElementById('name').textContent = 'Illustrative Other Hoodie';
+      document.getElementById('ld').textContent = document.getElementById('ld').textContent.replace('Illustrative Fleece Hoodie', 'Illustrative Other Hoodie').replace('FIX-RL-1', 'FIX-RL-2');
+    }
+    /* the chart arrives a moment after the dialog's shell, as a shop's own script fetches and draws it */
+    setTimeout(function () { document.getElementById('chart-body').innerHTML = mode === 'body' ? BODY : GARMENT; }, 250);
+  }
+  document.querySelectorAll('.pdp-size-chart, .nav-guide').forEach(function (c) { c.addEventListener('click', function (e) { if (c.tagName === 'A') e.preventDefault(); open(); }); });
+})();
+</script>
+</body></html>

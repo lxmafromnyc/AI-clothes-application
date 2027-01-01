@@ -397,7 +397,8 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await shop.click('#fynd-check-fit');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && document.getElementById('p-name').value === 'Sweat Half-Zip Pullover', null, { timeout: 15000 });
     assert.strictEqual(await side.panel.inputValue('#p-type'), 'sweatshirts');
-    assert.strictEqual(await side.panel.textContent('#p-type-note'), 'Suggested from the product’s name — change it if it’s wrong.');
+    /* known from its name: a static badge, its menu behind Edit, and no helper line */
+    assert.deepStrictEqual([await side.panel.textContent('#p-type-badge-text'), await side.panel.isVisible('#p-type-badge'), await side.panel.isVisible('#p-type'), await side.panel.textContent('#p-type-note')], ['Sweatshirt', true, false, '']);
     assert.deepStrictEqual(await reviewText(), []);
     const note = await side.panel.textContent('#review-findfit-note');
     assert.match(note, /Fynd has read this page’s garment chart and compares it here, in this panel\. Only the product goes to Find Fit/);

@@ -5263,13 +5263,15 @@ The extension reads; Fynd's server compares. In short:
   - for a shop Fynd knows, that shop's own instruction (`retailers.js`
     `chartHint`; read through the script's global binding, since
     `window.FyndRetailers` is never set);
-  - else the page's own size-guide button, by its words (`collect.js`
-    `guideButtons`);
+  - else the product's own size-chart control, by its words — only one
+    `open-chart.js` is sure of (its find mode: beside the product's size
+    selector, never in the site's navigation, header or footer; nothing is
+    clicked to find it). A page with two such controls, or no size selector to
+    tie one to, names none;
   - else a size guide in general.
 
   It then asks the shopper to click Fynd again, which reads the page and
-  compares by itself when nothing is left to check. Fynd opens nothing on the
-  page itself. Beside it (`drawGarmentStatus`), the shopper's garments are
+  compares by itself when nothing is left to check. Beside it (`drawGarmentStatus`), the shopper's garments are
   loaded as on the one page:
   - the measured one Fynd will check this product against (compared only
     if at least three measurements are taken the same way, chest included);
@@ -5280,6 +5282,49 @@ The extension reads; Fynd's server compares. In short:
   closet, `fynd_closet_v2` in that site's own storage) isn't measured. The
   extension can't read it, and couldn't compare it, so the panel says so and
   doesn't look for it.
+- **The page's own size chart, opened once for a fresh press**
+  (`sidepanel.js openChart`, `extension/open-chart.js`): for a press of
+  Fynd's toolbar button or its on-page **Check Fit with Fynd** that this
+  panel claimed (fresh, on this tab, this product), on a product page that
+  holds no size table at all, the panel shows **Opening size chart…** and
+  runs `fyndOpenChart` in the page once. It clicks one control only when it
+  is sure of it:
+  - its accessible name or words are a size chart's and nothing else
+    (**Size Chart**, **Size Guide**, **Sizing Guide**, optionally after
+    View / Open / See / Show);
+  - it is shown and enabled, beside the product's own size selector (a group
+    the page labels "size"), never one of the sizes, and never in the site's
+    navigation, header or footer;
+  - it stays on the page: a plain button (never one that would submit a
+    form such as Add to Bag), a summary, or a link to this page's own
+    fragment — never a link elsewhere, a new tab or a download;
+  - it is the only such control (two or more: none is clicked).
+
+  It then waits, at most 5 s (`FYND_CHART_WAIT_MS`), for a size-chart-shaped
+  table that wasn't shown before to render and stop changing — a dialog's
+  empty shell doesn't count. The panel reads the page again with
+  `collect.js` and uses that reading only when the address and the product
+  (page, name and code, and `pageBehind`) are still the same; otherwise it
+  says the page changed and reads nothing. The chart then goes through the
+  one reading, review and comparison like any other: a **Body Size** chart
+  stays a body chart, is never offered as the garment's, and the panel says
+  Fynd needs the garment's own measurements. At most one click per press
+  (`chartOpened`): the same press said again, **Read again**, a newer press on
+  a page whose chart is now open, or a read with no press click nothing.
+  When nothing is clicked or nothing renders, the chart card says so
+  honestly: more than one control, one that would leave the page or send a
+  form, or a chart that didn't appear in time. No permission, host access,
+  server fetch or retailer module is added for this.
+
+  Not built yet: it has been tried only on invented fixture pages
+  (`scripts/fixtures/fit-panel/chart-button-hoodie.html`, shaped like Ralph
+  Lauren's "Size Chart" beside the size selector, and the real-Chrome
+  suite's tee page), never on a live Ralph Lauren page. A control that opens a
+  chart in another tab or an iframe is not followed, and nothing is clicked
+  inside the opened guide: a garment table the guide draws only after a second
+  click (a Product tab built on demand) stays for the shopper to open and
+  **Read again**. A tab's table already in the page is read as any hidden
+  table is.
 - **Never verified:** every value from the page or the shopper is
   `shopper-entered`, with its source (`page-table` or `shopper`), its column
   heading and whether it was corrected, so reliability is at most medium.

@@ -43,17 +43,38 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-more > summary { cursor: pointer; font-size: 12.5px; color: var(--color-text-2); }
 .fp-diag { max-height: 160px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; color: var(--color-text-2); }
 
-/* the sizes the page offers: words in a row, never buttons — Fynd compares every size at once */
-.fp-sizes-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; color: var(--color-text-muted); }
+/* the product's sizes, as compact pills: plain until Fynd's comparison is in, then the sizes it compared are buttons
+   (sidepanel.js drawSizes). Pressed: filled. The engine's own size: an accent outline and "Best Fit", apart from pressed */
+.fp-sizes-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--color-text-muted); }
 .fp-sizes-row[hidden] { display: none; }
-.fp-sizes { display: inline-flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
-.fp-sizes li { font-size: 12.5px; font-weight: 500; color: var(--color-text-2); }
-.fp-sizes li + li::before { content: '·'; display: inline-block; margin: 0 6px; color: var(--color-text-muted); }
-.fp-sizes li[data-available="false"] { color: var(--color-text-muted); text-decoration: line-through; }
-/* the engine's own size, on its result only (sidepanel.js drawRecommended) */
-.fp-sizes li[data-recommended="true"] { color: var(--color-accent-ink); font-weight: 700; }
+.fp-sizes-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); }
+.fp-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fp-size-pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; min-height: 30px; padding: 0 10px; border: 1px solid var(--color-hairline); border-radius: 999px; background: var(--color-surface); font: inherit; font-size: 12.5px; font-weight: 500; color: var(--color-text-2); }
+button.fp-size-pill { border-color: var(--color-border-strong); color: var(--color-text); cursor: pointer; }
+button.fp-size-pill:hover { border-color: var(--color-text-muted); }
+.fp-sizes li[data-best="true"] .fp-size-pill { border-color: var(--color-accent-ink); }
+.fp-size-best { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-accent-ink); }
+button.fp-size-pill[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); }
+button.fp-size-pill[aria-pressed="true"] .fp-size-best { color: var(--color-text-on-primary); }
+.fp-sizes li[data-available="false"] .fp-size-pill { color: var(--color-text-muted); }
+.fp-sizes li[data-available="false"] .fp-size-pill > span:first-child, .fp-sizes li[data-available="false"] span.fp-size-pill { text-decoration: line-through; }
+.fp-sizes li[data-available="false"] button.fp-size-pill[aria-pressed="true"] { color: var(--color-text-on-primary); }
+.fp-sizes li[data-compared="false"] .fp-size-pill { border-style: dashed; color: var(--color-text-muted); }
 .fp-rec-tag { padding: 1px 8px; border-radius: 999px; background: var(--color-accent-soft); font-weight: 600; color: var(--color-accent-ink); }
 .fp-rec-tag[hidden] { display: none; }
+/* the size pressed: its own comparison beside the garment, as the engine returned it */
+.fp-size-detail { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--color-hairline); border-radius: 10px; background: var(--color-bg-subtle); }
+.fp-size-detail[hidden] { display: none; }
+.fp-size-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
+.fp-size-detail-tag { padding: 1px 8px; border-radius: 999px; background: var(--color-accent-soft); font-size: 11px; font-weight: 600; color: var(--color-accent-ink); }
+.fp-size-detail-tag[data-kind="closest"] { background: var(--color-warning-soft); color: var(--color-warning-ink); }
+.fp-size-dims { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.fp-size-dim { display: grid; font-size: 12.5px; }
+.fp-size-dim-words { font-weight: 500; color: var(--color-text); }
+.fp-size-dim-fit { color: var(--color-text-muted); }
+.fp-size-dim[data-within="false"] .fp-size-dim-fit { color: var(--color-warning-ink); }
+.fp-size-dim[data-within="not-compared"] .fp-size-dim-words { font-weight: 400; color: var(--color-text-muted); }
+.fp-compare tr[data-selected="true"] th { box-shadow: inset 2px 0 0 var(--color-primary); }
 
 /* a choice: a chart, or a garment */
 .fp-options { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -232,6 +253,11 @@ body { background: var(--color-bg-subtle); }
 .fp-kind-tag[hidden] { display: none; }
 .fp-pill { min-height: 26px; border-color: var(--color-hairline); font-size: 12.5px; font-weight: 500; }
 .fp-pill:hover { border-color: var(--color-border-strong); }
+/* a kind Fynd knows: a static badge, its menu behind the Edit icon (sidepanel.js drawKind) */
+.fp-kind-badge { display: inline-flex; align-items: center; gap: 2px; min-height: 26px; padding: 0 2px 0 11px; border: 1px solid var(--color-hairline); border-radius: 999px; background: var(--color-surface); font-size: 12.5px; font-weight: 500; color: var(--color-text); }
+.fp-kind-badge[hidden] { display: none; }
+.fp-kind-edit { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--color-text-muted); cursor: pointer; }
+.fp-kind-edit:hover { background: var(--color-bg-subtle); color: var(--color-text); }
 /* a kind Fynd doesn't compare: one clear, quiet card under the product */
 .fp-blocker { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; font-weight: 400; }
 .fp-blocker-title { font-size: 14px; font-weight: 600; color: var(--color-warning-ink); }

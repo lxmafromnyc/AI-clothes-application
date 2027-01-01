@@ -58,6 +58,14 @@
           <div class="fp-prod-tags">
             <!-- a kind Fynd doesn't compare, said as the product's own kind (sidepanel.js drawUnsupported) -->
             <span class="fp-kind-tag" id="p-kind-tag" hidden></span>
+            <!-- a kind Fynd knows (from the product's name, or the shopper's own choice): said as a badge, its menu
+                 only behind Edit; a kind it can't tell keeps the menu open (sidepanel.js drawKind) -->
+            <span class="fp-kind-badge" id="p-type-badge" hidden>
+              <span class="fp-kind-badge-text" id="p-type-badge-text"></span>
+              <button type="button" class="fp-kind-edit" id="p-type-edit" aria-controls="p-type-pill" aria-expanded="false" aria-label="Edit kind of garment">
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M11.1 2.2a1.5 1.5 0 0 1 2.1 0l.6.6a1.5 1.5 0 0 1 0 2.1L6 12.7 2.5 13.5l.8-3.5 7.8-7.8Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+              </button>
+            </span>
             <label class="sr-only" for="p-type" id="p-type-label">Kind of garment</label>
             <span class="fp-pill-select" id="p-type-pill">
               <select class="fp-pill" id="p-type">
@@ -70,12 +78,15 @@
           </div>
         </div>
       </div>
-      <!-- the sizes the page gives, as words: Fynd compares every size at once, so none is a button -->
+      <!-- the sizes the page gives (and the chart compared), in apparel order: plain pills until Fynd's comparison is in,
+           then each size it compared is a button that shows that size's own comparison; the engine's size is marked
+           Best Fit, apart from the one chosen (sidepanel.js drawSizes, drawSizeDetail) -->
       <div class="fp-sizes-row" id="p-sizes-row" hidden>
-        <span class="fp-sizes-label" id="p-sizes-label">Available sizes:</span>
+        <span class="fp-sizes-label" id="p-sizes-label">Sizes</span>
         <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
         <span class="fp-rec-tag" id="p-recommended" hidden></span>
       </div>
+      <div class="fp-size-detail" id="p-size-detail" role="region" aria-live="polite" aria-label="The size you chose, beside your garment" hidden></div>
       <p class="fp-small" id="p-type-note"></p>
       <!-- a kind Fynd doesn't compare (knitwear, a jacket or coat, a bottom): said once, here (sidepanel.js drawUnsupported) -->
       <div class="fp-blocker" id="p-unsupported" role="status" hidden>
@@ -126,6 +137,8 @@
       <p class="fp-eyebrow" id="measure-eyebrow" hidden>Next step</p>
       <h2 class="fp-h2" id="measure-title">Its measurements</h2>
       <p class="pop-text" id="measure-text"></p>
+      <!-- what happened when Fynd opened the page's own size-chart control for a fresh press (sidepanel.js openChart) -->
+      <p class="fp-small" id="measure-opened" role="status" hidden></p>
       <!-- the shopper's own garment, beside the chart list: whether one is there to compare with once the chart is read -->
       <p class="fp-small" id="measure-garment" role="status" aria-live="polite"></p>
       <ul class="fp-options" id="charts"></ul>
@@ -360,6 +373,7 @@
   <script src="vendor/fit-profile-schema.js"></script>
   <script src="references.js"></script>
   <script src="collect.js"></script>
+  <script src="open-chart.js"></script>
   <script src="extract.js"></script>
   <script src="api.js"></script>
   <script src="handoff.js"></script>
