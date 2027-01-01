@@ -129,7 +129,7 @@
   }
   const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared', 'pageoff'];
   /* one page: once the chart is read, the product, its measurements and your garment show together */
-  const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'] };
+  const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'], results: ['product', 'results'] };
   function show(view) {
     state.view = view;
     document.body.dataset.view = view;
@@ -139,17 +139,15 @@
     /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
     $('product-actions').hidden = view !== 'product';
     placeFindFit();
-    /* the auto-show card: atop the first screen, otherwise at the panel's foot */
-    placeAutoShow();
     /* the product shown (on its own, with its charts, or with the chart in hand), or a page that only
        names one (name-only): Send to Find Fit as it now stands */
     if (view === 'product' || view === 'measure' || view === 'review' || view === 'problem') syncFindFit();
   }
-  /* the one Send to Find Fit block: under the product, or under the problem card when the page
-     names a product and no more (name-only) */
+  /* the one Send to Find Fit block: in Settings & Store Access, at the panel's foot (sidepanel.html #settings). Where it
+     is the way on — a page that names a product and no more (name-only, uncertain) — the drawer is opened for it */
   function placeFindFit() {
     const block = $('findfit');
-    const home = state.view === 'problem' ? $('v-problem') : $('v-product');
+    const home = $('settings-findfit');
     if (block && home && block.parentNode !== home) home.append(block);
   }
   const safeHost = (u) => { try { return new URL(u).host; } catch (err) { return null; } };
@@ -319,6 +317,8 @@
     $('review-findfit-status').textContent = '';
     choosing = null;
     $('review-findfit-choose').hidden = true;
+    /* a new product: the garment list back to its own default (opened only when there is something to do there) */
+    if (o.how !== 'retry') $('ref-choose').dataset.chosen = '';
     show('reading');
     let tab = null;
     /* "Read the page again" and "Try again" read the page this panel last read (or tried to), never whichever tab is in
@@ -427,7 +427,7 @@
     document.body.dataset.unsupported = kind || '';
     if (state.view === 'review') $('v-reference').hidden = Boolean(kind);
     $('review-problems').hidden = Boolean(kind);
-    $('review-details-summary').textContent = kind ? 'Measurements read from the page' : 'Check the measurements';
+    $('review-details-summary').textContent = kind ? 'Measurements read from the page' : 'Measurement details';
     /* the words for a page's own chart (drawReview's), or for one Fynd doesn't compare; a chart typed by hand keeps its own */
     if (state.review && state.review.source !== 'shopper') {
       $('review-text').textContent = kind
@@ -476,6 +476,18 @@
     const meta = [p.color ? `Colour: ${p.color}` : null, p.code ? `Code: ${p.code}` : null, p.url ? `Page: ${safeHost(p.url)}` : null].filter(Boolean);
     $('p-meta').textContent = meta.join(' · ');
     $('product-error').textContent = '';
+    drawProductHead();
+  }
+  /* the product in one line of words and a row of pills: its name (as corrected in Product details), its brand as a
+     badge — both only as the page or the shopper gave them, never made up */
+  function drawProductHead() {
+    const name = $('p-name').value.trim();
+    const brand = $('p-brand').value.trim();
+    $('p-title').textContent = name || 'Product name not found';
+    $('p-title').dataset.missing = String(!name);
+    $('p-brand-badge').textContent = brand;
+    $('p-brand-badge').hidden = !brand;
+    $('p-sizes').hidden = !$('p-sizes').children.length;
   }
   function confirmProduct(event) {
     event.preventDefault();
@@ -501,13 +513,42 @@
   const KIND_WORDS = { 'finished-garment': 'Garment measurements', body: 'Body measurements', 'not-stated': 'Doesn’t say' };
   /* What to open on the page for the garment's own measurements: this retailer's own instruction (retailers.js),
      else the size-guide button collect.js found on the page, by its words; else nothing. Fynd opens nothing itself.
-     A fresh click on Fynd then reads the page again and, when nothing is left to check, compares (autoCompare). */
+     The instruction ends with the card's own primary action, Read again (read({ how: 'retry' })): it reads the page
+     again and shows the chart, and the shopper's Compare compares — it never compares on its own (only a fresh press
+     of the toolbar or the on-page button does, autoCompare). So no instruction here sends the shopper back to Fynd's
+     button. For UNIQLO and Zara, whose pages Fynd knows, the card's own words; for any other known shop, its hint
+     with the card's action named. */
+  const READ_AGAIN = {
+    'uniqlo-us': 'Open “Size guide” on the page and choose its Product Size tab, then click Read again.',
+    'zara-us': 'Click “Product measurements” under the size selector, then click Read again.'
+  };
   function chartWhere() {
     const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null; // retailers.js: a global binding, not a window property
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
-    if (known && known.retailer && known.retailer.chartHint) return known.retailer.chartHint;
+    if (known && known.retailer && READ_AGAIN[known.retailer.id]) return READ_AGAIN[known.retailer.id];
+    if (known && known.retailer && known.retailer.chartHint) return known.retailer.chartHint.replace(/click Fynd again/g, 'click Read again');
     const button = state.raw && Array.isArray(state.raw.guideButtons) ? state.raw.guideButtons.find((w) => typeof w === 'string' && w.trim()) : null;
-    return button ? `This page has “${button.trim().slice(0, 60)}”: open it, show the garment’s own measurements (often “product” or “garment” measurements, not body sizes), then click Fynd again.` : null;
+    return button ? `This page has “${button.trim().slice(0, 60)}”: open it, show the garment’s own measurements (often “product” or “garment” measurements, not body sizes), then click Read again.` : null;
+  }
+  /* The next-step card's heading, when no chart Fynd can use is on the page yet: this retailer's own control, only for a
+     shop whose page Fynd knows (retailers.js); the size-guide button collect.js found, by its own words; else a neutral
+     step. The instruction under it is measure-text's, as ever */
+  const OPEN_WORDS = { 'uniqlo-us': 'Open UNIQLO’s “Size guide”', 'zara-us': 'Open Zara’s “Product measurements”' };
+  function nextStepTitle(bodyOnly) {
+    const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
+    const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
+    if (known && known.retailer && OPEN_WORDS[known.retailer.id]) return OPEN_WORDS[known.retailer.id];
+    if (known && known.retailer && /body measurements only/i.test(known.retailer.chartHint || '')) return 'Only body sizes on this page';
+    const button = state.raw && Array.isArray(state.raw.guideButtons) ? state.raw.guideButtons.find((w) => typeof w === 'string' && w.trim()) : null;
+    if (button) return `Open the page’s “${button.trim().slice(0, 40)}”`;
+    return bodyOnly ? 'Only body sizes on this page' : 'Open the product’s size chart';
+  }
+  /* the card as a next step (no chart to use yet: Read again first, manual entry beside it), or as the chart choice */
+  function drawMeasureStep(next, bodyOnly) {
+    $('measure-eyebrow').hidden = !next;
+    $('measure-title').textContent = next ? nextStepTitle(bodyOnly) : 'Its measurements';
+    $('v-measure').dataset.next = String(next);
+    $('measure-reread').className = next ? 'btn btn-primary' : 'btn btn-secondary';
   }
   function drawCharts() {
     const list = state.charts ? state.charts.list : [];
@@ -515,9 +556,10 @@
     const box = $('charts');
     box.replaceChildren();
     const hint = chartWhere();
+    drawMeasureStep(!list.some((c) => c.measures !== 'body') && !unread.length, list.length > 0 && !unread.length);
     if (!list.length && !unread.length) {
       track('extraction_unavailable');
-      $('measure-text').textContent = `No size chart found on this page. ${hint || 'If the shop keeps its chart in a size guide, open the guide on the page, show the garment’s own measurements (not body sizes), then click Fynd again.'} Or enter the garment’s measurements by hand from its chart.`;
+      $('measure-text').textContent = `No size chart found on this page. ${hint || 'If the shop keeps its chart in a size guide, open the guide on the page, show the garment’s own measurements (not body sizes), then click Read again.'} Or enter the garment’s measurements by hand from its chart.`;
       $('use-chart').hidden = true;
       show('measure');
       ensureReferences();
@@ -529,7 +571,7 @@
       ? (list.length + unread.length > 1 ? 'Fynd found more than one table. Choose the one with the garment’s own measurements.' : 'Fynd found this table on the page.')
       : unread.length
         ? 'Fynd found a table that looks like a size chart, but couldn’t read its headings on its own. It can ask its AI to suggest how to read it, for you to check.'
-        : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page and click Fynd again.'} Or enter the garment’s measurements by hand.`;
+        : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page, then click Read again.'} Or enter the garment’s measurements by hand.`;
     $('use-chart').hidden = !usable.length && !unread.length;
     const preferred = list.find((c) => c.measures === 'finished-garment') || usable[0] || null;
     list.forEach((c) => {
@@ -880,6 +922,7 @@
        opened or closed stays as they left it */
     const fold = $('findfit-fold');
     fold.hidden = !toSend;
+    if (nameOnly && toSend) $('settings').open = true;
     const folded = Boolean(toSend && !toSend.chart && garmentChart && !several);
     if (fold.dataset.folded !== String(folded)) { fold.open = !folded; fold.dataset.folded = String(folded); }
     syncConfirm();
@@ -1331,9 +1374,36 @@
     $('reference-retry').hidden = !['unavailable', 'signed-out'].includes(state.profileState);
     $('reference-retry').textContent = state.profileState === 'signed-out' ? 'Load my Fynd garments' : 'Try again';
     $('ref-add').hidden = !$('ref-editor').hidden;
-    if (!options.length && $('ref-editor').hidden && state.view === 'review' && !unsupportedKind()) openEditor(null);
+    /* no garment to compare with: the editor opened for one (marked as opened by itself). Once a garment is there — the
+       profile's answered after the page was read — an editor opened only by that, untouched, closes again */
+    if (!options.length && $('ref-editor').hidden && state.view === 'review' && !unsupportedKind()) { openEditor(null); $('ref-editor').dataset.auto = 'true'; }
+    if (options.length && !$('ref-editor').hidden && $('ref-editor').dataset.auto === 'true') { closeEditor(); $('ref-add').hidden = false; }
     updateCompare();
     drawGarmentStatus();
+    drawRefSummary();
+  }
+  /* The garment in one row: the one chosen, or what to do when there is none. The garments, how they are kept and the
+     links to the profile open behind Change — and open by themselves when the shopper has something to do there: no
+     garment chosen yet, or the one chosen can't be compared with this chart */
+  function drawRefSummary() {
+    const o = selectedReference();
+    const e = o && state.review ? R.eligibility(o.garment, state.review) : null;
+    $('ref-summary-text').textContent = o ? garmentSummary(o) : 'No garment chosen yet';
+    $('ref-change').textContent = o ? 'Change' : 'Choose reference garment';
+    /* opened for the shopper while there is something to do there, and closed again once there isn't — unless the
+       shopper opened or closed it themselves, which stays as they left it */
+    const needs = !o || Boolean(e && !e.eligible);
+    const fold = $('ref-choose');
+    if (fold.dataset.chosen !== 'true') {
+      if (needs && !fold.open) { fold.open = true; fold.dataset.auto = 'true'; }
+      if (!needs && fold.open && fold.dataset.auto === 'true') { fold.open = false; fold.dataset.auto = 'false'; }
+    }
+    $('ref-change').setAttribute('aria-expanded', String(fold.open));
+  }
+  /* "Nike hoodie · Size M": the garment as the shopper saved it, in the row's few words */
+  function garmentSummary(o) {
+    const a = o.garment.anchor;
+    return `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? ` · Size ${a.size}` : ''}`;
   }
   /* A garment the shopper picked on Fynd's website by its name and the size on its label (Find Fit's closet,
      assets/find-fit-reference.js) is kept in that site's own storage, which the extension can't read, and holds no
@@ -1381,6 +1451,8 @@
   /* ---------- 5b. a garment measured here ---------- */
   /* mode 'guest': the whole garment, kept in this browser; 'profile': only the other ways a chart needs, saved to the profile */
   function openEditor(key) {
+    /* opened for the shopper (Add, Edit): theirs; the empty state marks its own opening after this */
+    $('ref-editor').dataset.auto = 'false';
     const o = key ? referenceOptions().find((x) => x.key === key) : null;
     const mode = o && o.source === 'profile' ? 'profile' : 'guest';
     const a = o ? o.garment.anchor : null;
@@ -1560,6 +1632,8 @@
     const w = state.comparedWith;
     $('result-with').textContent = w ? `Compared with your ${garmentWords(w)}, ${w.source === 'guest' ? 'saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there' : 'on your Fynd fit profile'}.${state.autoResult ? ' Fynd compared it automatically when you clicked Fynd, as nothing on this page’s chart needed your check. To compare with another garment, change it below.' : ''}` : '';
     $('result-with').dataset.auto = String(Boolean(state.autoResult));
+    $('result-baseline-text').textContent = w ? garmentSummary(w) : '';
+    $('result-baseline').hidden = !w;
     drawMeasureMore(data);
     /* every size, as the engine set it beside the garment: never a pick the decision didn't make */
     const table = $('result-table');
@@ -1704,6 +1778,10 @@
   $('use-chart').addEventListener('click', useChart);
   $('interpreting-skip').addEventListener('click', () => { state.interpreting += 1; state.aiProblem = null; keepOwnReading(state.aiBase ? 'skipped' : 'manual'); });
   $('measure-reread').addEventListener('click', () => read({ how: 'retry' }));
+  ['p-name', 'p-brand'].forEach((id) => $(id).addEventListener('input', drawProductHead));
+  $('ref-change').addEventListener('click', () => { $('ref-choose').dataset.chosen = 'true'; $('ref-choose').open = !$('ref-choose').open; });
+  $('ref-choose-summary').addEventListener('click', (ev) => { if (ev.isTrusted) $('ref-choose').dataset.chosen = 'true'; });
+  $('ref-choose').addEventListener('toggle', () => $('ref-change').setAttribute('aria-expanded', String($('ref-choose').open)));
   $('manual-entry').addEventListener('click', manualEntry);
   $('v-review').addEventListener('change', onReviewChange);
   $('v-review').addEventListener('input', (e) => { if (e.target && e.target.dataset && (e.target.dataset.role === 'value' || e.target.dataset.role === 'size')) onReviewChange(e); });
@@ -1735,6 +1813,8 @@
   $('references').addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-findfit]'); if (b) sendGarment(b.dataset.findfit); });
   $('ref-add').addEventListener('click', () => openEditor(null));
   $('ref-cancel').addEventListener('click', () => { closeEditor(); drawReferences(); });
+  /* the shopper's own use of the editor makes it theirs: never closed for them */
+  ['input', 'change'].forEach((type) => $('ref-editor').addEventListener(type, (e) => { if (e.isTrusted) $('ref-editor').dataset.auto = 'false'; }));
   $('ref-delete').addEventListener('click', deleteGuest);
   $('ref-editor').addEventListener('submit', saveEditor);
   $('ref-editor').addEventListener('change', (e) => {
@@ -1855,19 +1935,9 @@
   let autoOn = false;
   let autoAsk = 0;
   const AUTO_WORDS = { checking: 'Checking…', on: 'On', granted: 'Off — Chrome’s permission is given, the button isn’t turned on', absent: 'Off', error: 'Unable to check' };
-  function placeAutoShow() {
-    const box = $('autoshow');
-    if (!box) return;
-    const top = state.view === 'start';
-    const anchor = top ? $('v-start') : null;
-    if (top && box.nextElementSibling !== anchor) anchor.before(box);
-    if (!top && box.previousElementSibling !== $('pagebutton')) $('pagebutton').after(box);
-    box.dataset.place = top ? 'top' : 'foot';
-  }
   function drawAutoShow() {
     const box = $('autoshow');
     if (!box) return;
-    placeAutoShow();
     const shown = autoOn ? 'on' : autoAccess;
     $('autoshow-state').dataset.state = shown;
     $('autoshow-state').textContent = `Auto-show Check Fit: ${AUTO_WORDS[shown]}`;
@@ -1886,6 +1956,22 @@
     autoAccess = access;
     autoOn = access === 'granted' && registered;
     drawAutoShow();
+    settingsFirstRun();
+  }
+  /* Settings & Store Access is collapsed by default. On the first run only, while Auto-show Check Fit is off, it opens
+     by itself so the shopper finds it — once: a UI-only mark (fyndSettingsShown, beside the garments in this browser's
+     store, never the worker's fyndAutoShow) says it was shown, so turning it off later never forces it open again.
+     Opening it asks Chrome for nothing. */
+  const SETTINGS_SHOWN = 'fyndSettingsShown';
+  let settingsLooked = false;
+  function settingsFirstRun() {
+    if (settingsLooked || autoAccess === 'checking' || autoAccess === 'error') return;
+    settingsLooked = true;
+    store.get(SETTINGS_SHOWN).then((x) => {
+      if (x && x[SETTINGS_SHOWN] === true) return;
+      if (!autoOn) $('settings').open = true;
+      return store.set({ [SETTINGS_SHOWN]: true });
+    }).catch((err) => note('the settings drawer', err));
   }
   const tellWorker = (on) => chrome.runtime.sendMessage({ type: 'fynd:autoshow', on }).then((a) => Boolean(a && a.on), () => false);
   function toggleAutoShow() {

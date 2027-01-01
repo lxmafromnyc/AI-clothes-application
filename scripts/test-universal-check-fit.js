@@ -212,6 +212,8 @@ async function sidePanel(debug, id) {
   }
   return null;
 }
+/* Settings & Store Access, opened as the shopper opens it — a real click on its summary, only when it is closed */
+const openSettings = async (pg) => { if (!(await pg.evaluate(() => document.getElementById('settings').open))) await pg.click('#settings-summary'); };
 const pills = (pg) => pg.evaluate(() => document.querySelectorAll('#fynd-check-fit').length);
 const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50, sleeveLength: 62 }, alternates: [{ dimension: 'sleeveLength', value: 84 }] } };
 
@@ -289,7 +291,8 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.match(await panel.textContent('#autoshow-warning'), /^Chrome will warn that Fynd can read and change your data on all websites\. That is what this permission allows, on every HTTPS site — Chrome doesn’t limit it to clothing sites\./);
     assert.deepStrictEqual([await panel.textContent('#autoshow-state'), await panel.textContent('#autoshow-toggle')], ['Auto-show Check Fit: Off', 'Turn on']);
     /* atop the first screen, before "Read this page" */
-    assert.strictEqual(await panel.evaluate(() => document.getElementById('autoshow').nextElementSibling.id), 'v-start');
+    /* in Settings & Store Access, which opens by itself on this first run because auto-show is off */
+    assert.deepStrictEqual(await panel.evaluate(() => [document.getElementById('settings').contains(document.getElementById('autoshow')), document.getElementById('settings').open]), [true, true]);
     await panel.close(); await shop.close();
   });
 
@@ -302,6 +305,9 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
       chrome.permissions.request = (p) => { window.fyndAsks.push({ origins: p.origins, active: navigator.userActivation.isActive }); return Promise.resolve(false); };
     });
     assert.deepStrictEqual(await panel.evaluate(() => window.fyndAsks), [], 'nothing asked before the press');
+    /* not the first run any more: the drawer stays shut until the shopper opens it */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('settings').open), false);
+    await openSettings(panel);
     await panel.click('#autoshow-toggle');
     await panel.waitForFunction(() => document.getElementById('autoshow-status').textContent !== '', null, { timeout: 5000 });
     assert.deepStrictEqual(await panel.evaluate(() => window.fyndAsks), [{ origins: ['https://*/*'], active: true }]);
@@ -344,6 +350,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await settings.waitForFunction(() => document.getElementById('autoshow-state').dataset.state === 'granted', null, { timeout: 5000 });
     assert.strictEqual(await settings.textContent('#autoshow-state'), 'Auto-show Check Fit: Off — Chrome’s permission is given, the button isn’t turned on');
     await settings.evaluate(() => { window.fyndAsks = 0; const r = chrome.permissions.request; chrome.permissions.request = (...a) => { window.fyndAsks += 1; return r.apply(chrome.permissions, a); }; });
+    await openSettings(settings);
     await settings.click('#autoshow-toggle');
     await settings.waitForFunction(() => document.getElementById('autoshow-state').dataset.state === 'on', null, { timeout: 6000 });
     assert.strictEqual(await settings.evaluate(() => window.fyndAsks), 0, 'not asked again');
@@ -441,7 +448,8 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(compares().slice(-1)[0].origin, `chrome-extension://${on.id}`);
     assert.deepStrictEqual([await shop.evaluate(() => window.fyndPageClicks), await shop.evaluate(() => [...document.querySelectorAll('input[name="s"]')].map((i) => i.checked))], [0, chosen], 'the shop’s page untouched');
     /* the auto-show card, beside a result: at the panel's foot, never above the result */
-    assert.strictEqual(await side.panel.evaluate(() => document.getElementById('autoshow').dataset.place), 'foot');
+    /* auto-show on: Settings & Store Access collapsed, at the panel's foot, never above the result */
+    assert.deepStrictEqual(await side.panel.evaluate(() => [document.getElementById('settings').open, document.querySelector('main').lastElementChild.id]), [false, 'settings']);
     await front.close();
   });
 
@@ -517,11 +525,17 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await until(async () => (await pills(shop)) === 1, 6000, 'on again');
     await side.panel.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await side.panel.waitForFunction(() => document.getElementById('autoshow-toggle').textContent === 'Turn off', null, { timeout: 5000 });
+    await openSettings(side.panel);
     await side.panel.click('#autoshow-toggle');
     await until(async () => (await universalRegistered()).length === 0, 6000, 'unregistered');
     await until(async () => (await pills(shop)) === 0, 6000, 'the button gone');
     assert.strictEqual(await side.panel.textContent('#autoshow-toggle'), 'Turn on');
     assert.match(await side.panel.textContent('#autoshow-status'), /^Turned off\./);
+    /* turned off on purpose: the next time the panel opens, Settings stays collapsed */
+    await side.panel.reload();
+    await side.panel.waitForFunction(() => document.getElementById('autoshow-state').dataset.state !== 'checking', null, { timeout: 5000 });
+    await sleep(500);
+    assert.strictEqual(await side.panel.evaluate(() => document.getElementById('settings').open), false, 'never forced open after turning it off');
   });
 
   if (side) await side.cdp.close().catch(() => {});

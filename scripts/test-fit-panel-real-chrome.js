@@ -471,7 +471,7 @@ async function launch(display, port, apiPort) {
   await test('the size guide is closed: no chart found, and the panel says to open it on the page', async () => {
     await view('measure');
     /* the page's own size-guide button, named, and what to do with it; and the shopper's garment, said beside it */
-    assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Fynd again\./);
+    assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Read again\./);
     await panel.waitForFunction(() => /^Your garment: Owned Brand t-shirt, size L, on your Fynd fit profile\./.test(document.getElementById('measure-garment').textContent), null, { timeout: 10000 })
       .catch(async () => { throw new Error(`the garment line says “${await panel.textContent('#measure-garment')}”`); });
     shot('02-guide-closed');

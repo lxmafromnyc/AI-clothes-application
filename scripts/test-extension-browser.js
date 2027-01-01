@@ -51,6 +51,8 @@ charts.setTransport(async () => { throw new Error('unreachable'); });
 let passed = 0;
 const failures = [];
 const out = (s) => process.stdout.write(s);
+/* Send to Find Fit lives in the Fit panel's Settings & Store Access (sidepanel.html #settings): opened as the shopper opens it */
+const showSettings = (panel) => panel.evaluate(() => { const d = document.getElementById('settings'); if (d && !d.open) d.open = true; });
 async function test(name, fn) {
   try {
     await fn();
@@ -603,6 +605,7 @@ async function launch(extDir) {
      has let that go, as it does once tabs are opened and switched — among Find Fit's own open tabs */
   const SENT_TO_OPEN = ['Sent to the Find Fit tab you opened this shop from.', 'Sent to the Find Fit tab you have open.'];
   async function press(panel, said) {
+    await showSettings(panel);
     await panel.click('#review-findfit');
     /* settled: anything but the moment it is sending */
     await panel.waitForFunction(() => { const t = document.getElementById('review-findfit-status').textContent; return t && t !== 'Sending to Find Fit…'; });
@@ -659,6 +662,7 @@ async function launch(extDir) {
       pages.push(panel);
       assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'measure');
       assert.match(await panel.textContent('#measure-text'), /^No size chart found on this page\./);
+      await showSettings(panel);
       assert.strictEqual(await panel.isVisible('#review-findfit'), true);
       assert.strictEqual((await panel.textContent('#review-findfit')).trim(), 'Send to Find Fit');
       assert.match(await panel.textContent('#review-findfit-note'), /^Sends this product as its page names it — its name, brand, photo and link — to Find Fit: into the Find Fit tab you have open, or a new one\. No size chart was found on this page, so none goes with it\. Nothing is compared until Find Fit has a chart it can use\./);
@@ -1010,10 +1014,12 @@ async function launch(extDir) {
       await shop.waitForLoadState('domcontentloaded');
       const panel = await panelFor(shop);
       pages.push(panel);
+      await showSettings(panel);
       await panel.click('#review-findfit');
       await panel.waitForFunction(() => !document.getElementById('review-findfit-choose').hidden);
       assert.strictEqual(await panel.textContent('#review-findfit-status'), 'You have 2 Find Fit tabs open, and Fynd can’t tell which one you came from. Nothing has been sent: choose where it goes.');
       assert.deepStrictEqual(await panel.evaluate(() => window.sent), [], 'nothing sent: no guess');
+      await showSettings(panel);
       await panel.click('#review-findfit-last');
       await panel.waitForFunction(() => document.getElementById('review-findfit-status').textContent === 'Sent to the Find Fit tab you chose.');
       const sent = await panel.evaluate(() => window.sent);
@@ -1023,8 +1029,10 @@ async function launch(extDir) {
       assert.strictEqual(await ffB.evaluate(() => window.FindFitItem.state()), 'none', 'the other session untouched');
       assert.strictEqual(await panel.isHidden('#review-findfit-choose'), true);
       /* again, and this time a new tab */
+      await showSettings(panel);
       await panel.click('#review-findfit');
       await panel.waitForFunction(() => !document.getElementById('review-findfit-choose').hidden);
+      await showSettings(panel);
       const [fresh] = await Promise.all([context.waitForEvent('page'), panel.click('#review-findfit-new')]);
       pages.push(fresh);
       await panel.waitForFunction(() => document.getElementById('review-findfit-status').textContent === 'Opened Find Fit in a new tab.');

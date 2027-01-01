@@ -174,7 +174,7 @@ function copy(api, testHosts) {
   if (testHosts) {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     /* the test copy only: this machine's shops (?tab= reads them without a press) and its Fynd */
-    manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*'];
+    manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*', 'https://www.zara.com/*'];
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     /* a shop page served under the API's host (localhost) is taken for UNIQLO's (retailers.js extraHosts), for its own
        instruction; every other page is served as 127.0.0.1, a shop Fynd doesn't know */
@@ -235,6 +235,13 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     return { shop, panel, close: async () => { await shop.close(); await panel.close(); } };
   }
   const view = (panel, v) => panel.waitForFunction((want) => document.body.dataset.view === want, v, { timeout: 8000 });
+  /* what the shopper opens to reach a control the panel keeps behind a fold: the garments behind Change (the compact
+     garment row), and Send to Find Fit in Settings & Store Access. Opened as their own press opens them, and only open */
+  /* as the shopper's own Change press does (sidepanel.js): open, and theirs — so the panel never closes it for them */
+  const showGarments = (panel) => panel.evaluate(() => { const d = document.getElementById('ref-choose'); if (!d) return; d.dataset.chosen = 'true'; d.open = true; });
+  const showSettings = (panel) => panel.evaluate(() => { const d = document.getElementById('settings'); if (d && !d.open) d.open = true; });
+  /* a control hidden by its own hidden attribute — never merely inside a closed fold */
+  const shut = (panel, sel) => panel.$eval(sel, (n) => n.hidden);
   const text = (panel, sel) => panel.textContent(sel);
   const texts = (panel, sel) => panel.$$eval(sel, (ns) => ns.map((n) => n.textContent.trim()));
 
@@ -278,6 +285,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   /* the garment, then Compare — the one action; a profile garment by its kind */
   async function toResults(panel, type) {
     await view(panel, 'review');
+    await showGarments(panel);
     await panel.waitForSelector('#references input[name="reference"]');
     if (type) await panel.check(`#references input[name="reference"][value="profile:${type}"]`);
     await panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 8000 });
@@ -442,6 +450,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const { panel, close } = await open('centre-back-hoodie.html');
     await toReview(panel);
     assert.deepStrictEqual(await panel.$$eval('select[data-role="method"]', (ns) => ns.map((s) => s.value)), [FORM.chestWidth, FORM.shoulderWidth, 'center-back-to-hem', 'center-back-to-cuff']);
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-key="profile:hoodies"]');
     /* never a request that can't succeed: Compare stays off, and the panel says what is missing */
     assert.strictEqual(await panel.isDisabled('#compare'), true);
@@ -453,6 +462,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.match(missing, /Shoulders: .*seam to seam, from a seam, and how this product’s sleeves are attached isn’t known/);
     assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST' && h.path === '/api/size-recommendation').length, 0, 'nothing compared');
     /* measured here, the way the chart measures: only those two, saved to that garment on the profile */
+    await showGarments(panel);
     await panel.click('#references li[data-key="profile:hoodies"] button[data-edit]');
     await panel.waitForSelector('#ref-editor:not([hidden])');
     assert.deepStrictEqual(await panel.$$eval('#ref-measures input', (ns) => ns.map((i) => i.dataset.dim)), ['bodyLength', 'sleeveLength']);
@@ -521,6 +531,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.deepStrictEqual(await texts(panel, '#review-problems li'), []);
     /* the chart read, but a chest and a length — one measured by a method the chart doesn't state — aren't three in common */
     const before = hits.length;
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-key="profile:tshirts"]');
     assert.strictEqual(await panel.isDisabled('#compare'), true);
     const missing = (await texts(panel, '#reference-problems li')).join(' | ');
@@ -676,7 +687,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await view(panel, 'product');
     assert.strictEqual(await panel.inputValue('#p-name'), '');
     /* no https product page of its own: nothing to send either */
-    assert.strictEqual(await panel.isHidden('#review-findfit-row'), true);
+    assert.strictEqual(await shut(panel, '#review-findfit-row'), true);
     await close();
   });
 
@@ -695,8 +706,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
       const { shop, panel, close } = await open(file);
       await view(panel, 'problem');
       assert.strictEqual(await text(panel, '#problem-title'), 'No product found on this page', file);
-      assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, `${file}: nothing to send`);
-      assert.strictEqual(await panel.isHidden('#review-findfit-confirm-row'), true, `${file}: nothing to confirm`);
+      assert.strictEqual(await shut(panel, '#review-findfit-row'), true, `${file}: nothing to send`);
+      assert.strictEqual(await shut(panel, '#review-findfit-confirm-row'), true, `${file}: nothing to confirm`);
       /* what the page says of itself, as collect.js reads it */
       assert.deepStrictEqual(await kindOf(shop), kind, file);
       await close();
@@ -708,8 +719,10 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await settle(panel);
     assert.notStrictEqual(await panel.evaluate(() => document.body.dataset.view), 'problem', 'read, not refused');
     assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Loop-Back Hoodie');
-    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-product');
-    assert.deepStrictEqual([await panel.isVisible('#review-findfit'), await panel.isHidden('#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, true, false]);
+    /* the one Send block, in Settings & Store Access (sidepanel.html #settings): the panel reads this product itself, so it isn't opened for it */
+    assert.deepStrictEqual(await panel.evaluate(() => [document.getElementById('findfit').parentElement.id, document.getElementById('settings').contains(document.getElementById('findfit'))]), ['settings-findfit', true]);
+    await showSettings(panel);
+    assert.deepStrictEqual([await panel.isVisible('#review-findfit'), await shut(panel, '#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, true, false]);
     const kind = await shop.evaluate(`(function(){ ${fs.readFileSync(path.join(REPO, 'extension', 'collect.js'), 'utf8')}; return fyndCollect().pageKind; })()`);
     assert.deepStrictEqual([kind.ldTypes, kind.ldProducts], [['Product'], 1]);
     await close();
@@ -722,8 +735,10 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await text(panel, '#problem-title'), 'Fynd can’t tell whether this page is one product');
     assert.match(await text(panel, '#problem-text'), /nothing on it says it is one specific product rather than a category, a search or an article/);
     assert.strictEqual(await panel.isHidden('#problem-manual'), false, 'hand entry still offered');
-    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    /* the one Send block, in Settings & Store Access — opened by itself, as it is the way on for this page */
+    assert.deepStrictEqual(await panel.evaluate(() => [document.getElementById('findfit').parentElement.id, document.getElementById('settings').open]), ['settings-findfit', true]);
     /* the confirmation, said plainly, with the page's own name for it; Send waits for it */
+    await showSettings(panel);
     assert.strictEqual(await panel.isVisible('#review-findfit-confirm-row'), true);
     assert.strictEqual(await text(panel, '#review-findfit-confirm-note'), 'Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.');
     assert.strictEqual(await text(panel, '#review-findfit-confirm-label'), 'This page is one specific product: “Illustrative Ribbed Crew Sweatshirt”');
@@ -738,9 +753,11 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.waitForTimeout(300);
     assert.deepStrictEqual(await panel.evaluate(() => window.handedOn), [], 'nothing sent unconfirmed');
     /* the shopper's tick: then, and only then, the product alone */
+    await showSettings(panel);
     await panel.check('#review-findfit-confirm');
     assert.strictEqual(await panel.isDisabled('#review-findfit'), false);
     const before = asked.length;
+    await showSettings(panel);
     const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
     await opened.close();
     const handed = await panel.evaluate(() => window.handedOn);
@@ -760,19 +777,26 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
       FyndHandoff.sendTo = async (c, site, text, tabId) => { window.choseTab.push(['tab', tabId]); return { how: 'chosen', tabId }; };
       FyndHandoff.openNew = async () => { window.choseTab.push(['new']); return { how: 'new-tab', tabId: 1 }; };
     });
+    await showSettings(panel);
     await panel.click('#review-findfit');
+    await showSettings(panel);
     await panel.waitForSelector('#review-findfit-choose:not([hidden])');
+    await showSettings(panel);
     await panel.uncheck('#review-findfit-confirm');
-    assert.deepStrictEqual([await panel.isHidden('#review-findfit-choose'), await panel.isDisabled('#review-findfit')], [true, true], 'the held transfer let go with the tick');
+    assert.deepStrictEqual([await shut(panel, '#review-findfit-choose'), await panel.isDisabled('#review-findfit')], [true, true], 'the held transfer let go with the tick');
     /* pressed by script anyway, past the hidden choice */
     await panel.evaluate(() => { document.getElementById('review-findfit-choose').hidden = false; document.getElementById('review-findfit-last').click(); document.getElementById('review-findfit-new').click(); });
     await panel.waitForTimeout(300);
     assert.deepStrictEqual(await panel.evaluate(() => window.choseTab), [], 'nothing sent once the tick is taken back');
     /* ticked again: the shopper's choice of tab sends it, once */
     await panel.evaluate(() => { document.getElementById('review-findfit-choose').hidden = true; });
+    await showSettings(panel);
     await panel.check('#review-findfit-confirm');
+    await showSettings(panel);
     await panel.click('#review-findfit');
+    await showSettings(panel);
     await panel.waitForSelector('#review-findfit-choose:not([hidden])');
+    await showSettings(panel);
     await panel.click('#review-findfit-last');
     await panel.waitForFunction(() => window.choseTab.length === 1);
     assert.deepStrictEqual(await panel.evaluate(() => window.choseTab), [['tab', 4242]]);
@@ -790,17 +814,20 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await text(panel, '#problem-title'), 'Fynd can’t read this product’s sizing here');
     assert.strictEqual(await panel.isHidden('#problem-manual'), false, 'hand entry still offered');
     /* the one Send block, under this card */
-    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    /* the one Send block, in Settings & Store Access — opened by itself, as it is the way on for this page */
+    assert.deepStrictEqual(await panel.evaluate(() => [document.getElementById('findfit').parentElement.id, document.getElementById('settings').open]), ['settings-findfit', true]);
+    await showSettings(panel);
     assert.strictEqual(await panel.isVisible('#review-findfit'), true);
     assert.match(await text(panel, '#review-findfit-note'), /^Sends this product as its page names it .* No size chart was found on this page, so none goes with it\./);
     /* the page says it is a product page (og:type product): nothing to confirm */
-    assert.deepStrictEqual([await panel.isHidden('#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, false]);
+    assert.deepStrictEqual([await shut(panel, '#review-findfit-confirm-row'), await panel.isDisabled('#review-findfit')], [true, false]);
     await panel.evaluate(() => {
       const create = chrome.tabs.create.bind(chrome.tabs);
       window.handedOn = [];
       chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
     });
     const before = asked.length;
+    await showSettings(panel);
     const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
     await opened.close();
     const handed = await panel.evaluate(() => window.handedOn);
@@ -814,11 +841,13 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     /* read again: the same card; and a page Fynd can read has the block back under the product */
     await panel.click('#problem-retry');
     await view(panel, 'problem');
-    assert.strictEqual(await panel.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-problem');
+    /* the one Send block, in Settings & Store Access — opened by itself, as it is the way on for this page */
+    assert.deepStrictEqual(await panel.evaluate(() => [document.getElementById('findfit').parentElement.id, document.getElementById('settings').open]), ['settings-findfit', true]);
     await close();
     const { panel: next, close: closeNext } = await open('variants-hoodie.html');
     await settle(next);
-    assert.strictEqual(await next.evaluate(() => document.getElementById('findfit').parentElement.id), 'v-product');
+    /* the one Send block stays in Settings & Store Access for a product the panel reads itself */
+    assert.strictEqual(await next.evaluate(() => document.getElementById('findfit').parentElement.id), 'settings-findfit');
     await closeNext();
   });
 
@@ -852,6 +881,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.fill('#ref-m-sleeveLength', '84');
     await panel.fill('#ref-brand', 'Owned Brand');
     await panel.click('#ref-save');
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-source="guest"]');
     const kept = (await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items[0].garment.anchor;
     assert.deepStrictEqual(kept.measurements, { unit: 'cm', chestWidth: 58, shoulderWidth: 50, sleeveLength: null, bodyLength: 68 });
@@ -880,12 +910,14 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     /* next time: still there, still in this browser only */
     const again = await open('variants-hoodie.html');
     await toReview(again.panel);
+    await showGarments(again.panel);
     await again.panel.waitForSelector('#references li[data-source="guest"] input:checked');
     assert.strictEqual(await again.panel.isHidden('#ref-editor'), true);
     /* signing in on Fynd, then loading: the profile's garments are listed beside it */
     await signIn({ hoodies: HOODIE });
     assert.strictEqual(await text(again.panel, '#reference-retry'), 'Load my Fynd garments');
     await again.panel.click('#reference-retry');
+    await showGarments(again.panel);
     await again.panel.waitForSelector('#references li[data-key="profile:hoodies"]');
     assert.match(await text(again.panel, '#references li[data-key="profile:hoodies"]'), /On your Fynd fit profile/);
     assert.match(await again.panel.$eval('#references input:checked', (r) => r.value), /^guest:g-/, 'the one chosen stays chosen');
@@ -896,7 +928,9 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await context.clearCookies();
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-source="guest"]');
+    await showGarments(panel);
     await panel.click('#references li[data-source="guest"] button[data-edit]');
     await panel.waitForSelector('#ref-editor:not([hidden])');
     assert.strictEqual(await panel.inputValue('#ref-m-sleeveLength'), '84', 'the sleeve from the centre back, as saved');
@@ -923,12 +957,14 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.strictEqual(await settle(panel), 'review');
     assert.strictEqual(hits.slice(before).filter((h) => h.method === 'POST').length, 0, 'nothing compared');
     /* its construction, kept as said; then removed from this browser */
+    await showGarments(panel);
     await panel.click('#references li[data-source="guest"] button[data-edit]');
     await panel.selectOption('#ref-construction', 'raglan');
     await panel.fill('#ref-m-bodyLength', '68');
     await panel.click('#ref-save');
     await panel.waitForFunction(() => document.getElementById('ref-editor').hidden);
     assert.strictEqual((await panel.evaluate(() => chrome.storage.local.get('fyndGuestGarments'))).fyndGuestGarments.items[0].garment.anchor.construction, 'raglan');
+    await showGarments(panel);
     await panel.click('#references li[data-source="guest"] button[data-edit]');
     await panel.click('#ref-delete');
     await panel.waitForFunction(() => !document.querySelector('#references li[data-source="guest"]'));
@@ -941,7 +977,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
     const add = async (brand, chest) => {
-      if (await panel.isHidden('#ref-editor')) await panel.click('#ref-add');
+      /* Add a reference garment sits with the saved garments, behind Change */
+      if (await panel.isHidden('#ref-editor')) { await showGarments(panel); await panel.click('#ref-add'); }
       await panel.waitForSelector('#ref-editor:not([hidden])');
       await panel.selectOption('#ref-unit', 'cm');
       await panel.fill('#ref-brand', brand);
@@ -963,6 +1000,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.deepStrictEqual(listed, ['First Brand hoodie', 'Second Brand hoodie']);
     assert.strictEqual(await panel.$eval('#references input:checked', (r) => r.value), `guest:${kept.items[1].id}`, 'the one just saved is chosen');
     /* editing the first: the second untouched */
+    await showGarments(panel);
     await panel.click(`#references li[data-key="guest:${kept.items[0].id}"] button[data-edit]`);
     await panel.waitForSelector('#ref-editor:not([hidden])');
     assert.strictEqual(await panel.inputValue('#ref-brand'), 'First Brand');
@@ -997,6 +1035,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await signIn({ hoodies: HOODIE });
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-key="profile:hoodies"]');
     const asked = () => hits.filter((h) => h.method === 'GET' && h.path === '/api/fit-profile').length;
     /* redraws on the same page: the profile isn't asked for again */
@@ -1023,6 +1062,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await signIn({ hoodies: HOODIE, tshirts: TEE });
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
+    await showGarments(panel);
     await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]');
     assert.strictEqual(await panel.$eval('input[name="reference"]:checked', (r) => r.value), 'profile:hoodies');
     const tee = await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent);
@@ -1065,6 +1105,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const { panel, close } = await failing({ status: 401, body: { error: 'Sign in', reason: 'sign-in-required' } }, { title: 'Sign in to Fynd', retry: 'Choose your garment again' });
     await panel.click('#error-retry');
     await view(panel, 'review');
+    await showGarments(panel);
     await panel.waitForSelector('#references input[name="reference"]');
     await close();
   });
@@ -1087,6 +1128,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.waitForFunction(() => /profile’s garments couldn’t be loaded/.test(document.getElementById('reference-links').textContent));
     assert.strictEqual(await text(panel, '#reference-retry'), 'Try again');
     await panel.click('#reference-retry');
+    await showGarments(panel);
     await panel.waitForSelector('input[name="reference"][value="profile:hoodies"]');
     await close();
   });
@@ -1136,6 +1178,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     /* the reading confirmed, but the chart's sleeve is from the shoulder seam, and a page never says how its sleeves are
        attached: chest and length are all it has in common with the garment — too few, so nothing is compared */
     const cmpBefore = hits.length;
+    await showGarments(panel);
     await panel.waitForSelector('#references li[data-key="profile:tshirts"]');
     assert.strictEqual(await panel.isDisabled('#compare'), true);
     const missing = (await texts(panel, '#reference-problems li')).join(' | ');
@@ -1306,6 +1349,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   await test('a garment chart with every method stated: Send to Find Fit, and with no Find Fit tab open one press opens Find Fit with the page’s own chart in #fynd-chart= — as read, never the panel’s corrections — and says it was a new tab', async () => {
     const { panel, close } = await open('variants-hoodie.html');
     await toReview(panel);
+    await showSettings(panel);
     assert.strictEqual(await panel.isVisible('#review-findfit'), true);
     assert.strictEqual((await text(panel, '#review-findfit')).trim(), 'Send to Find Fit');
     assert.match(await text(panel, '#review-findfit-note'), /^Sends this product and its chart, as read from the page, to Find Fit — into the Find Fit tab you have open, or a new one — for you to check against the product page there before anything is compared\. Corrections made here aren’t carried over\. Nothing is saved\./);
@@ -1318,6 +1362,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
       chrome.tabs.create = (o) => { window.handedOn.push(o.url); return create(o); };
     });
     const before = asked.length;
+    await showSettings(panel);
     const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#review-findfit')]);
     await opened.close();
     const handed = await panel.evaluate(() => window.handedOn);
@@ -1355,6 +1400,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     });
     const before = asked.length;
     const storedBefore = await panel.evaluate(() => chrome.storage.local.get(null));
+    await showGarments(panel);
     const [opened] = await Promise.all([panel.context().waitForEvent('page'), panel.click('#references button[data-findfit="g-full"]')]);
     await opened.close();
     const handed = await panel.evaluate(() => window.handedOn);
@@ -1383,8 +1429,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     for (const file of ['unlabelled.html', 'html-only-tee.html']) {
       const { panel, close } = await open(file);
       await toReview(panel);
-      assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, file);
-      assert.strictEqual(await panel.isHidden('#review-findfit-note'), true, file);
+      assert.strictEqual(await shut(panel, '#review-findfit-row'), true, file);
+      assert.strictEqual(await shut(panel, '#review-findfit-note'), true, file);
       await close();
     }
     /* no chart on the page: the measurements typed by hand are never handed on */
@@ -1394,7 +1440,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await view(panel, 'measure');
     await panel.click('#manual-entry');
     await view(panel, 'review');
-    assert.strictEqual(await panel.isHidden('#review-findfit-row'), true, 'typed by hand');
+    assert.strictEqual(await shut(panel, '#review-findfit-row'), true, 'typed by hand');
     await close();
   });
 
@@ -1788,14 +1834,14 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
       .catch(async () => { throw new Error(`#measure-garment says “${await text(panel, '#measure-garment')}”, not ${re}`); });
   };
 
-  await test('its chart behind the page’s “Size guide” button: the panel names that button and says a fresh click compares, with the saved garment shown ready — then, the guide opened on the page and Fynd clicked again, one comparison, size L, in the panel, no other tab', async () => {
+  await test('its chart behind the page’s “Size guide” button: the panel names that button and says to open it and Read again (a fresh click of Fynd compares by itself, too), with the saved garment shown ready — then, the guide opened on the page and Fynd clicked again, one comparison, size L, in the panel, no other tab', async () => {
     await signIn({ hoodies: HOODIE });
     const start = compares().length;
     const tabsBefore = context.pages().length;
     const { shop, panel, tabId, close } = await openPressed('guide-hoodie.html');
     await view(panel, 'measure');
     assert.strictEqual(await panel.inputValue('#p-name'), 'Illustrative Guide Hoodie');
-    assert.match(await text(panel, '#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Fynd again\. Or enter the garment’s measurements by hand from its chart\.$/);
+    assert.match(await text(panel, '#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, show the garment’s own measurements \(often “product” or “garment” measurements, not body sizes\), then click Read again\. Or enter the garment’s measurements by hand from its chart\.$/);
     await garmentLine(panel, /^Your garment: Owned Brand hoodie, size L, on your Fynd fit profile\. Once Fynd reads this product’s garment measurements, it compares them with this garment if at least three are taken the same way, chest included\.$/);
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
     await panel.waitForTimeout(600);
@@ -1818,7 +1864,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const start = compares().length;
     const { panel, close } = await openPressed('body-chart.html', { host: API });
     await view(panel, 'measure');
-    assert.match(await text(panel, '#measure-text'), /^This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment\. Open “Size guide” on the page and choose its Product Size tab, then click Fynd again\. Or enter the garment’s measurements by hand\.$/);
+    assert.match(await text(panel, '#measure-text'), /^This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment\. Open “Size guide” on the page and choose its Product Size tab, then click Read again\. Or enter the garment’s measurements by hand\.$/);
     assert.strictEqual(await panel.isDisabled('input[name="chart"]'), true, 'a body chart can’t be chosen');
     await garmentLine(panel, /^Your garment: Owned Brand hoodie, size L/);
     await panel.waitForTimeout(800);
@@ -1857,6 +1903,198 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     const off = asked.filter((u) => !u.startsWith(`${API}/api/fit-profile`) && u !== `${API}/api/account` && !u.startsWith(`${API}/api/size-recommendation?compare=1&candidate=1`) && u !== `${API}/api/size-recommendation?parse=1` && u !== `${API}/api/size-recommendation?metrics=1` && u !== `${API}/api/size-recommendation?submit=1`);
     assert.deepStrictEqual(off, []);
     assert.ok(!hits.some((h) => h.path === '/api/size-recommendation' && h.method === 'GET'), 'never the catalogue lookup');
+  });
+
+  section('the default screen: four sections, everything else one click away (progressive disclosure)');
+
+  /* what the shopper sees without opening anything: the visible direct children of the panel's main, by id */
+  const shownSections = (panel) => panel.evaluate(() => [...document.querySelector('main').children].filter((n) => n.getClientRects().length && !n.hidden).map((n) => n.id));
+  const noSideways = (panel) => panel.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  const visibleWords = (panel) => panel.evaluate(() => document.querySelector('main').innerText);
+
+  await test('the product in one compact summary: its name, its brand as a badge, its kind as an editable pill and the sizes its page gives — the name and brand fields, its code and page, and where each came from, folded in Product details', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    assert.strictEqual(await text(panel, '#p-title'), 'Illustrative Heavyweight Hoodie');
+    assert.deepStrictEqual([await panel.isVisible('#p-brand-badge'), await text(panel, '#p-brand-badge')], [true, 'Illustrative Outfitters']);
+    assert.deepStrictEqual([await panel.isVisible('#p-type'), await panel.inputValue('#p-type')], [true, 'hoodies']);
+    /* the sizes the page gives, and only those */
+    assert.deepStrictEqual(await texts(panel, '#p-sizes li'), ['S', 'M', 'L', 'XL']);
+    assert.strictEqual(await panel.isVisible('#p-sizes'), true);
+    /* provenance and technical fields folded away: never on the default screen */
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('product-details').open), false);
+    assert.deepStrictEqual([await panel.isVisible('#p-name'), await panel.isVisible('#p-meta'), await panel.isVisible('#product-found')], [false, false, false]);
+    assert.match(await text(panel, '#product-found'), /name from the page’s product data/, 'still there, one click away');
+    assert.ok(!/Read name from|product data|Code:|Page: shop/.test(await visibleWords(panel)), 'no developer wording on the default screen');
+    /* the kind is still the shopper's to change, as before */
+    await panel.selectOption('#p-type', 'sweatshirts');
+    assert.strictEqual(await panel.inputValue('#p-type'), 'sweatshirts');
+    await panel.selectOption('#p-type', 'hoodies');
+    /* the name corrected in Product details: the summary follows */
+    await panel.click('#product-details > summary');
+    await panel.fill('#p-name', 'Illustrative Heavyweight Hoodie (corrected)');
+    assert.strictEqual(await text(panel, '#p-title'), 'Illustrative Heavyweight Hoodie (corrected)');
+    await panel.fill('#p-name', 'Illustrative Heavyweight Hoodie');
+    await panel.click('#product-details > summary');
+    await close();
+  });
+
+  await test('a successful comparison: the recommended size right under the product, one line under it, the garment compared with in one row with Change, and the measurement breakdown folded until opened', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    await toResults(panel);
+    await view(panel, 'results');
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-results', 'settings']);
+    if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-results.png'), fullPage: true });
+    assert.deepStrictEqual([await text(panel, '#result-size-label'), await text(panel, '#result-size'), await panel.isVisible('#result-size')], ['Recommended size', 'L', true]);
+    const [product, size] = await panel.evaluate(() => ['v-product', 'result-size'].map((id) => document.getElementById(id).getBoundingClientRect().top));
+    assert.ok(product < size, 'the size under the product summary');
+    /* the engine's own words, unchanged: one line of explanation */
+    assert.strictEqual(await text(panel, '#result-title'), 'The size that meets Fynd’s comparison criteria');
+    assert.ok((await texts(panel, '#result-messages p')).length >= 1);
+    /* the garment: one row */
+    /* the profile's garment as profileWith saves it: Owned Brand, size L */
+    assert.strictEqual(await text(panel, '#result-baseline-text'), 'Owned Brand hoodie · Size L');
+    assert.deepStrictEqual([await panel.isVisible('#result-baseline'), await text(panel, '#result-measurements'), await panel.getAttribute('#result-measurements', 'aria-label')], [true, 'Change', 'Change the measurements or garment']);
+    /* the breakdown: folded, then opened and closed again */
+    assert.deepStrictEqual([await panel.evaluate(() => document.getElementById('result-details').open), await panel.isVisible('#result-table')], [false, false]);
+    assert.strictEqual(await text(panel, '#result-details > summary'), 'Measurement breakdown');
+    await panel.click('#result-details > summary');
+    assert.deepStrictEqual([await panel.isVisible('#result-table'), await panel.isVisible('#result-with')], [true, true]);
+    assert.deepStrictEqual(await panel.$$eval('#result-table tr[data-size]', (ns) => ns.map((r) => [r.dataset.size, r.dataset.pick || ''])), [['S', ''], ['M', ''], ['L', 'recommended'], ['XL', '']], 'the engine’s own ranking, unchanged');
+    await panel.click('#result-details > summary');
+    assert.strictEqual(await panel.isVisible('#result-table'), false);
+    /* narrow: nothing wider than the panel */
+    await panel.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await noSideways(panel), 'no sideways scroll at 320px');
+    await panel.setViewportSize({ width: 420, height: 900 });
+    /* Change: the existing way back to the measurements and the garment */
+    await panel.click('#result-measurements');
+    await view(panel, 'review');
+    await close();
+  });
+
+  await test('the garment in one row: the one chosen, with Change opening the saved garments and closing them again; none chosen yet, “Choose reference garment” with the list and the editor open', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    await panel.waitForFunction(() => document.getElementById('ref-summary-text').textContent !== 'No garment chosen yet', null, { timeout: 8000 });
+    assert.strictEqual(await text(panel, '#ref-summary-text'), 'Owned Brand hoodie · Size L');
+    assert.deepStrictEqual([await text(panel, '#ref-change'), await panel.getAttribute('#ref-change', 'aria-expanded'), await panel.isVisible('#references')], ['Change', 'false', false]);
+    /* the default screen in this state: the product, its measurements, the garment with Compare, and Settings */
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-review', 'v-reference', 'settings']);
+    if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-review.png'), fullPage: true });
+    assert.strictEqual(await panel.isVisible('#compare'), true, 'Compare in reach without opening anything');
+    await panel.click('#ref-change');
+    assert.deepStrictEqual([await panel.isVisible('#references'), await panel.getAttribute('#ref-change', 'aria-expanded')], [true, 'true']);
+    await panel.click('#ref-change');
+    assert.strictEqual(await panel.isVisible('#references'), false);
+    await close();
+    /* signed out, nothing saved: nothing to pretend — the list and the editor open */
+    await context.clearCookies();
+    await panel.evaluate(() => 0).catch(() => {});
+    const blank = await open('variants-hoodie.html');
+    await blank.panel.evaluate(() => chrome.storage.local.remove('fyndGuestGarments'));
+    await blank.panel.reload();
+    await toReview(blank.panel);
+    await blank.panel.waitForSelector('#ref-editor:not([hidden])');
+    assert.deepStrictEqual([await text(blank.panel, '#ref-summary-text'), await text(blank.panel, '#ref-change'), await blank.panel.evaluate(() => document.getElementById('ref-choose').open)], ['No garment chosen yet', 'Choose reference garment', true]);
+    await blank.close();
+  });
+
+  await test('no chart Fynd can use yet: one next-step card under the product — the page’s own control named, Read again the one primary action, manual entry beside it; Read again reads the page again, and the chart then shows', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { shop, panel, close } = await open('guide-hoodie.html');
+    await view(panel, 'measure');
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-measure', 'settings']);
+    if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-next-step.png'), fullPage: true });
+    assert.deepStrictEqual([await panel.isVisible('#measure-eyebrow'), await text(panel, '#measure-eyebrow'), await text(panel, '#measure-title')], [true, 'Next step', 'Open the page’s “Size guide”']);
+    /* one primary action, the existing Read; manual entry beside it; no chart to choose */
+    assert.deepStrictEqual(await panel.$$eval('#v-product .btn-primary, #v-measure .btn-primary', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => [b.id, b.textContent])), [['measure-reread', 'Read again']]);
+    assert.deepStrictEqual([await panel.isVisible('#manual-entry'), await text(panel, '#manual-entry'), await panel.isHidden('#use-chart')], [true, 'Enter measurements manually', true]);
+    /* the instruction, as before: what to open on the page, and that a fresh click compares */
+    assert.match(await text(panel, '#measure-text'), /^No size chart found on this page\. This page has “Size guide”: open it, .*then click Read again\. Or enter the garment’s measurements by hand from its chart\.$/);
+    assert.ok(!/click Fynd|toolbar/i.test(await text(panel, '#v-measure')), 'the instruction names the card’s own action, never Fynd’s button');
+    await panel.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await noSideways(panel), 'no sideways scroll at 320px');
+    await panel.setViewportSize({ width: 420, height: 900 });
+    /* the shopper opens the guide, then Read again: the existing read, and now the chart */
+    await shop.click('#open-guide');
+    await panel.click('#measure-reread');
+    const v = await settle(panel);
+    assert.ok(['review', 'measure'].includes(v), v);
+    if (v === 'measure') assert.strictEqual(await panel.evaluate(() => document.getElementById('v-measure').dataset.next), 'false', 'a chart to choose now');
+    else assert.strictEqual(await panel.isVisible('#v-review'), true);
+    await close();
+  });
+
+  await test('Zara, a shop whose page Fynd knows: “Open Zara’s “Product measurements””, the instruction naming the card’s own action — “Click “Product measurements” under the size selector, then click Read again.” — Read again the one primary action, Enter measurements manually beside it, and never a word sending the shopper back to Fynd’s button', async () => {
+    await signIn({ hoodies: HOODIE });
+    /* an invented page (the size-guide fixture) answered at Zara's own product address: nothing reaches Zara */
+    const ZARA = 'https://www.zara.com/us/en/illustrative-guide-hoodie-p00761350.html';
+    const body = fs.readFileSync(path.join(__dirname, 'fixtures/extension-panel/guide-hoodie.html'), 'utf8');
+    await context.route('https://www.zara.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body }));
+    const shop = await context.newPage();
+    await shop.goto(ZARA);
+    const panel = await context.newPage();
+    await panel.setViewportSize({ width: 420, height: 900 });
+    await panel.goto(`${EXT_ORIGIN}/sidepanel.html`);
+    const tabId = await panel.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), shop.url());
+    await panel.goto(`${EXT_ORIGIN}/sidepanel.html?tab=${tabId}`);
+    await view(panel, 'measure');
+    assert.deepStrictEqual([await text(panel, '#measure-eyebrow'), await text(panel, '#measure-title')], ['Next step', 'Open Zara’s “Product measurements”']);
+    assert.strictEqual(await text(panel, '#measure-text'), 'No size chart found on this page. Click “Product measurements” under the size selector, then click Read again. Or enter the garment’s measurements by hand from its chart.');
+    assert.deepStrictEqual(await panel.$$eval('#v-product .btn-primary, #v-measure .btn-primary', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => [b.id, b.textContent])), [['measure-reread', 'Read again']]);
+    assert.deepStrictEqual([await panel.isVisible('#manual-entry'), await text(panel, '#manual-entry')], [true, 'Enter measurements manually']);
+    assert.ok(!/click Fynd|toolbar|Check Fit/i.test(await text(panel, '#v-measure')), 'nothing sends the shopper back to Fynd’s button');
+    await context.unroute('https://www.zara.com/**');
+    await shop.close();
+    await panel.close();
+  });
+
+  await test('a body-size chart only: the next step says so, and Enter measurements manually opens the existing hand entry', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('body-chart.html');
+    let v = await settle(panel);
+    if (v === 'product') v = await past(panel, v, '#confirm-product');
+    assert.strictEqual(v, 'measure');
+    assert.deepStrictEqual([await panel.evaluate(() => document.getElementById('v-measure').dataset.next), await panel.getAttribute('#measure-reread', 'class')], ['true', 'btn btn-primary']);
+    assert.strictEqual(await text(panel, '#measure-title'), 'Only body sizes on this page');
+    assert.match(await text(panel, '#measure-text'), /^This page’s chart measures the body each size is for, not the garment/);
+    await panel.click('#manual-entry');
+    await view(panel, 'review');
+    assert.strictEqual(await panel.isVisible('#review-table'), true, 'the hand-entry table, open');
+    await close();
+  });
+
+  await test('Settings & Store Access: collapsed by default; on the first run, with auto-show off, opened by itself once — never again after, and opening it asks Chrome for nothing; it holds Send to Find Fit, UNIQLO’s button and auto-show', async () => {
+    const { panel, close } = await open('variants-hoodie.html');
+    await settle(panel);
+    /* as on a first run: the UI-only mark cleared (the worker's fyndAutoShow is a separate key, never touched here) */
+    await panel.evaluate(() => chrome.storage.local.remove('fyndSettingsShown'));
+    await panel.evaluate(() => { window.fyndAsks = 0; const r = chrome.permissions.request; chrome.permissions.request = (...a) => { window.fyndAsks += 1; return r.apply(chrome.permissions, a); }; });
+    await panel.reload();
+    await settle(panel);
+    await panel.waitForFunction(() => document.getElementById('settings').open, null, { timeout: 5000 });
+    assert.strictEqual(await panel.evaluate(() => chrome.storage.local.get(['fyndSettingsShown', 'fyndAutoShow'])).then((x) => JSON.stringify(x)), JSON.stringify({ fyndSettingsShown: true }), 'the UI mark only');
+    assert.strictEqual(await text(panel, '#settings-summary'), 'Settings & Store Access');
+    assert.deepStrictEqual(await panel.evaluate(() => ['findfit', 'pagebutton', 'autoshow'].map((id) => document.getElementById('settings').contains(document.getElementById(id)))), [true, true, true]);
+    assert.strictEqual(await panel.isVisible('#autoshow-toggle'), true);
+    if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-settings-first-run.png'), fullPage: true });
+    /* closed and opened by the shopper */
+    await panel.click('#settings-summary');
+    assert.strictEqual(await panel.isVisible('#autoshow-toggle'), false);
+    await panel.click('#settings-summary');
+    assert.strictEqual(await panel.isVisible('#autoshow-toggle'), true);
+    /* the next time: collapsed, still off */
+    await panel.reload();
+    await settle(panel);
+    await panel.waitForTimeout(600);
+    assert.strictEqual(await panel.evaluate(() => document.getElementById('settings').open), false, 'never forced open again');
+    assert.strictEqual(await panel.evaluate(() => chrome.permissions.contains({ origins: ['https://*/*'] })), false, 'nothing asked for');
+    await close();
   });
 
   await context.close();
