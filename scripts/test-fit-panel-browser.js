@@ -1987,10 +1987,20 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-review', 'v-reference', 'settings']);
     if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-review.png'), fullPage: true });
     assert.strictEqual(await panel.isVisible('#compare'), true, 'Compare in reach without opening anything');
+    /* Change: the list, the fold and the button's aria-expanded say the same thing at once, opening and closing */
+    const refState = () => panel.evaluate(() => [document.getElementById('ref-choose').open, document.getElementById('ref-change').getAttribute('aria-expanded')]);
     await panel.click('#ref-change');
-    assert.deepStrictEqual([await panel.isVisible('#references'), await panel.getAttribute('#ref-change', 'aria-expanded')], [true, 'true']);
+    assert.deepStrictEqual([await panel.isVisible('#references'), ...(await refState())], [true, true, 'true']);
     await panel.click('#ref-change');
-    assert.strictEqual(await panel.isVisible('#references'), false);
+    assert.deepStrictEqual([await panel.isVisible('#references'), ...(await refState())], [false, false, 'false']);
+    /* the fold's own summary, pressed or from the keyboard, keeps Change's aria-expanded in step too */
+    await panel.click('#ref-choose-summary');
+    await panel.waitForFunction(() => document.getElementById('ref-change').getAttribute('aria-expanded') === 'true', null, { timeout: 3000 });
+    assert.deepStrictEqual([await panel.isVisible('#references'), ...(await refState())], [true, true, 'true']);
+    await panel.focus('#ref-choose-summary');
+    await panel.keyboard.press('Enter');
+    await panel.waitForFunction(() => document.getElementById('ref-change').getAttribute('aria-expanded') === 'false', null, { timeout: 3000 });
+    assert.deepStrictEqual([await panel.isVisible('#references'), ...(await refState())], [false, false, 'false']);
     await close();
     /* signed out, nothing saved: nothing to pretend — the list and the editor open */
     await context.clearCookies();

@@ -1779,7 +1779,13 @@
   $('interpreting-skip').addEventListener('click', () => { state.interpreting += 1; state.aiProblem = null; keepOwnReading(state.aiBase ? 'skipped' : 'manual'); });
   $('measure-reread').addEventListener('click', () => read({ how: 'retry' }));
   ['p-name', 'p-brand'].forEach((id) => $(id).addEventListener('input', drawProductHead));
-  $('ref-change').addEventListener('click', () => { $('ref-choose').dataset.chosen = 'true'; $('ref-choose').open = !$('ref-choose').open; });
+  /* the fold's toggle event comes later, so Change states the new state itself, in the same press */
+  $('ref-change').addEventListener('click', () => {
+    const fold = $('ref-choose');
+    fold.dataset.chosen = 'true';
+    fold.open = !fold.open;
+    $('ref-change').setAttribute('aria-expanded', String(fold.open));
+  });
   $('ref-choose-summary').addEventListener('click', (ev) => { if (ev.isTrusted) $('ref-choose').dataset.chosen = 'true'; });
   $('ref-choose').addEventListener('toggle', () => $('ref-change').setAttribute('aria-expanded', String($('ref-choose').open)));
   $('manual-entry').addEventListener('click', manualEntry);

@@ -509,8 +509,14 @@ async function launch(display, port, apiPort) {
 
   await test('the shopper’s saved garment, read from Fynd with their own session; one request compares every size; the server’s decision is shown as it is', async () => {
     const before = apiHits.length;
-    /* the saved garment, listed on the same page as the measurements, read with the shopper's own session */
-    await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]', { timeout: 10000 }).catch(async (err) => { throw new Error(`no saved garment listed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference')}`); });
+    /* the saved garment, read with the shopper's own session, chosen in the one compact row on the same page as the
+       measurements; it can be compared, so the list stays behind Change, as the shopper sees it */
+    await panel.waitForFunction(() => document.getElementById('ref-summary-text').textContent === 'Owned Brand t-shirt · Size L' && document.getElementById('ref-change').getAttribute('aria-expanded') === 'false', null, { timeout: 10000 })
+      .catch(async (err) => { throw new Error(`the garment row never showed the saved T-shirt, list closed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference-row')}`); });
+    assert.deepStrictEqual([await panel.textContent('#ref-change'), await panel.isVisible('#references')], ['Change', false]);
+    /* the shopper presses Change: the saved garments show, the profile's T-shirt among them */
+    await panel.click('#ref-change');
+    await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]', { state: 'visible', timeout: 10000 }).catch(async (err) => { throw new Error(`no saved garment listed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference')}`); });
     assert.match(await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent), /Owned Brand t-shirt, size L.*On your Fynd fit profile/);
     assert.ok(apiHits.some((h) => h.method === 'GET' && h.path === '/api/fit-profile' && h.status === 200 && h.cookie), 'the profile read with the session cookie');
     await panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 10000 });
