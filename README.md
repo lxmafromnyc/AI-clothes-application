@@ -2514,6 +2514,93 @@ URLs and the brand's own words for every measurement. The engine refuses to
 suggest from any record that is not verified ("not enough data: unverified"),
 and the code never sets that status.
 
+### Garment families: tops, outerwear and bottoms — never footwear
+
+What a product is, for sizing, is two things kept apart
+(`assets/garment-families.js`, shared by the server and the extension):
+
+| Family | Subtypes (category ids) | Compared on | Minimum |
+|---|---|---|---|
+| upper_body | T-shirt (`tshirts`), polo, shirt, hoodie, sweatshirt, sweater (`knitwear`), cardigan, outerwear (jacket, coat, blazer, parka…) | chest, body length, sleeve, shoulders | three taken the same way, chest among them (unchanged) |
+| lower_body | pants (trousers, chinos), jeans, sweatpants (joggers), shorts | waist, hips, inseam, front rise, thigh, outseam | the waist and at least one more |
+| footwear | shoes, sneakers, boots, loafers, sandals, heels… | — | never compared |
+
+- **Which references stand in** (`referenceOrder`, the engine's
+  `referenceEntry`, the decision, fit feedback, Find Fit's chooser and the
+  panel's list, all from the one function): **the family alone.** Any top may
+  be any top's reference, either way round: a T-shirt for a hoodie, a hoodie
+  for a sweater, a cardigan for a sweatshirt, a button-down for a T-shirt, a
+  hoodie for a jacket. Whether they are then compared is the engine's, exactly
+  as for a reference of the product's own kind: three measurements taken the
+  same way with the chest among them, methods matched (a sleeve from the
+  shoulder seam only where the sleeves are known to be attached alike), units
+  normalised, garment measurements never a body chart's, and the W1/W2 bands
+  unchanged. A reference of another kind is said so in the result ("Your
+  reference is a T-shirt, and this is a hoodie…") and in the panel's list ("A
+  T-shirt beside this hoodie: compared only on the measurements taken the same
+  way."). The order only prefers: the product's own kind, then its nearest
+  kinds (`group`: hoodie, sweatshirt, sweater, cardigan; T-shirt, polo,
+  shirt), then the rest — outerwear a fleece top before a T-shirt. Outerwear
+  beside a reference that isn't outerwear carries one line: "Comparing a
+  jacket against your hoodie baseline — allow extra room for layering." That
+  line is words only: no number, tolerance or size changes with it. Shorts and
+  a full-length pair stand in for each other only on what a leg's length
+  doesn't change: the inseam and outseam are left out
+  (`length-not-comparable`). A lower-body product never reaches a top, and a
+  top never reaches a pair, not even the only garment saved. The server holds
+  this: a reference of another family sent with a comparison finds no
+  reference.
+- **What still goes by group** (`engine.js` `FAMILY`): only body charts. A
+  size label read against a brand's body chart (`matchProduct`) and a body
+  estimate or preliminary body-to-body estimate stay within hoodies and
+  sweatshirts, or T-shirts: a T-shirt's body chart says nothing about a
+  hoodie's. A preliminary garment-to-garment estimate follows the family rule.
+- **Tolerances:** the engine's numbers are per measurement. The four upper-body
+  measurements keep their weights, tolerances and reference bands (the
+  decision's W1 bands and W2 ranking walk), applied to every upper-body
+  subtype. No lower-body measurement has a tolerance or a band, and none is
+  copied from a top's. So a lower-body comparison sets every size beside the
+  reference in its real differences, the engine's own words for each, and ranks
+  nothing: no score, no closest size, no Best Fit, no OK or NO_MATCH. The
+  decision is INSUFFICIENT_DATA `tolerance-not-established`, naming the
+  measurements compared. What would let one be decided: a tolerance for each
+  lower-body measurement in `engine.js` `LOWER.garment`, and its reference
+  band in the decision's policy, each validated against fit outcomes.
+- **Methods:** the registry (`methods.js`, version 2) gives each lower-body
+  measurement its own methods: a waist or hips laid flat or all the way around
+  (never converted: no factor is stated for them), an inseam crotch seam to hem,
+  a front rise crotch seam to the front waistband, a thigh laid flat just below
+  the crotch, an outseam waistband to hem. A chart's heading names the method
+  only as it says it (`chart-reading.js`, read for a lower-body chart only); a
+  bare "Rise" or "Waist" is "the chart doesn't say". Every version-1 id is
+  unchanged, and a reference or chart named under version 1 is still read.
+  Methods are named under the first version that holds them: a top's are
+  still version 1's, so a top saved or sent again keeps exactly the methods
+  block it had; only a lower-body measurement is named under version 2.
+- **Body methods:** body-plus-ease and body-chart sizing stay with hoodies,
+  sweatshirts and T-shirts, the only kinds with a room-around-the-body (EASE)
+  hypothesis. Every other subtype is compared garment to garment only
+  (`method-not-supported`).
+- **Saved garments:** a reference may be saved as a hoodie, sweatshirt or
+  T-shirt as before, as any other top — a polo, shirt, sweater, cardigan,
+  jacket or coat — or as pants, jeans, sweatpants or shorts (the profile's
+  `REFERENCE_TYPES`, the same list as `garment-families.js`; the other tops
+  are reference-only, `guide: false`, measured as any top, a shirt's sleeve
+  by short and long sleeves' ranges alike; `measured` types keep their own `LOWER_MEASURES`; a
+  top's measurement on jeans is refused). No stored profile is migrated:
+  existing garments keep their type, measurements, methods and registry version
+  as stored. The fit profile page's guide cards are unchanged: shorts is
+  reference-only (`guide: false`), and pants, jeans and sweatpants still ask
+  only brand, size and length there. Lower-body references are measured in the
+  extension's own editor, kept in that browser.
+
+Not built yet: no lower-body tolerance or reference band (so no lower-body
+recommendation); no sizing records for any subtype beyond the three tops; the
+fit profile page can't edit a lower-body reference's measurements; Find Fit's
+own hand-entry form and search-listing sizing cover the three tops only; the
+AI-assisted chart reading reads upper-body charts only (a lower-body chart is
+never sent to it).
+
 ### What makes a measurement eligible for a comparison
 
 A record's garment measurement is compared with another garment's only when all
@@ -3602,9 +3689,10 @@ sources and the limits. Every figure is the engine's; nothing is recomputed.
   none saved, the line says so.
 - **Saved garments.** These are the fit profile's own; there is no second
   profile system.
-  - The one of the item's kind is chosen automatically. For a hoodie or
-    sweatshirt, the other can stand in.
-  - One of another family is shown but can't be chosen.
+  - The one of the item's kind is chosen automatically. Otherwise any top
+    stands in for a top (a T-shirt for a hoodie), named by its own kind; the
+    lead says "Compare a new top with one you already own."
+  - One of another family (a pair for a top) is shown but can't be chosen.
   - With several saved, the shopper can pick another.
 - **Find it by name or link** (`catalog-suggest.js`, `POST ?check=1`):
   - typing shows matches from Fynd's own list (free);
@@ -5101,27 +5189,28 @@ The extension reads; Fynd's server compares. In short:
     Pullover" is one.
   - A form or material alone ("Half-Zip Pullover", "Fleece Pullover",
     "Quarter-Zip") gets no suggestion. The name doesn't say what the garment
-    is, so the shopper may identify it as a hoodie, sweatshirt or T-shirt.
-    Every check of the chart and the garment still applies, and a kind the
-    shopper chose is compared only on their own **Compare**.
-  - Knitwear ("Cashmere Quarter-Zip Sweater", a cardigan, a knit), a jacket
-    or coat ("Blocktech Parka", even a "Hooded" one) and a bottom (pants,
-    jeans, joggers, shorts, skirts, "Sweat Pants") aren't kinds Fynd's sizing
-    compares (`SIZED_TYPES`: hoodies, sweatshirts, T-shirts). They are never
-    mapped to one: a jacket or bottom word stops every guess
-    (`extract.js guessType`, `kindNamed`). "Short" alone is a sleeve, not
-    shorts.
-    - The panel still goes on to the chart it can read, and says once, at
-      the top: "Comparison unavailable: Fynd doesn't compare … yet — only
-      T-shirts, hoodies and sweatshirts."
-    - The measurements stay folded (**Measurements read from the page**),
-      there to open. Nothing is asked of the chart, and no garment or
-      **Compare** is shown. No comparison is requested, even if the hidden
-      button is pressed.
-    - **Locked:** a kind the name positively says can't be overridden. No kind
-      menu is offered. A kind set in the hidden menu or submitted with the
-      product form is undone, and the comparison itself refuses the product
-      (`sidepanel.js unsupportedKind`, `compare`).
+    is, so the shopper may identify it. Every check of the chart and the
+    garment still applies, and a kind the shopper chose is compared only on
+    their own **Compare**.
+  - Knitwear, cardigans, shirts, polos, jackets and coats, pants, jeans,
+    sweatpants and shorts are each their own subtype now (see **Garment
+    families** under Size recommendations), by `assets/garment-families.js
+    classify` — the one list the server sizes by too. A jacket word wins over
+    a hood ("Hooded Parka" is outerwear), a bottom word over a top's ("Sweat
+    Shorts" are shorts). "Short-Sleeve" and "Long-Sleeve" are sleeves, never
+    shorts. A skirt is no subtype, and never made pants.
+  - **Footwear** is the one kind Fynd doesn't compare. It is recognised first
+    (shoes, sneakers, trainers, boots, loafers, sandals, heels, flats, clogs,
+    slides, slippers…), with a cut, a print or socks set aside first
+    ("Bootcut Jeans", "Sneaker Graphic T-Shirt", "Boot Socks" are no
+    footwear), and any clothing word in the name keeps it clothing ("Oxford
+    Shirt"). The panel shows one card, "Footwear isn't supported — Fynd
+    compares clothing measurements only.", with no kind menu, chart, hand
+    entry, garment or **Compare**.
+    - **Locked:** a kind set in the hidden menu or submitted with the product
+      form is undone, a Compare forced on screen sends nothing, and the
+      server refuses a footwear chart anyway (`fit-candidate.js readChart`,
+      `engine.candidateRecord`).
   - Choosing the kind in the product step goes straight on to the chart,
     the measurements, the garment and **Compare**, as **This is the product**
     does.
@@ -5674,8 +5763,8 @@ four steps, each backed by the systems above rather than new ones:
      is shown but not ranked.
    - A reference found in the catalogue (by link, or a name only one record
      answers to) uses that product's published measurements instead of the
-     shopper's own; a sweatshirt reference can stand in for a hoodie, with
-     reliability lowered and said.
+     shopper's own; a reference of another kind of top can stand in (a
+     sweatshirt or a T-shirt for a hoodie), with reliability lowered and said.
 4. **Fit feedback.** Once tried: the size, whether it fitted as expected, what was
    off (too wide, too narrow, too long, too short — any of them), notes, and
    whether it was compared with the reference — of which the server keeps a
@@ -6120,7 +6209,7 @@ node scripts/test-size-eval.js   # the evaluation set and its metrics
   record is approved.
 - A closet garment picked from a live shop listing Fynd holds no record of has no size
   list to check, so a return visit marks it as needing an update.
-- Women's sizing, Tall lengths, and every category beyond hoodies, sweatshirts and T-shirts.
+- Women's sizing, Tall lengths, and sizing records for any category beyond hoodies, sweatshirts and T-shirts (the other subtypes are compared only on a chart read from the page).
 - T-shirt suggestions for shoppers: the records are unverified, so until they are
   checked every T-shirt answer is "not enough data: unverified". One product per
   brand; a favourite from any other product is kept as context, or used through
@@ -6140,8 +6229,9 @@ node scripts/test-size-eval.js   # the evaluation set and its metrics
   them yet.
 - Lengths, sleeves and shoulders get a class only against a garment the shopper
   says fits: the profile has no arm, torso or shoulder measurement.
-- Bottoms: no records, and the profile has waist and hip but no rise, thigh or
-  inseam.
+- Bottoms: no records, and no lower-body tolerance: they are compared garment to
+  garment on a chart read from the page, their differences shown, no size ranked
+  or recommended (see Garment families).
 - Fit feedback the shopper has kept is not yet read as a garment that fits.
 
 ## Plans, payments and subscriptions

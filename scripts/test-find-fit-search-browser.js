@@ -4318,12 +4318,12 @@ const FYND_FIVE = ['Sweat Oversized Pullover Hoodie', 'Sweat Pullover Hoodie', '
        called "Marquette Sweatshirt" and is a hoodie; Nike's two are both "Nike Club"); no kind for knitwear */
     const UQ_TYPES = { 'E471808-000': 'Hoodie', 'E475378-000': 'Hoodie', 'E475377-000': 'Sweatshirt', 'E455365-000': 'T-shirt', 'E429066-000': null };
     const RECORD_TYPES = { K121: 'Hoodie', K124: 'Sweatshirt', FN3859: 'Hoodie', FN3886: 'Sweatshirt', IH1121: 'T-shirt' };
-    /* the compatibility families, as the spec sets them: a hoodie and a sweatshirt are one, a T-shirt another */
-    const FAMILY_OF = { Hoodie: 'fleece', Sweatshirt: 'fleece', 'T-shirt': 'tees' };
+    /* the compatibility families (assets/garment-families.js): every top one family — a hoodie, a sweatshirt and a T-shirt alike */
+    const FAMILY_OF = { Hoodie: 'upper_body', Sweatshirt: 'upper_body', 'T-shirt': 'upper_body' };
     const SWEAT = Object.assign({}, OWN, { type: 'sweatshirts' });
     const TEE = { type: 'tshirts', size: 'M', unit: 'cm', measurements: { chestWidth: 52, shoulderWidth: 45, bodyLength: 70, sleeveLength: 21 } };
     const REFS = [['Hoodie', OWN], ['Sweatshirt', SWEAT], ['T-shirt', TEE]];
-    const LEAD = { fleece: 'Compare a new hoodie or sweatshirt with one you already own.', tees: 'Compare a new T-shirt with one you already own.' };
+    const LEAD = { upper_body: 'Compare a new top with one you already own.' };
     const NEUTRAL = ['Compare an item with one you already own.'];
     const copyNow = (page) => page.evaluate(() => [document.getElementById('ff-lead').textContent]);
     const againstType = (page) => page.evaluate(() => { const n = document.getElementById('ff-against-type'); return [n.hidden ? null : n.textContent, n.dataset.type || null]; });

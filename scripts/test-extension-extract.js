@@ -162,7 +162,9 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.deepStrictEqual([article.pageIs, article.found], ['uncertain', false], 'a heading alone: not read here, never sent on its own');
     assert.strictEqual(X.detectProduct(null).found, false);
     assert.strictEqual(X.detectProduct(null).identified, false);
-    assert.strictEqual(X.detectProduct({ product: { name: 'Illustrative Oxford Shirt', from: { name: 'json-ld' } } }).type, null, 'a kind Fynd doesn’t compare is left for the shopper to choose');
+    /* a shirt is an upper-body subtype Fynd compares now; a name that names no kind is still the shopper's to choose */
+    assert.strictEqual(X.detectProduct({ product: { name: 'Illustrative Oxford Shirt', from: { name: 'json-ld' } } }).type, 'shirts');
+    assert.strictEqual(X.detectProduct({ product: { name: 'Illustrative Half-Zip Pullover', from: { name: 'json-ld' } } }).type, null, 'a form alone is left for the shopper to choose');
   });
 
   await test('what kind of page it is (pageIs), three ways, from what the page itself says: one product (sent as it is), plainly not one (never sent, whatever product data it also holds), or not known (uncertain: sent only once the shopper confirms it)', () => {
@@ -287,6 +289,17 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.deepStrictEqual(kind(table('Body measurements and garment measurements, inches', GARMENT_COLS)), [[0, 'not-stated']]);
   });
 
+  await test('footwear first, and only footwear: shoes, sneakers, trainers, boots, loafers, sandals, heels, flats, clogs, slides and slippers are said as footwear, never made a garment; a bootcut jean, a sneaker graphic tee, boot socks and a short-sleeve shirt are not footwear', () => {
+    ['Running Shoes', 'Leather Sneakers', 'Court Trainers', 'Chelsea Boots', 'Penny Loafers', 'Strappy Sandals', 'Block Heels', 'Ballet Flats', 'Wooden Clogs', 'Pool Slides', 'Shearling Slippers', 'Suede Loafer']
+      .forEach((n) => { assert.deepStrictEqual([X.guessType(n), X.kindNamed(n)], [null, 'footwear'], n); const p = X.detectProduct({ url: 'https://shop.example.test/p/1', product: { name: n, brand: 'Shop', sizes: ['8', '9'], from: { name: 'json-ld' } } }); assert.deepStrictEqual([p.type, p.kindSaid], [null, 'footwear'], n); });
+    assert.deepStrictEqual([X.guessType('Bootcut Jeans'), X.kindNamed('Bootcut Jeans')], ['jeans', null]);
+    assert.deepStrictEqual([X.guessType('Boot-Cut Trousers'), X.kindNamed('Boot-Cut Trousers')], ['pants', null]);
+    assert.deepStrictEqual([X.guessType('Sneaker Graphic T-Shirt'), X.kindNamed('Sneaker Graphic T-Shirt')], ['tshirts', null]);
+    assert.deepStrictEqual([X.guessType('Short-Sleeve Shirt'), X.kindNamed('Short-Sleeve Shirt')], ['shirts', null]);
+    assert.deepStrictEqual([X.guessType('Oxford Shirt'), X.kindNamed('Oxford Shirt')], ['shirts', null], 'an oxford shirt, not oxfords');
+    assert.deepStrictEqual([X.guessType('Wool Boot Socks'), X.kindNamed('Wool Boot Socks')], [null, null], 'socks: neither a garment Fynd compares nor footwear');
+  });
+
   await test('a product’s sizes in the order a shopper reads them: letters on the apparel scale (XXS → 4XL, “2XL” the step of “XXL”), numbers by their value never their characters, each repeat once (case aside), and a label that is neither kept where the page put it — nothing renamed, merged or dropped', () => {
     assert.deepStrictEqual(X.orderSizes(['XL', 'S', 'XXS', '3XL', 'M', 'L', 'XS', 'XXL', '4XL']), ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL']);
     assert.deepStrictEqual(X.orderSizes(['Large', 'Small', 'X-Large', 'Medium']), ['Small', 'Medium', 'Large', 'X-Large'], 'words for the same steps, spelled as given');
@@ -314,27 +327,30 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
       .forEach((n) => assert.strictEqual(X.guessType(n), 'sweatshirts', n));
     /* a hood wins whatever else the name says */
     ['Sweat Oversized Pullover Hoodie', 'Sweat Full-Zip Hoodie'].forEach((n) => assert.strictEqual(X.guessType(n), 'hoodies', n));
-    /* not clear enough: a form alone, a material, knitwear, a bottom, a jacket — the shopper chooses */
-    ['Half-Zip Pullover', 'Fleece Pullover', 'Fleece Half-Zip Pullover', 'Cable Knit Pullover', 'Merino Crew Neck Sweater', 'Washable Knit Half-Zip Sweater',
-      'Sweat Pants', 'Sweatpants', 'Sweat Shorts', 'Sweat Pullover Shorts Set', 'Sweat Full-Zip Jacket', 'Knitwear', 'Pullover']
-      .forEach((n) => assert.strictEqual(X.guessType(n), null, n));
-    /* only the existing kinds, never a new one */
-    assert.deepStrictEqual(Object.keys(X.TYPES), ['hoodies', 'sweatshirts', 'tshirts']);
+    /* not clear enough: a form alone, or a material — the shopper chooses */
+    ['Half-Zip Pullover', 'Fleece Pullover', 'Fleece Half-Zip Pullover', 'Pullover'].forEach((n) => assert.strictEqual(X.guessType(n), null, n));
+    /* knitwear, bottoms and a jacket are each their own subtype now — and a sweater is never a sweatshirt, nor sweat shorts */
+    [['Cable Knit Pullover', 'knitwear'], ['Merino Crew Neck Sweater', 'knitwear'], ['Washable Knit Half-Zip Sweater', 'knitwear'], ['Knitwear', 'knitwear'],
+      ['Sweat Pants', 'sweatpants'], ['Sweatpants', 'sweatpants'], ['Sweat Shorts', 'shorts'], ['Sweat Pullover Shorts Set', 'shorts'], ['Sweat Full-Zip Jacket', 'outerwear']]
+      .forEach(([n, type]) => assert.strictEqual(X.guessType(n), type, n));
+    /* every kind the shared families name, and no other */
+    assert.deepStrictEqual(Object.keys(X.TYPES), ['tshirts', 'polos', 'shirts', 'hoodies', 'sweatshirts', 'knitwear', 'cardigans', 'outerwear', 'pants', 'jeans', 'sweatpants', 'shorts']);
   });
 
   /* ---------- UNIQLO's live page, as collect.js read it (a captured output, not live verification) ---------- */
   const LIVE = require('./fixtures/extension-panel/uniqlo-e491119-live-collect.json');
-  await test('knitwear by its name (UNIQLO’s “Cashmere Quarter-Zip Sweater”): said as knitwear, never made a hoodie, sweatshirt or T-shirt — Fynd’s sizing compares none of it; a closure or a material alone is no knitwear', () => {
-    ['Cashmere Quarter-Zip Sweater', 'Merino Crew Neck Sweater', 'Ribbed Knit Cardigan', 'Cable Knit Pullover', 'Washable Knit Half-Zip Sweater', 'Knitwear', 'Lambswool Jumper']
-      .forEach((n) => { assert.strictEqual(X.guessType(n), null, n); assert.strictEqual(X.isKnitwear(n), true, n); });
+  await test('knitwear by its name (UNIQLO’s “Cashmere Quarter-Zip Sweater”): an upper-body subtype of its own, never made a hoodie, sweatshirt or T-shirt; a cardigan its own too; a closure or a material alone is no knitwear', () => {
+    ['Cashmere Quarter-Zip Sweater', 'Merino Crew Neck Sweater', 'Cable Knit Pullover', 'Washable Knit Half-Zip Sweater', 'Knitwear', 'Lambswool Jumper']
+      .forEach((n) => { assert.strictEqual(X.guessType(n), 'knitwear', n); assert.strictEqual(X.isKnitwear(n), true, n); });
+    assert.deepStrictEqual([X.guessType('Ribbed Knit Cardigan'), X.isKnitwear('Ribbed Knit Cardigan')], ['cardigans', false]);
     /* a closure, a material or a form alone: not knitwear, and no kind — the shopper chooses */
     ['Fleece Quarter-Zip', 'Quarter-Zip Pullover', 'Fleece Pullover', 'Half-Zip Pullover', 'Cashmere Blend Scarf']
       .forEach((n) => { assert.strictEqual(X.guessType(n), null, n); assert.strictEqual(X.isKnitwear(n), false, n); });
     /* a kind Fynd compares, named, wins: a knit T-shirt is a T-shirt, a sweat pullover a sweatshirt */
     assert.deepStrictEqual(['Waffle Knit T-Shirt', 'Knit Hoodie', 'Sweat Half-Zip Pullover'].map((n) => [X.guessType(n), X.isKnitwear(n)]), [['tshirts', false], ['hoodies', false], ['sweatshirts', false]]);
-    /* the product as read: no kind chosen for it, and what its name says kept for the shopper to see */
+    /* the product as read: knitwear, a kind Fynd compares — nothing said against it */
     const p = X.detectProduct({ url: 'https://www.uniqlo.com/us/en/products/E474146-000/00', title: 'Cashmere Quarter-Zip Sweater | UNIQLO US', product: { name: 'Cashmere Quarter-Zip Sweater', brand: 'UNIQLO', code: 'E474146-000', sizes: ['S', 'M', 'L'], from: { name: 'json-ld' } }, pageKind: { ldTypes: ['ProductGroup'], ldProducts: 1, ldGroups: 1 }, tables: [] });
-    assert.deepStrictEqual([p.name, p.code, p.type, p.kindSaid], ['Cashmere Quarter-Zip Sweater', 'E474146-000', null, 'knitwear']);
+    assert.deepStrictEqual([p.name, p.code, p.type, p.kindSaid], ['Cashmere Quarter-Zip Sweater', 'E474146-000', 'knitwear', null]);
     assert.strictEqual(X.detectProduct(LIVE.product).kindSaid, null, 'a sweatshirt says no other kind');
   });
 
@@ -446,7 +462,7 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
   const E450544 = require('./fixtures/extension-panel/uniqlo-e450544-live-collect.json').product;
   await test('UNIQLO E450544 “Cashmere Turtleneck Sweater”, as read live: its “Body length back” is the centre-back length, from the heading itself — nothing asked about how the body length is measured; still knitwear, never a kind Fynd compares', () => {
     const p = X.detectProduct(E450544);
-    assert.deepStrictEqual([p.name, p.code, p.type, p.kindSaid], ['Cashmere Turtleneck Sweater', 'E450544-000', null, 'knitwear']);
+    assert.deepStrictEqual([p.name, p.code, p.type, p.kindSaid], ['Cashmere Turtleneck Sweater', 'E450544-000', 'knitwear', null]);
     const c = X.charts(E450544).list[0];
     assert.deepStrictEqual([c.measures, c.unit, c.unitFrom, c.columns], ['finished-garment', 'in', 'selected-control', ['Body length back', 'Shoulder width(seam to seam)', 'Chest', 'Sleeve Length(center back)']]);
     const review = X.startReview(c, p, E450544.tables[c.rawIndex], null);
@@ -482,17 +498,19 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
   });
 
   /* ---------- kinds Fynd doesn't compare (extract.js kindNamed) ---------- */
-  await test('knitwear, jackets and coats, and bottoms by their names: no kind Fynd compares is ever guessed for them, and the kind is said — a hooded jacket is no hoodie, sweat shorts no sweatshirt; a short-sleeve or knit T-shirt is still a T-shirt', () => {
+  await test('knitwear, jackets and coats, and bottoms by their names: each its own subtype, in its family — a hooded jacket is outerwear, never a hoodie; sweat shorts are shorts, never a sweatshirt; a skirt is no subtype, never made pants; a short-sleeve or knit T-shirt is still a T-shirt', () => {
     const cases = {
-      'Cashmere Turtleneck Sweater': 'knitwear', 'Cashmere Quarter-Zip Sweater': 'knitwear', 'Souffle Yarn Cardigan': 'knitwear',
+      'Cashmere Turtleneck Sweater': 'knitwear', 'Cashmere Quarter-Zip Sweater': 'knitwear', 'Souffle Yarn Cardigan': 'cardigans',
       'Hooded Puffer Jacket': 'outerwear', 'Blocktech Parka': 'outerwear', 'Denim Jacket': 'outerwear', 'Wool Blend Coat': 'outerwear', 'Knit Jacket': 'outerwear',
-      'Smart Ankle Pants': 'bottoms', 'Sweat Shorts': 'bottoms', 'Straight Jeans': 'bottoms', 'Sweat Pants': 'bottoms', 'Pleated Skirt': 'bottoms', 'Sweatpants': 'bottoms'
+      'Smart Ankle Pants': 'pants', 'Sweat Shorts': 'shorts', 'Straight Jeans': 'jeans', 'Sweat Pants': 'sweatpants', 'Sweatpants': 'sweatpants'
     };
-    for (const [name, kind] of Object.entries(cases)) {
-      assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, kind], name);
+    for (const [name, type] of Object.entries(cases)) {
+      assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [type, null], name);
       const raw = { url: 'https://shop.example.test/products/x', title: name, pageKind: { ldTypes: ['Product'], ldProducts: 1 }, product: { name, brand: 'Shop', sizes: ['S', 'M'], from: { name: 'json-ld' } }, tables: [] };
-      assert.deepStrictEqual([X.detectProduct(raw).type, X.detectProduct(raw).kindSaid], [null, kind], name);
+      assert.deepStrictEqual([X.detectProduct(raw).type, X.detectProduct(raw).kindSaid], [type, null], name);
     }
+    /* a skirt: a bottom Fynd names no subtype for — no kind guessed, and never pants */
+    assert.deepStrictEqual([X.guessType('Pleated Skirt'), X.kindNamed('Pleated Skirt')], [null, null]);
     for (const [name, type] of [['Short-Sleeve T-Shirt', 'tshirts'], ['Waffle Knit T-Shirt', 'tshirts'], ['Zip Hooded Sweatshirt', 'hoodies'], ['Sweat Half-Zip Pullover', 'sweatshirts'], ['KAWS UNIVERSE Sweatshirt', 'sweatshirts']]) {
       assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [type, null], name);
     }
@@ -503,16 +521,19 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     const bottoms = ['Essential Ultra Baggy Open Hem Sweatpant', 'ESSENTIAL SWEATPANT', 'essential sweatpants', 'Fleece Sweat Pant', 'Relaxed Pant', 'Wide Leg Pants', 'Pleated Trouser', 'Tailored Trousers',
       'Straight Jeans', '90s Relaxed Jean', 'Denim Short', 'Sweat Short', 'Cargo Shorts', 'Pull-On Short', 'Running Shorts 7"'];
     const outerwear = ['Bomber Jacket', 'Puffer Jackets', 'Raincoat', 'Rain Coat', 'Trench Coat', 'Wool Topcoat', 'Double-Breasted Coats', 'Flannel Shacket'];
-    for (const name of bottoms) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, 'bottoms'], name);
-    for (const name of outerwear) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, 'outerwear'], name);
+    const BOTTOM_OF = { 'Essential Ultra Baggy Open Hem Sweatpant': 'sweatpants', 'ESSENTIAL SWEATPANT': 'sweatpants', 'essential sweatpants': 'sweatpants', 'Fleece Sweat Pant': 'sweatpants',
+      'Relaxed Pant': 'pants', 'Wide Leg Pants': 'pants', 'Pleated Trouser': 'pants', 'Tailored Trousers': 'pants', 'Straight Jeans': 'jeans', '90s Relaxed Jean': 'jeans',
+      'Denim Short': 'shorts', 'Sweat Short': 'shorts', 'Cargo Shorts': 'shorts', 'Pull-On Short': 'shorts', 'Running Shorts 7"': 'shorts' };
+    for (const name of bottoms) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name), X.familyOf(X.guessType(name))], [BOTTOM_OF[name], null, 'lower_body'], name);
+    for (const name of outerwear) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name), X.familyOf(X.guessType(name))], ['outerwear', null, 'upper_body'], name);
     /* the kinds Fynd compares, still: sweatshirt is never sweatpants, nor sweatpants a sweatshirt */
     const supported = [['Essential Crew Sweatshirt', 'sweatshirts'], ['Sweatshirt', 'sweatshirts'], ['Essential Popover Hoodie', 'hoodies'], ['Vintage Tee', 'tshirts'],
       ['Short-Sleeve T-Shirt', 'tshirts'], ['Jean-Michel Basquiat Graphic Tee', 'tshirts'], ['Boxy Short Sleeve Tee', 'tshirts']];
     for (const [name, type] of supported) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [type, null], name);
-    /* a shirt that is none of them, and says no bottom: nothing guessed, nothing locked — the shopper's to say */
-    assert.deepStrictEqual([X.guessType('Denim Short-Sleeve Shirt'), X.kindNamed('Denim Short-Sleeve Shirt')], [null, null]);
-    /* knitwear as before */
-    assert.deepStrictEqual(['Cable Knit Sweater', 'Merino Cardigan'].map((n) => X.kindNamed(n)), ['knitwear', 'knitwear']);
+    /* a short-sleeve shirt: a shirt, never shorts */
+    assert.deepStrictEqual([X.guessType('Denim Short-Sleeve Shirt'), X.kindNamed('Denim Short-Sleeve Shirt')], ['shirts', null]);
+    /* knitwear and cardigans: their own subtypes, nothing said against them */
+    assert.deepStrictEqual(['Cable Knit Sweater', 'Merino Cardigan'].map((n) => [X.guessType(n), X.kindNamed(n)]), [['knitwear', null], ['cardigans', null]]);
   });
 
   /* a chart's chest and shoulder columns, invented: what the inference may and may not decide */
@@ -592,7 +613,7 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.strictEqual(X.guessType('Crew Neck Sweatshirt'), 'sweatshirts');
     assert.strictEqual(X.guessType('Supima Cotton T-Shirt'), 'tshirts');
     assert.strictEqual(X.guessType('Relaxed Tee'), 'tshirts');
-    assert.strictEqual(X.guessType('Straight Jeans'), null);
+    assert.strictEqual(X.guessType('Straight Jeans'), 'jeans');
     assert.strictEqual(X.pageUrl('chrome://settings'), null);
     assert.strictEqual(X.pageUrl('https://user:pw@shop.example.test/p'), null);
     assert.strictEqual(X.pageUrl('https://shop.example.test/p?color=grey&gclid=1&fbclid=2#x'), 'https://shop.example.test/p?color=grey');

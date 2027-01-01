@@ -79,7 +79,7 @@
 
    Which reference a comparison uses is the size engine's to decide
    (api/_sizing/engine.js referenceEntry): the one of the item's own
-   kind, or for a hoodie or sweatshirt the other fleece top's. A saved
+   kind, or else any other top's (the family's rule). A saved
    one is used whenever the shopper has one; otherwise this visit's.
 
      FindFitReference.refresh()   read the profile again and redraw
@@ -171,7 +171,6 @@
   /* the comparison family of each kind and the kind's label (assets/fit-candidate.js), shared
      with the type labels on the summary, step 2 and the suggestions */
   const Candidate = global.FitCandidate;
-  const FAMILY = Candidate.FAMILY;
 
   /* ---------- the form ---------- */
 
@@ -2144,13 +2143,13 @@
     drawCarry();
   }
 
-  /* the saved garment Fynd would choose for the item: the same kind, else the
-     same family (a hoodie for a sweatshirt) — never one of another family */
+  /* the saved garment Fynd would choose for the item: the same kind, else one of its family (any top for a top,
+     as the engine chooses: FitCandidate.familyOf) — never one of another family */
   function autoKind(profile) {
     const kinds = savedKinds(profile || lastProfile || {});
     const want = itemKind();
     if (!want) return kinds[0] || null;
-    return kinds.find((k) => k === want) || kinds.find((k) => FAMILY[k] === FAMILY[want]) || null;
+    return kinds.find((k) => k === want) || kinds.find((k) => Candidate.familyOf(k) === Candidate.familyOf(want)) || null;
   }
   const chosen = () => (chosenKind && lastProfile && savedKinds(lastProfile).includes(chosenKind) ? chosenKind : autoKind());
 
@@ -2163,7 +2162,7 @@
     card.dataset.kind = kind;
     card.append(glyph(kind));
     const want = itemKind();
-    const other = Boolean(want) && FAMILY[want] !== FAMILY[kind];
+    const other = Boolean(want) && Candidate.otherFamily(want, kind);
     card.dataset.chosen = String(chosen() === kind);
     if (other) card.dataset.other = 'true';
     const top = el('div', 'ff-ref-top');

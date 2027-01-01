@@ -161,7 +161,8 @@ function carryAlternates(now, before, sentAnchor) {
    Nothing else in the profile changes. { profile, errors }. */
 async function addAlternates(userId, type, list) {
   if (!userId) return { profile: null, errors: [{ field: 'profile', message: 'Sign in first.' }] };
-  if (!Schema.SIZED_TYPES.includes(type)) return { profile: null, errors: [{ field: 'type', message: 'Choose a hoodie, sweatshirt or T-shirt.' }] };
+  /* any top saved as a reference (the alternates are a top's: a length, sleeve or shoulders measured another way) */
+  if (!Schema.REFERENCE_TYPES.includes(type) || Schema.LOWER_TYPES.includes(type)) return { profile: null, errors: [{ field: 'type', message: 'Choose a top saved on your fit profile.' }] };
   if (!Array.isArray(list) || !list.length) return { profile: null, errors: [{ field: `garments.${type}.anchor.alternates`, message: 'Send at least one measurement.' }] };
   const existing = await store.get(profileKey(userId));
   if (isNewer(existing)) return { profile: null, errors: NEWER };

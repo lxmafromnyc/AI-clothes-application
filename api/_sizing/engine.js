@@ -106,6 +106,7 @@ const methodRegistry = require('./methods');
 /* the active record collection (records.all()): the shared catalogue, or a test's isolated one */
 const sizingRecords = require('./records');
 const ProfileSchema = require('../../assets/fit-profile-schema.js');
+const Families = require('../../assets/garment-families.js');
 
 const IN_TO_CM = 2.54;
 
@@ -165,15 +166,38 @@ const TOPS = {
    chest for each fit goal than a fleece top — again a hypothesis, to be
    corrected by fit feedback. */
 const TEES = Object.assign({}, TOPS, { ease: { slim: [1, 4], 'true-to-size': [4, 8], oversized: [9, 16] } });
-const CATEGORY_PARAMS = { hoodies: TOPS, sweatshirts: TOPS, tshirts: TEES };
+/* The other upper-body subtypes (polos, shirts, knitwear, cardigans, outerwear): the same four garment measurements,
+   weights, tolerances and reference bands as the tops above — rules stated per measurement, not per garment — and
+   garment-to-garment comparison only. No room around the body (EASE) has been set for them, so the body-plus-ease
+   and body-chart methods don't run for them (recommend: method-not-supported). */
+const UPPER = Object.assign({}, TOPS, { ease: null, bodyTol: null, trouble: {}, unassessable: {} });
+/* The lower body (pants, jeans, sweatpants, shorts): its own measurements, and no tolerance or reference band for
+   any of them yet. Every number in TOPS is a chest, length, sleeve or shoulder rule; none is copied here. So a
+   lower-body comparison sets each size's real differences beside the reference and ranks nothing: no score, no
+   closest size, no Best Fit, no OK or NO_MATCH (rankedComparison: tolerance-not-established). A tolerance set
+   here later, with its reference band in decision.js's policy, is what would let one be decided. */
+const LOWER = {
+  garment: { waistWidth: { weight: null, tol: null }, hipWidth: { weight: null, tol: null }, inseam: { weight: null, tol: null }, frontRise: { weight: null, tol: null }, thighWidth: { weight: null, tol: null }, outseam: { weight: null, tol: null } },
+  ease: null,
+  bodyTol: null,
+  trouble: {},
+  unassessable: {},
+  fitBands: { ease: null, reference: {} }
+};
+const CATEGORY_PARAMS = { hoodies: TOPS, sweatshirts: TOPS, tshirts: TEES, polos: UPPER, shirts: UPPER, knitwear: UPPER, cardigans: UPPER, outerwear: UPPER, pants: LOWER, jeans: LOWER, sweatpants: LOWER, shorts: LOWER };
+/* a measurement's tolerance, when the engine has one for this category */
+const hasTolerance = (params, d) => Boolean(params && params.garment[d] && typeof params.garment[d].tol === 'number');
 /* the categories where a brand and size alone, with no product or
    measurements, are read only as a chest range from the brand's chart —
    every category: a size label is never another product's garment
    measurements, and never the shopper's reference garment's */
-const STRICT_ANCHOR = { hoodies: true, sweatshirts: true, tshirts: true };
-/* which categories' charts may stand in for each other */
-const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
-const CATEGORY_WORDS = { hoodies: 'hoodie', sweatshirts: 'sweatshirt', tshirts: 'T-shirt' };
+const STRICT_ANCHOR = Object.fromEntries(Object.keys(CATEGORY_PARAMS).map((c) => [c, true]));
+/* The body-chart groups (assets/garment-families.js group): a size label read as a chest range from a brand's chart,
+   and a body estimate, stay within hoodies and sweatshirts, or T-shirts — a T-shirt's body chart says nothing about a
+   hoodie's. Which saved garment may be a reference is not this: it is the family alone (referenceEntry). Written out
+   here so the extension's and Find Fit's copies can be held to it */
+const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', knitwear: 'fleece', cardigans: 'fleece', tshirts: 'tees', polos: 'tees', shirts: 'tees', outerwear: 'outerwear', pants: 'long-bottoms', jeans: 'long-bottoms', sweatpants: 'long-bottoms', shorts: 'shorts' };
+const CATEGORY_WORDS = { hoodies: 'hoodie', sweatshirts: 'sweatshirt', tshirts: 'T-shirt', polos: 'polo', shirts: 'shirt', knitwear: 'sweater', cardigans: 'cardigan', outerwear: 'jacket or coat', pants: 'pair of pants', jeans: 'pair of jeans', sweatpants: 'pair of sweatpants', shorts: 'pair of shorts' };
 
 const TROUBLE_FACTOR = 2.5;     /* a miss in the direction a trouble spot names counts this much more */
 const ALTERNATIVE_MARGIN = 0.75; /* a second size this close behind is offered as the alternative */
@@ -295,11 +319,12 @@ function blockProblems(m, keys, whose, labelOf) {
    its place (a sibling type's), so a malformed one can't be stepped
    over. [] when every given value is usable. */
 function measurementProblems(profile, category, anchor) {
-  const garmentLabel = (k) => ProfileSchema.GARMENT_MEASURES[k].label.toLowerCase();
+  const garmentLabel = (k) => ProfileSchema.ALL_MEASURES[k].label.toLowerCase();
   const own = profile && profile.garments && profile.garments[category] ? profile.garments[category].anchor : null;
   const anchors = [...new Set([own, anchor].filter(Boolean))];
+  /* every garment measurement the profile knows, upper and lower: a malformed one is never stepped over */
   return blockProblems(profile && profile.measurements, BODY_MEASURE_KEYS, 'Your', (k) => k)
-    .concat(...anchors.map((a) => blockProblems(a.measurements, ProfileSchema.GARMENT_MEASURE_KEYS, 'Your reference garment’s', garmentLabel)));
+    .concat(...anchors.map((a) => blockProblems(a.measurements, ProfileSchema.ALL_MEASURE_KEYS, 'Your reference garment’s', garmentLabel)));
 }
 const INVALID_NEXT = ['Check the measurements on your fit profile: each a number above zero, in inches or centimetres.'];
 const invalidMessage = (problems) => `Some measurements can’t be used: ${problems.join('; ')}. Fynd compares only numbers above zero in inches or centimetres, so it hasn’t worked anything out from them.`;
@@ -371,9 +396,10 @@ function measuredRecord(anchor, category) {
      measured by the form's own methods, so those stand for it. */
   const saved = anchor.methods && typeof anchor.methods === 'object' && !Array.isArray(anchor.methods) ? anchor.methods : null;
   const knownVersion = saved && Number.isInteger(saved.registry) && saved.registry >= 1 && saved.registry <= methodRegistry.REGISTRY_VERSION;
-  ProfileSchema.GARMENT_MEASURE_KEYS.forEach((d) => {
+  const form = ProfileSchema.measuresFor(category);
+  Object.keys(form).forEach((d) => {
     if (!physical(m[d])) return;
-    const method = !saved ? ProfileSchema.GARMENT_MEASURES[d].method
+    const method = !saved ? form[d].method
       : knownVersion && methodRegistry.isMethod(d, saved[d]) ? saved[d] : methodRegistry.NOT_STATED;
     dims[d] = { method };
     row[d] = { value: m[d], text: String(m[d]) };
@@ -428,10 +454,11 @@ function candidateRecord(candidate) {
     if (!e || typeof e.size !== 'string' || !e.size || rows[e.size]) return;
     const m = e.measurements || {};
     const row = {};
-    COMPARE_DIMS.forEach((d) => {
+    dimsOf(candidate.type).forEach((d) => {
       if (!physical(m[d])) return;
-      /* a method this registry knows for the dimension, or "not stated" */
-      if (!dims[d]) dims[d] = { method: saved.registry === methodRegistry.REGISTRY_VERSION && methodRegistry.isMethod(d, saved[d]) ? saved[d] : methodRegistry.NOT_STATED };
+      /* a method this registry knows for the dimension, or "not stated" — named under any registry version this code
+         knows (an id never changes meaning: version 2 added the lower body, every version-1 id stands) */
+      if (!dims[d]) dims[d] = { method: knownRegistry(saved.registry) && methodRegistry.isMethod(d, saved[d]) ? saved[d] : methodRegistry.NOT_STATED };
       row[d] = { value: m[d], text: String(m[d]) };
     });
     labels.push(e.size);
@@ -480,7 +507,7 @@ function readableRecord(record) {
     && Object.keys(record).every((k) => ['id', 'brand', 'product', 'category', 'units', 'sizes', 'charts', 'construction', 'verification'].includes(k))
     && (record.construction === undefined || (record.construction && sizingSchema.SLEEVE_TYPES.includes(record.construction.sleeve) && record.construction.source === SHOPPER_SAID));
   return Boolean(own && CATEGORY_PARAMS[record.category] && Array.isArray(record.sizes) && record.sizes.length >= 1 && record.sizes.length <= 30 && g && g.sizes && record.sizes.every((s) => g.sizes[s])
-    && Object.keys(g.dimensions).every((d) => COMPARE_DIMS.includes(d) && methodRegistry.isMethod(d, g.dimensions[d].method)));
+    && Object.keys(g.dimensions).every((d) => dimsOf(record.category).includes(d) && methodRegistry.isMethod(d, g.dimensions[d].method)));
 }
 /* checked against its source, or the shopper's own — the only records compared */
 const checkedOrEntered = (record) => sizingSchema.isVerified(record) || isShopperEntered(record);
@@ -651,8 +678,9 @@ function readShopper(profile, record, pool, options) {
   const usable = (r) => mayRead(r, options) && CATEGORY_PARAMS[r.category] && r.sizeScale === scale;
   const references = [];
   claims.forEach((claim) => {
-    /* fleece tops are read against fleece tops, T-shirts against
-       T-shirts: a T-shirt chart says nothing about a hoodie's size */
+    /* a size label read against a brand's body chart: fleece tops against fleece tops, T-shirts against
+       T-shirts — a T-shirt's body chart says nothing about a hoodie's size (a saved garment's own
+       measurements go by the family instead: referenceEntry) */
     const candidates = pool.filter((r) => brandKey(r.brand) === brandKey(claim.brand) && FAMILY[r.category] === FAMILY[category]);
     if (!candidates.length) {
       notes.push(`${claim.brand} ${claim.size} isn't used: Fynd has no ${claim.brand} size chart for ${category === 'tshirts' ? 'T-shirts' : 'hoodies or sweatshirts'}, and a letter size alone isn't a measurement.`);
@@ -933,7 +961,7 @@ function troubleSides(shopper) {
 const GIRTH_CLASSES = ['too-tight', 'slightly-tight', 'about-right', 'slightly-loose', 'too-loose'];
 const LENGTH_CLASSES = ['too-short', 'slightly-short', 'about-right', 'slightly-long', 'too-long'];
 const LENGTH_DIMS = ['bodyLength', 'sleeveLength'];
-const DIM_NAMES = { chestWidth: 'chest', bodyLength: 'length', sleeveLength: 'sleeves', shoulderWidth: 'shoulders' };
+const DIM_NAMES = { chestWidth: 'chest', bodyLength: 'length', sleeveLength: 'sleeves', shoulderWidth: 'shoulders', waistWidth: 'waist', hipWidth: 'hips', inseam: 'inseam', frontRise: 'rise', thighWidth: 'thigh', outseam: 'outseam' };
 const classesOf = (dim) => (LENGTH_DIMS.includes(dim) ? LENGTH_CLASSES : GIRTH_CLASSES);
 const EPS = 1e-9;
 
@@ -1207,6 +1235,11 @@ function recommend(profile, record, opts) {
   if (!params) {
     return insufficient(record, [{ code: 'category-not-covered', message: 'Size suggestions cover hoodies, sweatshirts and T-shirts so far.' }], []);
   }
+  /* compared garment to garment only (polos, shirts, knitwear, cardigans, outerwear, the lower body): no room around
+     the body has been set for them, so nothing is estimated from a body measurement or a body chart */
+  if (!params.ease) {
+    return insufficient(record, [{ code: 'method-not-supported', message: `Fynd compares a ${CATEGORY_WORDS[record.category]} only with a garment you own, measured the same way — not from body measurements.` }], []);
+  }
 
   /* the shopper's own measurements, raw, before anything is read from them */
   const problems = measurementProblems(profile, record.category, null);
@@ -1225,8 +1258,8 @@ function recommend(profile, record, opts) {
      measured differently), is no comparison at all */
   /* the same eligibility as compare(): a garment is set beside this one
      only on enough measurements taken the same way (enoughToRecommend) */
-  const sharedDims = hasGarment && shopper.garmentRef ? COMPARE_DIMS.filter((d) => comparable(record, shopper).used[d]) : [];
-  const shared = enoughToRecommend(sharedDims);
+  const sharedDims = hasGarment && shopper.garmentRef ? dimsOf(record.category).filter((d) => comparable(record, shopper).used[d]) : [];
+  const shared = enoughToRecommend(sharedDims, record.category);
   if (hasGarment && shopper.garmentRef && !shared) {
     const named = shopper.garmentRef.measured ? shopper.garmentRef.record.product.name : `${shopper.garmentRef.record.brand} ${shopper.garmentRef.size} you said fits`;
     shopper.notes.push(sharedDims.length
@@ -1235,7 +1268,7 @@ function recommend(profile, record, opts) {
     /* garment against garment, or nothing: a reference that can't be
        compared is never replaced by the shopper's body and an assumed
        room around it */
-    const few = sharedDims.length ? tooFew(sharedDims, []) : { message: shopper.notes[shopper.notes.length - 1] };
+    const few = sharedDims.length ? tooFew(sharedDims, [], record.category) : { message: shopper.notes[shopper.notes.length - 1] };
     return Object.assign(insufficient(record, [{ code: 'too-few-dimensions', message: few.message }], []), { notes: shopper.notes, anchor: anchorSummary(record, null, shopper) });
   }
   let method = null;
@@ -1244,7 +1277,7 @@ function recommend(profile, record, opts) {
   else if (hasBody && shopper.body) method = 'body-chart';
   /* nothing else to size by: say the real reason, not a later one */
   if (!method && hasGarment && shopper.garmentRef) {
-    const few = sharedDims.length ? tooFew(sharedDims, []) : { message: shopper.notes[shopper.notes.length - 1] };
+    const few = sharedDims.length ? tooFew(sharedDims, [], record.category) : { message: shopper.notes[shopper.notes.length - 1] };
     return insufficient(record, [{ code: 'too-few-dimensions', message: few.message }], []);
   }
 
@@ -1438,7 +1471,7 @@ function recommend(profile, record, opts) {
    What it compares
    ---------------------------------------------------------
    The reference is the product type's favourite piece (a hoodie's for
-   a hoodie; failing that, the other fleece top's, and said so):
+   a hoodie; failing that, another top's — the nearest kind first — and said so):
 
      measured   the four measurements the shopper took of it, laid flat
      product    its product, found in Fynd's records and checked, with
@@ -1506,11 +1539,25 @@ function recommend(profile, record, opts) {
    ========================================================= */
 
 const COMPARE_DIMS = ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'];
+/* the lower body's own: a waist and a hip across or around, the inside and outside leg, the rise, the thigh */
+const LOWER_DIMS = ['waistWidth', 'hipWidth', 'inseam', 'frontRise', 'thighWidth', 'outseam'];
+/* the measurements a category is compared on: its family's */
+const dimsOf = (category) => (Families.familyOf(category) === 'lower_body' ? LOWER_DIMS : COMPARE_DIMS);
+/* a leg's own length: not comparable between shorts and a full-length pair */
+const LEG_LENGTHS = ['inseam', 'outseam'];
+/* a method id named under a registry version this code knows */
+const knownRegistry = (v) => Number.isInteger(v) && v >= 1 && v <= methodRegistry.REGISTRY_VERSION;
 const COMPARE_WORDS = {
   chestWidth: { name: 'Chest', more: 'wider', less: 'narrower' },
   shoulderWidth: { name: 'Shoulders', more: 'wider', less: 'narrower' },
   bodyLength: { name: 'Body length', more: 'longer', less: 'shorter' },
-  sleeveLength: { name: 'Sleeves', more: 'longer', less: 'shorter' }
+  sleeveLength: { name: 'Sleeves', more: 'longer', less: 'shorter' },
+  waistWidth: { name: 'Waist', more: 'wider', less: 'narrower' },
+  hipWidth: { name: 'Hips', more: 'wider', less: 'narrower' },
+  inseam: { name: 'Inseam', more: 'longer', less: 'shorter' },
+  frontRise: { name: 'Rise', more: 'higher', less: 'lower' },
+  thighWidth: { name: 'Thigh', more: 'wider', less: 'narrower' },
+  outseam: { name: 'Outseam', more: 'longer', less: 'shorter' }
 };
 const STRETCH_WORDS = { none: 'no stretch', low: 'a little stretch', moderate: 'moderate stretch', high: 'a lot of stretch' };
 const SLEEVE_WORDS = { 'set-in': 'set-in sleeves', raglan: 'raglan sleeves', 'drop-shoulder': 'dropped shoulders' };
@@ -1537,6 +1584,8 @@ function differenceWords(d, diff, unit) {
   if (nothing) return `${w.name}: the same as your reference`;
   return `${w.name}: ${amount(diff, unit)} ${diff > 0 ? w.more : w.less}`;
 }
+/* "a jacket", "an overcoat" */
+const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 const listWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /* What a record says about its fabric and making, in words, with
@@ -1553,14 +1602,14 @@ function contextOf(record) {
   };
 }
 
-/* the shopper's reference for this product's type, or the other
-   fleece top's: { category, entry, crossCategory } or null */
+/* the shopper's reference for this product's type, or the first of its family that may stand in for it
+   (assets/garment-families.js referenceOrder: any top for a top, any pair for a pair, the nearest kind first; a
+   lower-body product never an upper-body reference, nor the other way round): { category, entry, crossCategory } or null */
 function referenceEntry(profile, category) {
   const garments = (profile && profile.garments) || {};
   const usable = (e) => e && e.favorite !== 'none' && e.anchor && (e.anchor.measurements || e.anchor.product);
-  if (usable(garments[category])) return { category, entry: garments[category], crossCategory: false };
-  const sibling = Object.keys(FAMILY).find((c) => c !== category && FAMILY[c] === FAMILY[category] && usable(garments[c]));
-  return sibling ? { category: sibling, entry: garments[sibling], crossCategory: true } : null;
+  const found = Families.referenceOrder(category).find((c) => usable(garments[c]));
+  return found ? { category: found, entry: garments[found], crossCategory: found !== category } : null;
 }
 
 /* A body-size chart, said the same way everywhere it can't be compared */
@@ -1580,7 +1629,7 @@ function prepare(profile, record, options) {
 
   if (!readableRecord(record)) return no('no-record', 'Fynd has no sizing data for this product.');
   const params = CATEGORY_PARAMS[record.category];
-  if (!params) return no('category-not-covered', 'Comparisons cover hoodies, sweatshirts and T-shirts so far.');
+  if (!params) return no('category-not-covered', 'Fynd compares clothing — tops, outerwear and bottoms — not footwear or this kind of product.');
   const productContext = contextOf(record);
   if (!isShopperEntered(record) && !mayRead(record, options)) {
     return no('unverified-data', `This product's measurements haven't been checked against ${record.brand}'s own page yet, so Fynd won't compare them.`,
@@ -1604,8 +1653,14 @@ function prepare(profile, record, options) {
     return no('invalid-measurements', invalidMessage(problems), INVALID_NEXT, { product: { brand: record.brand, name: record.product.name }, context: productContext });
   }
   if (!found) {
-    return no('no-reference', `Save a ${CATEGORY_WORDS[record.category]} that fits you well, with its measurements, to compare against.`,
-      [`Measure a ${CATEGORY_WORDS[record.category]} you like, laid flat: chest, body length, shoulders and sleeves.`], { product: { brand: record.brand, name: record.product.name }, context: productContext });
+    const lowerBody = Families.familyOf(record.category) === 'lower_body';
+    return no('no-reference', lowerBody
+      ? `Save a ${CATEGORY_WORDS[record.category]} — or other pants, jeans, sweatpants or shorts — that fits you well, with its measurements, to compare against. An upper-body garment can’t stand in for it.`
+      : `Save a ${CATEGORY_WORDS[record.category]} that fits you well, with its measurements, to compare against.`,
+    [lowerBody ? 'Measure a pair you like, laid flat: the waist, hips, inseam and rise.' : `Measure a ${CATEGORY_WORDS[record.category]} you like, laid flat: chest, body length, shoulders and sleeves.`],
+    { product: { brand: record.brand, name: record.product.name }, context: productContext, referenceFamily: Families.familyOf(record.category), referenceTypes: Families.referenceOrder(record.category),
+      /* garments saved of kinds that don't stand in for this one (a hoodie for jeans, a hoodie for a T-shirt): said as that */
+      otherReferences: Object.values((profile && profile.garments) || {}).some((e) => e && e.favorite !== 'none' && e.anchor && (e.anchor.measurements || e.anchor.product)) });
   }
   const anchor = found.entry.anchor;
   const notes = [];
@@ -1627,18 +1682,32 @@ function prepare(profile, record, options) {
   const favorite = { answer: found.entry.favorite || null, likes: anchor.likes || null };
   const shopper = { garmentRef: ref, params, favorite, includeUnverified: options.includeUnverified, preliminary: options.preliminary };
   const { used, skipped } = comparable(record, shopper);
-  return { ok: { params, productContext, found, anchor, notes, ref, favorite, shopper, used, skipped, dims: COMPARE_DIMS.filter((d) => used[d]) } };
+  /* shorts beside a full-length pair (either way): the leg's own length isn't the same measurement of fit */
+  if (Families.lengthsApart(record.category, found.category)) {
+    LEG_LENGTHS.filter((d) => used[d]).forEach((d) => {
+      delete used[d];
+      skipped.push({ dim: d, code: 'length-not-comparable', why: `shorts and a full-length pair differ in ${DIM_NAMES[d]} by design` });
+    });
+  }
+  return { ok: { params, productContext, found, anchor, notes, ref, favorite, shopper, used, skipped, dims: dimsOf(record.category).filter((d) => used[d]) } };
 }
 
-/* the evidence a recommendation needs: three of the four dimensions, the chest among them */
-const enoughToRecommend = (dims) => dims.length >= 3 && dims.includes('chestWidth');
+/* the evidence a comparison needs. Upper body: three of the four dimensions, the chest among them (as ever). Lower
+   body: the waist and at least one more of the lower body's own, independent of it — the hip, inseam, rise, thigh or
+   outseam (a leg's length left out between shorts and a full-length pair: prepare) */
+const enoughToRecommend = (dims, category) => (Families.familyOf(category) === 'lower_body'
+  ? dims.includes('waistWidth') && dims.length >= 2
+  : dims.length >= 3 && dims.includes('chestWidth'));
 /* Too few measured the same way to compare at all: said with which ones
    are shared, and what would help. Shared by compare() and validate(),
    so no size or difference is ever worked out on less. */
-function tooFew(dims, skipped) {
+function tooFew(dims, skipped, category) {
   const shared = listWords(dims.map((d) => DIM_NAMES[d]));
+  const rule = Families.familyOf(category) === 'lower_body'
+    ? 'Fynd compares pants, jeans, sweatpants and shorts only on the waist and at least one more of the hips, inseam, rise, thigh or outseam'
+    : 'Fynd compares sizes only on at least three of chest, length, shoulders and sleeves, the chest among them';
   return {
-    message: `Only ${shared} ${dims.length === 1 ? 'is' : 'are'} measured the same way on your reference and this product. Fynd compares sizes only on at least three of chest, length, shoulders and sleeves, the chest among them, so it sets none side by side here.`,
+    message: `${dims.length ? `Only ${shared} ${dims.length === 1 ? 'is' : 'are'}` : 'Nothing is'} measured the same way on your reference and this product. ${rule}, so it sets none side by side here.`,
     next: skipped.some((x) => x.code === 'reference-missing') ? ['Add the measurements your reference is missing, laid flat, as Fynd shows.'] : []
   };
 }
@@ -1676,8 +1745,8 @@ function rankedComparison(profile, record, opts) {
   if (ready.fail) return no(ready.fail.code, ready.fail.message, ready.fail.next, ready.fail.extra);
   const { params, productContext, found, anchor, notes, ref, favorite, shopper, used, skipped, dims } = ready.ok;
   /* eligibility before any difference is worked out: enough measured the same way */
-  if (dims.length && !enoughToRecommend(dims)) {
-    const few = tooFew(dims, skipped);
+  if (dims.length && !enoughToRecommend(dims, record.category)) {
+    const few = tooFew(dims, skipped, record.category);
     return no('too-few-dimensions', few.message, few.next, { product: { brand: record.brand, name: record.product.name }, context: productContext, dimensionsShared: dims, notCompared: skipped, notes });
   }
   const weights = dimWeights(shopper);
@@ -1696,22 +1765,25 @@ function rankedComparison(profile, record, opts) {
     product: ref.product ? { id: ref.record.id, name: ref.record.product.name, brand: ref.record.brand } : (anchor.product || null),
     answer: favorite.answer,
     unit,
-    values: Object.fromEntries(COMPARE_DIMS.map((d) => [d, refRow[d] ? show(refRow[d].value, ref.record.units) : null])),
+    values: Object.fromEntries(dimsOf(record.category).map((d) => [d, refRow[d] ? show(refRow[d].value, ref.record.units) : null])),
     /* each measurement as it was given: its own value and unit, method,
        source and status — the shopper's own are "shopper-measured" */
-    measurements: Object.fromEntries(COMPARE_DIMS.map((d) => [d, !refRow[d] ? null : ref.measured
+    measurements: Object.fromEntries(dimsOf(record.category).map((d) => [d, !refRow[d] ? null : ref.measured
       ? { value: refRow[d].value, unit: ref.record.units, method: ref.record.charts.garment.dimensions[d].method, source: { origin: SHOPPER_MEASURED }, status: SHOPPER_MEASURED }
       : sizingSchema.measurementOf(ref.record, ref.size, d)])),
-    methods: Object.fromEntries(COMPARE_DIMS.map((d) => [d, ref.record.charts.garment.dimensions[d] ? ref.record.charts.garment.dimensions[d].method : null])),
+    methods: Object.fromEntries(dimsOf(record.category).map((d) => [d, ref.record.charts.garment.dimensions[d] ? ref.record.charts.garment.dimensions[d].method : null])),
     context: ref.product ? contextOf(ref.record) : null
   };
 
+  /* a measurement compared with no tolerance the engine holds for it (the lower body's, so far): its difference is
+     worked out and shown, and nothing is scored, ranked or judged similar on it */
+  const untoleranced = dims.filter((d) => !hasTolerance(params, d));
   const sizes = record.sizes.map((size) => {
     const row = garmentRow(record, size);
     if (!row) return null;
     let score = 0;
     const out = {};
-    COMPARE_DIMS.forEach((d) => {
+    dimsOf(record.category).forEach((d) => {
       const v = used[d];
       if (!v || !row[d]) {
         const skip = skipped.find((x) => x.dim === d);
@@ -1720,10 +1792,25 @@ function rankedComparison(profile, record, opts) {
       }
       const target = toUnits(v.value, ref.record.units, record.units);
       const diffRecord = row[d].value - target;
+      const difference = round(toUnits(diffRecord, record.units, unit), 2);
+      if (!hasTolerance(params, d)) {
+        out[d] = {
+          compared: true,
+          candidate: show(row[d].value, record.units),
+          reference: show(target, record.units),
+          difference,
+          /* no tolerance for this measurement: nothing says whether the two are similar */
+          tolerance: null,
+          measurement: sizingSchema.measurementOf(record, size, d),
+          words: differenceWords(d, difference, unit),
+          direction: directionOf(difference, unit),
+          estimated: v.estimated || null
+        };
+        return;
+      }
       const { weight } = params.garment[d];
       const tol = toleranceOf(d, record, params);
       score += weight * weights[d] * (diffRecord / tol) ** 2;
-      const difference = round(toUnits(diffRecord, record.units, unit), 2);
       out[d] = {
         compared: true,
         candidate: show(row[d].value, record.units),
@@ -1740,8 +1827,15 @@ function rankedComparison(profile, record, opts) {
         estimated: v.estimated || null
       };
     });
-    return { size, score: round(score, 3), dimensions: out };
+    return { size, score: untoleranced.length ? null : round(score, 3), dimensions: out };
   }).filter(Boolean);
+  if (untoleranced.length) {
+    /* Every size beside the reference, in its real differences — and no ranking: without a tolerance for each
+       measurement compared, no size is closer, similar, acceptable or recommended. Said, with the rule missing */
+    return no('tolerance-not-established',
+      `Fynd set each size beside your ${CATEGORY_WORDS[found.category] || 'reference'} on ${listWords(dims.map((d) => DIM_NAMES[d]))}, measured the same way on both. It has no established tolerance yet for ${listWords(untoleranced.map((d) => DIM_NAMES[d]))}, so it can’t say which size is closest or recommend one — the differences are shown as they are.`,
+      [], { product: { brand: record.brand, name: record.product.name }, context: productContext, reference, notCompared: skipped, notes, dimensionsShared: dims, dimensionsCompared: dims, tolerancesMissing: untoleranced, unit, sizes: record.sizes.map((x) => sizes.find((y) => y.size === x)).filter(Boolean) });
+  }
   /* a size missing a measurement the others are compared on is shown,
      but not ranked against them — and said */
   const unranked = sizes.filter((s) => !dims.every((d) => s.dimensions[d].compared));
@@ -1765,8 +1859,8 @@ function rankedComparison(profile, record, opts) {
   const ranked = rankable.slice().sort((a, b) => a.score - b.score || record.sizes.indexOf(a.size) - record.sizes.indexOf(b.size));
   ranked.forEach((s, i) => { s.rank = i + 1; });
   const closest = ranked[0];
-  const complete = dims.length === COMPARE_DIMS.length;
-  const enough = enoughToRecommend(dims);
+  const complete = dims.length === dimsOf(record.category).length;
+  const enough = enoughToRecommend(dims, record.category);
 
   /* how far to trust it, from the data alone — the part no choice of size changes */
   const baseCaveats = [];
@@ -1857,6 +1951,8 @@ function rankedComparison(profile, record, opts) {
       sizes: record.sizes.map((s) => sizes.find((x) => x.size === s)).filter(Boolean),
       priorities: (favorite.likes || []).filter((l) => LIKE_DIMS[l]),
       context: { product: productContext, reference: reference.context },
+      /* outerwear set beside a reference that isn't: one line, words only — nothing above changes with it */
+      layering: Families.layering(record.category, found.category) ? `Comparing ${withArticle(Families.nounFor(record.category, record.product.name))} against your ${CATEGORY_WORDS[found.category]} baseline — allow extra room for layering.` : null,
       method: 'Each size is scored by how far its measurements are from your reference, dimension by dimension — chest counts most, then lengths, then shoulders, and whatever you said matters most counts double. Only measurements taken the same way are compared.',
       caveats,
       notes,
@@ -1934,7 +2030,7 @@ function validate(profile, record, opts) {
   const refDims = ref.record.charts.garment.dimensions;
   const own = record.charts.garment.dimensions;
   const side = (rec, d, spec) => (spec ? { method: spec.method, kind: sizingSchema.methodKind(spec.method), status: isShopperMeasured(rec) ? SHOPPER_MEASURED : isShopperEntered(rec) ? SHOPPER_ENTERED : sizingSchema.measurementStatus(rec, d) } : null);
-  const dimensions = COMPARE_DIMS.map((d) => {
+  const dimensions = dimsOf(record.category).map((d) => {
     const skip = skipped.find((x) => x.dim === d);
     return {
       dim: d,
@@ -1947,12 +2043,12 @@ function validate(profile, record, opts) {
       derived: used[d] && used[d].estimated ? { rule: used[d].estimated, from: refDims[d].method, to: own[d].method } : null
     };
   });
-  if (dims.length && enoughToRecommend(dims)) {
+  if (dims.length && enoughToRecommend(dims, record.category)) {
     return { status: 'ready', ready: true, code: null, canRecommend: true, explanation: `Ready to compare on ${listWords(dims.map((d) => DIM_NAMES[d]))}.`, next: [], product, dimensions };
   }
   if (dims.length) {
     /* some measured the same way, but too few to compare at all: said by why the rest aren't */
-    const few = tooFew(dims, skipped);
+    const few = tooFew(dims, skipped, record.category);
     const outcomes = skipped.map((x) => SKIP_OUTCOME[x.code]).filter(Boolean);
     return { status: OUTCOME_ORDER.find((o) => outcomes.includes(o)) || 'missing-reference', ready: false, canRecommend: false, code: 'too-few-dimensions', explanation: few.message, next: few.next, product, dimensions };
   }
@@ -1970,7 +2066,7 @@ function validate(profile, record, opts) {
   };
 }
 
-module.exports = { candidateRecord, isShopperEntered, readableRecord, SHOPPER_ENTERED, recommend, compare, rankedComparison, validate, matchProduct, CATEGORY_PARAMS, FAMILY, TROUBLE_FACTOR, ALTERNATIVE_MARGIN, METHOD_WORDS, sizeOffset, bodyRange, contextOf };
+module.exports = { LOWER_DIMS, dimsOf, enoughToRecommend, hasTolerance, CATEGORY_WORDS, candidateRecord, isShopperEntered, readableRecord, SHOPPER_ENTERED, recommend, compare, rankedComparison, validate, matchProduct, CATEGORY_PARAMS, FAMILY, TROUBLE_FACTOR, ALTERNATIVE_MARGIN, METHOD_WORDS, sizeOffset, bodyRange, contextOf };
 /* read by ./select-measurements.js, which chooses a saved garment's measurements for a chart: the same reference and the same eligibility rule */
 module.exports.referenceEntry = referenceEntry;
 module.exports.enoughToRecommend = enoughToRecommend;

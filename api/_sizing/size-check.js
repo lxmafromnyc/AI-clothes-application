@@ -35,7 +35,7 @@ const decision = require('./decision');
 
 const MAX_LABEL = 40;
 const NOTE = 'Checking a size shows how it compares. It isn’t a recommendation.';
-const DIM_LABELS = { chestWidth: 'Chest', bodyLength: 'Length', shoulderWidth: 'Shoulders', sleeveLength: 'Sleeves' };
+const DIM_LABELS = { chestWidth: 'Chest', bodyLength: 'Length', shoulderWidth: 'Shoulders', sleeveLength: 'Sleeves', waistWidth: 'Waist', hipWidth: 'Hips', inseam: 'Inseam', frontRise: 'Rise', thighWidth: 'Thigh', outseam: 'Outseam' };
 
 /* { size: null } when none is asked for; { size }; { size: null, elsewhere }
    for a label only the product's body-size guide lists; or { error } */
@@ -70,7 +70,7 @@ function garmentCheck(c, record, size, fitBySize) {
   const row = c && Array.isArray(c.sizes) ? c.sizes.find((s) => s.size === size) : null;
   if (!row) return unavailable(size, 'size-not-measured', `${record.brand} publishes no garment measurements for size ${size} that Fynd can compare.`, type);
   const classes = ((fitBySize || []).find((f) => f.size === size) || {}).dimensions || {};
-  const dims = engine.COMPARE_DIMS.filter((d) => row.dimensions[d]);
+  const dims = engine.dimsOf(record.category).filter((d) => row.dimensions[d]);
   const rows = dims.filter((d) => row.dimensions[d].compared).map((d) => {
     const x = row.dimensions[d];
     const method = x.measurement ? x.measurement.method : null;

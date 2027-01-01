@@ -525,9 +525,10 @@
        unclear            the name says neither: the shopper may identify it as a kind Fynd compares, and every
                           check of the chart and the garment still applies.
      A shopper's choice never overrides a kind the product's own name positively says. */
-  const UNSUPPORTED_WORDS = { knitwear: 'Knitwear isn’t supported yet', outerwear: 'Outerwear isn’t supported yet', bottoms: 'Bottoms aren’t supported yet' };
-  const UNSUPPORTED_KIND = { knitwear: 'Knitwear', outerwear: 'Outerwear', bottoms: 'Bottoms' };
-  const UNSUPPORTED_TEXT = 'Fynd currently compares T-shirts, hoodies, and sweatshirts.';
+  /* the one kind Fynd doesn't compare: footwear (extract.js kindNamed, assets/garment-families.js) — said in one card */
+  const UNSUPPORTED_WORDS = { footwear: 'Footwear isn’t supported — Fynd compares clothing measurements only.' };
+  const UNSUPPORTED_KIND = { footwear: 'Footwear' };
+  const UNSUPPORTED_TEXT = '';
   const unsupportedKind = () => (state.product && UNSUPPORTED_WORDS[state.product.kindSaid] ? state.product.kindSaid : null);
   /* the one place the panel says so, and what it leaves out: the garment and Compare, the list of what a chart still
      needs (nothing is compared, so nothing is asked), the measurements open */
@@ -535,6 +536,7 @@
     const kind = unsupportedKind();
     $('p-unsupported-title').textContent = kind ? UNSUPPORTED_WORDS[kind] : '';
     $('p-unsupported-text').textContent = kind ? UNSUPPORTED_TEXT : '';
+    $('p-unsupported-text').hidden = !$('p-unsupported-text').textContent;
     $('p-unsupported').hidden = !kind;
     /* the product's own kind, said in the card where a kind Fynd compares would be its pill */
     $('p-kind-tag').textContent = kind ? `${UNSUPPORTED_KIND[kind]} · Unsupported` : '';
@@ -599,7 +601,7 @@
       /* a kind Fynd doesn't compare by its name: locked, said once at the top, and no menu offered (drawUnsupported) */
       : UNSUPPORTED_WORDS[p.kindSaid] ? ''
         /* unclear: the shopper identifies it — never an override of a kind the name says */
-        : 'The product’s name doesn’t say what kind of garment this is. If you know it is a hoodie, sweatshirt or T-shirt, choose which — Fynd still checks every measurement before it compares anything.';
+        : 'The product’s name doesn’t say what kind of garment this is. If you know what it is — a top, outerwear, or a pair of pants or shorts — choose it: Fynd still checks every measurement before it compares anything.';
     drawKind();
     drawPhoto();
     drawSizes();
@@ -948,7 +950,7 @@
     state.chartIndex = null;
     state.path = 'manual';
     state.aiProblem = null;
-    state.review = X.emptyReview(state.product);
+    state.review = X.emptyReview(state.product, state.type);
     if (!state.review.rows.length) state.review.rows.push({ size: '', available: null, cells: Object.fromEntries(state.review.columns.map((c) => [c.index, { raw: '', value: null, problem: 'empty', corrected: false }])) });
     drawReview();
   }
@@ -1011,7 +1013,7 @@
       const why = 'Fynd couldn’t read part of this chart reliably on its own: check every column, method and the unit against the chart.';
       if (!state.review.checks.includes(why)) state.review.checks.unshift(why);
     }
-    else { state.review = X.emptyReview(state.product); if (!state.review.rows.length) state.review.rows.push({ size: '', available: null, cells: Object.fromEntries(state.review.columns.map((c) => [c.index, { raw: '', value: null, problem: 'empty', corrected: false }])) }); }
+    else { state.review = X.emptyReview(state.product, state.type); if (!state.review.rows.length) state.review.rows.push({ size: '', available: null, cells: Object.fromEntries(state.review.columns.map((c) => [c.index, { raw: '', value: null, problem: 'empty', corrected: false }])) }); }
     drawReview();
   }
 
@@ -1020,7 +1022,15 @@
     chestWidth: [['flat-width-armpit-to-armpit', 'Flat, armpit to armpit'], ['garment-circumference', 'All the way around'], ['not-stated', 'The chart doesn’t say']],
     shoulderWidth: [['seam-to-seam', 'Seam to seam'], ['broadest-part-of-shoulders', 'Broadest part of the shoulders'], ['not-stated', 'The chart doesn’t say']],
     bodyLength: [['high-point-shoulder-to-hem', 'Top of the shoulder to hem'], ['center-back-to-hem', 'Centre back of the neck to hem'], ['not-stated', 'The chart doesn’t say']],
-    sleeveLength: [['shoulder-seam-to-cuff', 'Shoulder seam to cuff'], ['center-back-to-cuff', 'Centre back of the neck to cuff'], ['not-stated', 'The chart doesn’t say']]
+    sleeveLength: [['shoulder-seam-to-cuff', 'Shoulder seam to cuff'], ['center-back-to-cuff', 'Centre back of the neck to cuff'], ['not-stated', 'The chart doesn’t say']],
+    /* the lower body's own, each as the registry names it (api/_sizing/methods.js) — a flat width and one all the way
+       around are different measurements, never converted */
+    waistWidth: [['flat-waistband-width', 'Flat, across the waistband'], ['waist-circumference', 'All the way around'], ['not-stated', 'The chart doesn’t say']],
+    hipWidth: [['flat-hip-width', 'Flat, across the hips'], ['hip-circumference', 'All the way around'], ['not-stated', 'The chart doesn’t say']],
+    inseam: [['crotch-seam-to-hem', 'Crotch seam to hem'], ['not-stated', 'The chart doesn’t say']],
+    frontRise: [['crotch-seam-to-front-waistband', 'Crotch seam to the front waistband'], ['not-stated', 'The chart doesn’t say']],
+    thighWidth: [['flat-thigh-width-below-crotch', 'Flat, just below the crotch'], ['not-stated', 'The chart doesn’t say']],
+    outseam: [['waistband-top-to-hem', 'Waistband to hem'], ['not-stated', 'The chart doesn’t say']]
   };
   function select(options, value, label) {
     const s = el('select');
@@ -1063,7 +1073,8 @@
     r.columns.forEach((c) => {
       const th = el('th');
       const box = el('div', 'fp-col-head');
-      const dimChoices = [['', 'Not compared']].concat(X.DIMS.map((d) => [d, X.LABELS[d]]));
+      /* the chart's own family's measurements: a lower-body chart's waist, hips, inseam, rise, thigh and outseam */
+      const dimChoices = [['', 'Not compared']].concat((r.family === 'lower_body' ? X.LOWER_DIMS : X.DIMS).map((d) => [d, X.LABELS[d]]));
       const dimSel = select(dimChoices, c.dim || '', `What the “${c.header}” column measures`);
       dimSel.dataset.col = String(c.index);
       dimSel.dataset.role = 'dim';
@@ -1504,9 +1515,32 @@
   }
 
   /* ---------- 5. your garment: saved in this browser, on the Fynd profile, or added here ---------- */
-  const TYPE_WORDS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' };
-  /* the engine's own families (api/_sizing/engine.js FAMILY; test-extension holds them equal) — a hint only: the server decides */
-  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+  const Families = window.FyndGarmentFamilies;
+  /* every kind's card word (assets/garment-families.js) */
+  const TYPE_WORDS = Object.fromEntries(Families.IDS.map((id) => [id, Families.labelOf(id)]));
+  /* a kind named inside a sentence: lower case, but a T-shirt keeps its capital */
+  const kindWord = (t) => (TYPE_WORDS[t] || '').toLowerCase().replace(/^t-shirt/, 'T-shirt');
+  /* the engine's own reference groups (api/_sizing/engine.js FAMILY; test-extension holds them equal) — a hint only: the server decides */
+  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', knitwear: 'fleece', cardigans: 'fleece', tshirts: 'tees', polos: 'tees', shirts: 'tees', outerwear: 'outerwear', pants: 'long-bottoms', jeans: 'long-bottoms', sweatpants: 'long-bottoms', shorts: 'shorts' };
+  /* Whether a saved garment may be this product's reference at all (assets/garment-families.js referenceOrder: any
+     top for a top, any pair for a pair — never a top for bottoms, or bottoms for a top), and how near */
+  const compatibleRef = (o) => Boolean(o && state.type && Families.compatible(state.type, o.type));
+  const refRank = (o) => { const at = Families.referenceOrder(state.type).indexOf(o.type); return at < 0 ? 99 : at; };
+  /* why a saved garment can't be this product's reference, in words: only ever another family altogether — any top
+     stands in for any top, any pair for any pair */
+  function notStandingIn(o) {
+    const product = TYPE_WORDS[state.type] ? kindWord(state.type) : 'this product';
+    return `Can’t be compared with ${product}: ${Families.familyOf(o.type) === 'lower_body' ? 'it is a lower-body garment' : 'it is a top'}, and Fynd never compares tops with bottoms.`;
+  }
+  /* what this product needs as its reference, in words: the kinds that may stand in for it */
+  function needWords() {
+    const kinds = Families.referenceOrder(state.type).filter((t) => R.TYPES.includes(t)).map((t) => kindWord(t));
+    const list = kinds.length < 2 ? kinds.join('') : `${kinds.slice(0, -1).join(', ')} or ${kinds[kinds.length - 1]}`;
+    const product = TYPE_WORDS[state.type] ? kindWord(state.type) : 'this product';
+    return Families.familyOf(state.type) === 'lower_body'
+      ? `Comparing ${product} needs a lower-body reference garment: add ${list} you own, measured laid flat. A top can’t stand in for it.`
+      : `Comparing this ${product} needs a top you own as its reference — a T-shirt, hoodie, sweater, shirt or jacket alike — measured laid flat. Pants or shorts can’t stand in for it.`;
+  }
   const R = window.FyndReferences;
   const store = chrome.storage.local;
   function link(text, path) {
@@ -1597,7 +1631,7 @@
     if (state.profileState !== 'signed-in' && state.profileState !== 'signed-out') return;
     /* (the garment editor may be open on its own, from before the profile answered: typing in it is the shopper's own action, which lets the claim go) */
     const o = selectedReference();
-    if (!o || FAMILY[o.type] !== FAMILY[state.type] || !R.eligibility(o.garment, state.review).eligible) return;
+    if (!o || !compatibleRef(o) || !R.eligibility(o.garment, state.review, o.type).eligible) return;
     if (updateCompare().length || $('compare').disabled) return;
     fired.add(a.pressId);
     compare({ auto: true });
@@ -1605,45 +1639,55 @@
   /* the shopper's own action in the panel, before Fynd compared on its own: from then on, comparing is theirs to press */
   ['input', 'change', 'click'].forEach((type) => document.addEventListener(type, (e) => { if (e.isTrusted) state.auto = null; }, true));
   function drawReferences() {
-    const options = referenceOptions();
+    /* the garments that may stand in for this product first, nearest kind first; the rest after, never chosen */
+    const all = referenceOptions();
+    const kin = all.filter(compatibleRef).sort((x, y) => refRank(x) - refRank(y));
+    const options = kin.concat(all.filter((o) => !compatibleRef(o)));
     const review = state.review;
-    /* chosen only beside a chart read: the one that can be compared with it (in the chart list, none is chosen yet) */
-    if (review && !options.some((o) => o.key === state.refKey)) {
-      const kin = options.filter((o) => FAMILY[o.type] === FAMILY[state.type]);
-      const pick = kin.find((o) => R.eligibility(o.garment, review).eligible) || kin[0] || options[0] || null;
+    /* chosen only beside a chart read: the one that can be compared with it (in the chart list, none is chosen yet) —
+       and never one of another family, not even the only garment saved */
+    const held = options.find((o) => o.key === state.refKey);
+    if (review && (!held || !compatibleRef(held))) {
+      const pick = kin.find((o) => R.eligibility(o.garment, review, o.type).eligible) || kin[0] || null;
       state.refKey = pick ? pick.key : null;
     }
     $('references').replaceChildren(...options.map((o) => {
       const a = o.garment.anchor;
       const unit = (a.measurements && a.measurements.unit) || '';
-      const e = R.eligibility(o.garment, review);
+      const e = R.eligibility(o.garment, review, o.type);
+      const fits = compatibleRef(o);
       const li = el('li');
       li.dataset.key = o.key;
       li.dataset.source = o.source;
-      li.dataset.eligible = String(e.eligible);
+      li.dataset.eligible = String(fits && e.eligible);
+      li.dataset.compatible = String(fits);
       const label = el('label', 'fp-option');
       const radio = el('input');
       radio.type = 'radio';
       radio.name = 'reference';
       radio.value = o.key;
-      radio.checked = o.key === state.refKey;
+      radio.checked = fits && o.key === state.refKey;
+      /* another family's garment: listed, never chosen */
+      radio.disabled = !fits;
+      if (!fits) label.dataset.disabled = 'true';
       const head = el('span', 'fp-option-head');
-      head.append(radio, el('span', null, `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`));
+      head.append(radio, el('span', null, `${[a.brand, kindWord(o.type)].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`));
       const have = R.measured(o.garment);
       const parts = R.DIMS.flatMap((d) => Object.entries(have[d]).map(([m, v]) => `${R.LABEL[d]} ${v} ${unit}${m === R.WAYS[d][0] ? '' : ` (${R.WAY_WORDS[m]})`}`));
       label.append(head,
         el('span', 'fp-option-detail', o.source === 'guest' ? 'Your own measurements, saved in this browser' : 'On your Fynd fit profile'),
         el('span', 'fp-option-detail', parts.length ? `Measured: ${parts.join(' · ')}` : 'No measurements yet'));
-      const status = el('span', 'fp-option-status', e.eligible
+      const status = el('span', 'fp-option-status', !fits ? notStandingIn(o) : e.eligible
         ? `Compares with this chart on: ${e.compatible.map((d) => R.LABEL[d].toLowerCase()).join(', ')}.`
         : (e.lines.find((l) => l.why === 'unmeasured' || l.why === 'too-few') || e.lines[0] || { text: '' }).text);
-      status.dataset.eligible = String(e.eligible);
+      status.dataset.eligible = String(fits && e.eligible);
       label.append(status);
-      if (FAMILY[o.type] !== FAMILY[state.type]) label.append(el('span', 'fp-option-detail', 'A different kind of garment from this product: Fynd may not be able to compare them.'));
+      /* another kind of the same family (a T-shirt beside a hoodie): its kind said, the comparison's own rules unchanged */
+      if (fits && o.type !== state.type) label.append(el('span', 'fp-option-detail', `A ${Families.oneOf(o.type) || kindWord(o.type)} beside this ${Families.oneOf(state.type) || 'product'}: compared only on the measurements taken the same way.`));
       li.append(label);
       /* the browser's own: edited here; the profile's: only the other ways a chart asks for, saved to it */
-      const askable = o.source === 'profile' && !e.eligible && e.asks.length && e.asks.every((x) => R.WAYS[x.dim][1] === x.method);
-      if (o.source === 'guest' || askable) {
+      const askable = fits && o.source === 'profile' && !e.eligible && e.asks.length && e.asks.every((x) => R.WAYS[x.dim][1] === x.method);
+      if ((o.source === 'guest' && fits) || askable) {
         const b = el('button', 'link-button', o.source === 'guest' ? (e.eligible ? 'Edit' : 'Add the missing measurements') : 'Add the missing measurements');
         b.type = 'button';
         b.dataset.edit = o.key;
@@ -1654,7 +1698,7 @@
         const b = el('button', 'link-button', 'Use in Find Fit');
         b.type = 'button';
         b.dataset.findfit = o.id;
-        b.setAttribute('aria-label', `Use your ${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')} in Find Fit`);
+        b.setAttribute('aria-label', `Use your ${[a.brand, kindWord(o.type)].filter(Boolean).join(' ')} in Find Fit`);
         li.append(b);
       }
       return li;
@@ -1673,8 +1717,10 @@
     $('ref-add').hidden = !$('ref-editor').hidden;
     /* no garment to compare with: the editor opened for one (marked as opened by itself). Once a garment is there — the
        profile's answered after the page was read — an editor opened only by that, untouched, closes again */
-    if (!options.length && $('ref-editor').hidden && state.view === 'review' && !unsupportedKind()) { openEditor(null); $('ref-editor').dataset.auto = 'true'; }
-    if (options.length && !$('ref-editor').hidden && $('ref-editor').dataset.auto === 'true') { closeEditor(); $('ref-add').hidden = false; }
+    /* no garment that may stand in for this product: the editor opened for one of a kind that may (marked as opened by
+       itself) — a top saved for jeans is no reason not to ask for a pair */
+    if (!kin.length && $('ref-editor').hidden && state.view === 'review' && !unsupportedKind()) { openEditor(null); $('ref-editor').dataset.auto = 'true'; }
+    if (kin.length && !$('ref-editor').hidden && $('ref-editor').dataset.auto === 'true') { closeEditor(); $('ref-add').hidden = false; }
     updateCompare();
     drawGarmentStatus();
     drawRefSummary();
@@ -1684,8 +1730,8 @@
      garment chosen yet, or the one chosen can't be compared with this chart */
   function drawRefSummary() {
     const o = state.view === 'results' && state.comparedWith ? state.comparedWith : selectedReference();
-    const e = o && state.review ? R.eligibility(o.garment, state.review) : null;
-    $('ref-summary-text').textContent = o ? garmentSummary(o) : 'No garment chosen yet';
+    const e = o && state.review ? R.eligibility(o.garment, state.review, o.type) : null;
+    $('ref-summary-text').textContent = o ? garmentSummary(o) : (state.type && referenceOptions().length && !referenceOptions().some(compatibleRef) ? `No ${Families.familyOf(state.type) === 'lower_body' ? 'lower-body' : 'matching'} reference garment yet` : 'No garment chosen yet');
     $('ref-change').textContent = o ? 'Change' : 'Choose reference garment';
     /* opened for the shopper while there is something to do there, and closed again once there isn't — unless the
        shopper opened or closed it themselves, which stays as they left it */
@@ -1700,7 +1746,7 @@
   /* "Nike hoodie · Size M": the garment as the shopper saved it, in the row's few words */
   function garmentSummary(o) {
     const a = o.garment.anchor;
-    return `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? ` · Size ${a.size}` : ''}`;
+    return `${[a.brand, kindWord(o.type)].filter(Boolean).join(' ')}${a.size ? ` · Size ${a.size}` : ''}`;
   }
   /* A garment the shopper picked on Fynd's website by its name and the size on its label (Find Fit's closet,
      assets/find-fit-reference.js) is kept in that site's own storage, which the extension can't read, and holds no
@@ -1713,35 +1759,41 @@
     const line = $('measure-garment');
     if (!line) return;
     if (state.profileState === 'unknown' || state.profileState === 'loading') { line.textContent = 'Looking for your saved garments…'; return; }
-    const kin = referenceOptions().filter((o) => FAMILY[o.type] === FAMILY[state.type]);
-    const measured = kin.filter((o) => !R.eligibility(o.garment, null).lines.some((l) => l.why === 'unmeasured'));
+    const kin = referenceOptions().filter(compatibleRef).sort((x, y) => refRank(x) - refRank(y));
+    const measured = kin.filter((o) => !R.eligibility(o.garment, null, o.type).lines.some((l) => l.why === 'unmeasured'));
+    const lowerBody = Families.familyOf(state.type) === 'lower_body';
+    const rule = lowerBody ? 'the waist and at least one more taken the same way' : 'at least three taken the same way, chest included';
     const unavailable = state.profileState === 'unavailable' ? ' Your Fynd profile’s garments couldn’t be loaded just now.' : '';
     if (measured.length) {
       const o = measured.find((x) => x.key === state.refKey) || measured[0];
-      line.textContent = `Your garment: ${garmentWords(o)}, ${o.source === 'guest' ? 'saved in this browser' : 'on your Fynd fit profile'}. Once Fynd reads this product’s garment measurements, it compares them with this garment if at least three are taken the same way, chest included.${unavailable}`;
+      line.textContent = `Your garment: ${garmentWords(o)}, ${o.source === 'guest' ? 'saved in this browser' : 'on your Fynd fit profile'}. Once Fynd reads this product’s garment measurements, it compares them with this garment if ${lowerBody ? 'the waist and at least one more are' : 'at least three are'} taken the same way${lowerBody ? '' : ', chest included'}.${unavailable}`;
       return;
     }
     if (kin.length) {
       const o = kin[0];
-      line.textContent = `Your ${garmentWords(o)} doesn’t have enough measurements of its own yet — Fynd needs at least three, chest included. ${o.source === 'profile' ? 'Add them on your Fynd fit profile, or here' : 'Add them here'} once this product’s measurements are read.${unavailable}`;
+      line.textContent = `Your ${garmentWords(o)} doesn’t have enough measurements of its own yet — Fynd needs ${rule.replace(' taken the same way', '')}. ${o.source === 'profile' ? 'Add them on your Fynd fit profile, or here' : 'Add them here'} once this product’s measurements are read.${unavailable}`;
       return;
     }
-    line.textContent = `No ${TYPE_WORDS[state.type] ? TYPE_WORDS[state.type].toLowerCase() : 'garment'} of yours is saved with its measurements yet. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat${state.profileState === 'signed-out' ? ' — or sign in to Fynd to use your fit profile’s' : ''}. ${LABEL_ONLY}${unavailable}`;
+    /* another family's garment saved, and none of this one's: said, and what is needed instead */
+    if (referenceOptions().length && state.type) { line.textContent = `${needWords()}${unavailable}`; return; }
+    line.textContent = `No ${TYPE_WORDS[state.type] ? kindWord(state.type) : 'garment'} of yours is saved with its measurements yet. Once this product’s measurements are read, Fynd asks for one you own, measured laid flat${state.profileState === 'signed-out' ? ' — or sign in to Fynd to use your fit profile’s' : ''}. ${LABEL_ONLY}${unavailable}`;
   }
   /* Compare is the one action, and only for a garment that can be compared with this chart */
   const openMethod = (dim) => Boolean(state.review && state.review.columns.some((c) => c.dim === dim && !c.method));
   function updateCompare() {
     const problems = [];
     const o = selectedReference();
-    const e = o ? R.eligibility(o.garment, state.review) : null;
+    const e = o ? R.eligibility(o.garment, state.review, o.type) : null;
     /* a kind Fynd doesn't compare: no comparison, whatever the garment (the garment and Compare aren't shown: drawUnsupported) */
-    if (!o) problems.push('Add a garment you own, with its measurements, to compare with.');
+    if (!o) problems.push(state.type && referenceOptions().length ? needWords() : 'Add a garment you own, with its measurements, to compare with.');
+    /* never a garment of another family, whatever is ticked */
+    else if (!compatibleRef(o)) problems.push(needWords());
     /* a measurement whose method the review is still asking for is said there, once — not again beside the garment */
     else if (!e.eligible) e.lines.filter((l) => !(l.why === 'method-not-stated' && openMethod(l.dim))).forEach((l) => problems.push(l.text));
     $('reference-problems').replaceChildren(...problems.map((t) => el('li', null, t)));
     const reviewOk = Boolean(state.review) && !X.reviewProblems(state.review, state.type).length;
     $('compare').hidden = false;
-    $('compare').disabled = !reviewOk || !o || !e.eligible || state.comparing || unsupportedKind();
+    $('compare').disabled = !reviewOk || !o || !compatibleRef(o) || !e.eligible || state.comparing || unsupportedKind();
     return problems;
   }
 
@@ -1754,13 +1806,16 @@
     const mode = o && o.source === 'profile' ? 'profile' : 'guest';
     const a = o ? o.garment.anchor : null;
     const have = o ? R.measured(o.garment) : Object.fromEntries(R.DIMS.map((d) => [d, {}]));
-    const e = o ? R.eligibility(o.garment, state.review) : null;
+    const e = o ? R.eligibility(o.garment, state.review, o.type) : null;
     state.editing = { key: o ? o.key : null, id: o && o.source === 'guest' ? o.id : null, type: o ? o.type : null, mode, values: Object.fromEntries(R.DIMS.map((d) => [d, Object.fromEntries(Object.entries(have[d]).map(([m, v]) => [m, String(v)]))])), method: {}, only: mode === 'profile' ? e.asks.map((x) => x.dim) : null };
     const chartMethod = (d) => { const c = state.review && state.review.columns.find((x) => x.dim === d); return c && R.WAYS[d].includes(c.method) ? c.method : null; };
     R.DIMS.forEach((d) => { state.editing.method[d] = (mode === 'profile' ? (e.asks.find((x) => x.dim === d) || {}).method : null) || chartMethod(d) || R.WAYS[d][0]; });
     $('ref-editor-title').textContent = mode === 'profile' ? 'Measure your garment the way this chart does' : o ? 'Your garment' : 'A garment you own that fits well';
     ['ref-type', 'ref-brand', 'ref-size', 'ref-unit', 'ref-construction'].forEach((id) => { $(id).disabled = mode === 'profile'; });
-    $('ref-type').value = (o && o.type) || (R.TYPES.includes(state.type) ? state.type : 'hoodies');
+    /* a new garment: this product's own kind where it can be saved as one, else the nearest kind that may stand in */
+    $('ref-type').value = (o && o.type) || (R.TYPES.includes(state.type) ? state.type : Families.referenceOrder(state.type).find((t) => R.TYPES.includes(t)) || 'hoodies');
+    $('ref-editor-need').textContent = !o && state.type && !referenceOptions().some(compatibleRef) && referenceOptions().length ? needWords() : '';
+    $('ref-editor-need').hidden = !$('ref-editor-need').textContent;
     $('ref-brand').value = (a && a.brand) || '';
     $('ref-size').value = (a && a.size) || '';
     $('ref-unit').value = (a && a.measurements && a.measurements.unit) || (state.review && state.review.unit) || 'in';
@@ -1774,7 +1829,11 @@
   function drawMeasureFields() {
     const ed = state.editing;
     const unit = $('ref-unit').value === 'cm' ? 'cm' : 'in';
-    $('ref-measures').replaceChildren(...R.DIMS.filter((d) => !ed.only || ed.only.includes(d)).map((d) => {
+    /* the kind's own measurements: a top's four, or a pair's waist, hips, inseam, rise, thigh and outseam */
+    const kind = ed.mode === 'profile' ? ed.type : $('ref-type').value;
+    const lowerBody = R.isLower(kind);
+    ['ref-construction', 'ref-construction-label'].forEach((id) => { $(id).hidden = lowerBody; });
+    $('ref-measures').replaceChildren(...R.dimsFor(kind).filter((d) => !ed.only || ed.only.includes(d)).map((d) => {
       const box = el('div', 'fp-ref-measure');
       const input = el('input', 'fp-input');
       Object.assign(input, { id: `ref-m-${d}`, inputMode: 'decimal', autocomplete: 'off' });
@@ -1825,12 +1884,13 @@
     const type = $('ref-type').value;
     const measurements = { unit: $('ref-unit').value };
     const alternates = [];
-    R.DIMS.forEach((d) => {
+    /* only the kind's own measurements: a chest typed before the kind was changed to jeans isn't kept */
+    R.dimsFor(type).forEach((d) => {
       const [main, other] = R.WAYS[d];
       if (ed.values[d][main]) measurements[d] = ed.values[d][main];
       if (other && ed.values[d][other]) alternates.push({ dimension: d, value: num(ed.values[d][other]) });
     });
-    const construction = $('ref-construction').value;
+    const construction = R.isLower(type) ? '' : $('ref-construction').value;
     const garment = { favorite: 'perfect', anchor: Object.assign({ brand: $('ref-brand').value.trim() || null, size: $('ref-size').value.trim() || null, measurements }, alternates.length ? { alternates } : {}, construction ? { construction } : {}) };
     /* a new garment is added beside the others; an edit changes only the one being edited */
     const got = await R.save(store, type, garment, ed.id || undefined);
@@ -1855,7 +1915,7 @@
   /* the garment as the shopper saved it: its brand, kind and the size on its label */
   function garmentWords(o) {
     const a = o.garment.anchor;
-    return `${[a.brand, TYPE_WORDS[o.type].toLowerCase()].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`;
+    return `${[a.brand, kindWord(o.type)].filter(Boolean).join(' ')}${a.size ? `, size ${a.size}` : ''}`;
   }
   /* opts.auto: asked by autoCompare for a fresh toolbar press, not by the shopper's Compare */
   async function compare(opts) {
@@ -1916,15 +1976,20 @@
     const held = (s) => typeof s === 'string' && sizes.some((x) => x.size === s);
     const ok = d.outcome === 'OK' && held(d.size);
     const noMatch = d.outcome === 'NO_MATCH' && held(d.closest);
+    /* every size set beside the garment, with no tolerance to judge them by (the lower body, so far): said as that */
+    const untoleranced = !ok && !noMatch && Array.isArray(d.reasons) && d.reasons.some((r) => r && r.code === 'tolerance-not-established') && sizes.length > 0;
     $('result-title').textContent = ok ? 'The size that meets Fynd’s comparison criteria'
       : noMatch ? 'No size meets Fynd’s comparison criteria'
-        : 'Fynd can’t compare these sizes reliably';
+        : untoleranced ? 'Each size beside your garment — no size recommended yet'
+          : 'Fynd can’t compare these sizes reliably';
     $('result-size').hidden = !(ok || noMatch);
     /* the engine's own pick, first and plain; a closest size is never called a recommendation */
     $('result-size-label').hidden = !ok;
     $('result-size').textContent = ok ? d.size : noMatch ? `Closest: ${d.closest} — not a recommendation` : '';
     const messages = ok ? [c.summary].filter((t) => typeof t === 'string') : (Array.isArray(d.messages) && d.messages.length ? d.messages : ['Fynd doesn’t have enough comparable measurements to suggest a size.']);
     $('result-messages').replaceChildren(...messages.map((t) => el('p', null, t)));
+    /* outerwear beside a reference that isn't: the engine's one line about room for layering — words only */
+    if (typeof c.layering === 'string' && c.layering) $('result-messages').append(el('p', 'fp-note fp-layering', c.layering));
     /* which garment this is beside, said where the size is — and, compared on the toolbar press alone, that it was */
     const w = state.comparedWith;
     $('result-with').textContent = w ? `Compared with your ${garmentWords(w)}, ${w.source === 'guest' ? 'saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there' : 'on your Fynd fit profile'}.${state.autoResult ? ' Fynd compared it automatically when you clicked Fynd, as nothing on this page’s chart needed your check. To compare with another garment, change it below.' : ''}` : '';
@@ -2132,7 +2197,7 @@
   $('ref-editor').addEventListener('change', (e) => {
     const t = e.target;
     if (t && t.id && t.id.startsWith('ref-w-')) { keepEditorValues(); state.editing.method[t.dataset.dim] = t.value; drawMeasureFields(); }
-    if (t && t.id === 'ref-unit') { keepEditorValues(); drawMeasureFields(); }
+    if (t && (t.id === 'ref-unit' || t.id === 'ref-type')) { keepEditorValues(); drawMeasureFields(); }
   });
   /* the product, edited where it is shown */
   /* a kind Fynd knows, corrected: the menu only on the shopper's Edit, closed again by a choice or Escape */

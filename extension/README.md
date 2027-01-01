@@ -11,12 +11,13 @@ product, its measurements, your garment, and **Compare**. It goes through:
    Choosing the kind there goes straight on to the measurements. A press of
    Fynd's toolbar button or its on-page button never adds a step of its own:
    a product whose name says its kind goes straight on, and only a name that
-   says no kind asks. A sweater, cardigan or knit (knitwear), a jacket or coat
-   (outerwear), or pants, jeans, shorts or a skirt (bottoms), singular or plural
-   ("Sweatpant", "Relaxed Pant", "90s Relaxed Jean", "Sweat Short"), is
-   recognised by its name: the panel says at once that the kind isn't
-   supported yet, asks no kind and no "This is the product", and compares
-   nothing.
+   says no kind asks. Tops (T-shirts, polos, shirts, hoodies, sweatshirts,
+   sweaters, cardigans), outerwear (jackets, coats, blazers) and bottoms
+   (pants, jeans, sweatpants, shorts), singular or plural ("Sweatpant",
+   "Relaxed Pant", "90s Relaxed Jean", "Sweat Short"), are each recognised by
+   their name (`assets/garment-families.js`). Footwear is the one kind Fynd
+   doesn't compare: one card, "Footwear isn't supported — Fynd compares
+   clothing measurements only.", no kind asked and nothing compared.
 2. **Measurements.** Fynd finds the size tables on the page and says whether
    each one measures the **finished garment**, the **body**, or doesn't say.
    It uses the open chart straight away when one garment chart is clearly it
@@ -615,7 +616,7 @@ in a fold:
    kind menu, a choice closes it back to the badge, Escape closes it
    unchanged, and the shopper's correction is kept when the same product is
    read again. A kind Fynd can't tell keeps the menu open, with why. A kind
-   Fynd doesn't compare is said in words (**Bottoms · Unsupported**), with
+   Fynd doesn't compare is said in words (**Footwear · Unsupported**), with
    neither badge nor menu. With no photo, or one that doesn't load, a plain
    tile stands in its place. Under it, **Sizes**: compact pills for the sizes
    the page gives (and any more the compared chart has), once each, in apparel
@@ -693,7 +694,10 @@ time. Every colour is a token in `popup.css` or `sidepanel.css`.
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
 | No chart on the page | The next-step card (above). It says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the product's own size-chart control by its words (only one `open-chart.js` is sure of, never the site's navigation, header or footer), else a size guide in general. The instruction ends with **Read again**, the card's own action: it reads the page again and shows the chart, and **Compare** compares (a fresh click of Fynd's toolbar or on-page button also reads it, and compares by itself when nothing is left to check). Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
-| Knitwear, a jacket or coat, or pants, jeans, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One card under the product: **Bottoms aren't supported yet** (or **Outerwear isn't supported yet**, **Knitwear isn't supported yet**), "Fynd currently compares T-shirts, hoodies, and sweatshirts." The product card says its kind (**Bottoms · Unsupported**), with no kind menu, no "Choose kind…" and no "This is the product". The kind is never set to one Fynd compares. With a garment chart Fynd reads on its own, the measurements read from the page stay folded under **Measurements read from the page**, there to open; with none, the card is all there is: no chart to look for or choose, and no hand entry. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
+| Footwear by the product's name (`extract.js kindNamed`: shoes, sneakers, boots, loafers, sandals, heels…; never "Bootcut Jeans" or a "Sneaker Graphic T-Shirt") | One card under the product: **Footwear isn't supported — Fynd compares clothing measurements only.** The product card says **Footwear · Unsupported**, with no kind menu, chart, hand entry, garment or **Compare**. A kind forced through the hidden menu or the product form is undone, and nothing is compared |
+| A lower-body product (pants, jeans, sweatpants, shorts) | Its chart read as a pair's own measurements (waist, hips, inseam, front rise, thigh, outseam); only a saved pair stands in for it — a top is listed, never chosen, and the panel says a lower-body reference is needed and opens the editor for a pair. Compared, every size is set beside the pair in its real differences, and no size is ranked, marked Best Fit or recommended: no lower-body tolerance is set yet (**Each size beside your garment — no size recommended yet**) |
+| A top beside another kind of top (a T-shirt for a hoodie, a hoodie for a sweater, a button-down for a T-shirt) | Choosable: any top stands in for any top. Listed after the product's own kind, with "A T-shirt beside this hoodie: compared only on the measurements taken the same way." — and compared by exactly the rules and bands of a same-kind reference |
+| Outerwear beside a top | Compared garment to garment by the tops' own rules; the result adds one line, "Comparing a jacket against your hoodie baseline — allow extra room for layering." — words only |
 | A name that doesn't say what kind of garment it is ("Half-Zip Pullover") | The kind menu, explained as identifying an unclear product: "The product's name doesn't say what kind of garment this is…". Every check of the chart and the garment still applies, and Fynd compares only on your **Compare** |
 | The shop moved to another product without a reload, and the page still shows the last one's details | Read again a few times; if it never catches up, "This page is still changing to another product". Nothing shown, sent or compared |
 | Body chart only | Shown, labelled *Body measurements*, and can't be chosen, with what to open for the garment's measurements, as above, and your garment beside it. Never compared |
@@ -774,8 +778,11 @@ five minutes:
 
 ## Limitations
 
-- **Garments:** hoodies, sweatshirts and T-shirts only. Those are the kinds
-  Fynd's engine compares.
+- **Garments:** tops, outerwear and bottoms, by the families in
+  `assets/garment-families.js` — never footwear. Bottoms show each size's
+  differences but get no recommendation until lower-body tolerances are set.
+  References can be saved as hoodies, sweatshirts, T-shirts, pants, jeans,
+  sweatpants or shorts.
 - **Readable charts:** only charts drawn as HTML tables, or with ARIA table
   roles, can be read. A chart in an image, a canvas or an iframe can't; enter
   it by hand.

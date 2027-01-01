@@ -55,6 +55,7 @@ const estimates = require('./estimate');
 const sizing = require('./records');
 const sizeCheck = require('./size-check');
 const ProfileSchema = require('../../assets/fit-profile-schema.js');
+const Families = require('../../assets/garment-families.js');
 
 const CONTRACT = 'fynd-preliminary-estimate/1';
 const VERIFICATION_STATUS = 'UNVERIFIED_PRELIMINARY';
@@ -199,7 +200,9 @@ function preliminaryFor(garment, type, target, answer, opts) {
   const only = (codes) => check.reasons.filter((r) => codes.includes(r.code)).map((r) => reason(r.code));
   const blocked = owned ? only(ANY_REASON) : check.reasons.map((r) => reason(r.code));
   if (blocked.length) found = none(blocked);
-  else if (engine.FAMILY[owned.category] !== engine.FAMILY[target.category]) found = none([reason('family-mismatch')]);
+  /* garment against garment: any top beside any top (the garment families' rule); body chart against body chart:
+     within the engine's body-chart groups, as ever (engine FAMILY) */
+  else if ((owned.charts.garment && target.charts.garment) ? !Families.sameFamily(owned.category, target.category) : engine.FAMILY[owned.category] !== engine.FAMILY[target.category]) found = none([reason('family-mismatch')]);
   else if (![owned, target].every((r) => sizingSchema.preliminaryRecord(r).eligible)) found = none([reason('ineligible-record')]);
   else if (owned.charts.garment && target.charts.garment) {
     comparisonType = 'garment-to-garment';

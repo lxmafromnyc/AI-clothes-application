@@ -65,13 +65,18 @@
    ---------------------------------------------------------
    Required measurements, by category and method
    ---------------------------------------------------------
-   REQUIREMENTS lists, for each category the server holds sizing data
-   for, what each method needs. Only hoodies, sweatshirts and T-shirts
-   are listed because only they have records and engine parameters
-   (schema.js CATEGORIES); any other category — pants, jeans, shorts,
-   jackets — is INSUFFICIENT_DATA "category-not-supported" rather than
-   held to requirements no data stands behind. A category added later
-   adds its own entry.
+   REQUIREMENTS lists, for each category the engine has parameters for
+   (engine.js CATEGORY_PARAMS), what each method needs:
+     hoodies, sweatshirts, T-shirts   all three methods, as before
+     polos, shirts, knitwear,         garment to garment only, by the
+     cardigans, outerwear             tops' own rule: chest and two more
+     pants, jeans, sweatpants,        garment to garment only: the waist
+     shorts                           and at least one more of the lower
+                                      body's own measurements
+   No lower-body measurement has a tolerance or a reference band yet, so
+   a lower-body comparison is always INSUFFICIENT_DATA
+   "tolerance-not-established" — its differences shown, no size decided.
+   Anything else (footwear) is "category-not-supported".
 
    ---------------------------------------------------------
    Targets
@@ -93,6 +98,7 @@ const engine = require('./engine');
 const sizingSchema = require('./schema');
 const methods = require('./methods');
 const ProfileSchema = require('../../assets/fit-profile-schema.js');
+const Families = require('../../assets/garment-families.js');
 
 const CONTRACT = 'fynd-fit-decision/1';
 const OUTCOMES = { OK: 'OK', INSUFFICIENT_DATA: 'INSUFFICIENT_DATA', NO_MATCH: 'NO_MATCH' };
@@ -122,6 +128,8 @@ const REASONS = {
   'conflicting-references': { outcome: 'INSUFFICIENT_DATA', about: 'The shopper\'s measurements and the sizes they said fit point to different sizes.' },
   'incomplete-size-rows': { outcome: 'INSUFFICIENT_DATA', about: 'No size of the product publishes every measurement the comparison needs.' },
   'reference-range-too-wide': { outcome: 'INSUFFICIENT_DATA', about: 'What Fynd knows of the shopper\'s chest is too wide a range to say how the leading size fits.' },
+  'tolerance-not-established': { outcome: 'INSUFFICIENT_DATA', about: 'The measurements compared have no tolerance or reference band in the engine yet (`dims`): each size\'s differences are shown, and no size is ranked, accepted or recommended.' },
+  'method-not-supported': { outcome: 'INSUFFICIENT_DATA', about: 'This kind of garment is compared only with a garment the shopper owns, measured the same way — not from body measurements or a body chart.' },
   /* NO_MATCH */
   'outside-size-range': { outcome: 'NO_MATCH', about: 'The shopper is beyond the smallest or largest size\'s chart range.' },
   'chest-outside-acceptable-range': { outcome: 'NO_MATCH', about: 'Even the closest size is too tight or too loose through the chest, by the engine\'s own fit classes.' },
@@ -161,6 +169,9 @@ function enteredMessage(r, context) {
   /* a whole chart entered (the extension): "the closest" of its sizes is
      true again, so the catalogue's own words say it */
   const several = context && context.sizes > 1;
+  /* said the same way for a chart read from a page as for a record */
+  /* a reference of another kind saved, or a lower-body product: what would stand in is said, as for a record */
+  if (r.code === 'tolerance-not-established' || r.code === 'method-not-supported' || (r.code === 'missing-required-measurement' && (r.family === 'lower_body' || r.otherReferences))) return null;
   switch (r.code) {
     case 'missing-required-measurement':
       /* a garment of theirs, but only its label: measurements, not size labels */
@@ -168,9 +179,12 @@ function enteredMessage(r, context) {
       if (r.side === 'shopper' && !r.dim) return 'Add the garment you own that fits well, with its measurements, so Fynd has something to compare this item with.';
       if (r.dim === 'chestWidth' && r.side === 'shopper') return 'Every comparison needs the chest width. Measure your own garment’s chest, laid flat from armpit to armpit.';
       if (r.dim === 'chestWidth') return 'Every comparison needs the chest width. Enter it from the product’s chart, if the chart gives it.';
+      if (r.dim === 'waistWidth' && r.side === 'shopper') return 'Every pants, jeans, sweatpants or shorts comparison needs the waist. Measure your own pair’s waist, laid flat across the waistband.';
+      if (r.dim === 'waistWidth') return 'Every pants, jeans, sweatpants or shorts comparison needs the waist, and at least one more measurement taken the same way on both — the hips, inseam, rise, thigh or outseam.';
       return 'Fynd needs at least three measurements taken the same way on both garments, including the chest, to compare them. Enter more from the product’s chart.';
     case 'incompatible-methods':
     case 'method-not-stated':
+      if (context && Families.familyOf(context.category) === 'lower_body') return 'Some measurements weren’t taken the same way on both garments, or the chart doesn’t say how, so they can’t be compared reliably. Fynd needs the waist and at least one more comparable measurement.';
       return 'Some measurements weren’t taken the same way on both garments, or the chart doesn’t say how, so they can’t be compared reliably. Fynd needs at least three comparable measurements, including the chest.';
     /* the one size entered: it failed the comparison — there is no "closest" among others */
     case 'chest-outside-acceptable-range': {
@@ -214,10 +228,20 @@ function customerMessage(r, context) {
       return 'One of your measurements is outside the range Fynd can use. Check it, and its unit, on your fit profile.';
     case 'reference-range-too-wide':
       return 'Fynd can’t tell how this product will fit from what it knows about your chest. Adding your chest measurement to your fit profile would let it suggest a size.';
+    case 'tolerance-not-established':
+      return `Fynd set each size beside your garment, measured the same way, but it hasn’t yet set how close counts as a good fit for ${listDims(r.dims)}, so it can’t say which size is closest or recommend one. The differences are shown as they are.`;
+    case 'method-not-supported':
+      return 'Fynd compares this kind of garment only with one you own, measured the same way — not from body measurements.';
+    case 'missing-required-measurement':
+      if (r.family === 'lower_body') return 'Fynd needs a pair of pants, jeans, sweatpants or shorts you own, with its measurements, to compare this with. A top can’t stand in for it.';
+      /* any top stands in for a top (assets/garment-families.js referenceOrder; `needs` lists them, nearest first) */
+      if (r.family === 'upper_body' && r.measurement === 'reference garment') return 'Fynd needs a top you own — a T-shirt, hoodie, sweater, shirt or jacket alike — with its measurements, to compare this with. A pair of pants or shorts can’t stand in for it.';
+      return 'Fynd doesn’t have enough reliable sizing information to suggest a size for this product.';
     default:
       return 'Fynd doesn’t have enough reliable sizing information to suggest a size for this product.';
   }
 }
+const listDims = (dims) => { const w = (dims || []).map((d) => DIM_WORDS[d] || d); if (!w.length) return 'these measurements'; return w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`; };
 const customerMessages = (decision, context) => [...new Set((decision.reasons || []).map((r) => customerMessage(r, context)))];
 
 /* What each method needs, for each category Fynd holds sizing data for.
@@ -242,7 +266,22 @@ const TOP_REQUIREMENTS = {
     optional: { shopper: [], target: [] }
   }
 };
-const REQUIREMENTS = { hoodies: TOP_REQUIREMENTS, sweatshirts: TOP_REQUIREMENTS, tshirts: TOP_REQUIREMENTS };
+/* the other upper-body subtypes: garment to garment only, by the tops' own requirement */
+const UPPER_REQUIREMENTS = { 'reference-garment': TOP_REQUIREMENTS['reference-garment'] };
+/* the lower body: the waist required on both sides, and at least one more of the lower body's own (engine
+   enoughToRecommend) — compared and shown, never decided while no tolerance is set (tolerance-not-established) */
+const LOWER_REQUIREMENTS = {
+  'reference-garment': {
+    required: { shopper: ['reference.waistWidth'], target: ['garment.waistWidth'] },
+    optional: { shopper: ['reference.hipWidth', 'reference.inseam', 'reference.frontRise', 'reference.thighWidth', 'reference.outseam'], target: ['garment.hipWidth', 'garment.inseam', 'garment.frontRise', 'garment.thighWidth', 'garment.outseam'] },
+    minimumCompared: 2
+  }
+};
+const REQUIREMENTS = {
+  hoodies: TOP_REQUIREMENTS, sweatshirts: TOP_REQUIREMENTS, tshirts: TOP_REQUIREMENTS,
+  polos: UPPER_REQUIREMENTS, shirts: UPPER_REQUIREMENTS, knitwear: UPPER_REQUIREMENTS, cardigans: UPPER_REQUIREMENTS, outerwear: UPPER_REQUIREMENTS,
+  pants: LOWER_REQUIREMENTS, jeans: LOWER_REQUIREMENTS, sweatpants: LOWER_REQUIREMENTS, shorts: LOWER_REQUIREMENTS
+};
 const requirementsFor = (category) => (typeof category === 'string' && REQUIREMENTS[category]) || null;
 
 /* ---------- small helpers ---------- */
@@ -302,9 +341,9 @@ function outOfRange(profile, category) {
     const range = ProfileSchema.rangeOf('chest', m.unit);
     if (range && (m.chest < range[0] || m.chest > range[1])) out.push(reason('measurement-out-of-supported-range', { side: 'shopper', measurement: 'body.chest', value: m.chest, unit: m.unit, range }));
   }
-  /* the garments a comparison for this category may read: its own, and
-     a sibling fleece top's (engine compare() falls back to it) */
-  const family = Object.keys(engine.FAMILY).filter((c) => engine.FAMILY[c] === engine.FAMILY[category]);
+  /* the garments a comparison for this category may read: every reference of its family (engine referenceEntry,
+     assets/garment-families.js referenceOrder) — each held to its ranges before any is used */
+  const family = Families.referenceOrder(category);
   family.forEach((type) => {
     const entry = profile && profile.garments && profile.garments[type];
     const a = entry && entry.anchor && entry.anchor.measurements;
@@ -350,15 +389,18 @@ function compareReasons(c) {
     case 'crowdsourced-data': return [reason('crowdsourced-data', { side: 'target' })];
     case 'invalid-measurements': return [reason('invalid-measurement', { side: 'shopper' })];
     case 'body-chart-only': return [reason('body-vs-garment', { side: 'target' })];
-    case 'no-reference': return [reason('missing-required-measurement', { side: 'shopper', measurement: 'reference garment' })];
-    case 'no-reference-measurements': return [reason('missing-required-measurement', { side: 'shopper', measurement: 'reference.chestWidth' })];
+    case 'no-reference': return [reason('missing-required-measurement', { side: 'shopper', measurement: 'reference garment', family: c.referenceFamily || Families.familyOf(c.category) || null, needs: Array.isArray(c.referenceTypes) ? c.referenceTypes : [], otherReferences: c.otherReferences === true })];
+    case 'no-reference-measurements': return [reason('missing-required-measurement', { side: 'shopper', measurement: Families.familyOf(c.category) === 'lower_body' ? 'reference.waistWidth' : 'reference.chestWidth' })];
+    case 'tolerance-not-established': return [reason('tolerance-not-established', { dims: c.tolerancesMissing || [], compared: c.dimensionsShared || [] })];
     case 'too-few-dimensions':
     case 'nothing-comparable': {
       /* enough shared, but no size publishes them all */
       if (Array.isArray(c.unranked) && c.unranked.length) return [reason('incomplete-size-rows', { side: 'target', sizes: c.unranked, dims: c.dimensionsShared || [] })];
       const shared = c.dimensionsShared || [];
       const out = skipped.length ? skipped : [reason('missing-required-measurement', { side: 'shopper' })];
-      if (!shared.includes('chestWidth') && !out.some((r) => r.dim === 'chestWidth')) out.push(reason('missing-required-measurement', { dim: 'chestWidth', required: true }));
+      /* the one measurement the family requires: the chest of a top, the waist of a lower-body garment */
+      const key = c.dimensionsShared && c.dimensionsShared.some((d) => engine.LOWER_DIMS.includes(d)) || (c.notCompared || []).some((x) => engine.LOWER_DIMS.includes(x.dim)) ? 'waistWidth' : 'chestWidth';
+      if (!shared.includes(key) && !out.some((r) => r.dim === key)) out.push(reason('missing-required-measurement', { dim: key, required: true }));
       return out;
     }
     default: return [];
@@ -366,12 +408,12 @@ function compareReasons(c) {
 }
 
 /* Whether the shopper has a reference garment compare() could use for
-   this category: its own type's, or a sibling fleece top's — the same
+   this category: its own type's, or any other of its family's (any top for a top) — the same
    test as the engine's referenceEntry() */
 function hasReference(profile, category) {
   const garments = (profile && profile.garments) || {};
   const usable = (e) => Boolean(e && e.favorite !== 'none' && e.anchor && (e.anchor.measurements || e.anchor.product));
-  return Object.keys(engine.FAMILY).some((c) => engine.FAMILY[c] === engine.FAMILY[category] && usable(garments[c]));
+  return Families.referenceOrder(category).some((c) => usable(garments[c]));
 }
 
 /* `explained`: compare() has already said why the reference couldn't be
@@ -391,6 +433,7 @@ function recommendReasons(r, explained) {
       case 'no-evidence': return reason('missing-required-measurement', { side: 'shopper', measurement: 'body.chest or a reference' });
       case 'no-candidates': return reason('incomplete-size-rows', { side: 'target' });
       case 'too-few-dimensions': return reason('missing-required-measurement', { side: 'shopper', measurement: 'reference measurements taken the same way' });
+      case 'method-not-supported': return reason('method-not-supported');
       default: return null;
     }
   }).filter(Boolean);
@@ -410,14 +453,16 @@ function recommendReasons(r, explained) {
      unverified             a side's measurement isn't checked
      body-vs-garment        the product publishes only who each size is
                             cut for: a body, never set beside a garment */
-const DIMENSION_STATUSES = ['compatible', 'convertible-estimated', 'incompatible-method', 'method-not-stated', 'missing-reference', 'missing-target', 'unverified', 'body-vs-garment'];
+const DIMENSION_STATUSES = ['compatible', 'convertible-estimated', 'incompatible-method', 'method-not-stated', 'missing-reference', 'missing-target', 'unverified', 'body-vs-garment', 'length-not-comparable'];
 const SKIP_STATUS = {
   'method-mismatch': 'incompatible-method',
   'method-unknown': 'method-not-stated',
   'reference-missing': 'missing-reference',
   'target-missing': 'missing-target',
   'target-unverified': 'unverified',
-  'reference-unverified': 'unverified'
+  'reference-unverified': 'unverified',
+  /* shorts beside a full-length pair: a leg's own length (engine prepare) */
+  'length-not-comparable': 'length-not-comparable'
 };
 const DIMS = ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'];
 const requiredDims = (category) => {
@@ -428,7 +473,7 @@ function dimensionsFor(profile, record) {
   const v = engine.validate(profile || null, record);
   const required = requiredDims(record.category);
   const side = (dim, x) => (x ? { method: x.method, kind: x.kind, status: x.status, words: methods.methodWords(dim, x.method) } : null);
-  if (v.status === 'body-only') return DIMS.map((dim) => Object.assign({ dim, required: required.includes(dim), status: 'body-vs-garment', reference: null, target: null, conversion: null }, { message: dimensionMessage({ dim, status: 'body-vs-garment' }) }));
+  if (v.status === 'body-only') return engine.dimsOf(record.category).map((dim) => Object.assign({ dim, required: required.includes(dim), status: 'body-vs-garment', reference: null, target: null, conversion: null }, { message: dimensionMessage({ dim, status: 'body-vs-garment' }) }));
   const said = (d) => Object.assign(d, { message: dimensionMessage(d, { entered: engine.isShopperEntered(record) }) });
   return (v.dimensions || []).map((x) => said({
     dim: x.dim,
@@ -441,7 +486,7 @@ function dimensionsFor(profile, record) {
 }
 
 /* one dimension's status in a shopper's words */
-const DIM_WORDS = { chestWidth: 'chest', bodyLength: 'length', shoulderWidth: 'shoulders', sleeveLength: 'sleeves' };
+const DIM_WORDS = { chestWidth: 'chest', bodyLength: 'length', shoulderWidth: 'shoulders', sleeveLength: 'sleeves', waistWidth: 'waist', hipWidth: 'hips', inseam: 'inseam', frontRise: 'rise', thighWidth: 'thigh', outseam: 'outseam' };
 function dimensionMessage(d, context) {
   const name = DIM_WORDS[d.dim] || 'measurement';
   const Name = name[0].toUpperCase() + name.slice(1);
@@ -456,6 +501,7 @@ function dimensionMessage(d, context) {
     case 'missing-target': return context && context.entered ? `${Name}: not entered for this item, so it isn’t compared.` : `${Name}: this product’s ${name} isn’t published, so it isn’t compared.`;
     case 'unverified': return `${Name}: not compared, because the measurement hasn’t been checked.`;
     case 'body-vs-garment': return `${Name}: this product’s chart describes the body each size is for, not the garment, so it can’t be set beside your garment.`;
+    case 'length-not-comparable': return `${Name}: shorts and a full-length pair differ in ${name} by design, so it isn’t compared.`;
     default: return `${Name}: not compared.`;
   }
 }
@@ -685,7 +731,7 @@ function decideWithDetail(profile, target, opts) {
      (customerMessage, from the codes): what a page shows for a refusal */
   const entered = engine.isShopperEntered(target);
   const sizes = target && Array.isArray(target.sizes) ? target.sizes.length : 0;
-  const done = (decision) => ({ decision: Object.assign(decision, { messages: decision.outcome === OUTCOMES.OK ? [] : customerMessages(decision, { brand: target && target.brand, entered, sizes }) }), detail });
+  const done = (decision) => ({ decision: Object.assign(decision, { messages: decision.outcome === OUTCOMES.OK ? [] : customerMessages(decision, { brand: target && target.brand, entered, sizes, category: decision.category || (target && target.category) || null }) }), detail });
 
   if (target && target.chart && !target.charts) return done(fromChart(target.chart));
   const record = target && target.record && !target.charts ? target.record : target;

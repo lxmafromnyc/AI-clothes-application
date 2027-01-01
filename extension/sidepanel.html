@@ -70,9 +70,22 @@
             <span class="fp-pill-select" id="p-type-pill">
               <select class="fp-pill" id="p-type">
                 <option value="">Choose kind…</option>
-                <option value="hoodies">Hoodie</option>
-                <option value="sweatshirts">Sweatshirt</option>
-                <option value="tshirts">T-shirt</option>
+                <optgroup label="Tops and outerwear">
+                  <option value="tshirts">T-shirt</option>
+                  <option value="polos">Polo</option>
+                  <option value="shirts">Shirt</option>
+                  <option value="hoodies">Hoodie</option>
+                  <option value="sweatshirts">Sweatshirt</option>
+                  <option value="knitwear">Sweater</option>
+                  <option value="cardigans">Cardigan</option>
+                  <option value="outerwear">Jacket or coat</option>
+                </optgroup>
+                <optgroup label="Bottoms">
+                  <option value="pants">Pants</option>
+                  <option value="jeans">Jeans</option>
+                  <option value="sweatpants">Sweatpants</option>
+                  <option value="shorts">Shorts</option>
+                </optgroup>
               </select>
             </span>
           </div>
@@ -233,8 +246,9 @@
       <form class="fp-form fp-ref-form" id="ref-editor" novalidate hidden aria-labelledby="ref-editor-title">
         <h3 class="fp-h3" id="ref-editor-title">A garment you own that fits well</h3>
         <p class="fp-small">Lay it flat and measure the garment itself — not your body. Kept in this browser only; nothing is sent to Fynd until you compare.</p>
+        <p class="fp-small" id="ref-editor-need" hidden></p>
         <label class="fp-label" for="ref-type">Kind</label>
-        <select class="fp-input" id="ref-type"><option value="hoodies">Hoodie</option><option value="sweatshirts">Sweatshirt</option><option value="tshirts">T-shirt</option></select>
+        <select class="fp-input" id="ref-type"><optgroup label="Tops"><option value="hoodies">Hoodie</option><option value="sweatshirts">Sweatshirt</option><option value="tshirts">T-shirt</option><option value="polos">Polo</option><option value="shirts">Shirt</option><option value="knitwear">Sweater</option><option value="cardigans">Cardigan</option><option value="outerwear">Jacket or coat</option></optgroup><optgroup label="Bottoms"><option value="pants">Pants</option><option value="jeans">Jeans</option><option value="sweatpants">Sweatpants</option><option value="shorts">Shorts</option></optgroup></select>
         <label class="fp-label" for="ref-brand">Brand (optional)</label>
         <input class="fp-input" id="ref-brand" maxlength="60" autocomplete="off">
         <label class="fp-label" for="ref-size">Size on its label (optional)</label>
@@ -242,7 +256,7 @@
         <label class="fp-label" for="ref-unit">Unit</label>
         <select class="fp-input fp-narrow" id="ref-unit"><option value="in">Inches</option><option value="cm">Centimetres</option></select>
         <div id="ref-measures"></div>
-        <label class="fp-label" for="ref-construction">How its sleeves are attached</label>
+        <label class="fp-label" for="ref-construction" id="ref-construction-label">How its sleeves are attached</label>
         <select class="fp-input" id="ref-construction"><option value="">Don’t know</option><option value="set-in">Set-in (a seam round the top of the arm)</option><option value="raglan">Raglan (a seam from the collar to the underarm)</option><option value="drop-shoulder">Dropped shoulder (the seam sits down the arm)</option></select>
         <ul class="fp-list fp-problems" id="ref-errors" role="alert"></ul>
         <div class="fp-actions">
@@ -371,6 +385,7 @@
   <script src="vendor/fynd-payload.js"></script>
   <script src="vendor/fit-feedback-form.js"></script>
   <script src="vendor/fit-profile-schema.js"></script>
+  <script src="vendor/garment-families.js"></script>
   <script src="references.js"></script>
   <script src="collect.js"></script>
   <script src="open-chart.js"></script>

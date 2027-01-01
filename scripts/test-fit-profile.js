@@ -870,6 +870,14 @@ await test('every type of clothing is accepted with its own sizes and its own tr
     pants: { size: '34', length: '32', zone: 'hips-tight' },
     sweatpants: { size: 'L', zone: 'legs-baggy' },
     jeans: { size: '30', length: '28', zone: 'legs-loose' },
+    /* a reference-only type (the extension's saved garments): sized by the waist or a letter, with the trousers' spots */
+    shorts: { size: '32', zone: 'hips-tight' },
+    /* the other tops, reference-only too: any top may be a top's reference — a letter size, a top's spots */
+    polos: { size: 'M', zone: 'chest-tight' },
+    shirts: { size: 'L', zone: 'neckline-tight' },
+    knitwear: { size: 'S', zone: 'sleeves-short' },
+    cardigans: { size: 'XL', zone: 'waist-loose' },
+    outerwear: { size: 'M', zone: 'torso-short' },
     other: { size: 'XS', zone: 'too-long' }
   };
   assert.deepStrictEqual(Object.keys(cases), Schema.GARMENTS.map((g) => g.id), 'every type is covered here');
@@ -1201,14 +1209,31 @@ await test('details are checked: a chest that is a circumference, a measurement 
   assert.strictEqual((await read(jar)).body.profile.garments.tshirts.anchor.measurements.chestWidth, 54.6);
 });
 
-await test('only tops ask about a favourite (T-shirts, hoodies, sweatshirts): another type is refused one, and its details', async () => {
+await test('a favourite that fits: tops as before, and now a lower-body reference pair — jeans keep their own waist, hips, inseam, rise, thigh and outseam, never a top’s chest; a type that keeps no reference (Something else) is still refused one', async () => {
   const { jar } = await signUp('ada@example.test');
-  const a = await guide(jar, byType({ jeans: { favorite: 'perfect' } }));
-  assert.strictEqual(a.status, 400);
-  assert.deepStrictEqual(a.body.errors.map((e) => e.field), ['garments.jeans.favorite']);
+  /* a top's measurement on jeans: refused, by its own field */
   const b = await guide(jar, byType({ jeans: { anchor: { brand: 'Gap', size: '32', measurements: { unit: 'in', chestWidth: 20 } } } }));
   assert.strictEqual(b.status, 400);
-  assert.deepStrictEqual(b.body.errors.map((e) => e.field), ['garments.jeans.anchor']);
+  assert.deepStrictEqual(b.body.errors.map((e) => e.field), ['garments.jeans.anchor.measurements.chestWidth']);
+  /* jeans measured by their own form, with the answer that they fit: kept, each by its own method */
+  const a = await guide(jar, byType({ jeans: { favorite: 'perfect', anchor: { brand: 'Gap', size: '32', length: '32', measurements: { unit: 'in', waistWidth: 16, inseam: 32, hipWidth: 21 } } } }));
+  assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+  assert.deepStrictEqual(a.body.profile.garments.jeans.anchor, {
+    brand: 'Gap', size: '32', length: '32',
+    measurements: { unit: 'in', waistWidth: 16, hipWidth: 21, inseam: 32, frontRise: null, thighWidth: null, outseam: null },
+    methods: { registry: 2, waistWidth: 'flat-waistband-width', hipWidth: 'flat-hip-width', inseam: 'crotch-seam-to-hem' }
+  });
+  assert.strictEqual(a.body.profile.garments.jeans.favorite, 'perfect');
+  /* jeans saved as the guide's own card saves them (brand, size, length): exactly that shape, as before */
+  const plain = await guide(jar, byType({ jeans: { anchor: { brand: 'Levi’s', size: '30', length: '30' } } }));
+  assert.deepStrictEqual(plain.body.profile.garments.jeans.anchor, { brand: 'Levi’s', size: '30', length: '30' });
+  /* a waist out of a pair's range */
+  const far = await guide(jar, byType({ jeans: { anchor: { brand: 'Gap', size: '32', measurements: { unit: 'in', waistWidth: 60, inseam: 32 } } } }));
+  assert.strictEqual(far.status, 400);
+  assert.deepStrictEqual(far.body.errors.map((e) => e.field), ['garments.jeans.anchor.measurements.waistWidth']);
+  const other = await guide(jar, byType({ other: { favorite: 'perfect' } }));
+  assert.strictEqual(other.status, 400);
+  assert.deepStrictEqual(other.body.errors.map((e) => e.field), ['garments.other.favorite']);
 });
 
 await test('the fit profile page keeps the favourite and its details unless the piece changes, and can remove them', async () => {

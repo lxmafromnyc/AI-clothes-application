@@ -58,12 +58,27 @@
 
   /* which measurement a heading is, only when it plainly says so */
   const BODY_ONLY = /\b(height|weight|waist|hips?|seat|inseam|outseam|rise|thigh|knee|neck|hem|armhole|opening)\b/;
-  function dimOf(header) {
+  /* The lower body's own measurements (pants, jeans, sweatpants, shorts): read only for a chart of a lower-body
+     garment (family 'lower_body'), so a top's chart never gains a waist. A length that doesn't say which (a pair's
+     "Length") is none of them; a back rise is not the front rise; a knee, leg opening or hem is none Fynd compares */
+  const LOWER_DIMS = ['waistWidth', 'hipWidth', 'inseam', 'frontRise', 'thighWidth', 'outseam'];
+  function lowerDimOf(h) {
+    if (/\b(height|weight)\b/.test(h)) return null;
+    if (/\binseam\b|\binside leg\b|\binner leg\b/.test(h)) return 'inseam';
+    if (/\bout ?seam\b|\boutside leg\b|\bouter leg\b/.test(h)) return 'outseam';
+    if (/\brise\b/.test(h)) return /\bback\b/.test(h) ? null : 'frontRise';
+    if (/\bthighs?\b/.test(h)) return 'thighWidth';
+    if (/\b(hips?|seat)\b/.test(h)) return 'hipWidth';
+    if (/\bwaist(band)?\b/.test(h)) return 'waistWidth';
+    return null;
+  }
+  function dimOf(header, family) {
     /* the heading's own measurement, not where it's measured from: "Front length (from high point of
        shoulder)" is a length, "Length (shoulder to hem)" too — brackets and "from …" are the method */
     const full = String(header || '').toLowerCase();
     const core = full.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\b(from|measured)\b.*$/, ' ').trim();
     const h = core || full;
+    if (family === 'lower_body') return lowerDimOf(h) || (/\bfront rise\b/.test(full) ? 'frontRise' : null);
     if (BODY_ONLY.test(h)) return null;
     if (/\bsleeves?\b/.test(h)) return 'sleeveLength';
     if (/\bshoulders?\b/.test(h)) return 'shoulderWidth';
@@ -78,6 +93,19 @@
   function methodSaid(dim, words) {
     const w = String(words || '').toLowerCase();
     if (!w) return null;
+    /* the lower body: a width laid flat or a measure all the way around, each only as said; an inseam, an outseam
+       and a front rise are each their own measurement by their name — the words that name them say the method */
+    if (dim === 'waistWidth' || dim === 'hipWidth') {
+      const around = /circumference|all (the way )?around/.test(w);
+      const flat = /\bhalf\b|½|1\/2|laid flat|measured flat|\bflat\b|\bacross\b|\bwidth\b/.test(w);
+      if (around === flat) return null;
+      if (dim === 'waistWidth') return around ? 'waist-circumference' : 'flat-waistband-width';
+      return around ? 'hip-circumference' : 'flat-hip-width';
+    }
+    if (dim === 'inseam') return /\binseam\b|\binside leg\b|\binner leg\b/.test(w) ? 'crotch-seam-to-hem' : null;
+    if (dim === 'outseam') return /\bout ?seam\b|\boutside leg\b|\bouter leg\b/.test(w) ? 'waistband-top-to-hem' : null;
+    if (dim === 'frontRise') return /\bfront rise\b|\brise\s*\(\s*front\s*\)/.test(w) ? 'crotch-seam-to-front-waistband' : null;
+    if (dim === 'thighWidth') return /circumference|all (the way )?around/.test(w) ? null : (/\bhalf\b|½|1\/2|laid flat|measured flat|\bflat\b|\bacross\b|\bwidth\b/.test(w) ? 'flat-thigh-width-below-crotch' : null);
     if (dim === 'chestWidth') {
       if (/circumference|all (the way )?around/.test(w)) return 'garment-circumference';
       if (/\bhalf\b|½|1\/2|laid flat|measured flat|\bflat\b|pit[\s-]*to[\s-]*pit|armpit[\s-]*to[\s-]*armpit|body width/.test(w)) return 'flat-width-armpit-to-armpit';
@@ -147,5 +175,5 @@
   const normalise = (text) => clean(text, 2000).toLowerCase()
     .replace(/[‘’`´]/g, '\'').replace(/[“”″]/g, '"').replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim();
 
-  return { DIMS, clean, parseCell, dimOf, bodyOnly, methodSaid, sizeLike, gridShape, normalise, AIMED_AT_SOFTWARE, aimedAtSoftware };
+  return { DIMS, LOWER_DIMS, clean, parseCell, dimOf, bodyOnly, methodSaid, sizeLike, gridShape, normalise, AIMED_AT_SOFTWARE, aimedAtSoftware };
 });

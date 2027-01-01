@@ -190,7 +190,8 @@
   function raw() {
     const v = (id) => ($(id) ? $(id).value : '');
     const measurements = {};
-    const methods = { registry: Candidate.REGISTRY };
+    /* a top's four: named under registry version 1, as ever (FitCandidate.registryFor) */
+    const methods = { registry: Candidate.registryFor ? Candidate.registryFor(DIMS) : Candidate.REGISTRY };
     DIMS.forEach((d) => { measurements[d] = v(`ffc-m-${d}`); methods[d] = v(`ffc-how-${d}`) || null; });
     /* how its sleeves are attached, only when the shopper says (assets/fit-candidate.js) */
     const construction = $('ffc-construction') ? v('ffc-construction') : '';
@@ -440,17 +441,17 @@
     }
   }
   /* The page's lead follows the garment kept in step 1 (FindFitReference.choice, read each
-     time — the same garment the bar above shows): its family is the best match. */
+     time — the same garment the bar above shows): its family is what it may be compared with —
+     any top for a top (Candidate.familyOf). Its own kind stays on its pill. */
   const lead = $('ff-lead');
   const TYPE_COPY = {
-    fleece: { lead: 'Compare a new hoodie or sweatshirt with one you already own.' },
-    tees: { lead: 'Compare a new T-shirt with one you already own.' }
+    upper_body: { lead: 'Compare a new top with one you already own.' }
   };
   const NEUTRAL_COPY = { lead: 'Compare an item with one you already own.' };
   function drawTypeCopy() {
     const R = global.FindFitReference;
     const c = R && R.choice ? R.choice() : null;
-    const copy = (c && TYPE_COPY[Candidate.FAMILY[c.type]]) || NEUTRAL_COPY;
+    const copy = (c && TYPE_COPY[Candidate.familyOf(c.type)]) || NEUTRAL_COPY;
     if (lead && lead.textContent !== copy.lead) lead.textContent = copy.lead;
   }
   if ($('ff-against-change')) $('ff-against-change').addEventListener('click', () => {

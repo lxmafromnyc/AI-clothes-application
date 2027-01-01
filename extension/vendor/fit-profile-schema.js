@@ -138,7 +138,8 @@
      (api/_sizing/methods.js REGISTRY_VERSION) a saved reference's
      methods are named under. The server checks every id against that
      registry; one it doesn't know is "not stated", and never compared. */
-  const METHODS_REGISTRY_VERSION = 1;
+  /* 2: the lower body's measurements (waist, hips, inseam, rise, thigh, outseam); every version-1 id is unchanged */
+  const METHODS_REGISTRY_VERSION = 2;
   const METHOD_ID = /^[a-z][a-z-]{1,39}$/;
 
   const UNITS = ['in', 'cm'];
@@ -205,9 +206,21 @@
     { id: 'tshirts', label: 'T-shirts', one: 'T-shirt', many: 'T-shirts', group: 'tops', sizes: 'letter', favorite: true, sleeves: 'short' },
     { id: 'hoodies', label: 'Hoodies', one: 'hoodie', many: 'hoodies', group: 'tops', sizes: 'letter', favorite: true, sleeves: 'long' },
     { id: 'sweatshirts', label: 'Sweatshirts', one: 'sweatshirt', many: 'sweatshirts', group: 'tops', sizes: 'letter', favorite: true, sleeves: 'long' },
-    { id: 'pants', label: 'Pants', one: 'pants', many: 'pants', group: 'trousers', sizes: 'waist-or-letter', lengths: true },
-    { id: 'sweatpants', label: 'Sweatpants', one: 'sweatpants', many: 'sweatpants', group: 'sweatpants', sizes: 'letter' },
-    { id: 'jeans', label: 'Jeans', one: 'jeans', many: 'jeans', group: 'trousers', sizes: 'waist', lengths: true },
+    /* `measured`: a lower-body reference garment may keep its own measurements (LOWER_MEASURES) and how well it
+       fits, like a favourite top — kept by the extension and the server; the guide's cards still ask only for a
+       brand, a size and a length (the guide shows the favourite-piece questions for `favorite` types alone) */
+    { id: 'pants', label: 'Pants', one: 'pants', many: 'pants', group: 'trousers', sizes: 'waist-or-letter', lengths: true, measured: true },
+    { id: 'sweatpants', label: 'Sweatpants', one: 'sweatpants', many: 'sweatpants', group: 'sweatpants', sizes: 'letter', measured: true },
+    { id: 'jeans', label: 'Jeans', one: 'jeans', many: 'jeans', group: 'trousers', sizes: 'waist', lengths: true, measured: true },
+    /* `guide: false`: a reference type only (the extension's saved garments) — never one of the guide's cards */
+    { id: 'shorts', label: 'Shorts', one: 'shorts', many: 'shorts', group: 'trousers', sizes: 'waist-or-letter', measured: true, guide: false },
+    /* the other tops, as references only: a top's own four measurements (GARMENT_MEASURES), by their sleeves' ranges
+       (`sleeves: 'any'`: a shirt's may be short or long) */
+    { id: 'polos', label: 'Polos', one: 'polo', many: 'polos', group: 'tops', sizes: 'letter', measured: true, guide: false, sleeves: 'short' },
+    { id: 'shirts', label: 'Shirts', one: 'shirt', many: 'shirts', group: 'tops', sizes: 'letter', measured: true, guide: false, sleeves: 'any' },
+    { id: 'knitwear', label: 'Sweaters', one: 'sweater', many: 'sweaters', group: 'tops', sizes: 'letter', measured: true, guide: false, sleeves: 'long' },
+    { id: 'cardigans', label: 'Cardigans', one: 'cardigan', many: 'cardigans', group: 'tops', sizes: 'letter', measured: true, guide: false, sleeves: 'long' },
+    { id: 'outerwear', label: 'Jackets and coats', one: 'jacket or coat', many: 'jackets and coats', group: 'tops', sizes: 'letter', measured: true, guide: false, sleeves: 'long' },
     { id: 'other', label: 'Something else', one: null, many: 'clothes', group: 'other', sizes: 'letter', named: true }
   ];
   const GARMENT_IDS = GARMENTS.map((g) => g.id);
@@ -371,11 +384,59 @@
     }
   };
   const GARMENT_MEASURE_KEYS = Object.keys(GARMENT_MEASURES);
-  /* the plausible range of one measurement, for one type, in one unit */
+  /* A lower-body reference garment's own measurements, laid flat or along a seam — the same names and methods as
+     api/_sizing/methods.js's lower-body dimensions. Each one way only: a waist or hip laid flat and one all the way
+     around are different measurements, never converted. Ranges span an adult's shorts to full-length trousers. */
+  const LOWER_MEASURES = {
+    waistWidth: {
+      label: 'Waist, flat', method: 'flat-waistband-width',
+      how: 'Button it, lay it flat, and measure straight across the top of the waistband, edge to edge.',
+      range: { in: [10, 32], cm: [25, 82] }
+    },
+    hipWidth: {
+      label: 'Hips, flat', method: 'flat-hip-width',
+      how: 'Lay it flat and measure straight across the widest part of the hips, just above the crotch seam.',
+      range: { in: [13, 36], cm: [33, 92] }
+    },
+    inseam: {
+      label: 'Inseam', method: 'crotch-seam-to-hem',
+      how: 'Along the inside of one leg, from the crotch seam down to the hem.',
+      range: { in: [1, 40], cm: [3, 102] }
+    },
+    frontRise: {
+      label: 'Front rise', method: 'crotch-seam-to-front-waistband',
+      how: 'From the crotch seam up the front to the top of the waistband.',
+      range: { in: [5, 18], cm: [13, 46] }
+    },
+    thighWidth: {
+      label: 'Thigh, flat', method: 'flat-thigh-width-below-crotch',
+      how: 'Lay one leg flat and measure straight across it, just below the crotch.',
+      range: { in: [6, 20], cm: [15, 51] }
+    },
+    outseam: {
+      label: 'Outseam', method: 'waistband-top-to-hem',
+      how: 'Along the outside of one leg, from the top of the waistband down to the hem.',
+      range: { in: [8, 50], cm: [20, 127] }
+    }
+  };
+  const LOWER_MEASURE_KEYS = Object.keys(LOWER_MEASURES);
+  /* the lower-body types a reference may be measured for */
+  const LOWER_TYPES = ['pants', 'jeans', 'sweatpants', 'shorts'];
+  /* every garment measurement the profile knows, upper and lower, by key */
+  const ALL_MEASURES = Object.assign({}, GARMENT_MEASURES, LOWER_MEASURES);
+  const ALL_MEASURE_KEYS = Object.keys(ALL_MEASURES);
+  /* a type's own measurements: the lower body's for pants, jeans, sweatpants and shorts; the four of a top otherwise */
+  const measuresFor = (garmentId) => (LOWER_TYPES.includes(garmentId) ? LOWER_MEASURES : GARMENT_MEASURES);
+  const measureKeysFor = (garmentId) => Object.keys(measuresFor(garmentId));
+  /* the plausible range of one measurement, for one type, in one unit (null for a measurement the type doesn't take) */
   const measureRange = (garmentId, key, unit) => {
+    const own = measuresFor(garmentId)[key];
+    if (!own) return null;
+    if (own.longRange === undefined) return own.range[unit];
     const g = GARMENTS.find((x) => x.id === garmentId);
-    const m = GARMENT_MEASURES[key];
-    return ((g && g.sleeves === 'long') ? m.longRange : m.range)[unit];
+    /* a top the guide has no card for, or one whose sleeves may be either (a shirt): short or long sleeves alike */
+    if (!g || g.sleeves === 'any') return [Math.min(own.range[unit][0], own.longRange[unit][0]), Math.max(own.range[unit][1], own.longRange[unit][1])];
+    return ((g.sleeves === 'long') ? own.longRange : own.range)[unit];
   };
   /* Another legitimate way to measure the same dimension of the same
      garment, kept beside the form's own measurement — never instead of
@@ -410,11 +471,13 @@
   const MAX_ALTERNATES = ALTERNATE_KEYS.length;
   /* the plausible range for one value as the method it was taken by measures it, or null for a method the profile doesn't take */
   const methodRange = (garmentId, key, method, unit) => {
-    if (GARMENT_MEASURES[key] && method === GARMENT_MEASURES[key].method) return measureRange(garmentId, key, unit);
-    const alt = ALTERNATE_MEASURES[key];
+    const own = measuresFor(garmentId)[key];
+    if (own && method === own.method) return measureRange(garmentId, key, unit);
+    const alt = measuresFor(garmentId) === GARMENT_MEASURES ? ALTERNATE_MEASURES[key] : null;
     if (!alt || alt.method !== method) return null;
     const g = GARMENTS.find((x) => x.id === garmentId);
-    return ((g && g.sleeves === 'long') ? alt.longRange : alt.range)[unit] || null;
+    if (!g || g.sleeves === 'any') return [Math.min(alt.range[unit][0], alt.longRange[unit][0]), Math.max(alt.range[unit][1], alt.longRange[unit][1])];
+    return ((g.sleeves === 'long') ? alt.longRange : alt.range)[unit] || null;
   };
 
   /* notes: what the shopper likes about its fit, in their own words —
@@ -576,7 +639,8 @@
       const garments = isPlainObject(profile.garments) ? Object.fromEntries(Object.entries(profile.garments).map(([type, entry]) => {
         const anchor = isPlainObject(entry) && isPlainObject(entry.anchor) ? entry.anchor : null;
         if (!anchor || !isPlainObject(anchor.measurements) || isPlainObject(anchor.methods)) return [type, entry];
-        const methods = methodsFor(anchor.measurements);
+        const given = GARMENT_MEASURE_KEYS.filter((key) => typeof anchor.measurements[key] === 'number' && Number.isFinite(anchor.measurements[key]));
+        const methods = given.length ? Object.assign({ registry: 1 }, Object.fromEntries(given.map((key) => [key, GARMENT_MEASURES[key].method]))) : null;
         return [type, methods ? Object.assign({}, entry, { anchor: Object.assign({}, anchor, { methods }) }) : entry];
       })) : profile.garments;
       return Object.assign({}, profile, { schemaVersion: 6, garments });
@@ -589,10 +653,14 @@
 
   /* the form's own method for each measurement given, under this registry
      version; null when none is given */
-  function methodsFor(measurements) {
-    const given = GARMENT_MEASURE_KEYS.filter((key) => typeof measurements[key] === 'number' && Number.isFinite(measurements[key]));
+  function methodsFor(measurements, garmentId) {
+    const form = garmentId ? measuresFor(garmentId) : ALL_MEASURES;
+    const given = Object.keys(form).filter((key) => typeof measurements[key] === 'number' && Number.isFinite(measurements[key]));
     if (!given.length) return null;
-    return Object.assign({ registry: METHODS_REGISTRY_VERSION }, Object.fromEntries(given.map((key) => [key, GARMENT_MEASURES[key].method])));
+    /* named under the first registry version that holds every method given: a top's four are version 1's, as they
+       always were (a top saved again keeps exactly the methods block it had); a lower-body measurement is version 2's */
+    const registry = given.every((key) => GARMENT_MEASURE_KEYS.includes(key)) ? 1 : METHODS_REGISTRY_VERSION;
+    return Object.assign({ registry }, Object.fromEntries(given.map((key) => [key, form[key].method])));
   }
 
   /* a stored methods block, shaped: its registry version and an id for
@@ -601,8 +669,8 @@
   function shapeMethods(raw, measurements) {
     if (!measurements || !isPlainObject(raw)) return null;
     const out = { registry: Number.isInteger(raw.registry) ? raw.registry : null };
-    GARMENT_MEASURE_KEYS.forEach((key) => {
-      if (measurements[key] !== null && typeof raw[key] === 'string' && METHOD_ID.test(raw[key])) out[key] = raw[key];
+    ALL_MEASURE_KEYS.forEach((key) => {
+      if (measurements[key] !== null && measurements[key] !== undefined && typeof raw[key] === 'string' && METHOD_ID.test(raw[key])) out[key] = raw[key];
     });
     return out;
   }
@@ -614,9 +682,9 @@
     const brand = typeof raw.brand === 'string' ? raw.brand : null;
     const size = typeof raw.size === 'string' ? raw.size : null;
     const length = garment && garment.lengths && typeof raw.length === 'string' ? raw.length : null;
-    const details = garment && garment.favorite ? shapeDetails(raw) : null;
+    const details = garment && (garment.favorite || garment.measured) ? shapeDetails(raw, garment) : null;
     if (!brand && !size && !length && !hasDetails(details)) return null;
-    if (garment && garment.lengths) return { brand, size, length };
+    if (garment && garment.lengths) return Object.assign({ brand, size, length }, garment.measured ? onlySaid(details) : {});
     return Object.assign({ brand, size }, onlySaid(details));
   }
 
@@ -630,7 +698,7 @@
 
   /* The favourite piece's details, as stored: only named fields, each
      null when not said. */
-  function shapeDetails(raw) {
+  function shapeDetails(raw, garment) {
     const p = isPlainObject(raw.product) ? raw.product : null;
     const product = p && (typeof p.name === 'string' || typeof p.url === 'string')
       ? { name: typeof p.name === 'string' ? p.name : null, url: typeof p.url === 'string' ? p.url : null }
@@ -638,12 +706,14 @@
     const likes = Array.isArray(raw.likes) ? FAVORITE_LIKE_IDS.filter((id) => raw.likes.includes(id)) : [];
     const m = isPlainObject(raw.measurements) ? raw.measurements : null;
     let measurements = null;
+    /* the type's own measurements, as stored (a top's four; a lower-body garment's own) */
+    const keys = garment ? measureKeysFor(garment.id) : GARMENT_MEASURE_KEYS;
     if (m && UNITS.includes(m.unit)) {
       measurements = { unit: m.unit };
-      GARMENT_MEASURE_KEYS.forEach((key) => {
+      keys.forEach((key) => {
         measurements[key] = typeof m[key] === 'number' && Number.isFinite(m[key]) ? m[key] : null;
       });
-      if (GARMENT_MEASURE_KEYS.every((key) => measurements[key] === null)) measurements = null;
+      if (keys.every((key) => measurements[key] === null)) measurements = null;
     }
     const notes = typeof raw.notes === 'string' && raw.notes ? raw.notes : null;
     const construction = SLEEVE_CONSTRUCTIONS.includes(raw.construction) ? raw.construction : null;
@@ -722,6 +792,7 @@
       if (garment.named) entry.name = typeof raw.name === 'string' ? raw.name : null;
       entry.line = typeof raw.line === 'string' ? raw.line : null;
       if (garment.favorite) entry.favorite = typeof raw.favorite === 'string' ? raw.favorite : null;
+      else if (garment.measured && typeof raw.favorite === 'string') entry.favorite = raw.favorite;
       if (!garmentIsEmpty(entry)) shaped.garments[garment.id] = entry;
     });
 
@@ -819,6 +890,10 @@
   /* The types the size engine can size so far (api/_sizing/engine.js's
      CATEGORY_PARAMS; scripts/test-sizing.js holds the two together). */
   const SIZED_TYPES = ['tshirts', 'hoodies', 'sweatshirts'];
+  /* The types a reference garment may be saved as and compared by (the size engine's garment-to-garment comparison):
+     the three tops above, every other top (polos, shirts, sweaters, cardigans, outerwear), and the lower body's own. The guide's readiness still speaks only of SIZED_TYPES: no
+     lower-body product has a checked record yet, and a lower-body comparison ranks no size (no tolerance is set) */
+  const REFERENCE_TYPES = SIZED_TYPES.concat(['polos', 'shirts', 'knitwear', 'cardigans', 'outerwear'], LOWER_TYPES);
 
   /* What one type's saved answers can support, said without promising
      more than the data holds:
@@ -916,17 +991,17 @@
     }
 
     let details = null;
-    if (garment.favorite) {
+    if (garment.favorite || garment.measured) {
       details = readDetails(raw, at, fail, garment);
       if (!details) ok = false;
     } else if (['product', 'likes', 'measurements', 'notes'].some((k) => raw[k] !== undefined && raw[k] !== null)) {
-      fail(at, `Only ${GARMENTS.filter((g) => g.favorite).map((g) => g.many).join(' and ')} keep a product, what fits well, or measurements.`);
+      fail(at, `Only ${GARMENTS.filter((g) => g.favorite || g.measured).map((g) => g.many).join(', ')} keep a product, what fits well, or measurements.`);
       ok = false;
     }
 
     if (!ok) return { ok: false };
     if (!brand.brand && !size && !length && !hasDetails(details)) return { ok: true, anchor: null };
-    if (garment.lengths) return { ok: true, anchor: { brand: brand.brand, size, length } };
+    if (garment.lengths) return { ok: true, anchor: Object.assign({ brand: brand.brand, size, length }, garment.measured ? onlySaid(details) : {}) };
     return { ok: true, anchor: Object.assign({ brand: brand.brand, size }, onlySaid(details)) };
   }
 
@@ -977,10 +1052,16 @@
       if (!isPlainObject(m)) { fail(`${at}.measurements`, 'Send the measurements as an object.'); ok = false; } else {
         const said = {};
         let any = false;
-        GARMENT_MEASURE_KEYS.forEach((key) => {
+        const form = measuresFor(garment.id);
+        /* a measurement this type doesn't take (a chest on jeans, a waist on a hoodie): said, never kept */
+        Object.keys(m).filter((key) => key !== 'unit' && ALL_MEASURES[key] && !form[key] && !blank(m[key])).forEach((key) => {
+          fail(`${at}.measurements.${key}`, `${garment.label} don’t take a ${ALL_MEASURES[key].label.toLowerCase().replace(/, flat$/, '')} measurement.`);
+          ok = false;
+        });
+        Object.keys(form).forEach((key) => {
           const read = readNumber(m[key]);
           if (read.blank) { said[key] = null; return; }
-          if (!read.ok) { fail(`${at}.measurements.${key}`, `Enter the ${GARMENT_MEASURES[key].label.toLowerCase()} as a number, like 21 or 21.5.`); ok = false; return; }
+          if (!read.ok) { fail(`${at}.measurements.${key}`, `Enter the ${form[key].label.toLowerCase()} as a number, like 21 or 21.5.`); ok = false; return; }
           said[key] = round1(read.value);
           any = true;
         });
@@ -989,11 +1070,11 @@
           fail(`${at}.measurements.unit`, 'Choose inches or centimetres, so the measurements mean what you meant.');
           ok = false;
         } else if (any && ok) {
-          GARMENT_MEASURE_KEYS.forEach((key) => {
+          Object.keys(form).forEach((key) => {
             if (said[key] === null) return;
             const [min, max] = measureRange(garment.id, key, unit);
             if (said[key] < min || said[key] > max) {
-              let message = `${GARMENT_MEASURES[key].label} should be between ${min} and ${max} ${unit} for a ${garment.one}.`;
+              let message = `${form[key].label} should be between ${min} and ${max} ${unit} for ${garment.measured ? garment.many : `a ${garment.one}`}.`;
               if (key === 'chestWidth' && said[key] > max) message += ' Measure it laid flat, armpit to armpit — about half the way around.';
               fail(`${at}.measurements.${key}`, message);
               ok = false;
@@ -1015,7 +1096,7 @@
     }
     /* how each was taken: the form's own method for it, under the current
        registry version — never what a client says it measured */
-    return ok ? { product, likes, measurements, methods: measurements ? methodsFor(measurements) : null, alternates, notes, construction } : null;
+    return ok ? { product, likes, measurements, methods: measurements ? methodsFor(measurements, garment.id) : null, alternates, notes, construction } : null;
   }
 
   /* Alternate measurements, as sent: [{ dimension, value }], each one of
@@ -1086,7 +1167,7 @@
     }
 
     if (raw.favorite !== undefined) {
-      if (!garment.favorite) fail(`${at}.favorite`, `Only ${GARMENTS.filter((g) => g.favorite).map((g) => g.many).join(' and ')} ask about a favourite that fits.`);
+      if (!garment.favorite && !garment.measured) fail(`${at}.favorite`, `Only ${GARMENTS.filter((g) => g.favorite || g.measured).map((g) => g.many).join(', ')} ask about a favourite that fits.`);
       else if (blank(raw.favorite)) out.favorite = null;
       else if (FAVORITE_IDS.includes(raw.favorite)) {
         out.favorite = raw.favorite;
@@ -1417,6 +1498,13 @@
     FAVORITE_LIKES,
     GARMENT_MEASURES,
     GARMENT_MEASURE_KEYS,
+    LOWER_MEASURES,
+    LOWER_MEASURE_KEYS,
+    LOWER_TYPES,
+    ALL_MEASURES,
+    ALL_MEASURE_KEYS,
+    measuresFor,
+    measureKeysFor,
     SLEEVE_CONSTRUCTIONS,
     measureRange,
     ALTERNATE_MEASURES,
@@ -1443,6 +1531,7 @@
     describeFavorite,
     readiness,
     SIZED_TYPES,
+    REFERENCE_TYPES,
     upgrade,
     empty,
     emptyGarment,

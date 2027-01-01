@@ -3,7 +3,7 @@
    Fynd — copy the shared sizing code into the browser extension
 
    Chrome loads an unpacked extension from its own folder only, so the
-   extension carries copies of six files the site and server use:
+   extension carries copies of seven files the site and server use:
 
      assets/sizing-tables.js   how a size table is recognised and labelled
      assets/chart-reading.js   how a chart's headings and cells are read
@@ -14,6 +14,8 @@
      assets/fit-profile-schema.js the Fit Profile's rules, so a reference
                                garment saved in this browser is checked as
                                the server will read it (references.js)
+     assets/garment-families.js  garment families and subtypes: what a
+                               product is, for sizing (extract.js, the panel)
 
    No comparison code is copied: the extension never compares. Fynd's
    server does (api/_sizing/engine.js), when the panel asks it.
@@ -28,7 +30,7 @@ const fs = require('fs');
 const path = require('path');
 
 const REPO = path.join(__dirname, '..');
-const SHARED = ['sizing-tables.js', 'chart-reading.js', 'fynd-payload.js', 'size-chart.js', 'fit-feedback-form.js', 'fit-profile-schema.js'];
+const SHARED = ['sizing-tables.js', 'chart-reading.js', 'fynd-payload.js', 'size-chart.js', 'fit-feedback-form.js', 'fit-profile-schema.js', 'garment-families.js'];
 
 function sync() {
   fs.mkdirSync(path.join(REPO, 'extension/vendor'), { recursive: true });

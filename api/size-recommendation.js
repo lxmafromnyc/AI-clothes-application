@@ -336,7 +336,9 @@ function sizeListing(given, record) {
 /* The search page's listings for one type: each matched to a record,
    or left out. Pure — the profile is the caller's, read by the handler. */
 function fitFor(profile, type, items) {
-  const covered = Boolean(engine.CATEGORY_PARAMS[type]);
+  /* the three tops Fynd holds checked records for: every other kind the engine compares garment to garment only, on a
+     chart read from its page — never a search listing sized from a record */
+  const covered = ProfileSchema.SIZED_TYPES.includes(type) && Boolean(engine.CATEGORY_PARAMS[type]);
   const sized = [];
   if (covered) {
     items.forEach((item, index) => {
@@ -351,10 +353,13 @@ function fitFor(profile, type, items) {
 /* a reference garment sent in a body, read by the fit profile's own
    validator: { profile } (a profile holding just that garment), or
    { error } with what was wrong */
-function unsavedProfile(reference) {
+/* types: the kinds this route reads a reference as — every reference type for a garment comparison; the three tops
+   only for a body estimate, which reads a top's body chart */
+function unsavedProfile(reference, types) {
+  const allowed = types || ProfileSchema.REFERENCE_TYPES;
   const type = reference && typeof reference.type === 'string' ? reference.type : '';
-  if (!ProfileSchema.SIZED_TYPES.includes(type) || !reference.garment || typeof reference.garment !== 'object' || Array.isArray(reference.garment)) {
-    return { error: { error: 'Describe a hoodie, sweatshirt or T-shirt that fits you, to compare with.', reason: 'invalid-reference' } };
+  if (!allowed.includes(type) || !reference.garment || typeof reference.garment !== 'object' || Array.isArray(reference.garment)) {
+    return { error: { error: allowed === ProfileSchema.SIZED_TYPES ? 'Describe a hoodie, sweatshirt or T-shirt that fits you, to estimate from.' : 'Describe a hoodie, sweatshirt, T-shirt, or pants, jeans, sweatpants or shorts that fit you, to compare with.', reason: 'invalid-reference' } };
   }
   const { answers, errors } = ProfileSchema.normaliseGuide({ garments: { [type]: reference.garment } });
   if (errors.length || !answers.garments || !answers.garments[type]) {
@@ -499,7 +504,7 @@ async function estimateFromOwned(req, res) {
   let profile = null;
   let type = null;
   if (sent.reference !== undefined && sent.reference !== null) {
-    const read = unsavedProfile(sent.reference);
+    const read = unsavedProfile(sent.reference, ProfileSchema.SIZED_TYPES);
     if (read.error) return res.status(400).json(read.error);
     profile = read.profile;
     type = sent.reference.type;
@@ -614,7 +619,7 @@ async function compareCandidate(req, res) {
     }
     if (sent.referenceType !== undefined) {
       const type = typeof sent.referenceType === 'string' ? sent.referenceType : '';
-      const garment = ProfileSchema.SIZED_TYPES.includes(type) && profile && profile.garments ? profile.garments[type] : null;
+      const garment = ProfileSchema.REFERENCE_TYPES.includes(type) && profile && profile.garments ? profile.garments[type] : null;
       if (!garment || !garment.anchor) return res.status(404).json({ error: 'That garment isn’t saved on your fit profile.', reason: 'reference-not-found' });
       /* that garment alone: the comparison never reaches for another the shopper didn't choose */
       profile = Object.assign({}, profile, { garments: { [type]: garment } });
