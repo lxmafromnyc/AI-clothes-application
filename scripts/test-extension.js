@@ -119,6 +119,10 @@ const raw = (tables, extra) => Object.assign({
     const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
     assert.deepStrictEqual(code.match(/storage\.local/g), ['storage.local'], 'chrome.storage.local named once in code: the store handed to references.js');
     assert.match(src, /const store = chrome\.storage\.local;/);
+    /* and one UI-only mark beside them: whether Settings & Store Access has opened by itself on the first run — never the worker's fyndAutoShow */
+    assert.match(src, /const SETTINGS_SHOWN = 'fyndSettingsShown';/);
+    assert.deepStrictEqual(code.match(/\bstore\.(get|set|remove)\([^)]*\)/g), ['store.get(SETTINGS_SHOWN)', 'store.set({ [SETTINGS_SHOWN]: true })']);
+    assert.ok(!/fyndAutoShow/.test(code), 'the panel never reads or writes the worker’s choice');
     const refs = fs.readFileSync(path.join(EXT, 'references.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\beval\s*\(|new Function|innerHTML|chrome\.|storage\.sync|localStorage/.test(refs), 'references.js: no network, no store of its own — only the one it is handed');
     assert.deepStrictEqual(refs.match(/storage\.(get|set)\(/g).sort(), ['storage.get(', 'storage.set(', 'storage.set('], 'read and written under its one key');

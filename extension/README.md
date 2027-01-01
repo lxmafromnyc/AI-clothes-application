@@ -594,6 +594,56 @@ table's text, the garment type, the model, the prompt version and the answer
 schema's version, never you. A cached answer is
 checked again on every use and spends no allowance.
 
+## How the panel is laid out
+
+By default the panel shows four sections. Everything else is one click away,
+in a fold:
+
+1. **The product**, in one compact summary: its name, its brand as a small
+   badge, its kind as an editable pill (**Hoodie ▾**) and the sizes its page
+   gives, as pills. Only sizes read from the page are shown; with none, no
+   row. **Product details** (closed) holds the name and brand fields, for
+   corrections, the product's colour, code and page, and where each part was
+   read from.
+2. **The recommendation, or the next step.**
+   - After a comparison, directly under the product: **Recommended size**, the
+     engine's size, one line of its explanation, and **Measurement breakdown**
+     (closed) with every size's differences, reliability, caveats, where the
+     measurements and the garment came from, and whether Fynd compared it on
+     its own. A NO_MATCH or INSUFFICIENT_DATA answer is shown the same way, in
+     the engine's own words.
+   - With no chart Fynd can use yet, one card: **Next step**, a heading that
+     names what to open, the instruction ending with **Read again** (for Zara: "Click
+     “Product measurements” under the size selector, then click Read again."),
+     **Read again** (the panel's existing read, which reads the page again and
+     never compares by itself) as the one primary action, and **Enter
+     measurements manually** (the existing hand entry) beside it. The heading
+     names the shop's own control only for a shop whose page Fynd knows
+     (`retailers.js`): **Open UNIQLO's "Size guide"**, **Open Zara's "Product
+     measurements"**. For any other shop it is the page's own size-guide button
+     by its words, or a neutral **Open the product's size chart**; with only a
+     body chart, **Only body sizes on this page**.
+3. **Your garment**, in one row: **Baseline: Owned Brand hoodie · Size L** with
+   **Change**, which opens your saved garments, the links to your profile and
+   **Add a reference garment**. With none chosen yet, the row says so with
+   **Choose reference garment**. The list opens by itself while there is
+   something to do there: no garment chosen, or the one chosen can't be
+   compared with this chart (what's missing is listed under the row). After a
+   result, the row's **Change** goes back to the measurements and the garment.
+4. **Settings & Store Access** (closed): **Send to Find Fit**, **Fynd's button
+   on UNIQLO** and **Auto-show Check Fit on clothing sites**, with their
+   permission status and controls, unchanged.
+   - It opens by itself only on the first run, while auto-show is off, so the
+     opt-in can be found. A UI-only mark (`fyndSettingsShown`, in this
+     browser's store, separate from the worker's `fyndAutoShow`) records that.
+     So it never opens by itself again, whether auto-show is later turned on or
+     off. Opening it asks Chrome for nothing.
+   - It also opens when **Send to Find Fit** is the way on for a page: one
+     that names a product and gives nothing else Fynd can read sizing from.
+
+The panel works at narrow side-panel widths (checked at 320px) without
+sideways scrolling.
+
 ## What the panel shows
 
 | State | What you see |
@@ -604,7 +654,7 @@ checked again on every use and spends no allowance.
 | A page that names something at a product-like address and says nothing of what kind of page it is | "Fynd can't tell whether this page is one product", with hand entry. **Send to Find Fit** stays disabled until the shopper ticks "This page is one specific product" |
 | Page Chrome won't let extensions read (settings, Web Store, PDFs) | Says so |
 | Clicked on another page or site | "Click Fynd to read this page" |
-| No chart on the page | Says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. Then click Fynd again, and Fynd compares by itself when nothing is left to check. Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
+| No chart on the page | The next-step card (above). It says so, with what to open: the shop's own instruction for a shop Fynd knows (`retailers.js`), else the page's own size-guide button by its words, else a size guide in general. The instruction ends with **Read again**, the card's own action: it reads the page again and shows the chart, and **Compare** compares (a fresh click of Fynd's toolbar or on-page button also reads it, and compares by itself when nothing is left to check). Manual entry stays open. Beside it, your garment: the measured one Fynd will check this product against (compared only if at least three measurements are taken the same way, chest included), one with too few measurements (and where to add them), or none yet, and what Fynd will ask for. A garment chosen on Fynd's website by name and size alone isn't measured, so it can't be compared |
 | Knitwear, a jacket or coat, or pants, shorts or a skirt by the product's name (`extract.js kindNamed`), no kind chosen | One line at the top: "Comparison unavailable: Fynd doesn't compare … yet — only T-shirts, hoodies and sweatshirts." The kind is never set to one Fynd compares. The measurements read from the page stay folded under **Measurements read from the page**, there to open. No list of what the chart still needs, no garment and no **Compare**; no comparison is requested. Locked: no kind menu is offered, and no kind chosen or forced (the hidden menu, the product form, a forced **Compare**) unlocks it |
 | A name that doesn't say what kind of garment it is ("Half-Zip Pullover") | The kind menu, explained as identifying an unclear product: "The product's name doesn't say what kind of garment this is…". Every check of the chart and the garment still applies, and Fynd compares only on your **Compare** |
 | The shop moved to another product without a reload, and the page still shows the last one's details | Read again a few times; if it never catches up, "This page is still changing to another product". Nothing shown, sent or compared |

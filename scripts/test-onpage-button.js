@@ -376,7 +376,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await shop.waitForSelector('#fynd-check-fit', { timeout: 8000 });
     await shop.click('#fynd-check-fit');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 15000 });
-    assert.match(await side.panel.textContent('#measure-text'), /^This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment\. Open “Size guide” on the page and choose its Product Size tab, then click Fynd again\./);
+    assert.match(await side.panel.textContent('#measure-text'), /^This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment\. Open “Size guide” on the page and choose its Product Size tab, then click Read again\./);
     assert.strictEqual(await side.panel.isDisabled('input[name="chart"]'), true);
     await sleep(1500);
     assert.strictEqual(compares().length - start, 0, 'a body chart is never compared');
@@ -666,7 +666,7 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     /* a garment measured as the chart measures; the page read again keeps the kind the shopper chose */
     await on.sw.evaluate((g) => chrome.storage.local.set({ fyndGuestGarments: { v: 2, items: [{ id: 'g-halfzip', type: 'sweatshirts', garment: g }] } }), HALF_ZIP_REF);
     await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt, size M/.test(document.getElementById('v-reference').innerText), null, { timeout: 15000 });
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'review' && /Owned Brand sweatshirt(, size M| · Size M)/.test(document.getElementById('v-reference').innerText), null, { timeout: 15000 });
     assert.strictEqual(await side.panel.inputValue('#p-type'), 'sweatshirts');
     await sleep(1500);
     assert.strictEqual(compares().length - start, 0, 'a kind the shopper chose is never compared on its own');

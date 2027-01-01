@@ -130,3 +130,78 @@ body { width: auto; min-width: 300px; max-height: none; }
 .fp-ref-measure-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .fp-ref-measure-row input { width: 6em; }
 .fp-option-status[data-eligible="false"] { color: var(--color-warning-ink); }
+
+/* ---------- progressive disclosure: four sections by default ----------
+   1 the product in a compact header, 2 the recommendation or the next step, 3 the garment in one row, 4 Settings &
+   Store Access, collapsed. Everything else sits behind a fold, one click away. Every colour is a token. */
+.fp-main { gap: 12px; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* 1 — the product */
+.fp-product { gap: 8px; }
+.fp-prod-name { font-size: 17px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; color: var(--color-text); overflow-wrap: anywhere; }
+.fp-prod-name[data-missing="true"] { font-weight: 600; color: var(--color-text-muted); }
+.fp-prod-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fp-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 6px; background: var(--color-bg-subtle); border: 1px solid var(--color-border); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-2); }
+.fp-badge[hidden] { display: none; }
+.fp-pill-select { position: relative; display: inline-flex; }
+.fp-pill { appearance: none; -webkit-appearance: none; min-height: 28px; padding: 0 26px 0 11px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--color-text); cursor: pointer; }
+.fp-pill:hover { border-color: var(--color-text-muted); }
+.fp-pill:disabled { cursor: default; color: var(--color-text-muted); }
+.fp-pill-select::after { content: '▾'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--color-text-2); pointer-events: none; }
+.fp-pill[hidden], .fp-pill-select:has(.fp-pill[hidden]) { display: none; }
+.fp-sizes[hidden] { display: none; }
+.fp-sizes li { min-width: 32px; text-align: center; font-weight: 600; background: var(--color-surface); }
+.fp-sizes:empty::after { content: none; }
+#p-type-note { margin-top: -2px; }
+
+/* the quiet folds: details one click away, never a second card inside the card */
+.fp-fold.fp-quiet { margin: 0; border: 0; border-top: 1px solid var(--color-border); border-radius: 0; padding: 0; }
+.fp-fold.fp-quiet[open] { padding-bottom: 4px; }
+.fp-fold.fp-quiet > .fp-fold-summary { min-height: 40px; font-size: 13px; font-weight: 600; color: var(--color-text-2); list-style: none; }
+.fp-fold.fp-quiet > .fp-fold-summary::-webkit-details-marker { display: none; }
+.fp-fold.fp-quiet > .fp-fold-summary::after { content: '▾'; margin-left: auto; font-size: 11px; color: var(--color-text-muted); transition: transform .15s ease; }
+.fp-fold.fp-quiet[open] > .fp-fold-summary::after { transform: rotate(180deg); }
+.fp-fold-body { display: grid; gap: 6px; }
+#product-details { margin-top: 2px; }
+
+/* 2 — the recommendation, or the one next step */
+.fp-action[data-next="true"] { border-color: var(--color-border-strong); box-shadow: 0 1px 2px var(--color-border); }
+.fp-action[data-next="true"] .fp-h2 { font-size: 16px; }
+.fp-eyebrow[hidden] { display: none; }
+#v-results { gap: 6px; }
+.fp-rec-size { font-size: 40px; line-height: 1; letter-spacing: -.03em; }
+.fp-rec-title { font-size: 14px; font-weight: 600; color: var(--color-text-2); }
+#result-size-label:not([hidden]) + #result-size + .fp-rec-title { color: var(--color-text); }
+.fp-explain { font-size: 13.5px; color: var(--color-text-2); }
+
+/* 3 — the garment, in one row */
+.fp-ref-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-bg-subtle); font-size: 13.5px; }
+.fp-ref-row[hidden] { display: none; }
+.fp-ref-text { min-width: 0; overflow-wrap: anywhere; color: var(--color-text); }
+.fp-ref-label { color: var(--color-text-muted); }
+.fp-ref-change { flex: none; min-height: 32px; font-size: 13px; font-weight: 600; color: var(--color-text); }
+#v-reference { gap: 8px; }
+#reference-actions .btn { flex: 1 1 auto; }
+
+/* 4 — Settings & Store Access, collapsed by default */
+.fp-drawer { border: 1px solid var(--color-border); border-radius: var(--r); background: var(--color-surface); }
+.fp-drawer-summary { display: flex; align-items: center; min-height: 44px; padding: 0 14px; cursor: pointer; list-style: none; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
+.fp-drawer-summary::-webkit-details-marker { display: none; }
+.fp-drawer-summary::after { content: '▾'; margin-left: auto; font-size: 11px; color: var(--color-text-muted); transition: transform .15s ease; }
+.fp-drawer[open] > .fp-drawer-summary::after { transform: rotate(180deg); }
+.fp-drawer-body { display: grid; gap: 0; padding: 0 14px 6px; }
+.fp-setting { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--color-border); }
+.fp-setting[hidden], #settings-findfit:has(#findfit-fold[hidden]) { display: none; }
+.fp-setting .fp-h2 { font-size: 14px; }
+.fp-setting .pop-text { margin-top: 0; font-size: 13px; }
+#settings-findfit .fp-fold { margin: 0; border: 0; padding: 0; }
+#settings-findfit .fp-fold-summary { min-height: 32px; font-size: 14px; }
+
+/* the reduce-motion setting is the shopper's */
+@media (prefers-reduced-motion: reduce) { .fp-fold-summary::after, .fp-drawer-summary::after { transition: none; } }
+/* narrow side panels: nothing wider than the panel */
+body { min-width: 0; }
+.fp-main { min-width: 0; }
+.fp-card, .fp-drawer { min-width: 0; }
+.fp-narrow { min-width: 0; max-width: 100%; }

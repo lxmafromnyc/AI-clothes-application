@@ -42,63 +42,53 @@
     </section>
 
     <!-- ===== the product, to confirm ===== -->
-    <section id="v-product" class="fp-card" hidden aria-labelledby="product-title">
+    <!-- the product in one compact summary: its name, its brand as a badge, its kind as an editable pill and the sizes
+         its page gives; the name and brand fields, the product's code and page, and where each came from, in Product details
+         (sidepanel.js drawProduct, drawProductHead) -->
+    <section id="v-product" class="fp-card fp-product" hidden aria-labelledby="product-title">
       <!-- a kind Fynd doesn't compare (knitwear, a jacket or coat, a bottom): said once, here, at the top (sidepanel.js drawUnsupported) -->
       <p class="fp-blocker" id="p-unsupported" role="status" hidden></p>
-      <h2 class="fp-h2" id="product-title">The product</h2>
-      <p class="fp-note" id="product-found"></p>
+      <h2 class="sr-only" id="product-title">The product</h2>
+      <p class="fp-prod-name" id="p-title"></p>
+      <div class="fp-prod-tags">
+        <span class="fp-badge" id="p-brand-badge" hidden></span>
+        <label class="sr-only" for="p-type" id="p-type-label">Kind of garment</label>
+        <span class="fp-pill-select" id="p-type-pill">
+          <select class="fp-pill" id="p-type">
+            <option value="">Choose kind…</option>
+            <option value="hoodies">Hoodie</option>
+            <option value="sweatshirts">Sweatshirt</option>
+            <option value="tshirts">T-shirt</option>
+          </select>
+        </span>
+      </div>
+      <p class="fp-small" id="p-type-note"></p>
+      <p class="sr-only" id="p-sizes-label">Sizes on the page</p>
+      <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
       <form id="product-form" class="fp-form" novalidate>
-        <label class="fp-label" for="p-name">Product</label>
-        <input class="fp-input" id="p-name" maxlength="80" autocomplete="off">
-        <label class="fp-label" for="p-brand">Brand</label>
-        <input class="fp-input" id="p-brand" maxlength="80" autocomplete="off">
-        <label class="fp-label" for="p-type" id="p-type-label">Kind of garment</label>
-        <select class="fp-input" id="p-type">
-          <option value="">Choose…</option>
-          <option value="hoodies">Hoodie</option>
-          <option value="sweatshirts">Sweatshirt</option>
-          <option value="tshirts">T-shirt</option>
-        </select>
-        <p class="fp-small" id="p-type-note"></p>
-        <p class="fp-label" id="p-sizes-label">Sizes on the page</p>
-        <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
-        <p class="fp-small" id="p-meta"></p>
+        <details class="fp-fold fp-quiet" id="product-details">
+          <summary class="fp-fold-summary">Product details</summary>
+          <div class="fp-fold-body">
+            <label class="fp-label" for="p-name">Product name</label>
+            <input class="fp-input" id="p-name" maxlength="80" autocomplete="off">
+            <label class="fp-label" for="p-brand">Brand</label>
+            <input class="fp-input" id="p-brand" maxlength="80" autocomplete="off">
+            <p class="fp-small" id="p-meta"></p>
+            <p class="fp-small" id="product-found"></p>
+          </div>
+        </details>
         <p class="form-error fp-error" id="product-error" role="alert"></p>
         <div class="fp-actions" id="product-actions">
           <button type="submit" class="btn btn-primary" id="confirm-product">This is the product</button>
           <button type="button" class="btn btn-secondary" id="product-reread">Read again</button>
         </div>
       </form>
-      <!-- Send to Find Fit (sidepanel.js syncFindFit, handoff.js): the product as its page names it, with
-           its chart only when Find Fit can set that chart out to check — into the Find Fit tab already
-           open, else a new one. Sent only on this press. The block sits under the product, or under
-           the "can't read this product's sizing" card when the page names a product and no more
-           (sidepanel.js placeFindFit) -->
-      <div id="findfit">
-      <!-- folded away when this panel compares the page's chart itself (sidepanel.js syncFindFit); open when Find Fit is the way on -->
-      <details class="fp-fold" id="findfit-fold" open hidden>
-      <summary class="fp-fold-summary">Send to Find Fit</summary>
-      <!-- a page Fynd can't tell is one product (extract.js pageIs uncertain): sent only once the shopper ticks this -->
-      <div id="review-findfit-confirm-row" hidden>
-        <p class="fp-small" id="review-findfit-confirm-note">Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.</p>
-        <label class="fp-check"><input type="checkbox" id="review-findfit-confirm" aria-describedby="review-findfit-confirm-note"> <span id="review-findfit-confirm-label"></span></label>
-      </div>
-      <div class="fp-actions" id="review-findfit-row" hidden>
-        <button type="button" class="btn btn-secondary" id="review-findfit">Send to Find Fit</button>
-      </div>
-      <p class="fp-small" id="review-findfit-note" hidden></p>
-      <p class="fp-small" id="review-findfit-status" role="status" aria-live="polite"></p>
-      <!-- several Find Fit tabs open, none traced to this shop's page: nothing sent until the shopper chooses -->
-      <div class="fp-actions" id="review-findfit-choose" hidden>
-        <button type="button" class="btn btn-secondary" id="review-findfit-last">Send to the Find Fit tab you used last</button>
-        <button type="button" class="link-button" id="review-findfit-new">Open Find Fit in a new tab</button>
-      </div>
-      </details>
-      </div>
     </section>
 
     <!-- ===== the size charts found ===== -->
-    <section id="v-measure" class="fp-card" hidden aria-labelledby="measure-title">
+    <!-- the chart, or what to do next when none can be read yet: one card, one primary action (sidepanel.js drawCharts) -->
+    <section id="v-measure" class="fp-card fp-action" hidden aria-labelledby="measure-title">
+      <p class="fp-eyebrow" id="measure-eyebrow" hidden>Next step</p>
       <h2 class="fp-h2" id="measure-title">Its measurements</h2>
       <p class="pop-text" id="measure-text"></p>
       <!-- the shopper's own garment, beside the chart list: whether one is there to compare with once the chart is read -->
@@ -106,8 +96,8 @@
       <ul class="fp-options" id="charts"></ul>
       <div class="fp-actions">
         <button type="button" class="btn btn-primary" id="use-chart">Use this chart</button>
-        <button type="button" class="btn btn-secondary" id="measure-reread">Read the page again</button>
-        <button type="button" class="link-button" id="manual-entry">Enter the measurements by hand</button>
+        <button type="button" class="btn btn-secondary" id="measure-reread">Read again</button>
+        <button type="button" class="link-button" id="manual-entry">Enter measurements manually</button>
       </div>
     </section>
 
@@ -136,7 +126,7 @@
       <!-- what is still needed, said once, before the table it is answered in -->
       <ul class="fp-list fp-problems" id="review-problems" aria-live="polite"></ul>
       <details class="fp-fold" id="review-details">
-      <summary class="fp-fold-summary" id="review-details-summary">Check the measurements</summary>
+      <summary class="fp-fold-summary" id="review-details-summary">Measurement details</summary>
       <p class="pop-text" id="review-text">Fynd read these from the page. Correct anything it got wrong, and say how the chart measures each one: Fynd compares only measurements taken the same way as your garment’s.</p>
       <p class="fp-note" id="review-kind"></p>
       <p class="fp-note" id="review-inferred" hidden></p>
@@ -189,12 +179,24 @@
 
     <!-- ===== your garment: saved in this browser, or on the Fynd profile, or added here ===== -->
     <section id="v-reference" class="fp-card" hidden aria-labelledby="reference-title">
-      <h2 class="fp-h2" id="reference-title">Your garment</h2>
-      <p class="pop-text" id="reference-text"></p>
-      <ul class="fp-options" id="references"></ul>
-      <p class="fp-small" id="reference-findfit-status" role="status" aria-live="polite"></p>
+      <h2 class="sr-only" id="reference-title">Your garment</h2>
+      <!-- the garment this product is compared with, in one row, and Change — which opens the garments below
+           (sidepanel.js drawRefSummary) -->
+      <div class="fp-ref-row" id="ref-summary">
+        <span class="fp-ref-text"><span class="fp-ref-label">Baseline:</span> <span id="ref-summary-text"></span></span>
+        <button type="button" class="link-button fp-ref-change" id="ref-change" aria-controls="ref-choose" aria-expanded="false">Change</button>
+      </div>
       <ul class="fp-list fp-problems" id="reference-problems" aria-live="polite"></ul>
-      <button type="button" class="btn btn-secondary" id="ref-add">Add a reference garment</button>
+      <details class="fp-fold fp-quiet" id="ref-choose">
+        <summary class="fp-fold-summary" id="ref-choose-summary">Your garments</summary>
+        <div class="fp-fold-body">
+          <p class="fp-small" id="reference-text"></p>
+          <ul class="fp-options" id="references"></ul>
+          <p class="fp-small" id="reference-findfit-status" role="status" aria-live="polite"></p>
+          <button type="button" class="btn btn-secondary" id="ref-add">Add a reference garment</button>
+          <p class="fp-small" id="reference-links"></p>
+        </div>
+      </details>
       <!-- a garment the shopper owns, measured laid flat: kept in this browser only (references.js) -->
       <form class="fp-form fp-ref-form" id="ref-editor" novalidate hidden aria-labelledby="ref-editor-title">
         <h3 class="fp-h3" id="ref-editor-title">A garment you own that fits well</h3>
@@ -221,7 +223,6 @@
         <button type="button" class="btn btn-primary" id="compare">Compare every size</button>
         <button type="button" class="btn btn-secondary" id="reference-retry" hidden>Try again</button>
       </div>
-      <p class="fp-small" id="reference-links"></p>
     </section>
 
     <!-- ===== comparing ===== -->
@@ -234,12 +235,17 @@
       <!-- the recommendation first: the size the engine returned, and only that (sidepanel.js drawResults) -->
       <p class="fp-eyebrow" id="result-size-label" hidden>Recommended size</p>
       <p class="fp-rec-size" id="result-size" hidden></p>
-      <h2 class="fp-h2" id="result-title"></h2>
+      <h2 class="fp-rec-title" id="result-title"></h2>
       <div class="fp-explain" id="result-messages"></div>
-      <p class="fp-small" id="result-with"></p>
       <div class="fp-more" id="result-more" hidden></div>
-      <details class="fp-fold" id="result-details">
-        <summary class="fp-fold-summary">Every size, measurement by measurement</summary>
+      <!-- the garment it was compared with, in one row, and Change (the measurements or the garment) -->
+      <div class="fp-ref-row" id="result-baseline" hidden>
+        <span class="fp-ref-text"><span class="fp-ref-label">Baseline:</span> <span id="result-baseline-text"></span></span>
+        <button type="button" class="link-button fp-ref-change" id="result-measurements" aria-label="Change the measurements or garment">Change</button>
+      </div>
+      <details class="fp-fold fp-quiet" id="result-details">
+        <summary class="fp-fold-summary">Measurement breakdown</summary>
+        <p class="fp-small" id="result-with"></p>
         <div class="fp-table-wrap"><table class="fp-compare" id="result-table"></table></div>
         <ul class="fp-list" id="result-dims"></ul>
         <p class="fp-small" id="result-reliability"></p>
@@ -249,7 +255,6 @@
       <!-- after a purchase: how it fit, kept on the Fynd fit profile's feedback (vendor/fit-feedback-form.js) -->
       <div class="fp-feedback" id="result-feedback" hidden></div>
       <div class="fp-actions">
-        <button type="button" class="btn btn-secondary" id="result-measurements">Change the measurements or garment</button>
         <button type="button" class="link-button" id="result-reread">Read another page</button>
       </div>
     </section>
@@ -271,30 +276,63 @@
       <p class="pop-text" id="pageoff-text">That “Check Fit with Fynd” button was left on the page from before Fynd’s access to www.uniqlo.com was turned off, so Fynd hasn’t read this product and hasn’t compared anything. To check it, click Fynd in Chrome’s toolbar on the product page, or add the button on UNIQLO again below.</p>
     </section>
 
-    <!-- ===== the on-page button on UNIQLO: offered on a UNIQLO page, or while it is on (sidepanel.js drawPageButton) ===== -->
-    <section id="pagebutton" class="fp-card" hidden aria-labelledby="pagebutton-title">
-      <h2 class="fp-h2" id="pagebutton-title">Fynd’s button on UNIQLO</h2>
-      <p class="fp-small" id="pagebutton-access" data-state="checking" role="status" aria-live="polite">Checking access…</p>
-      <p class="fp-small" id="pagebutton-text"></p>
-      <div class="fp-actions">
-        <button type="button" class="link-button" id="pagebutton-toggle"></button>
-      </div>
-      <p class="fp-small" id="pagebutton-status" role="status" aria-live="polite"></p>
-    </section>
+    <!-- ===== Settings & Store Access: collapsed by default; opened on its own only once, on the first run, while
+         Auto-show Check Fit is off (sidepanel.js settingsFirstRun) ===== -->
+    <details class="fp-drawer" id="settings">
+      <summary class="fp-drawer-summary" id="settings-summary">Settings &amp; Store Access</summary>
+      <div class="fp-drawer-body">
+        <!-- Send to Find Fit (sidepanel.js syncFindFit, handoff.js): the product as its page names it, with
+             its chart only when Find Fit can set that chart out to check — into the Find Fit tab already
+             open, else a new one. Sent only on this press. Opened for when it is the way on (a page that
+             names a product and no more) -->
+        <div class="fp-setting" id="settings-findfit">
+        <div id="findfit">
+        <!-- folded away when this panel compares the page's chart itself (sidepanel.js syncFindFit); open when Find Fit is the way on -->
+        <details class="fp-fold" id="findfit-fold" open hidden>
+        <summary class="fp-fold-summary">Send to Find Fit</summary>
+        <!-- a page Fynd can't tell is one product (extract.js pageIs uncertain): sent only once the shopper ticks this -->
+        <div id="review-findfit-confirm-row" hidden>
+          <p class="fp-small" id="review-findfit-confirm-note">Fynd can’t independently confirm that this page represents one specific product: it may be a category, a search or an article. Tick the box only if it is the product you mean. Find Fit will still show it as read from the page, not verified by Fynd.</p>
+          <label class="fp-check"><input type="checkbox" id="review-findfit-confirm" aria-describedby="review-findfit-confirm-note"> <span id="review-findfit-confirm-label"></span></label>
+        </div>
+        <div class="fp-actions" id="review-findfit-row" hidden>
+          <button type="button" class="btn btn-secondary" id="review-findfit">Send to Find Fit</button>
+        </div>
+        <p class="fp-small" id="review-findfit-note" hidden></p>
+        <p class="fp-small" id="review-findfit-status" role="status" aria-live="polite"></p>
+        <!-- several Find Fit tabs open, none traced to this shop's page: nothing sent until the shopper chooses -->
+        <div class="fp-actions" id="review-findfit-choose" hidden>
+          <button type="button" class="btn btn-secondary" id="review-findfit-last">Send to the Find Fit tab you used last</button>
+          <button type="button" class="link-button" id="review-findfit-new">Open Find Fit in a new tab</button>
+        </div>
+        </details>
+        </div>
+        </div>
+      <!-- ===== the on-page button on UNIQLO: offered on a UNIQLO page, or while it is on (sidepanel.js drawPageButton) ===== -->
+      <section id="pagebutton" class="fp-setting" hidden aria-labelledby="pagebutton-title">
+        <h2 class="fp-h2" id="pagebutton-title">Fynd’s button on UNIQLO</h2>
+        <p class="fp-small" id="pagebutton-access" data-state="checking" role="status" aria-live="polite">Checking access…</p>
+        <p class="fp-small" id="pagebutton-text"></p>
+        <div class="fp-actions">
+          <button type="button" class="link-button" id="pagebutton-toggle"></button>
+        </div>
+        <p class="fp-small" id="pagebutton-status" role="status" aria-live="polite"></p>
+      </section>
 
-    <!-- ===== auto-show Check Fit on clothing sites: the universal on-page button (sidepanel.js drawAutoShow) =====
-         atop the first screen, otherwise here at the foot (placeAutoShow) -->
-    <section id="autoshow" class="fp-card" data-place="foot" aria-labelledby="autoshow-title">
-      <h2 class="fp-h2" id="autoshow-title">Auto-show Check Fit on clothing sites</h2>
-      <p class="fp-small" id="autoshow-state" data-state="checking" role="status" aria-live="polite">Auto-show Check Fit: Checking…</p>
-      <p class="pop-text" id="autoshow-text">Show a Check Fit button automatically when you’re viewing clothing product pages. This requires permission to inspect pages across HTTPS websites.</p>
-      <p class="fp-small" id="autoshow-warning">Chrome will warn that Fynd can read and change your data on all websites. That is what this permission allows, on every HTTPS site — Chrome doesn’t limit it to clothing sites. Fynd uses it to look, in each page, for a single clothing product with sizes, and shows its button only there. It reads a product and its size chart only when you click that button or Fynd’s toolbar button, and sends nothing about the pages it looks at. You can turn it off here, or remove the site access on chrome://extensions.</p>
-      <p class="fp-small" id="autoshow-on-text" hidden>“Check Fit with Fynd” appears on clothing product pages Fynd recognises. A page being recognised doesn’t mean its size chart can be read or compared: Fynd still checks the chart before comparing anything.</p>
-      <div class="fp-actions">
-        <button type="button" class="btn btn-primary" id="autoshow-toggle">Turn on</button>
+      <!-- ===== auto-show Check Fit on clothing sites: the universal on-page button (sidepanel.js drawAutoShow) ===== -->
+      <section id="autoshow" class="fp-setting" aria-labelledby="autoshow-title">
+        <h2 class="fp-h2" id="autoshow-title">Auto-show Check Fit on clothing sites</h2>
+        <p class="fp-small" id="autoshow-state" data-state="checking" role="status" aria-live="polite">Auto-show Check Fit: Checking…</p>
+        <p class="pop-text" id="autoshow-text">Show a Check Fit button automatically when you’re viewing clothing product pages. This requires permission to inspect pages across HTTPS websites.</p>
+        <p class="fp-small" id="autoshow-warning">Chrome will warn that Fynd can read and change your data on all websites. That is what this permission allows, on every HTTPS site — Chrome doesn’t limit it to clothing sites. Fynd uses it to look, in each page, for a single clothing product with sizes, and shows its button only there. It reads a product and its size chart only when you click that button or Fynd’s toolbar button, and sends nothing about the pages it looks at. You can turn it off here, or remove the site access on chrome://extensions.</p>
+        <p class="fp-small" id="autoshow-on-text" hidden>“Check Fit with Fynd” appears on clothing product pages Fynd recognises. A page being recognised doesn’t mean its size chart can be read or compared: Fynd still checks the chart before comparing anything.</p>
+        <div class="fp-actions">
+          <button type="button" class="btn btn-primary" id="autoshow-toggle">Turn on</button>
+        </div>
+        <p class="fp-small" id="autoshow-status" role="status" aria-live="polite"></p>
+      </section>
       </div>
-      <p class="fp-small" id="autoshow-status" role="status" aria-live="polite"></p>
-    </section>
+    </details>
   </main>
 
   <script src="config.js"></script>
