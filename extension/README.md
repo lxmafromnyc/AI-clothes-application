@@ -175,11 +175,12 @@ one extension origin Fynd's API accepts (`api/_cors.js`, `EXTENSION_ORIGINS`).
 
 | Permission | Why |
 |---|---|
-| `activeTab` + `scripting` | To read the page you clicked Fynd on, once per click. No page is read without a click. The only content script is the optional UNIQLO button (below), and it reads nothing. |
+| `activeTab` + `scripting` | To read the page you clicked Fynd on, once per click. No page is read without a click. The only content scripts are the optional on-page buttons (below): UNIQLO's reads nothing; the universal one only looks for a clothing product page, and keeps and sends nothing. |
 | `sidePanel` | The Fit panel. |
-| `storage` | Only `storage.session`: which tab the toolbar was clicked on, so the panel can read it as it opens. It is cleared when Chrome closes. Nothing is kept on disk. |
+| `storage` | `storage.session`: which tab the toolbar was clicked on, so the panel can read it as it opens; cleared when Chrome closes. `storage.local`: the garments you save in this browser, and one boolean, `fyndAutoShow`, set only when you turn on **Auto-show Check Fit on clothing sites** (cleared when you turn it off or Chrome's permission goes). Nothing about the pages you visit is kept. |
 | host `https://ai-clothes-application.vercel.app/*` | Fynd's own API, for your saved garments, the comparison and the AI-assisted chart reading. This is the only host granted at install. No AI provider is ever requested. |
-| optional host `https://www.uniqlo.com/*` | Only if you turn on Fynd's button on UNIQLO (below). Not granted at install, and asked for only when you press **Add the button on UNIQLO** in the panel. No other shop, no wildcard and no `<all_urls>`. |
+| optional host `https://www.uniqlo.com/*` | Only if you turn on Fynd's button on UNIQLO (below). Not granted at install, and asked for only when you press **Add the button on UNIQLO** in the panel. |
+| optional host `https://*/*` | Only if you turn on **Auto-show Check Fit on clothing sites** (below). Not granted at install, and asked for only when you press **Turn on** in the panel. Chrome's warning for it covers all your data on every https site, and the permission really does. Never `http`, and never `<all_urls>`. |
 
 There is no remote code. The content security policy allows only the
 extension's own scripts.
@@ -324,6 +325,88 @@ one click there opens the Fit panel for that product.
     the error's name, message and stack, which way the read was asked, the
     tab and its address (or that Chrome hides it), whether it is the pressed
     tab, and the permissions Chrome reports.
+
+### Check Fit on clothing sites (optional, every https site)
+
+**Auto-show Check Fit on clothing sites** adds the same **Check Fit with
+Fynd** button to clothing product pages on any https site, so the shopper
+doesn't have to find Fynd's toolbar icon. It is off until the shopper turns it
+on.
+
+- **Turning it on:** the panel's **Auto-show Check Fit on clothing sites**
+  card (atop the panel's first screen, otherwise at its foot, never above a
+  product or a result) says what Chrome will ask. Its **Turn on** asks Chrome
+  for the optional permission `https://*/*` as the first thing in the click,
+  with nothing awaited before it. If Chrome already holds it, as last asked,
+  it isn't asked again. Visiting a page asks for nothing.
+- **Chrome's warning is broad:** Chrome says Fynd can read and change your
+  data on all websites, and the permission really does cover every https
+  site. Chrome doesn't limit it to clothing sites. The card says so.
+- **On is two things:** Chrome's own answer (`permissions.contains`, asked
+  again on opening, on every permission change and on coming back into view)
+  and the shopper's **Turn on**, kept by `background.js` as one boolean
+  (`fyndAutoShow` in `storage.local`). The registration
+  (`fynd-onpage-universal`) follows both: it is made again at every worker
+  start when Chrome has cleared it. Chrome clears dynamically registered
+  scripts when the extension is reloaded or updated (seen in Chromium 153), so
+  the registration alone can't keep the choice. A grant made on
+  `chrome://extensions` alone turns nothing on, and a registration with no kept
+  choice is removed.
+- **The registration:** `retailers.js`, `clothing-page.js` and `onpage.js`, on
+  `https://*/*` except `https://www.uniqlo.com/*` (UNIQLO keeps its own
+  button) and Google, YouTube and Gmail; top frames only, at `document_idle`;
+  registered once. Pages already open get the button at once, without a
+  reload.
+- **Which pages show it:** `clothing-page.js` decides, conservatively. A page
+  is one clothing product only when all of these hold:
+  - its address isn't a search, video, mail or social site, a home page, a
+    cart, bag, checkout, search, account, sign-in, wishlist or order page, or a
+    collection or category page (unless its path also names a product);
+  - its own structured data says it is a product (schema.org `Product` or
+    `ProductGroup` in JSON-LD or microdata, or `og:type` product), and one
+    product only (never an `ItemList`, `CollectionPage`, `SearchResultsPage`
+    or several products);
+  - its name, category or breadcrumb names a kind of clothing;
+  - it has clothing sizes: a visible group the page labels "size" whose
+    options are mostly clothing sizes, at least three, or clothing sizes in
+    its structured data.
+
+  Structured data saying "Product" is never enough, and S, M and L count only
+  inside a group labelled as sizes. Anything uncertain shows nothing.
+- **What it reads:** `clothing-page.js` looks at the page's structured data,
+  meta tags, heading and the words of its size options, in the page. It
+  reads no form field's value, changes nothing, keeps nothing and sends
+  nothing. The product and its chart are read only on a click, as ever.
+- **Where it sits:** beside the size options when that spot is inside the
+  window, not in a fixed or sticky layer, and covers only the page's
+  background or the options' own container. Otherwise it sits fixed in the
+  bottom-right corner. It is drawn in a closed shadow root, above the page,
+  reachable by Tab, with its own focus ring. It never touches the shop's size
+  picker, bag or checkout.
+- **A shop moving between pages:** the button follows `navigatesuccess`,
+  `popstate` and `hashchange`, and looks again three times after each move (the
+  last 3 s later). While the page has product data, it also looks again after
+  the page's content changes, at most every 0.4 s. Nothing of the page's own
+  scripts or history is wrapped. There is never a second button.
+- **A click:** the worker checks the sender (this extension, a top frame, an
+  https origin that isn't UNIQLO's), that the click's address is on that
+  origin and isn't a home page, cart or search, and that the tab is still on
+  that page as Chrome has it. It then calls `sidePanel.open({ tabId })`
+  before anything is awaited. It asks Chrome whether the permission and the
+  registration still stand, and only then keeps the press: tab, window, time,
+  id, and the page's key (a hash of its origin, path and query, never the
+  address). A click whose tab is already on another path or query opens nothing.
+  The panel reads and compares once, exactly as for a toolbar press, and only
+  while the tab is still on that page.
+- **Recognised isn't readable:** a page the button shows on may still have no
+  chart Fynd can read, or only a body-size chart. The panel says so and
+  compares nothing. No shop is verified by this.
+- **Turning it off:** **Turn off** in the panel gives the permission back and
+  unregisters the script. Removing the site access on `chrome://extensions`
+  does the same: `background.js` unregisters the script. Either way every open
+  page takes the button away without a reload. Messages name which button
+  they are for, so turning one off never takes UNIQLO's away. If the
+  universal grant was what covered UNIQLO, UNIQLO's button goes too.
 
 ## What is read, and what is sent
 
@@ -552,7 +635,8 @@ ever called checked.
 |---|---|
 | `manifest.json` | Permissions, the key, the side panel |
 | `background.js` | A toolbar click, or a click on the on-page UNIQLO button, opens the panel and records which tab was clicked (`storage.session`). It registers the UNIQLO button's script only while its optional permission is granted. It also keeps each tab's opener as Chrome makes it (tab ids only, `storage.session`, dropped as the tab closes), for Send to Find Fit |
-| `onpage.js` | The optional **Check Fit with Fynd** button on UNIQLO product pages. It reads nothing from the page, and a real click asks the worker to open the panel for that tab |
+| `onpage.js` | The optional **Check Fit with Fynd** button: on UNIQLO product pages (it reads nothing from the page), and, with **Auto-show Check Fit on clothing sites** on, on pages `clothing-page.js` calls one clothing product. A real click asks the worker to open the panel for that tab |
+| `clothing-page.js` | Whether a page is one clothing product with sizes (`FyndClothingPage.detect`, conservative), and a page's key (`pageKey`: a hash of its origin, path and query). It reads, never writes, keeps or sends |
 | `config.js` | `FYND_SITE` / `FYND_API`: Fynd's address |
 | `collect.js` | Runs in the page on your click (`scripting.executeScript`). Returns the product and the tables |
 | `extract.js` | The product, the columns, the methods (only as the chart states them), the values, the review, and the chart that is sent |
@@ -567,7 +651,8 @@ ever called checked.
 
 | Suite | What it covers |
 |---|---|
-| `node scripts/test-extension.js` | Permissions (UNIQLO the one optional host), the one network route, the vendor copies, the engine's families. Also the worker's wiring for the UNIQLO button, with Chrome's APIs stubbed: registered only while allowed and taken away when not; a press opens the panel before anything is awaited, for Chrome's own tab, and is kept as a toolbar press is; a press from any other page, frame or extension opens nothing. The worker-restart race, mocked: a click reaching a worker that doesn't know yet, or still believes Fynd allowed, or gets no answer from Chrome, keeps no press and tells the panel access is off; an answer Chrome gave before a change never overwrites it; the toolbar button after access was taken back works as ever. Registration changes forced to finish out of order (Chrome's register/unregister held, then let go late): revoked while registering ends unregistered, given again while unregistering ends registered once |
+| `node scripts/test-extension.js` | Permissions (UNIQLO and every https site the only optional hosts, none required), the universal button's wiring (nothing on without **Turn on**, registered once, open pages told, a press opening the panel before anything is awaited with the page's key and never its address, refused when off, revoked and turned off), clothing-page.js's addresses that are never one product, the one network route, the vendor copies, the engine's families. Also the worker's wiring for the UNIQLO button, with Chrome's APIs stubbed: registered only while allowed and taken away when not; a press opens the panel before anything is awaited, for Chrome's own tab, and is kept as a toolbar press is; a press from any other page, frame or extension opens nothing. The worker-restart race, mocked: a click reaching a worker that doesn't know yet, or still believes Fynd allowed, or gets no answer from Chrome, keeps no press and tells the panel access is off; an answer Chrome gave before a change never overwrites it; the toolbar button after access was taken back works as ever. Registration changes forced to finish out of order (Chrome's register/unregister held, then let go late): revoked while registering ends unregistered, given again while unregistering ends registered once |
+| `node scripts/test-universal-check-fit.js` | The universal button in Chromium, on invented pages at invented https addresses (and at Google's, YouTube's and Gmail's). Detection: five ways yes, and no for a home page, listing, search, cart, checkout, non-clothing product, no sizes, no product data, a blog, Google, YouTube and Gmail. The extension as shipped: the opt-in shown, nothing asked before the press, a No (a stand-in answer) leaves nothing registered. A copy holding `https://*/*` from install, standing in for the shopper's yes: nothing on until **Turn on**; registered once; an open page gets one button without a reload; placement and Tab; no button off product pages; late sizes; moves without a reload never make two. One real click opens the panel for that tab, in the click, and compares once; a body chart is never compared. Taken back and given again through `chrome://extensions`' own API; **Turn off** |
 | `node scripts/test-onpage-button.js` | Also Fynd's real toolbar action (DevTools `Extensions.triggerAction`: Chrome's own `onClicked` and per-click grant) beside the button's real click, with UNIQLO granted and with it only listed on `chrome://extensions`: each reads the tab it was made on, **Read the page again** never reads the tab in front instead, a never-granted origin stays refused in Chrome's own words, and a refused read keeps Chrome's error and the permission state. The UNIQLO button in Chromium, on invented pages answered at UNIQLO's and Zara's addresses: nothing without the permission; with it, one button on a product page only, none elsewhere, still one when run again or after UNIQLO's navigation. A real click opens the panel for that tab, which reads that product and compares once; body sizes are never compared. Chrome's own permission prompt can't be answered there, so the allowed case starts from a copy holding the permission. Then the access is taken back and given again through `chrome://extensions`' own API, a real Chromium permission change: open pages lose their button without a reload, a click where it was does nothing, the toolbar's way still compares, and given back, each open product tab has exactly one button. Then the worker-restart race, with the worker really stopped (DevTools' `ServiceWorker.stopAllWorkers`) and started again by a real click on a button left behind: as shipped, whichever the new worker learns first, nothing is kept, read or compared; in a copy whose restarted worker looks at the permission late, the click always comes first, and the panel opens and says Fynd's access to UNIQLO is off, never picking up a press kept a moment before, with no panel open or one showing a result. A button left behind also goes when its page comes back into view after a restart. Standing in, as the suite's header says: the button put back by the script's own `on()` (Chrome can't be made to drop one tab's message), the visibility event, and the toolbar's press written as `background.js` writes it |
 | `node scripts/test-chart-ai.js` | The AI-assisted reading offline, with Gemini scripted: the fast path, the validator on right, wrong, injected and malformed answers, provider failures, caching, sign-in, the rate limit and the AI allowance |
 | `node scripts/eval-chart-extraction.js [--live]` | Accuracy against hand-checked readings of 13 invented charts, scored separately for:<br>• the deterministic reading<br>• the live AI-assisted reading (only with `--live` and a key)<br>• a validator check with scripted answers, which is **not** a model measurement<br>Every reading is split into automatic and needs-confirmation |
@@ -605,6 +690,10 @@ five minutes:
 - **Readable charts:** only charts drawn as HTML tables, or with ARIA table
   roles, can be read. A chart in an image, a canvas or an iframe can't; enter
   it by hand.
+- **The universal button's detection** is a heuristic on the page's own
+  structured data, words and size options, tested on invented pages only. It
+  will miss shops that give no product data or label their sizes some other
+  way, and it hasn't been run on a real shop's page.
 - **Retailers:** none is supported as a whole. Pages shaped like the fixtures
   work; anything else is untested.
 - **Sign-in:** happens on Fynd's site, in the same Chrome profile. The panel

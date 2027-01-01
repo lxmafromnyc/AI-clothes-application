@@ -299,7 +299,9 @@ const extFragment = () => Payload.encode(Payload.build({
       assert.match(ext('background.js'), /chrome\.action\.onClicked\.addListener\(\(tab\) => \{\s*const opening = chrome\.sidePanel\.open\(/);
       /*    the on-page button is UNIQLO's alone, and optional */
       assert.match(ext('background.js'), /const PAGE_ORIGIN = 'https:\/\/www\.uniqlo\.com';/);
-      assert.deepStrictEqual(manifest.optional_host_permissions, ['https://www.uniqlo.com/*']);
+      /* UNIQLO's own optional permission, as ever; every https site is optional too (the opt-in universal button), never required */
+      assert.deepStrictEqual(manifest.optional_host_permissions, ['https://www.uniqlo.com/*', 'https://*/*']);
+      assert.ok(!manifest.host_permissions.includes('https://*/*') && !manifest.host_permissions.includes('https://www.uniqlo.com/*'), 'no shop required');
       /* 3: the panel compares against a garment saved in this browser or on the profile — it can't read a garment picked on this page */
       assert.match(ext('references.js'), /saved in this browser[\s\S]*on the Fynd profile/);
       assert.match(ext('sidepanel.js'), /const LABEL_ONLY = 'A garment chosen on Fynd’s website by its name and size alone isn’t measured, so it can’t be compared here\.';/);

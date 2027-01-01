@@ -812,9 +812,15 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await shop.evaluate(() => window.__spa.draw(location.href));
     await sleep(400);
     assert.strictEqual(await buttons(shop), 1);
-    /* no timer of the script's own: nothing in the page changes, and the button is simply there */
+    /* no timer on UNIQLO: nothing in the page changes, and the button is simply there. The script's only timers are the
+       universal button's (looking again after a shop's move, its content debounce, one frame's wait to place it), each
+       reached only in that mode; nothing polls at an interval */
     const src = fs.readFileSync(path.join(REPO, 'extension', 'onpage.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.ok(!/setInterval|setTimeout|requestAnimationFrame/.test(src), 'no polling in onpage.js');
+    assert.ok(!/setInterval/.test(src), 'no polling in onpage.js');
+    assert.deepStrictEqual(src.match(/setTimeout|requestAnimationFrame/g), ['requestAnimationFrame', 'setTimeout', 'setTimeout'], 'the universal mode’s three, and no more');
+    assert.match(src, /const placeSoon = \(\) => \{ if \(MODE === 'universal' && !placing\) placing = requestAnimationFrame\(/);
+    assert.match(src, /function lookAgainSoon\(\) \{\s*if \(MODE !== 'universal' \|\| off\) return;\s*later\.forEach\(clearTimeout\);\s*later = \[400, 1200, 3000\]\.map\(\(ms\) => setTimeout\(/);
+    assert.match(src, /const content = new MutationObserver\(\(\) => \{\s*if \(MODE !== 'universal' \|\| contentTimer\) return;\s*contentTimer = setTimeout\(/);
   });
 
   await test('a click while the page is still drawing — the address already E450544, the page still E493507’s for 0.9 s (its product data and canonical link): the panel waits for the page and reads E450544, never showing E493507 under it', async () => {
@@ -1114,9 +1120,14 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.deepStrictEqual([await side.panel.textContent('#pagebutton-access'), await side.panel.getAttribute('#pagebutton-access', 'data-state')], ['Checking access…', 'checking']);
     /* asked again before the first answer: the first, arriving late ("not granted"), is never drawn over the second */
     await side.panel.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await side.panel.evaluate(() => { window.fyndAsked[1].resolve(true); });
+    /* the UNIQLO button's own asks (the panel also asks about the universal button's permission: those answered as they come) */
+    await side.panel.evaluate(() => {
+      window.fyndUniqloAsks = () => window.fyndAsked.filter((a) => JSON.stringify(a.p.origins) === JSON.stringify(['https://www.uniqlo.com/*']));
+      window.fyndAsked.filter((a) => !window.fyndUniqloAsks().includes(a)).forEach((a) => a.resolve(false));
+      window.fyndUniqloAsks()[1].resolve(true);
+    });
     await side.panel.waitForFunction(() => document.getElementById('pagebutton-access').dataset.state === 'granted', null, { timeout: 3000 });
-    await side.panel.evaluate(() => { window.fyndAsked[0].resolve(false); });
+    await side.panel.evaluate(() => { window.fyndUniqloAsks()[0].resolve(false); });
     await sleep(300);
     assert.strictEqual(await side.panel.textContent('#pagebutton-access'), 'UNIQLO access: Granted', 'the late answer is let go');
     /* the API fails */

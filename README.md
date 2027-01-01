@@ -5038,6 +5038,26 @@ The extension reads; Fynd's server compares. In short:
   - **Turning it off:** in the panel, or by removing the site access on
     `chrome://extensions`. The worker unregisters the script and tells every
     open tab, so pages already open take their button away without a reload.
+- **Check Fit on clothing sites (optional, every https site):**
+  - **The permission:** `https://*/*`, the manifest's second
+    `optional_host_permissions` entry, is never required. It's asked for only
+    when the shopper presses **Turn on** under **Auto-show Check Fit on
+    clothing sites** in the panel. Chrome's warning covers every https site,
+    and the panel says so.
+  - **The button:** `background.js` registers `onpage.js` with
+    `clothing-page.js` for every https site but UNIQLO's and Google, YouTube
+    and Gmail, only after **Turn on** (kept as one boolean, `fyndAutoShow`, so it
+    survives restarts and extension updates), and only while Chrome holds the
+    permission. The button shows only where `clothing-page.js` calls the page
+    one clothing product with sizes, conservatively. A page being recognised
+    is not a shop being verified: its chart is still checked, and a body
+    chart is never compared.
+  - **A real click** opens the panel in the click (`sidePanel.open({ tabId })`
+    before anything is awaited). The press is kept with the page's key, never
+    its address, and the panel reads and compares once, as for the toolbar.
+  - **Turning it off:** in the panel, or on `chrome://extensions`. The script
+    is unregistered and open pages lose the button without a reload. Details
+    are in `extension/README.md`, "Check Fit on clothing sites".
     From then on it refuses any press. A page that missed being told asks
     again when it comes back into view.
   - **A click on a button left behind, reaching a worker Chrome has just

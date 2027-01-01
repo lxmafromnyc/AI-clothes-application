@@ -281,10 +281,25 @@
       </div>
       <p class="fp-small" id="pagebutton-status" role="status" aria-live="polite"></p>
     </section>
+
+    <!-- ===== auto-show Check Fit on clothing sites: the universal on-page button (sidepanel.js drawAutoShow) =====
+         atop the first screen, otherwise here at the foot (placeAutoShow) -->
+    <section id="autoshow" class="fp-card" data-place="foot" aria-labelledby="autoshow-title">
+      <h2 class="fp-h2" id="autoshow-title">Auto-show Check Fit on clothing sites</h2>
+      <p class="fp-small" id="autoshow-state" data-state="checking" role="status" aria-live="polite">Auto-show Check Fit: Checking…</p>
+      <p class="pop-text" id="autoshow-text">Show a Check Fit button automatically when you’re viewing clothing product pages. This requires permission to inspect pages across HTTPS websites.</p>
+      <p class="fp-small" id="autoshow-warning">Chrome will warn that Fynd can read and change your data on all websites. That is what this permission allows, on every HTTPS site — Chrome doesn’t limit it to clothing sites. Fynd uses it to look, in each page, for a single clothing product with sizes, and shows its button only there. It reads a product and its size chart only when you click that button or Fynd’s toolbar button, and sends nothing about the pages it looks at. You can turn it off here, or remove the site access on chrome://extensions.</p>
+      <p class="fp-small" id="autoshow-on-text" hidden>“Check Fit with Fynd” appears on clothing product pages Fynd recognises. A page being recognised doesn’t mean its size chart can be read or compared: Fynd still checks the chart before comparing anything.</p>
+      <div class="fp-actions">
+        <button type="button" class="btn btn-primary" id="autoshow-toggle">Turn on</button>
+      </div>
+      <p class="fp-small" id="autoshow-status" role="status" aria-live="polite"></p>
+    </section>
   </main>
 
   <script src="config.js"></script>
   <script src="retailers.js"></script>
+  <script src="clothing-page.js"></script>
   <script src="vendor/sizing-tables.js"></script>
   <script src="vendor/chart-reading.js"></script>
   <script src="vendor/fynd-payload.js"></script>

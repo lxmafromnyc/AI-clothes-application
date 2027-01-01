@@ -139,6 +139,8 @@
     /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
     $('product-actions').hidden = view !== 'product';
     placeFindFit();
+    /* the auto-show card: atop the first screen, otherwise at the panel's foot */
+    placeAutoShow();
     /* the product shown (on its own, with its charts, or with the chart in hand), or a page that only
        names one (name-only): Send to Find Fit as it now stands */
     if (view === 'product' || view === 'measure' || view === 'review' || view === 'problem') syncFindFit();
@@ -367,8 +369,11 @@
     /* the press was made on one product; the tab has since moved to another (UNIQLO's own navigation): this one is
        read and shown, and compared only on the shopper's own Compare — never for a press made on another product */
     if (pressId && press.code && readCode(raw) !== press.code) pressId = null;
+    /* the same for the universal button: its press names the page it was made on by its key (origin, path and query) */
+    if (pressId && press.page && (typeof FyndClothingPage === 'undefined' || FyndClothingPage.pageKey(raw.url) !== press.page)) pressId = null;
     state.tab = tab;
     drawPageButton();
+    drawAutoShow();
     state.raw = raw;
     const before = state.product;
     state.product = X.detectProduct(raw);
@@ -1833,6 +1838,85 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPageButton(); });
   refreshPageButton();
 
+  /* ---------- "Auto-show Check Fit on clothing sites": the universal on-page button (background.js, onpage.js) ----------
+     Off until the shopper presses Turn on here: that press, and only that, asks Chrome for the optional permission on
+     https://* (every https site) (Chrome shows its own warning), as the first thing in the click — unless Chrome already holds it, as
+     last asked, when nothing is asked again. Then background.js registers the button's script (fynd:autoshow), and the
+     page open in each window gets the button. Turned off here, the permission is given back and the script
+     unregistered; taken back on chrome://extensions, background.js turns it off itself. On is Chrome's answer
+     (permissions.contains) and the registration together, asked again on opening, on every permission change and on
+     coming back into view — never remembered in their place. The toolbar button, and UNIQLO's own button, work the
+     same whether it is on, off or refused.
+     Where the card sits: at the top of the panel's first screen (beside "Read this page"), otherwise at the foot of the
+     panel with the UNIQLO button's settings — never above a product or a result. */
+  const ALL_SITES = { origins: ['https://*/*'] };
+  const AUTOSHOW_ID = 'fynd-onpage-universal';
+  let autoAccess = 'checking';
+  let autoOn = false;
+  let autoAsk = 0;
+  const AUTO_WORDS = { checking: 'Checking…', on: 'On', granted: 'Off — Chrome’s permission is given, the button isn’t turned on', absent: 'Off', error: 'Unable to check' };
+  function placeAutoShow() {
+    const box = $('autoshow');
+    if (!box) return;
+    const top = state.view === 'start';
+    const anchor = top ? $('v-start') : null;
+    if (top && box.nextElementSibling !== anchor) anchor.before(box);
+    if (!top && box.previousElementSibling !== $('pagebutton')) $('pagebutton').after(box);
+    box.dataset.place = top ? 'top' : 'foot';
+  }
+  function drawAutoShow() {
+    const box = $('autoshow');
+    if (!box) return;
+    placeAutoShow();
+    const shown = autoOn ? 'on' : autoAccess;
+    $('autoshow-state').dataset.state = shown;
+    $('autoshow-state').textContent = `Auto-show Check Fit: ${AUTO_WORDS[shown]}`;
+    $('autoshow-toggle').textContent = autoOn ? 'Turn off' : 'Turn on';
+    $('autoshow-toggle').className = autoOn ? 'link-button' : 'btn btn-primary';
+    $('autoshow-warning').hidden = autoOn;
+    $('autoshow-on-text').hidden = !autoOn;
+  }
+  async function refreshAutoShow() {
+    const ask = ++autoAsk;
+    let access = 'error';
+    let registered = false;
+    try { access = (await chrome.permissions.contains(ALL_SITES)) === true ? 'granted' : 'absent'; } catch (err) { note('check the Check Fit permission', err); access = 'error'; }
+    try { registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [AUTOSHOW_ID] })).length > 0; } catch (err) { registered = false; }
+    if (ask !== autoAsk) return;
+    autoAccess = access;
+    autoOn = access === 'granted' && registered;
+    drawAutoShow();
+  }
+  const tellWorker = (on) => chrome.runtime.sendMessage({ type: 'fynd:autoshow', on }).then((a) => Boolean(a && a.on), () => false);
+  function toggleAutoShow() {
+    const status = $('autoshow-status');
+    status.textContent = '';
+    if (autoOn) {
+      /* off: Chrome's permission given back, then the script unregistered (even if Chrome kept the permission) */
+      Promise.resolve(chrome.permissions.remove(ALL_SITES)).catch((err) => { note('give back the Check Fit permission', err); return false; })
+        .then(() => tellWorker(false))
+        .then((on) => { status.textContent = on ? 'Fynd couldn’t turn it off just now. You can also remove its site access on chrome://extensions.' : 'Turned off. Fynd no longer adds its button on clothing sites. Its toolbar button still works on any page.'; })
+        .then(refreshAutoShow);
+      return;
+    }
+    /* on: Chrome asked first thing in the click — nothing awaited before it — unless it already holds the permission */
+    const asking = autoAccess === 'granted' ? Promise.resolve(true) : chrome.permissions.request(ALL_SITES);
+    Promise.resolve(asking).then((granted) => {
+      if (!granted) { status.textContent = 'Not turned on: Chrome’s permission wasn’t given. Fynd’s toolbar button still works on any page.'; return; }
+      return tellWorker(true).then((on) => {
+        status.textContent = on ? 'On. Open a clothing product page to see “Check Fit with Fynd”. The page open now shows it if it is one.' : 'Chrome gave the permission, but Fynd couldn’t turn the button on. Try again.';
+      });
+    }, (err) => { note('the Check Fit permission', err); status.textContent = 'Chrome didn’t answer. Try again.'; })
+      .then(refreshAutoShow);
+  }
+  $('autoshow-toggle').addEventListener('click', toggleAutoShow);
+  if (chrome.permissions && chrome.permissions.onAdded) {
+    chrome.permissions.onAdded.addListener(refreshAutoShow);
+    chrome.permissions.onRemoved.addListener(refreshAutoShow);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshAutoShow(); });
+  refreshAutoShow();
+
   /* a newer press reads its page even while a comparison is on its way: that comparison's answer is then dropped (compare) */
   /* every open panel hears every press (runtime messages reach all of the extension's pages): only the panel of the
      window it was made in reads it — another window's panel reads nothing and compares nothing for it */
@@ -1840,7 +1924,7 @@
     if (!msg || (msg.type !== 'fynd:read' && msg.type !== 'fynd:page-refused')) return;
     inThisWindow(msg.windowId).then((mine) => {
       if (!mine) return;
-      if (msg.type === 'fynd:page-refused') pageOff();
+      if (msg.type === 'fynd:page-refused') pageOff(msg.scope);
       else read({ tabId: msg.tabId, how: 'toolbar', pressId: typeof msg.pressId === 'string' ? msg.pressId : null });
     });
   });
@@ -1850,12 +1934,23 @@
      whether Fynd is still allowed on UNIQLO. Not allowed: it keeps no press, reads nothing and compares nothing, and
      the panel says so here — that Fynd's access to UNIQLO is off, never that it is reading. Anything this panel was
      reading or comparing is dropped (a new ticket), as for any newer press. The toolbar button works as ever. */
-  function pageOff() {
+  /* the universal button's click the same way (scope 'universal'): the button was turned off, or Chrome's permission
+     for it taken back, since that page drew it — said as that, never as UNIQLO's */
+  const PAGEOFF = {
+    uniqlo: null,
+    universal: ['Fynd’s Check Fit button is off', 'That “Check Fit with Fynd” button was left on the page from before it was turned off (or its permission was removed on chrome://extensions), so Fynd hasn’t read this product and hasn’t compared anything. To check it, click Fynd in Chrome’s toolbar on the product page, or turn the button on again below.']
+  };
+  let pageOffWords = null;
+  function pageOff(scope) {
     state.reading += 1;
     state.auto = null;
     state.comparing = 0;
+    const words = PAGEOFF[scope === 'universal' ? 'universal' : 'uniqlo'];
+    if (!pageOffWords) pageOffWords = [$('pageoff-title').textContent, $('pageoff-text').textContent];
+    [$('pageoff-title').textContent, $('pageoff-text').textContent] = words || pageOffWords;
     show('pageoff');
     refreshPageButton();
+    if (scope === 'universal') refreshAutoShow();
   }
   /* A panel opened by the page's button starts before background.js knows whether Fynd is still allowed there. The
      worker marks the click (fyndPagePress) in the click itself, before it asks Chrome; a press it keeps for that
@@ -1879,8 +1974,14 @@
     try { ({ fyndPressed: pressed, fyndPagePress: mark } = await chrome.storage.session.get(['fyndPressed', 'fyndPagePress'])); } catch (err) { note('read the toolbar press', err); }
     if (!fixedTab && await pagePressFirst(mark, pressed)) {
       let allowed = false;
-      try { allowed = await chrome.permissions.contains(PAGE_BUTTON); } catch (err) { allowed = false; }
-      if (!allowed) pageOff();
+      /* the click's own button: UNIQLO's (its permission), or the universal one (its permission and registration) */
+      const universal = mark.scope === 'universal';
+      try {
+        allowed = universal
+          ? (await chrome.permissions.contains(ALL_SITES)) === true && (await chrome.scripting.getRegisteredContentScripts({ ids: [AUTOSHOW_ID] })).length > 0
+          : await chrome.permissions.contains(PAGE_BUTTON);
+      } catch (err) { allowed = false; }
+      if (!allowed) pageOff(universal ? 'universal' : undefined);
       return;
     }
     if (fixedTab || (pressed && Date.now() - pressed.at < PRESS_FRESH_MS && await inThisWindow(pressed.windowId))) read({ tabId: pressed ? pressed.tabId : null, how: 'toolbar', pressId: pressed && typeof pressed.id === 'string' ? pressed.id : null });
