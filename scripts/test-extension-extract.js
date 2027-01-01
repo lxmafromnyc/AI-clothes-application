@@ -448,6 +448,22 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     assert.deepStrictEqual([X.guessType('Half-Zip Pullover'), X.kindNamed('Half-Zip Pullover')], [null, null], 'a name that names no kind: the shopper’s to say');
   });
 
+  await test('bottoms and outerwear as shops name them — singular or plural, any case: “Essential Ultra Baggy Open Hem Sweatpant”, a pant, a trouser, a jean, a short; a raincoat, a trench coat — never a hoodie, sweatshirt or T-shirt; and no generic word taken for one (a “Jean-Michel” tee, a short-sleeve shirt)', () => {
+    const bottoms = ['Essential Ultra Baggy Open Hem Sweatpant', 'ESSENTIAL SWEATPANT', 'essential sweatpants', 'Fleece Sweat Pant', 'Relaxed Pant', 'Wide Leg Pants', 'Pleated Trouser', 'Tailored Trousers',
+      'Straight Jeans', '90s Relaxed Jean', 'Denim Short', 'Sweat Short', 'Cargo Shorts', 'Pull-On Short', 'Running Shorts 7"'];
+    const outerwear = ['Bomber Jacket', 'Puffer Jackets', 'Raincoat', 'Rain Coat', 'Trench Coat', 'Wool Topcoat', 'Double-Breasted Coats', 'Flannel Shacket'];
+    for (const name of bottoms) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, 'bottoms'], name);
+    for (const name of outerwear) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [null, 'outerwear'], name);
+    /* the kinds Fynd compares, still: sweatshirt is never sweatpants, nor sweatpants a sweatshirt */
+    const supported = [['Essential Crew Sweatshirt', 'sweatshirts'], ['Sweatshirt', 'sweatshirts'], ['Essential Popover Hoodie', 'hoodies'], ['Vintage Tee', 'tshirts'],
+      ['Short-Sleeve T-Shirt', 'tshirts'], ['Jean-Michel Basquiat Graphic Tee', 'tshirts'], ['Boxy Short Sleeve Tee', 'tshirts']];
+    for (const [name, type] of supported) assert.deepStrictEqual([X.guessType(name), X.kindNamed(name)], [type, null], name);
+    /* a shirt that is none of them, and says no bottom: nothing guessed, nothing locked — the shopper's to say */
+    assert.deepStrictEqual([X.guessType('Denim Short-Sleeve Shirt'), X.kindNamed('Denim Short-Sleeve Shirt')], [null, null]);
+    /* knitwear as before */
+    assert.deepStrictEqual(['Cable Knit Sweater', 'Merino Cardigan'].map((n) => X.kindNamed(n)), ['knitwear', 'knitwear']);
+  });
+
   /* a chart's chest and shoulder columns, invented: what the inference may and may not decide */
   const proportioned = (opts) => {
     const o = Object.assign({ chest: [20, 21, 22.5, 24], shoulder: [20, 21, 21.5, 22.5], heads: ['Length (back)', 'Shoulder width (seam to seam)', 'Chest', 'Sleeve Length (center back)'],

@@ -42,29 +42,46 @@
     </section>
 
     <!-- ===== the product, to confirm ===== -->
-    <!-- the product in one compact summary: its name, its brand as a badge, its kind as an editable pill and the sizes
-         its page gives; the name and brand fields, the product's code and page, and where each came from, in Product details
-         (sidepanel.js drawProduct, drawProductHead) -->
+    <!-- the product as one card: its photo (as the page names it), its brand, its name, its kind (an editable pill, or
+         said as a kind Fynd doesn't compare) and the sizes its page gives, as words; the name and brand fields, the
+         product's code and page, and where each came from, in Product details (sidepanel.js drawProduct, drawProductHead) -->
     <section id="v-product" class="fp-card fp-product" hidden aria-labelledby="product-title">
-      <!-- a kind Fynd doesn't compare (knitwear, a jacket or coat, a bottom): said once, here, at the top (sidepanel.js drawUnsupported) -->
-      <p class="fp-blocker" id="p-unsupported" role="status" hidden></p>
       <h2 class="sr-only" id="product-title">The product</h2>
-      <p class="fp-prod-name" id="p-title"></p>
-      <div class="fp-prod-tags">
-        <span class="fp-badge" id="p-brand-badge" hidden></span>
-        <label class="sr-only" for="p-type" id="p-type-label">Kind of garment</label>
-        <span class="fp-pill-select" id="p-type-pill">
-          <select class="fp-pill" id="p-type">
-            <option value="">Choose kind…</option>
-            <option value="hoodies">Hoodie</option>
-            <option value="sweatshirts">Sweatshirt</option>
-            <option value="tshirts">T-shirt</option>
-          </select>
-        </span>
+      <div class="fp-prod-head">
+        <!-- the page's own photo, https only (collect.js imageUrl); a plain tile when there is none or it doesn't load -->
+        <div class="fp-thumb" id="p-thumb" data-photo="none">
+          <img class="fp-thumb-img" id="p-image" alt="" referrerpolicy="no-referrer" hidden>
+        </div>
+        <div class="fp-prod-text">
+          <p class="fp-brand-label" id="p-brand-badge" hidden></p>
+          <p class="fp-prod-name" id="p-title"></p>
+          <div class="fp-prod-tags">
+            <!-- a kind Fynd doesn't compare, said as the product's own kind (sidepanel.js drawUnsupported) -->
+            <span class="fp-kind-tag" id="p-kind-tag" hidden></span>
+            <label class="sr-only" for="p-type" id="p-type-label">Kind of garment</label>
+            <span class="fp-pill-select" id="p-type-pill">
+              <select class="fp-pill" id="p-type">
+                <option value="">Choose kind…</option>
+                <option value="hoodies">Hoodie</option>
+                <option value="sweatshirts">Sweatshirt</option>
+                <option value="tshirts">T-shirt</option>
+              </select>
+            </span>
+          </div>
+        </div>
+      </div>
+      <!-- the sizes the page gives, as words: Fynd compares every size at once, so none is a button -->
+      <div class="fp-sizes-row" id="p-sizes-row" hidden>
+        <span class="fp-sizes-label" id="p-sizes-label">Available sizes:</span>
+        <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
+        <span class="fp-rec-tag" id="p-recommended" hidden></span>
       </div>
       <p class="fp-small" id="p-type-note"></p>
-      <p class="sr-only" id="p-sizes-label">Sizes on the page</p>
-      <ul class="fp-sizes" id="p-sizes" aria-labelledby="p-sizes-label"></ul>
+      <!-- a kind Fynd doesn't compare (knitwear, a jacket or coat, a bottom): said once, here (sidepanel.js drawUnsupported) -->
+      <div class="fp-blocker" id="p-unsupported" role="status" hidden>
+        <p class="fp-blocker-title" id="p-unsupported-title"></p>
+        <p class="fp-blocker-text" id="p-unsupported-text"></p>
+      </div>
       <form id="product-form" class="fp-form" novalidate>
         <details class="fp-fold fp-quiet" id="product-details">
           <summary class="fp-fold-summary">Product details</summary>
@@ -83,6 +100,24 @@
           <button type="button" class="btn btn-secondary" id="product-reread">Read again</button>
         </div>
       </form>
+    </section>
+
+    <!-- ===== the garment it is compared with: one row under the product, and its garments behind Change ===== -->
+    <section id="v-baseline" class="fp-card fp-baseline" hidden aria-labelledby="baseline-title">
+      <div class="fp-ref-row" id="ref-summary">
+        <span class="fp-ref-text"><span class="fp-ref-label" id="baseline-title">Comparing to</span> <span class="fp-ref-name" id="ref-summary-text"></span></span>
+        <button type="button" class="link-button fp-ref-change" id="ref-change" aria-controls="ref-choose" aria-expanded="false">Change</button>
+      </div>
+      <details class="fp-fold fp-quiet" id="ref-choose">
+        <summary class="fp-fold-summary" id="ref-choose-summary">Your garments</summary>
+        <div class="fp-fold-body">
+          <p class="fp-small" id="reference-text"></p>
+          <ul class="fp-options" id="references"></ul>
+          <p class="fp-small" id="reference-findfit-status" role="status" aria-live="polite"></p>
+          <button type="button" class="btn btn-secondary" id="ref-add">Add a reference garment</button>
+          <p class="fp-small" id="reference-links"></p>
+        </div>
+      </details>
     </section>
 
     <!-- ===== the size charts found ===== -->
@@ -180,23 +215,7 @@
     <!-- ===== your garment: saved in this browser, or on the Fynd profile, or added here ===== -->
     <section id="v-reference" class="fp-card" hidden aria-labelledby="reference-title">
       <h2 class="sr-only" id="reference-title">Your garment</h2>
-      <!-- the garment this product is compared with, in one row, and Change — which opens the garments below
-           (sidepanel.js drawRefSummary) -->
-      <div class="fp-ref-row" id="ref-summary">
-        <span class="fp-ref-text"><span class="fp-ref-label">Baseline:</span> <span id="ref-summary-text"></span></span>
-        <button type="button" class="link-button fp-ref-change" id="ref-change" aria-controls="ref-choose" aria-expanded="false">Change</button>
-      </div>
       <ul class="fp-list fp-problems" id="reference-problems" aria-live="polite"></ul>
-      <details class="fp-fold fp-quiet" id="ref-choose">
-        <summary class="fp-fold-summary" id="ref-choose-summary">Your garments</summary>
-        <div class="fp-fold-body">
-          <p class="fp-small" id="reference-text"></p>
-          <ul class="fp-options" id="references"></ul>
-          <p class="fp-small" id="reference-findfit-status" role="status" aria-live="polite"></p>
-          <button type="button" class="btn btn-secondary" id="ref-add">Add a reference garment</button>
-          <p class="fp-small" id="reference-links"></p>
-        </div>
-      </details>
       <!-- a garment the shopper owns, measured laid flat: kept in this browser only (references.js) -->
       <form class="fp-form fp-ref-form" id="ref-editor" novalidate hidden aria-labelledby="ref-editor-title">
         <h3 class="fp-h3" id="ref-editor-title">A garment you own that fits well</h3>
@@ -238,11 +257,6 @@
       <h2 class="fp-rec-title" id="result-title"></h2>
       <div class="fp-explain" id="result-messages"></div>
       <div class="fp-more" id="result-more" hidden></div>
-      <!-- the garment it was compared with, in one row, and Change (the measurements or the garment) -->
-      <div class="fp-ref-row" id="result-baseline" hidden>
-        <span class="fp-ref-text"><span class="fp-ref-label">Baseline:</span> <span id="result-baseline-text"></span></span>
-        <button type="button" class="link-button fp-ref-change" id="result-measurements" aria-label="Change the measurements or garment">Change</button>
-      </div>
       <details class="fp-fold fp-quiet" id="result-details">
         <summary class="fp-fold-summary">Measurement breakdown</summary>
         <p class="fp-small" id="result-with"></p>
@@ -255,6 +269,7 @@
       <!-- after a purchase: how it fit, kept on the Fynd fit profile's feedback (vendor/fit-feedback-form.js) -->
       <div class="fp-feedback" id="result-feedback" hidden></div>
       <div class="fp-actions">
+        <button type="button" class="link-button" id="result-measurements">Change the measurements or garment</button>
         <button type="button" class="link-button" id="result-reread">Read another page</button>
       </div>
     </section>

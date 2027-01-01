@@ -183,9 +183,11 @@
 
   /* A jacket or coat, or a bottom, by the product's own words: never a top Fynd sizes, whatever else its name says
      ("Hooded Parka" is no hoodie, "Sweat Shorts" no sweatshirt). "Short" alone is a sleeve ("Short-Sleeve T-Shirt"),
-     never shorts. */
-  const OUTERWEAR = /\b(jackets?|coats?|overcoats?|pea ?coats?|parkas?|blazers?|blousons?|windbreakers?|anoraks?|puffers?|gilets?)\b/;
-  const BOTTOMS = /\b(pants?|trousers?|jeans|chinos?|joggers?|sweatpants|shorts|skirts?|leggings?)\b/;
+     never shorts — except as the name's last word, or after a bottom's own fabric or form ("Sweat Short", "Denim
+     Short"), where a sleeve is never meant. "Jean" alone is a bottom only as the name's last word ("90s Relaxed
+     Jean"), never a name in a title ("Jean-Michel Basquiat Tee"). */
+  const OUTERWEAR = /\b(jackets?|coats?|overcoats?|pea ?coats?|rain ?coats?|top ?coats?|trench ?coats?|car ?coats?|parkas?|blazers?|blousons?|windbreakers?|anoraks?|puffers?|gilets?|shackets?)\b/;
+  const BOTTOMS = /\b(pants?|trousers?|jeans|chinos?|joggers?|sweatpants?|shorts|skirts?|leggings?)\b|\b(jean|short)\s*$|\b(sweat|denim|jean|cargo|chino|linen|fleece|board|swim|running|gym|bike|biker|athletic|pull-?on|mesh|nylon|twill)\s+short\b(?![-\s]*sleeve)/;
   /* the kind of garment, only from the product's own words */
   function guessType(name) {
     const n = String(name || '').toLowerCase();

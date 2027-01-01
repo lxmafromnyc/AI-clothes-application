@@ -221,14 +221,27 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   const EXT_ORIGIN = `chrome-extension://${id}`;
   assert.strictEqual(EXT_ORIGIN, require('../api/_cors').EXTENSION_ORIGINS[0], 'the copy has the shipped extension’s ID (the manifest key)');
 
-  /* the panel's own requests: only ever to Fynd's API */
+  /* the panel's own requests: only ever to Fynd's API — and the product's own photo, as the page named it (photos) */
   const asked = [];
+  const photos = [];
+  const record = (r) => {
+    const u = r.url();
+    if (/^(chrome-extension|data|blob):/.test(u)) return;
+    if (r.resourceType() === 'image') photos.push({ url: u, method: r.method(), referer: r.headers().referer || null });
+    else asked.push(u);
+  };
+  /* every photo address a fixture page names (its og:image, or its Product image) */
+  const NAMED = FIXTURES.flatMap((d) => fs.readdirSync(d).filter((n) => n.endsWith('.html')).map((n) => fs.readFileSync(path.join(d, n), 'utf8'))).join('\n');
+  const photosAsNamed = () => photos.forEach((p) => {
+    assert.ok(/^https:\/\//.test(p.url) && NAMED.includes(`"${p.url}"`), `a photo the page named: ${p.url}`);
+    assert.deepStrictEqual([p.method, p.referer], ['GET', null], `fetched plainly, with no referrer: ${p.url}`);
+  });
   async function open(file) {
     const shop = await context.newPage();
     await shop.goto(`${SHOP}/shop/${file}`);
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
-    panel.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) asked.push(r.url()); });
+    panel.on('request', record);
     await panel.goto(`${EXT_ORIGIN}/sidepanel.html`);
     const tabId = await panel.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), shop.url());
     await panel.goto(`${EXT_ORIGIN}/sidepanel.html?tab=${tabId}`);
@@ -1509,13 +1522,14 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   async function forgetPresses() { await (await worker()).evaluate(() => chrome.storage.session.remove(['fyndPressed', 'fyndPressUsed'])); }
   /* the window a press is made in is the pressed tab's, as Chrome gives it to onClicked (a tab that doesn't exist:
      the browser's first window); opts.windowId: a press made in another window */
-  async function keepPress(tabId, at, windowId) {
-    return (await worker()).evaluate(async ({ tabId, at, windowId }) => {
+  /* page: the key of the page a press on Fynd's on-page button was made on (background.js, as clothing-page.js keys it) */
+  async function keepPress(tabId, at, windowId, page) {
+    return (await worker()).evaluate(async ({ tabId, at, windowId, page }) => {
       const id = crypto.randomUUID();
       const w = windowId || (await chrome.tabs.get(tabId).then((t) => t.windowId, () => null)) || (await chrome.windows.getAll())[0].id;
-      await chrome.storage.session.set({ fyndPressed: { tabId, windowId: w, at: at || Date.now(), id } });
+      await chrome.storage.session.set({ fyndPressed: Object.assign({ tabId, windowId: w, at: at || Date.now(), id }, page ? { code: null, page } : {}) });
       return id;
-    }, { tabId, at: at || null, windowId: windowId || null });
+    }, { tabId, at: at || null, windowId: windowId || null, page: page || null });
   }
   /* the message background.js sends every open panel for a press: its tab, its window and its id, as kept */
   async function say(tabId, pressId) {
@@ -1530,7 +1544,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
   const KEPT = { favorite: 'perfect', anchor: { brand: 'Kept Brand', size: 'M', measurements: { unit: 'cm', chestWidth: 58, bodyLength: 68, shoulderWidth: 50 }, alternates: [{ dimension: 'sleeveLength', value: 84 }] } };
   const keepGuest = (panel, garment) => panel.evaluate((g) => (g ? window.FyndReferences.save(chrome.storage.local, 'hoodies', g) : chrome.storage.local.remove('fyndGuestGarments')), garment || null);
   /* the shop page, then the panel opened by a press on it (opts.noPress: opened on its own; opts.at: when the press was
-     made; opts.pressTab: a press on another tab; opts.guest: a garment kept in this browser first) */
+     made; opts.pressTab: a press on another tab; opts.guest: a garment kept in this browser first; opts.page: a press
+     made on Fynd's on-page button, on the page with this key) */
   async function openPressed(file, opts) {
     const o = opts || {};
     await forgetPresses();
@@ -1539,11 +1554,11 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await shop.goto(`${o.host || SHOP}/shop/${file}`);
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
-    panel.on('request', (r) => { if (!/^(chrome-extension|data|blob):/.test(r.url())) asked.push(r.url()); });
+    panel.on('request', record);
     await panel.goto(`${EXT_ORIGIN}/sidepanel.html`);
     await keepGuest(panel, o.guest);
     const tabId = await panel.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), shop.url());
-    const pressId = o.noPress ? null : await keepPress(o.pressTab || tabId, o.at);
+    const pressId = o.noPress ? null : await keepPress(o.pressTab || tabId, o.at, null, o.page);
     await panel.goto(`${EXT_ORIGIN}/sidepanel.html?tab=${tabId}`);
     return { shop, panel, tabId, pressId, close: async () => { await keepGuest(panel, null).catch(() => {}); await shop.close(); await panel.close(); } };
   }
@@ -1902,6 +1917,8 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.ok(asked.length > 0);
     const off = asked.filter((u) => !u.startsWith(`${API}/api/fit-profile`) && u !== `${API}/api/account` && !u.startsWith(`${API}/api/size-recommendation?compare=1&candidate=1`) && u !== `${API}/api/size-recommendation?parse=1` && u !== `${API}/api/size-recommendation?metrics=1` && u !== `${API}/api/size-recommendation?submit=1`);
     assert.deepStrictEqual(off, []);
+    /* the one request that isn't Fynd's: the product's photo, exactly as its page named it, with no referrer */
+    photosAsNamed();
     assert.ok(!hits.some((h) => h.path === '/api/size-recommendation' && h.method === 'GET'), 'never the catalogue lookup');
   });
 
@@ -1946,7 +1963,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await toReview(panel);
     await toResults(panel);
     await view(panel, 'results');
-    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-results', 'settings']);
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-baseline', 'v-results', 'settings']);
     if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-results.png'), fullPage: true });
     assert.deepStrictEqual([await text(panel, '#result-size-label'), await text(panel, '#result-size'), await panel.isVisible('#result-size')], ['Recommended size', 'L', true]);
     const [product, size] = await panel.evaluate(() => ['v-product', 'result-size'].map((id) => document.getElementById(id).getBoundingClientRect().top));
@@ -1954,10 +1971,11 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     /* the engine's own words, unchanged: one line of explanation */
     assert.strictEqual(await text(panel, '#result-title'), 'The size that meets Fynd’s comparison criteria');
     assert.ok((await texts(panel, '#result-messages p')).length >= 1);
-    /* the garment: one row */
+    /* the garment: one row, in the baseline card under the product — the one it was compared with */
     /* the profile's garment as profileWith saves it: Owned Brand, size L */
-    assert.strictEqual(await text(panel, '#result-baseline-text'), 'Owned Brand hoodie · Size L');
-    assert.deepStrictEqual([await panel.isVisible('#result-baseline'), await text(panel, '#result-measurements'), await panel.getAttribute('#result-measurements', 'aria-label')], [true, 'Change', 'Change the measurements or garment']);
+    assert.deepStrictEqual([await text(panel, '#baseline-title'), await text(panel, '#ref-summary-text'), await text(panel, '#ref-change')], ['Comparing to', 'Owned Brand hoodie · Size L', 'Change']);
+    assert.strictEqual(await panel.isVisible('#ref-choose'), false, 'no garment list beside a result: Change goes back to it');
+    assert.deepStrictEqual([await panel.isVisible('#result-measurements'), await text(panel, '#result-measurements')], [true, 'Change the measurements or garment']);
     /* the breakdown: folded, then opened and closed again */
     assert.deepStrictEqual([await panel.evaluate(() => document.getElementById('result-details').open), await panel.isVisible('#result-table')], [false, false]);
     assert.strictEqual(await text(panel, '#result-details > summary'), 'Measurement breakdown');
@@ -1970,9 +1988,25 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.setViewportSize({ width: 320, height: 800 });
     assert.ok(await noSideways(panel), 'no sideways scroll at 320px');
     await panel.setViewportSize({ width: 420, height: 900 });
-    /* Change: the existing way back to the measurements and the garment */
+    /* Change the measurements or garment: the existing way back to them */
     await panel.click('#result-measurements');
     await view(panel, 'review');
+    await close();
+  });
+
+  await test('the baseline card on the result: Change goes back to the measurements with the saved garments open, aria-expanded saying so — the same garment list, never a second one', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    await toResults(panel);
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#ref-summary-text'), 'Owned Brand hoodie · Size L');
+    await panel.click('#ref-change');
+    await view(panel, 'review');
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-baseline', 'v-review', 'v-reference', 'settings']);
+    assert.deepStrictEqual([await panel.isVisible('#references'), await panel.evaluate(() => document.getElementById('ref-choose').open), await panel.getAttribute('#ref-change', 'aria-expanded')], [true, true, 'true']);
+    assert.strictEqual(await panel.evaluate(() => document.querySelectorAll('#references, #ref-choose, #ref-change').length), 3, 'one list, one fold, one Change');
+    assert.match(await panel.$eval('#references', (n) => n.textContent), /Owned Brand hoodie, size L/);
     await close();
   });
 
@@ -1983,8 +2017,10 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.waitForFunction(() => document.getElementById('ref-summary-text').textContent !== 'No garment chosen yet', null, { timeout: 8000 });
     assert.strictEqual(await text(panel, '#ref-summary-text'), 'Owned Brand hoodie · Size L');
     assert.deepStrictEqual([await text(panel, '#ref-change'), await panel.getAttribute('#ref-change', 'aria-expanded'), await panel.isVisible('#references')], ['Change', 'false', false]);
-    /* the default screen in this state: the product, its measurements, the garment with Compare, and Settings */
-    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-review', 'v-reference', 'settings']);
+    /* the default screen in this state: the product, the garment it is compared with straight under it, its
+       measurements, Compare, and Settings */
+    assert.deepStrictEqual(await shownSections(panel), ['v-product', 'v-baseline', 'v-review', 'v-reference', 'settings']);
+    assert.deepStrictEqual([await text(panel, '#baseline-title'), await panel.isVisible('#v-baseline')], ['Comparing to', true]);
     if (process.env.FYND_SHOTS) await panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-review.png'), fullPage: true });
     assert.strictEqual(await panel.isVisible('#compare'), true, 'Compare in reach without opening anything');
     /* Change: the list, the fold and the button's aria-expanded say the same thing at once, opening and closing */
@@ -2076,6 +2112,96 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.click('#manual-entry');
     await view(panel, 'review');
     assert.strictEqual(await panel.isVisible('#review-table'), true, 'the hand-entry table, open');
+    await close();
+  });
+
+  await test('the product card: the page’s own photo beside the brand and name, with alt text and nothing to press; no photo, or one that doesn’t load, a plain tile — never a broken image; at 320px and 420px nothing wider than the panel', async () => {
+    await signIn({ hoodies: HOODIE });
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    await context.route('https://img.shop.example.test/illustrative-heavyweight-hoodie.png', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await context.route('https://img.shop.example.test/illustrative-photo-not-found.png', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }));
+    const photo = await open('photo-hoodie.html');
+    await toReview(photo.panel);
+    await photo.panel.waitForFunction(() => document.getElementById('p-thumb').dataset.photo === 'shown', null, { timeout: 8000 });
+    assert.deepStrictEqual(await photo.panel.evaluate(() => { const i = document.getElementById('p-image'); return [i.getAttribute('src'), i.alt, i.naturalWidth > 0, i.referrerPolicy, Boolean(i.closest('a, button'))]; }),
+      ['https://img.shop.example.test/illustrative-heavyweight-hoodie.png', 'Photo of Illustrative Heavyweight Hoodie', true, 'no-referrer', false]);
+    assert.strictEqual(await photo.panel.isVisible('#p-image'), true);
+    /* beside the brand and the name: the tile on the left, the words beside it, tops aligned */
+    const [tile, title, brand] = await photo.panel.evaluate(() => ['p-thumb', 'p-title', 'p-brand-badge'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width, height: r.height }; }));
+    assert.ok(tile.right <= title.left && tile.right <= brand.left, 'the photo on the left of the words');
+    assert.ok(Math.abs(tile.top - brand.top) <= 4, 'its top in line with the brand');
+    assert.ok(tile.width >= 48 && tile.width <= 80 && tile.height >= tile.width, 'in proportion: a small portrait tile');
+    /* the brand, small and uppercase, as the page gave it */
+    assert.deepStrictEqual([await text(photo.panel, '#p-brand-badge'), await photo.panel.$eval('#p-brand-badge', (n) => getComputedStyle(n).textTransform)], ['Illustrative Outfitters', 'uppercase']);
+    if (process.env.FYND_SHOTS) await photo.panel.screenshot({ path: path.join(process.env.FYND_SHOTS, 'panel-product-card.png'), fullPage: true });
+    for (const width of [320, 420]) {
+      await photo.panel.setViewportSize({ width, height: 900 });
+      assert.ok(await noSideways(photo.panel), `no sideways scroll at ${width}px`);
+    }
+    await photo.panel.setViewportSize({ width: 420, height: 900 });
+    photosAsNamed();
+    await photo.close();
+    /* a photo the page names that doesn't load: the plain tile, never a broken image */
+    const broken = await open('photo-missing-hoodie.html');
+    await toReview(broken.panel);
+    await broken.panel.waitForFunction(() => document.getElementById('p-thumb').dataset.photo === 'none', null, { timeout: 8000 });
+    assert.deepStrictEqual([await broken.panel.isVisible('#p-image'), await broken.panel.isVisible('#p-thumb')], [false, true]);
+    await broken.close();
+    /* no photo on the page: the same plain tile, and nothing fetched for it */
+    const before = photos.length;
+    const none = await open('variants-hoodie.html');
+    await toReview(none.panel);
+    assert.deepStrictEqual([await none.panel.evaluate(() => [document.getElementById('p-thumb').dataset.photo, document.getElementById('p-image').hasAttribute('src')]), await none.panel.isVisible('#p-thumb'), await none.panel.isVisible('#p-image')], [['none', false], true, false]);
+    assert.strictEqual(photos.length, before, 'nothing fetched');
+    await none.close();
+    await context.unroute('https://img.shop.example.test/illustrative-heavyweight-hoodie.png');
+    await context.unroute('https://img.shop.example.test/illustrative-photo-not-found.png');
+  });
+
+  await test('the sizes the page gives, as words — “Available sizes: S · M · L · XL”, in the page’s order: no button, no link, nothing focusable or pressable, no pointer; pressing one does nothing. On Fynd’s OK result its size is marked “Recommended: L”; on any other answer, or back at the measurements, nothing is', async () => {
+    await signIn({ hoodies: HOODIE });
+    const { panel, close } = await open('variants-hoodie.html');
+    await toReview(panel);
+    assert.deepStrictEqual([await text(panel, '#p-sizes-label'), await texts(panel, '#p-sizes li'), await panel.isVisible('#p-sizes-row')], ['Available sizes:', ['S', 'M', 'L', 'XL'], true]);
+    /* as drawn: the label, then each size with the separator the stylesheet puts between them */
+    assert.strictEqual(await panel.evaluate(() => `${document.getElementById('p-sizes-label').textContent} ${[...document.querySelectorAll('#p-sizes li')].map((li, i) => (i ? `${getComputedStyle(li, '::before').content.replace(/"/g, '')} ` : '') + li.textContent).join(' ')}`), 'Available sizes: S · M · L · XL');
+    const inert = await panel.$$eval('#p-sizes-row, #p-sizes-row *', (ns) => ns.map((n) => ({ tag: n.tagName, role: n.getAttribute('role'), tab: n.tabIndex, cursor: getComputedStyle(n).cursor, click: typeof n.onclick === 'function' })));
+    assert.ok(inert.every((n) => !['BUTTON', 'A', 'INPUT', 'SELECT', 'LABEL'].includes(n.tag) && !n.role && n.tab < 0 && n.cursor !== 'pointer' && !n.click), JSON.stringify(inert));
+    const [askedBefore, viewBefore] = [asked.length, await panel.evaluate(() => document.body.dataset.view)];
+    await panel.click('#p-sizes li:nth-child(2)');
+    await panel.waitForTimeout(400);
+    assert.deepStrictEqual([asked.length, await panel.evaluate(() => document.body.dataset.view), await panel.isVisible('#p-recommended'), await panel.$$eval('#p-sizes li[data-recommended]', (ns) => ns.length)], [askedBefore, viewBefore, false, 0], 'a size is no control');
+    /* Fynd's OK result: its own size marked, labelled, and only that one */
+    await toResults(panel);
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.deepStrictEqual([await text(panel, '#p-recommended'), await panel.isVisible('#p-recommended'), await panel.$$eval('#p-sizes li[data-recommended="true"]', (ns) => ns.map((n) => n.textContent))], ['Recommended: L', true, ['L']]);
+    assert.notStrictEqual(await panel.$eval('#p-sizes li[data-recommended="true"]', (n) => getComputedStyle(n).color), await panel.$eval('#p-sizes li:first-child', (n) => getComputedStyle(n).color), 'the accent, not the plain words');
+    /* back at the measurements: no recommendation standing */
+    await panel.click('#result-measurements');
+    await view(panel, 'review');
+    assert.deepStrictEqual([await panel.isVisible('#p-recommended'), await panel.$$eval('#p-sizes li[data-recommended]', (ns) => ns.length)], [false, 0]);
+    /* the server saying no size meets its criteria (its answer, drawn as it is): a closest size is never marked */
+    const answer = { decision: { outcome: 'NO_MATCH', closest: 'M', messages: ['No size is close enough to your garment.'] }, comparison: { unit: 'cm', dimensionsCompared: [], sizes: ['S', 'M', 'L', 'XL'].map((size) => ({ size, dimensions: {} })) } };
+    await panel.route('**/api/size-recommendation?compare=1*', (route) => (route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: { 'access-control-allow-origin': EXT_ORIGIN, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-fynd-csrf', 'access-control-allow-methods': 'POST' } })
+      : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': EXT_ORIGIN, 'access-control-allow-credentials': 'true' }, body: JSON.stringify(answer) })));
+    await toResults(panel);
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-title'), 'No size meets Fynd’s comparison criteria');
+    assert.deepStrictEqual([await panel.isVisible('#p-recommended'), await panel.$$eval('#p-sizes li[data-recommended]', (ns) => ns.length)], [false, 0], 'no recommendation the engine didn’t make');
+    await panel.unroute('**/api/size-recommendation?compare=1*');
+    await close();
+  });
+
+  await test('a press of Fynd’s on-page button made on another page than the one now read (its page key not this page’s): the product is read and shown as ever, nothing compared on its own, Compare the shopper’s — a stale press bypasses nothing', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { panel, close } = await openPressed('variants-hoodie.html', { page: '00000000' });
+    await quiet(panel);
+    assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'review', 'read, not compared');
+    assert.strictEqual(compares().length - start, 0, 'nothing compared for a press made on another page');
+    assert.deepStrictEqual([await panel.isHidden('#confirm-product'), await panel.isVisible('#compare')], [true, true]);
     await close();
   });
 

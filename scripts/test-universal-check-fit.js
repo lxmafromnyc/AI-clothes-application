@@ -108,6 +108,8 @@ const P = {
   late: `${SHOP}/products/late-hoodie`,
   spa: `${SHOP}/products/spa-hoodie`,
   bodyOnly: `${SHOP}/products/body-chart-hoodie`,
+  sweatpant: `${SHOP}/products/ultra-baggy-sweatpant`,
+  pullover: `${SHOP}/products/half-zip-pullover`,
   home: `${SHOP}/`,
   locale: `${SHOP}/us/en/`,
   category: `${SHOP}/collections/hoodies`,
@@ -168,6 +170,13 @@ const PAGES = {
   [P.noSizes]: page(`<title>Mystery Hoodie</title>${ld({ '@type': 'Product', name: 'Illustrative Mystery Hoodie' })}`, '<h1>Illustrative Mystery Hoodie</h1><p>One colour.</p>'),
   [P.noData]: page('<title>Sweatshirt</title>', `<h1>Illustrative Sweatshirt</h1><p>Size</p>${sizeButtons(['S', 'M', 'L', 'XL'])}`),
   [P.two]: page(`<title>Hoodie and tee</title>${ld({ '@type': 'Product', name: 'Illustrative Hoodie' })}${ld({ '@type': 'Product', name: 'Illustrative Tee' })}`, `<h1>Illustrative Hoodie</h1>${sizeButtons(['S', 'M', 'L'])}`),
+  /* a bottom by its name, in the singular as some shops name it: recognised as a clothing product (its category),
+     and never one Fynd compares */
+  [P.sweatpant]: page(`<title>Sweatpant</title>${ld({ '@type': 'ProductGroup', name: 'Illustrative Essential Ultra Baggy Open Hem Sweatpant', brand: { '@type': 'Brand', name: 'Illustrative Outfitters' }, category: 'Apparel & Accessories > Clothing > Pants', image: `${SHOP}/images/ultra-baggy-sweatpant.jpg`, hasVariant: variants(['XS', 'S', 'M', 'L', 'XL', 'XXL']) })}`,
+    `<main><h1>Illustrative Essential Ultra Baggy Open Hem Sweatpant</h1><p>Size</p>${sizeButtons(['XS', 'S', 'M', 'L', 'XL', 'XXL'])}</main>`),
+  /* a name that says no kind: the shopper is still asked what it is */
+  [P.pullover]: page(`<title>Half-Zip Pullover</title>${ld({ '@type': 'ProductGroup', name: 'Illustrative Half-Zip Pullover', category: 'Apparel & Accessories > Clothing', hasVariant: variants(['S', 'M', 'L', 'XL']) })}`,
+    `<main><h1>Illustrative Half-Zip Pullover</h1><p>Size</p>${sizeButtons(['S', 'M', 'L', 'XL'])}</main>`),
   [P.blog]: page('<title>S, M or L?</title>', '<article><h1>How a hoodie should fit</h1><h2>Size</h2><ul><li>S</li><li>M</li><li>L</li><li>XL</li></ul></article>')
 };
 /* Google's, YouTube's and Gmail's addresses answered with a hoodie product page: the address alone rules them out */
@@ -473,6 +482,78 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.match(await side.panel.textContent('#measure-text'), /measures the body each size is for, not the garment, so Fynd can’t compare it with your garment/);
     await sleep(1500);
     assert.strictEqual(compares().length - start, 0, 'a body chart is never compared');
+    await shop.goto(P.hoodie);
+    await until(async () => (await pills(shop)) === 1, 6000, 'back on the hoodie');
+  });
+
+  /* ---------- a press of the pill is the shopper's choice of this product: no second "This is the product" ---------- */
+  /* every view the panel passes through from now on, as its body says it */
+  const watchViews = () => side.panel.evaluate(() => {
+    window.fyndViews = [];
+    if (!window.fyndViewWatch) window.fyndViewWatch = new MutationObserver(() => window.fyndViews.push(document.body.dataset.view));
+    window.fyndViewWatch.disconnect();
+    window.fyndViewWatch.observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
+  });
+  const viewsSeen = () => side.panel.evaluate(() => window.fyndViews.slice());
+  const mainWords = () => side.panel.evaluate(() => document.querySelector('main').innerText);
+
+  await test('a press of the pill on a hoodie: straight on from reading to the result — never the product step, never “This is the product”', async () => {
+    assert.ok(side, 'the panel from the first click');
+    await watchViews();
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'results', null, { timeout: 15000 });
+    const seen = await viewsSeen();
+    assert.ok(seen.includes('reading') && !seen.includes('product'), JSON.stringify(seen));
+    assert.strictEqual(await side.panel.isVisible('#confirm-product'), false);
+  });
+
+  await test('a press of the pill on “Essential Ultra Baggy Open Hem Sweatpant”: bottoms by its name — at once the one card “Bottoms aren’t supported yet”, with the product’s own brand, name and sizes; no “Choose kind…”, no kind menu, no “This is the product”, no chart to look for or type in, no garment or Compare — nothing compared', async () => {
+    assert.ok(side, 'the panel from the first click');
+    const start = compares().length;
+    await shop.goto(P.sweatpant);
+    await until(async () => (await pills(shop)) === 1, 6000, 'a button on the sweatpant');
+    await watchViews();
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'unsupported', null, { timeout: 15000 });
+    assert.ok(!(await viewsSeen()).includes('product'), 'never the product step');
+    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-unsupported-title', 'p-unsupported-text', 'p-kind-tag', 'p-title', 'p-brand-badge'].map((id) => document.getElementById(id).textContent)),
+      ['Bottoms aren’t supported yet', 'Fynd currently compares T-shirts, hoodies, and sweatshirts.', 'Bottoms · Unsupported', 'Illustrative Essential Ultra Baggy Open Hem Sweatpant', 'Illustrative Outfitters']);
+    assert.deepStrictEqual(await side.panel.evaluate(() => [...document.querySelectorAll('#p-sizes li')].map((n) => n.textContent)), ['XS', 'S', 'M', 'L', 'XL', 'XXL']);
+    const shown = await side.panel.evaluate(() => ['p-unsupported', 'p-kind-tag', 'p-type', 'p-type-pill', 'confirm-product', 'v-measure', 'manual-entry', 'v-baseline', 'v-reference', 'compare'].map((id) => Boolean(document.getElementById(id).getClientRects().length)));
+    assert.deepStrictEqual(shown, [true, true, false, false, false, false, false, false, false, false]);
+    assert.ok(!/Choose kind|This is the product|Enter measurements manually/.test(await mainWords()), await mainWords());
+    /* a photo the page names that can't be loaded: the plain tile */
+    await side.panel.waitForFunction(() => document.getElementById('p-thumb').dataset.photo === 'none', null, { timeout: 8000 });
+    assert.strictEqual(await side.panel.isVisible('#p-image'), false);
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 0, 'nothing compared');
+  });
+
+  await test('a press of the pill on a rain jacket: outerwear by its name — at once “Outerwear isn’t supported yet”, the same one card, no kind menu or product step, nothing compared', async () => {
+    const start = compares().length;
+    await shop.goto(P.jacket);
+    await until(async () => (await pills(shop)) === 1, 6000, 'a button on the jacket');
+    await watchViews();
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'unsupported' && document.getElementById('p-title').textContent === 'Illustrative Rain Jacket', null, { timeout: 15000 });
+    assert.ok(!(await viewsSeen()).includes('product'), 'never the product step');
+    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-unsupported-title', 'p-unsupported-text', 'p-kind-tag'].map((id) => document.getElementById(id).textContent)),
+      ['Outerwear isn’t supported yet', 'Fynd currently compares T-shirts, hoodies, and sweatshirts.', 'Outerwear · Unsupported']);
+    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-type-pill', 'confirm-product', 'v-measure', 'compare'].map((id) => Boolean(document.getElementById(id).getClientRects().length))), [false, false, false, false]);
+    assert.ok(!/Choose kind|This is the product/.test(await mainWords()));
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 0);
+  });
+
+  await test('a press of the pill on a product whose name says no kind (“Half-Zip Pullover”): the press alone can’t say what it is — the shopper is still asked, “Choose kind…” and “This is the product” kept; nothing compared', async () => {
+    const start = compares().length;
+    await shop.goto(P.pullover);
+    await until(async () => (await pills(shop)) === 1, 6000, 'a button on the pullover');
+    await shop.click('#fynd-check-fit');
+    await side.panel.waitForFunction(() => document.body.dataset.view === 'product' && document.getElementById('p-title').textContent === 'Illustrative Half-Zip Pullover', null, { timeout: 15000 });
+    assert.deepStrictEqual([await side.panel.isVisible('#p-type'), await side.panel.inputValue('#p-type'), await side.panel.isVisible('#confirm-product'), await side.panel.isVisible('#p-unsupported')], [true, '', true, false]);
+    await sleep(1200);
+    assert.strictEqual(compares().length - start, 0);
     await shop.goto(P.hoodie);
     await until(async () => (await pills(shop)) === 1, 6000, 'back on the hoodie');
   });

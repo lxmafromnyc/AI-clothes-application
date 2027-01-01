@@ -127,9 +127,10 @@
     if (text !== undefined && text !== null) n.textContent = String(text);
     return n;
   }
-  const VIEWS = ['start', 'reading', 'problem', 'product', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared', 'pageoff'];
-  /* one page: once the chart is read, the product, its measurements and your garment show together */
-  const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'review', 'reference'], results: ['product', 'results'] };
+  const VIEWS = ['start', 'reading', 'problem', 'product', 'unsupported', 'baseline', 'measure', 'interpreting', 'review', 'reference', 'comparing', 'results', 'error', 'share', 'shared', 'pageoff'];
+  /* one page: once the chart is read, the product, the garment it is compared with, its measurements and your garments
+     show together; a kind Fynd doesn't compare, the product and what it is alone (unsupported) */
+  const TOGETHER = { measure: ['product', 'measure'], review: ['product', 'baseline', 'review', 'reference'], results: ['product', 'baseline', 'results'], unsupported: ['product'] };
   function show(view) {
     state.view = view;
     document.body.dataset.view = view;
@@ -138,6 +139,9 @@
     drawUnsupported();
     /* confirming the product is its own step only when Fynd needs the shopper to say what it is */
     $('product-actions').hidden = view !== 'product';
+    /* with the size in hand, the garments aren't chosen here: Change goes back to the measurements, the list open */
+    $('ref-choose').hidden = view === 'results';
+    drawRecommended();
     placeFindFit();
     /* the product shown (on its own, with its charts, or with the chart in hand), or a page that only
        names one (name-only): Send to Find Fit as it now stands */
@@ -391,6 +395,7 @@
        ended, or began, since the last read is never taken from what the panel last knew */
     state.profileState = 'unknown';
     state.result = null;
+    state.recommended = null;
     /* nothing to read sizing by: still a product to send when the page names one (productOnlyPayload) */
     if (!state.product.found) { problem(!productOnlyPayload() ? 'no-product' : state.product.pageIs === 'uncertain' ? 'uncertain' : 'name-only'); return; }
     drawProduct();
@@ -410,22 +415,27 @@
        unclear            the name says neither: the shopper may identify it as a kind Fynd compares, and every
                           check of the chart and the garment still applies.
      A shopper's choice never overrides a kind the product's own name positively says. */
-  const UNSUPPORTED_WORDS = { knitwear: 'knitwear (sweaters, cardigans and knits)', outerwear: 'jackets and coats', bottoms: 'pants, shorts and skirts' };
+  const UNSUPPORTED_WORDS = { knitwear: 'Knitwear isn’t supported yet', outerwear: 'Outerwear isn’t supported yet', bottoms: 'Bottoms aren’t supported yet' };
+  const UNSUPPORTED_KIND = { knitwear: 'Knitwear', outerwear: 'Outerwear', bottoms: 'Bottoms' };
+  const UNSUPPORTED_TEXT = 'Fynd currently compares T-shirts, hoodies, and sweatshirts.';
   const unsupportedKind = () => (state.product && UNSUPPORTED_WORDS[state.product.kindSaid] ? state.product.kindSaid : null);
-  const unsupportedText = (kind) => `Comparison unavailable: Fynd doesn’t compare ${UNSUPPORTED_WORDS[kind]} yet — only T-shirts, hoodies and sweatshirts.`;
   /* the one place the panel says so, and what it leaves out: the garment and Compare, the list of what a chart still
      needs (nothing is compared, so nothing is asked), the measurements open */
   function drawUnsupported() {
     const kind = unsupportedKind();
-    const box = $('p-unsupported');
-    box.textContent = kind ? unsupportedText(kind) : '';
-    box.hidden = !kind;
+    $('p-unsupported-title').textContent = kind ? UNSUPPORTED_WORDS[kind] : '';
+    $('p-unsupported-text').textContent = kind ? UNSUPPORTED_TEXT : '';
+    $('p-unsupported').hidden = !kind;
+    /* the product's own kind, said in the card where a kind Fynd compares would be its pill */
+    $('p-kind-tag').textContent = kind ? `${UNSUPPORTED_KIND[kind]} · Unsupported` : '';
+    $('p-kind-tag').hidden = !kind;
     /* locked: no kind is held for it, and no menu suggests choosing one would make it comparable */
     if (kind) { state.type = null; $('p-type').value = ''; }
     $('p-type').disabled = Boolean(kind);
-    ['p-type-label', 'p-type', 'p-type-note'].forEach((id) => { $(id).hidden = Boolean(kind); });
+    ['p-type-label', 'p-type-pill', 'p-type', 'p-type-note'].forEach((id) => { $(id).hidden = Boolean(kind); });
     document.body.dataset.unsupported = kind || '';
     if (state.view === 'review') $('v-reference').hidden = Boolean(kind);
+    if (state.view === 'review' || state.view === 'results') $('v-baseline').hidden = Boolean(kind);
     $('review-problems').hidden = Boolean(kind);
     $('review-details-summary').textContent = kind ? 'Measurements read from the page' : 'Measurement details';
     /* the words for a page's own chart (drawReview's), or for one Fynd doesn't compare; a chart typed by hand keeps its own */
@@ -444,6 +454,8 @@
     const tables = (state.raw && state.raw.tables) || [];
     if (c && c.confident && first && first.measures === 'finished-garment' && !(c.unread || []).length
       && !X.interpretationNeeds(X.startReview(first, state.product, tables[first.rawIndex], state.type), tables[first.rawIndex]).length) { useChartAt(first, auto); return; }
+    /* a kind Fynd doesn't compare: no chart to look for, choose or type in — the product and what it is, and no more */
+    if (unsupportedKind()) { show('unsupported'); return; }
     drawCharts();
   }
 
@@ -460,9 +472,10 @@
       : UNSUPPORTED_WORDS[p.kindSaid] ? ''
         /* unclear: the shopper identifies it — never an override of a kind the name says */
         : 'The product’s name doesn’t say what kind of garment this is. If you know it is a hoodie, sweatshirt or T-shirt, choose which — Fynd still checks every measurement before it compares anything.';
+    drawPhoto();
     const list = $('p-sizes');
     list.replaceChildren(...p.sizes.map((s) => {
-      const li = el('li', null, s.size);
+      const li = el('li', 'fp-size', s.size);
       li.dataset.available = s.available === false ? 'false' : s.available === true ? 'true' : 'unknown';
       if (s.available === false) li.title = 'Not on offer on the page';
       return li;
@@ -487,7 +500,42 @@
     $('p-title').dataset.missing = String(!name);
     $('p-brand-badge').textContent = brand;
     $('p-brand-badge').hidden = !brand;
-    $('p-sizes').hidden = !$('p-sizes').children.length;
+    $('p-sizes-row').hidden = !$('p-sizes').children.length;
+    const img = $('p-image');
+    if (!img.hidden) img.alt = name ? `Photo of ${name}` : 'Product photo';
+  }
+  /* The product's photo, only as the page itself names it (collect.js: its og:image or Product image, an https address
+     of at most 2,000 characters, read as text): shown here, sent nowhere, with no referrer. None, or one that doesn't
+     load: a plain tile in its place, never a broken image. */
+  function photoUrl() {
+    const u = state.raw && state.raw.product ? state.raw.product.imageUrl : null;
+    if (typeof u !== 'string' || !u || u.length > 2000) return null;
+    try { const p = new URL(u); return p.protocol === 'https:' && p.hostname ? p.href : null; } catch (err) { return null; }
+  }
+  function drawPhoto() {
+    const img = $('p-image');
+    const url = photoUrl();
+    const tile = $('p-thumb');
+    if (!url) { img.hidden = true; img.removeAttribute('src'); tile.dataset.photo = 'none'; return; }
+    if (img.getAttribute('src') === url && tile.dataset.photo !== 'none') return;
+    tile.dataset.photo = 'loading';
+    img.hidden = true;
+    img.onload = () => { if (img.getAttribute('src') === url) { img.hidden = false; tile.dataset.photo = 'shown'; img.alt = $('p-name').value.trim() ? `Photo of ${$('p-name').value.trim()}` : 'Product photo'; } };
+    img.onerror = () => { if (img.getAttribute('src') === url) { img.hidden = true; tile.dataset.photo = 'none'; } };
+    img.src = url;
+  }
+  /* The size Fynd's engine returned, marked in the product's sizes — only on the result it came with (drawResults:
+     an OK decision whose size the comparison holds), and only a size the page gives. Words, never a control. */
+  function drawRecommended() {
+    const size = state.view === 'results' && state.recommended ? state.recommended : null;
+    let marked = false;
+    [...$('p-sizes').children].forEach((li) => {
+      const on = Boolean(size) && li.textContent === size;
+      if (on) { li.dataset.recommended = 'true'; marked = true; } else delete li.dataset.recommended;
+    });
+    $('p-recommended').textContent = size ? `Recommended: ${size}` : '';
+    $('p-recommended').hidden = !size;
+    $('p-recommended').dataset.marked = String(marked);
   }
   function confirmProduct(event) {
     event.preventDefault();
@@ -557,6 +605,8 @@
     box.replaceChildren();
     const hint = chartWhere();
     drawMeasureStep(!list.some((c) => c.measures !== 'body') && !unread.length, list.length > 0 && !unread.length);
+    /* typed-in measurements would be a comparison Fynd doesn't make for this kind */
+    $('manual-entry').hidden = Boolean(unsupportedKind());
     if (!list.length && !unread.length) {
       track('extraction_unavailable');
       $('measure-text').textContent = `No size chart found on this page. ${hint || 'If the shop keeps its chart in a size guide, open the guide on the page, show the garment’s own measurements (not body sizes), then click Read again.'} Or enter the garment’s measurements by hand from its chart.`;
@@ -1386,7 +1436,7 @@
      links to the profile open behind Change — and open by themselves when the shopper has something to do there: no
      garment chosen yet, or the one chosen can't be compared with this chart */
   function drawRefSummary() {
-    const o = selectedReference();
+    const o = state.view === 'results' && state.comparedWith ? state.comparedWith : selectedReference();
     const e = o && state.review ? R.eligibility(o.garment, state.review) : null;
     $('ref-summary-text').textContent = o ? garmentSummary(o) : 'No garment chosen yet';
     $('ref-change').textContent = o ? 'Change' : 'Choose reference garment';
@@ -1632,8 +1682,9 @@
     const w = state.comparedWith;
     $('result-with').textContent = w ? `Compared with your ${garmentWords(w)}, ${w.source === 'guest' ? 'saved in this browser: its measurements went to Fynd for this comparison only, and aren’t kept there' : 'on your Fynd fit profile'}.${state.autoResult ? ' Fynd compared it automatically when you clicked Fynd, as nothing on this page’s chart needed your check. To compare with another garment, change it below.' : ''}` : '';
     $('result-with').dataset.auto = String(Boolean(state.autoResult));
-    $('result-baseline-text').textContent = w ? garmentSummary(w) : '';
-    $('result-baseline').hidden = !w;
+    state.recommended = ok ? d.size : null;
+    drawRefSummary();
+    drawRecommended();
     drawMeasureMore(data);
     /* every size, as the engine set it beside the garment: never a pick the decision didn't make */
     const table = $('result-table');
@@ -1783,6 +1834,13 @@
   $('ref-change').addEventListener('click', () => {
     const fold = $('ref-choose');
     fold.dataset.chosen = 'true';
+    /* on the result: back to the measurements and the garment, the garments open — a new choice compares anew */
+    if (state.view === 'results') {
+      drawReview();
+      fold.open = true;
+      $('ref-change').setAttribute('aria-expanded', 'true');
+      return;
+    }
     fold.open = !fold.open;
     $('ref-change').setAttribute('aria-expanded', String(fold.open));
   });
