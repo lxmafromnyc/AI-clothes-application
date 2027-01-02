@@ -582,7 +582,8 @@ async function launch(display, port, apiPort) {
     await view('measure');
     assert.strictEqual(await panel.inputValue('#p-name'), 'Relaxed Tee');
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
-    assert.match(await panel.textContent('#measure-text'), /measures the body each size is for, not the garment/);
+    /* the chart read lists body measurements only: the verdict, by the page's own brand */
+    assert.strictEqual(await panel.textContent('#measure-text'), 'Harbor & Main lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.');
     shot('07-body-only');
   });
 

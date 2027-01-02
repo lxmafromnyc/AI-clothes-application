@@ -177,7 +177,7 @@ function copy(api, testHosts) {
   if (testHosts) {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     /* the test copy only: this machine's shops (?tab= reads them without a press) and its Fynd */
-    manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*', 'https://www.zara.com/*'];
+    manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*', 'https://www.zara.com/*', 'https://www.nike.com/*'];
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     /* a shop page served under the API's host (localhost) is taken for UNIQLO's (retailers.js extraHosts), for its own
        instruction; every other page is served as 127.0.0.1, a shop Fynd doesn't know */
@@ -571,7 +571,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await toMeasure(panel);
     assert.strictEqual(await panel.isDisabled('input[name="chart"]'), true);
     assert.strictEqual(await panel.isHidden('#use-chart'), true);
-    assert.match(await text(panel, '#measure-text'), /measures the body each size is for, not the garment/);
+    assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative Brand lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.');
     assert.strictEqual(await text(panel, '#charts .fp-kind'), 'Body measurements');
     await panel.click('#manual-entry');
     await view(panel, 'review');
@@ -2119,15 +2119,50 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.close();
   });
 
-  await test('a body-size chart only: the next step says so, and Enter measurements manually opens the existing hand entry', async () => {
+  await test('a shop whose note says its guide shows body measurements only (Nike’s, in retailers.js) is never taken at its word: at its product address, a page with no chart read says no “body sizes only” and names what to open; a page whose chart says it is the garment’s is read as the garment’s — what a chart lists comes from the chart, never the retailer’s name', async () => {
+    await signIn({ hoodies: HOODIE, tshirts: TEE });
+    /* invented pages answered at Nike-shaped product addresses: nothing reaches Nike */
+    const PAGES = {
+      'https://www.nike.com/t/illustrative-guide-hoodie-AbCdEf12/IL0001-010': fs.readFileSync(path.join(__dirname, 'fixtures/extension-panel/guide-hoodie.html'), 'utf8'),
+      'https://www.nike.com/t/illustrative-garment-tee-AbCdEf13/IL0002-010': fs.readFileSync(path.join(__dirname, 'fixtures/fit-panel/garment-tee.html'), 'utf8')
+    };
+    await context.route('https://www.nike.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGES[route.request().url()] || '<!doctype html><title>none</title>' }));
+    const NO_RETAILER_VERDICT = /body measurements only|body sizes on this page|Nike’s size guide/i;
+    for (const [url, want] of Object.entries({ [Object.keys(PAGES)[0]]: 'none read', [Object.keys(PAGES)[1]]: 'garment' })) {
+      const shop = await context.newPage();
+      await shop.goto(url);
+      const panel = await context.newPage();
+      await panel.setViewportSize({ width: 420, height: 900 });
+      await panel.goto(`${EXT_ORIGIN}/sidepanel.html`);
+      const tabId = await panel.evaluate((u) => new Promise((r) => chrome.tabs.query({}, (tabs) => r((tabs.find((t) => t.url === u) || {}).id))), shop.url());
+      await panel.goto(`${EXT_ORIGIN}/sidepanel.html?tab=${tabId}`);
+      let v = await settle(panel);
+      if (v === 'product') v = await past(panel, v, '#confirm-product');
+      if (want === 'none read') {
+        assert.strictEqual(v, 'measure', url);
+        assert.match(await text(panel, '#measure-text'), /^(No size chart found on this page\.|Fynd couldn’t identify an accessible size chart on this product page\.)/, url);
+        assert.ok(!NO_RETAILER_VERDICT.test(`${await text(panel, '#measure-title')} ${await text(panel, '#measure-text')}`), `${url}: ${await text(panel, '#measure-title')} — ${await text(panel, '#measure-text')}`);
+      } else {
+        if (v === 'review') v = await past(panel, v, '#review-back');
+        assert.strictEqual(v, 'measure', url);
+        assert.deepStrictEqual(await panel.$$eval('#charts .fp-kind', (ns) => ns.map((x) => x.dataset.kind)), ['finished-garment'], url);
+        assert.ok(!NO_RETAILER_VERDICT.test(await text(panel, '#v-measure')), url);
+      }
+      await shop.close();
+      await panel.close();
+    }
+    await context.unroute('https://www.nike.com/**');
+  });
+
+  await test('a body-size chart only (already on the page): the verdict at once — by the page’s brand, in place of any step to open a chart — Read again offered but never asked for, and Enter measurements manually opens the existing hand entry', async () => {
     await signIn({ hoodies: HOODIE });
     const { panel, close } = await open('body-chart.html');
     let v = await settle(panel);
     if (v === 'product') v = await past(panel, v, '#confirm-product');
     assert.strictEqual(v, 'measure');
-    assert.deepStrictEqual([await panel.evaluate(() => document.getElementById('v-measure').dataset.next), await panel.getAttribute('#measure-reread', 'class')], ['true', 'btn btn-primary']);
-    assert.strictEqual(await text(panel, '#measure-title'), 'Only body sizes on this page');
-    assert.match(await text(panel, '#measure-text'), /^This page’s chart measures the body each size is for, not the garment/);
+    assert.deepStrictEqual([await panel.evaluate(() => document.getElementById('v-measure').dataset.next), await panel.getAttribute('#measure-reread', 'class')], ['true', 'btn btn-secondary']);
+    assert.strictEqual(await text(panel, '#measure-title'), 'Body measurements only');
+    assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative Brand lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.');
     await panel.click('#manual-entry');
     await view(panel, 'review');
     assert.strictEqual(await panel.isVisible('#review-table'), true, 'the hand-entry table, open');
@@ -2403,7 +2438,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await panel.waitForTimeout(600);
     assert.strictEqual((await shopSaw(shop)).opened, 1);
     /* one message, about the chart Fynd opened and read — by the brand the page's product data names, never a claim about all its charts */
-    assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative House’s displayed size chart lists body measurements, not garment dimensions. Fynd compares only a garment’s own measurements with yours, so it hasn’t compared this product.');
+    assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative House lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.');
     assert.deepStrictEqual([await text(panel, '#measure-title'), await shut(panel, '#measure-opened')], ['Body measurements only', true]);
     assert.ok(!/publishes|only body|never/i.test(await text(panel, '#measure-text')), 'nothing said about the brand’s other charts');
     assert.deepStrictEqual(await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => [x.querySelector('.fp-kind').dataset.kind, x.querySelector('input').disabled])), [['body', true]]);
@@ -2520,7 +2555,7 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
       const { panel, close } = await openPressed(`size-guide-variants.html?control=aria&chart=${chart}`);
       await view(panel, 'measure');
       await panel.waitForTimeout(600);
-      assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative Atelier’s displayed size chart lists body measurements, not garment dimensions. Fynd compares only a garment’s own measurements with yours, so it hasn’t compared this product.', chart);
+      assert.strictEqual(await text(panel, '#measure-text'), 'Illustrative Atelier lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.', chart);
       assert.deepStrictEqual(await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => [x.querySelector('.fp-kind').dataset.kind, x.querySelector('input').disabled])), [['body', true]], chart);
       assert.strictEqual(await panel.isHidden('#use-chart'), true, chart);
       assert.strictEqual(compares().length - start, 0, chart);
@@ -2557,6 +2592,124 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     assert.deepStrictEqual(await neither.panel.$$eval('#charts .fp-kind', (ns) => ns.map((x) => x.dataset.kind)), ['not-stated']);
     assert.strictEqual(compares().length - before, 0, 'nothing compared on its own');
     await neither.close();
+  });
+
+  /* the drawer page (size-chart-drawer.html): built as some shops build theirs, Ralph Lauren among them — its sizes a
+     plain list of links each named “Select Size: …” (no group labelled “size”), its “Size Chart” a javascript:void(0)
+     link in the “Size:” line above them, the chart drawn a moment later into a side drawer that is no dialog, each row
+     holding both units with the one not chosen hidden cell by cell */
+  const drawerSaw = (shop) => shop.evaluate(() => ({ clicks: window.__clicks.slice(), opened: window.__chartClicks, drawer: Boolean(document.getElementById('drawer')), url: location.pathname + location.search }));
+  const DRAWER_VERDICT = 'Illustrative Maison lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.';
+  await test('a Ralph Lauren-style page (sizes a plain list of “Select Size: …” links, “Size Chart” a javascript:void(0) link beside them, the chart drawn into a side drawer that is no dialog): a fresh press says “Opening size chart…”, clicks “Size Chart” once — no size, Add to Bag, header or footer control — reads the drawer’s chart with no other action and compares it, every heading over its own column in the unit shown', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { shop, panel, close } = await openPressed('size-chart-drawer.html', { init: WATCH });
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.ok((await panel.evaluate(() => window.fyndSaid)).includes('Opening size chart…'), 'said while it opened');
+    assert.deepStrictEqual(await drawerSaw(shop), { clicks: ['Size Chart'], opened: 1, drawer: true, url: '/shop/size-chart-drawer.html' });
+    assert.strictEqual(compares().length - start, 1, 'one comparison, with no second press');
+    /* the centimetres shown, each under its own heading — never the hidden inches beside them taken for the next column */
+    const sent = compares().slice(-1)[0].body.chart;
+    assert.deepStrictEqual([sent.measures, sent.unit], ['finished-garment', 'cm']);
+    assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements.chestWidth, s.measurements.shoulderWidth, s.measurements.bodyLength, s.measurements.sleeveLength]),
+      [['S', 53, 45, 64, 81], ['M', 55.5, 47.5, 66, 82.5], ['L', 58, 50, 68, 84], ['XL', 60.5, 52.5, 70, 85.5]]);
+    await close();
+  });
+
+  await test('the drawer holds a Body Size chart only: opened once and read, and at once the verdict — “Illustrative Maison lists body measurements rather than actual garment dimensions…” — in place of any “open the size chart” step, with Read again offered but never asked for; the chart never offered or compared as the garment’s', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { shop, panel, close } = await openPressed('size-chart-drawer.html?chart=body');
+    await view(panel, 'measure');
+    await panel.waitForTimeout(600);
+    assert.strictEqual((await drawerSaw(shop)).opened, 1);
+    assert.strictEqual(await text(panel, '#measure-text'), DRAWER_VERDICT);
+    assert.deepStrictEqual([await text(panel, '#measure-title'), await shut(panel, '#measure-opened')], ['Body measurements only', true]);
+    assert.ok(!/Open the product’s size chart|Open the page’s/.test(await text(panel, '#v-measure')), 'no step to open a chart already read');
+    assert.deepStrictEqual([await panel.isVisible('#measure-reread'), await panel.getAttribute('#measure-reread', 'class')], [true, 'btn btn-secondary'], 'Read again there, never the step asked for');
+    assert.deepStrictEqual(await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => [x.querySelector('.fp-kind').dataset.kind, x.querySelector('input').disabled])), [['body', true]]);
+    assert.strictEqual(await panel.isHidden('#use-chart'), true);
+    assert.strictEqual(compares().length - start, 0, 'nothing compared');
+    await close();
+  });
+
+  await test('the drawer laid out as such shops lay theirs (both tabs’ headings together above, the product’s hidden; the product table hidden, the body table shown below, apart from them): both tables read, in their own columns, neither said to be garment or body — so no verdict either way, nothing compared on its own, and Fynd says it can’t tell', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { shop, panel, close } = await openPressed('size-chart-drawer.html?chart=split');
+    await quiet(panel);
+    let v = await panel.evaluate(() => document.body.dataset.view);
+    if (v === 'review') v = await past(panel, v, '#review-back');
+    assert.strictEqual(v, 'measure');
+    assert.strictEqual((await drawerSaw(shop)).opened, 1);
+    assert.deepStrictEqual(await panel.$$eval('#charts .fp-kind', (ns) => ns.map((x) => x.dataset.kind)), ['not-stated', 'not-stated']);
+    /* each table's own columns, as their headings name them: the hidden unit never read as a column of its own */
+    assert.deepStrictEqual((await panel.$$eval('#charts .fp-option-detail', (ns) => ns.map((x) => x.textContent).filter((t) => /sizes ·/.test(t)))).sort(),
+      ['4 sizes · Chest (½), Shoulder (seam to seam), Length (HPS), Sleeve (centre back) · unit not stated', '4 sizes · Chest, Waist, Hip · unit not stated']);
+    assert.match(await text(panel, '#measure-text'), /Its words don’t say whether it measures the garment or the body, so Fynd can’t verify what the measurements represent\.$/);
+    assert.ok(!/body measurements rather than|Body measurements only/.test(await text(panel, '#v-measure')), 'no verdict for a chart that doesn’t say');
+    assert.strictEqual(compares().length - start, 0, 'nothing compared on its own');
+    await close();
+  });
+
+  await test('on the drawer page, whatever can’t be opened safely fails safe: a second size-guide control beside the sizes (neither clicked), no control at all (the header’s and footer’s never clicked), a drawer that never draws its chart or draws it in a frame of its own (a bounded wait, said), and the page moving to another product or address while it opens — nothing read from it, nothing compared', async () => {
+    await signIn({ hoodies: HOODIE });
+    const TIMEOUT = 'Fynd opened the page’s “Size Chart”, but no chart appeared in time, so nothing was read from it.';
+    for (const [mode, opened, said] of [['two', 0, 'This page has more than one size-chart control, so Fynd didn’t open one itself.'], ['none', 0, null], ['never', 1, TIMEOUT], ['frame', 1, TIMEOUT]]) {
+      const start = compares().length;
+      const began = Date.now();
+      const { shop, panel, close } = await openPressed(`size-chart-drawer.html?chart=${mode}`);
+      await view(panel, 'measure');
+      assert.ok(Date.now() - began < 10000, `${mode}: the wait is bounded`);
+      await panel.waitForTimeout(600);
+      const saw = await drawerSaw(shop);
+      assert.deepStrictEqual([saw.opened, saw.clicks, saw.url], [opened, opened ? ['Size Chart'] : [], `/shop/size-chart-drawer.html?chart=${mode}`], mode);
+      assert.strictEqual(said ? await text(panel, '#measure-opened') : await shut(panel, '#measure-opened'), said || true, mode);
+      /* two controls, or none: no control named — the neutral words; a control opened to no chart: named, as the one it opened */
+      assert.match(await text(panel, '#measure-text'), ['two', 'none'].includes(mode) ? /^Fynd couldn’t identify an accessible size chart on this product page\./ : /^No size chart found on this page\. This page has “Size Chart”: open it/, mode);
+      assert.ok(!/body measurements rather than/.test(await text(panel, '#v-measure')), `${mode}: no verdict without a chart read`);
+      assert.strictEqual(compares().length - start, 0, mode);
+      await close();
+    }
+    for (const mode of ['navigate', 'swap']) {
+      const start = compares().length;
+      const { shop, panel, close } = await openPressed(`size-chart-drawer.html?chart=${mode}`);
+      await view(panel, 'problem');
+      assert.strictEqual(await text(panel, '#problem-title'), 'This page changed while Fynd opened its size chart', mode);
+      await panel.waitForTimeout(600);
+      assert.strictEqual((await drawerSaw(shop)).opened, 1, mode);
+      assert.strictEqual(await shut(panel, '#v-review'), true, mode);
+      assert.strictEqual(compares().length - start, 0, mode);
+      await close();
+    }
+  });
+
+  await test('repeated Check Fit on the drawer page: the same press said again, Read again, and a newer press while the drawer is open click nothing more; with the drawer closed, a newer press opens it once more and reads the chart drawn now (a Body Size chart) — never the one read before, and nothing compared from it', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { shop, panel, tabId, pressId, close } = await openPressed('size-chart-drawer.html?chart=seq');
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.strictEqual(compares().length - start, 1);
+    await readAgainBy(panel, () => say(tabId, pressId));
+    await quiet(panel);
+    await panel.click('#review-reread');
+    await quiet(panel);
+    await press(tabId);
+    await quiet(panel);
+    assert.deepStrictEqual(await drawerSaw(shop).then((s) => [s.opened, s.clicks]), [1, ['Size Chart']], 'clicked once while its chart was on the page');
+    const compared = compares().length;
+    /* the shopper closes the drawer: a newer press opens it again, once, and reads what it draws now */
+    await shop.evaluate(() => window.__closeDrawer());
+    await readAgainBy(panel, () => press(tabId));
+    await view(panel, 'measure');
+    await panel.waitForTimeout(600);
+    assert.deepStrictEqual(await drawerSaw(shop).then((s) => [s.opened, s.clicks]), [2, ['Size Chart', 'Size Chart']], 'once for that press');
+    assert.strictEqual(await text(panel, '#measure-text'), DRAWER_VERDICT, 'the chart drawn now, not the one read before');
+    assert.deepStrictEqual(await panel.$$eval('#charts .fp-kind', (ns) => ns.map((x) => x.dataset.kind)), ['body']);
+    assert.strictEqual(compares().length - compared, 0, 'nothing compared from it');
+    await close();
   });
 
   await test('the real-Chrome suite’s tee page (its “Size guide” built only when opened): a fresh press opens it once and reads both its tables — the product table offered, the body table never choosable', async () => {

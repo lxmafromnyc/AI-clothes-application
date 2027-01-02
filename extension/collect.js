@@ -19,7 +19,8 @@
        product: meta tags or schema.org Product microdata, and the types
        its JSON-LD declares
      * up to 12 tables (<table>, or ARIA role="table"/"grid" built from
-       other elements): their cells, caption and the words just before
+       other elements): their cells (never one the page itself hides, such
+       as a CM / IN chart's other unit), caption and the words just before
        them (in a tabbed size guide, its tab's name), whether each is in
        view, and whether it sits in an open dialog (a size guide the
        shopper opened)
@@ -304,6 +305,11 @@ function fyndCollect() {
      ("Chest" over two columns) would shift every later column one to the
      left — a "Length" column reading the circumference column's values —
      so both readings, deterministic and AI-assisted, use this grid. */
+  /* A cell the page itself hides — display: none, or hidden — such as a CM / IN chart's other unit, kept beside the
+     one shown in the same row (a header "Chest" over two cells, 100 and 39.5", only one of them drawn): left out, so
+     every heading keeps its own column and no value is read under another's heading. Only the cell's own style
+     counts: a cell hidden because its whole table is (a tab not chosen) is kept, as the table is. */
+  const hiddenCell = (cell) => cell.hidden || getComputedStyle(cell).display === 'none';
   const spanOf = (cell, prop, aria, max) => {
     const n = Number(cell[prop] || cell.getAttribute(aria)) || 1;
     return Math.min(Math.max(n, 1), max);
@@ -314,6 +320,7 @@ function fyndCollect() {
       out[r] = out[r] || [];
       let c = 0;
       cells.forEach((cell) => {
+        if (hiddenCell(cell)) return;
         while (out[r][c] !== undefined) c += 1;
         const t = text(cell, MAX_CELL);
         const cs = spanOf(cell, 'colSpan', 'aria-colspan', MAX_COLUMNS);

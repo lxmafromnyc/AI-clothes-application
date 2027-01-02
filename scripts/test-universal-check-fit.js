@@ -479,7 +479,8 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     await until(async () => (await pills(shop)) === 1, 6000, 'a button on the body-chart hoodie');
     await shop.click('#fynd-check-fit');
     await side.panel.waitForFunction(() => document.body.dataset.view === 'measure', null, { timeout: 15000 });
-    assert.match(await side.panel.textContent('#measure-text'), /measures the body each size is for, not the garment, so Fynd can’t compare it with your garment/);
+    /* the chart read lists body measurements only: the verdict, by the page's own brand */
+    assert.strictEqual(await side.panel.textContent('#measure-text'), 'Illustrative Brand lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.');
     await sleep(1500);
     assert.strictEqual(compares().length - start, 0, 'a body chart is never compared');
     await shop.goto(P.hoodie);

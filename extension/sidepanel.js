@@ -482,8 +482,17 @@
     if (!same) return Object.assign(out, { stale: { after: 'the chart opened', host: safeHost(raw.url) } });
     return Object.assign(out, { raw: again });
   }
-  /* a chart Fynd opened itself, read, with body measurements only and nothing it could compare */
-  const openedBodyOnly = () => Boolean(state.chartOpen && state.chartOpen.outcome === 'opened' && state.charts && (state.charts.list || []).length && !usableChart());
+  /* The Body Size verdict: the chart read from this page — opened by Fynd for this press, or already open — lists body
+     measurements only: every table Fynd read says so in its own words, none it could compare, none left for the
+     AI-assisted reading. Said of what was read, by the page's own brand, at once, with no Read again asked. Not when
+     this shop's own instruction says where its garment chart is (shopInstruction: UNIQLO's Product Size tab, Zara's
+     Product measurements) — there the body chart is one tab of two. A table whose words say neither is never this
+     verdict (not stated, offered with why), and no retailer's name ever makes a chart a body chart. */
+  const bodyVerdict = () => Boolean(state.charts && (state.charts.list || []).length && !usableChart() && !shopInstruction());
+  function bodyVerdictText() {
+    const brand = pageBrand();
+    return `${brand || 'This product’s size chart'} lists body measurements rather than actual garment dimensions, so Fynd can’t verify a garment-to-garment size match here.`;
+  }
   /* the brand as the page's own product data or tags name it (collect.js), never one typed or guessed */
   function pageBrand() {
     const p = state.raw && state.raw.product;
@@ -806,11 +815,21 @@
     'uniqlo-us': 'Open “Size guide” on the page and choose its Product Size tab, then click Read again.',
     'zara-us': 'Click “Product measurements” under the size selector, then click Read again.'
   };
-  function chartWhere() {
+  /* this shop's own instruction for where its garment chart is (retailers.js), or null. A shop's note that its guide
+     shows body measurements only is no instruction and no verdict: what a chart lists is read from the chart itself
+     (bodyVerdict), never taken from the retailer's name — the note stays for Find Fit's store tips, which pick the
+     shops whose garment charts can be read */
+  function shopInstruction() {
     const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null; // retailers.js: a global binding, not a window property
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
     if (known && known.retailer && READ_AGAIN[known.retailer.id]) return READ_AGAIN[known.retailer.id];
-    if (known && known.retailer && known.retailer.chartHint) return known.retailer.chartHint.replace(/click Fynd again/g, 'click Read again');
+    const hint = known && known.retailer && typeof known.retailer.chartHint === 'string' ? known.retailer.chartHint : '';
+    if (hint && !/body measurements only/i.test(hint)) return hint.replace(/click Fynd again/g, 'click Read again');
+    return null;
+  }
+  function chartWhere() {
+    const shop = shopInstruction();
+    if (shop) return shop;
     /* the one product-level chart control open-chart.js is sure of (state.chartControl), never the first one the page has */
     const button = typeof state.chartControl === 'string' && state.chartControl.trim() ? state.chartControl : null;
     return button ? `This page has “${button.trim().slice(0, 60)}”: open it, show the garment’s own measurements (often “product” or “garment” measurements, not body sizes), then click Read again.` : null;
@@ -820,23 +839,24 @@
      step. The instruction under it is measure-text's, as ever */
   const OPEN_WORDS = { 'uniqlo-us': 'Open UNIQLO’s “Size guide”', 'zara-us': 'Open Zara’s “Product measurements”' };
   function nextStepTitle(bodyOnly) {
-    /* a chart Fynd opened itself and read: it lists body measurements only — said as that chart, never the brand's */
-    if (openedBodyOnly()) return 'Body measurements only';
+    /* the chart read lists body measurements only: the verdict, never "open the chart" for a chart already read */
+    if (bodyVerdict()) return 'Body measurements only';
     const Retail = typeof FyndRetailers !== 'undefined' ? FyndRetailers : null;
     const known = state.tab && state.tab.url && Retail ? Retail.match(state.tab.url) : null;
     if (known && known.retailer && OPEN_WORDS[known.retailer.id]) return OPEN_WORDS[known.retailer.id];
-    if (known && known.retailer && /body measurements only/i.test(known.retailer.chartHint || '')) return 'Only body sizes on this page';
+    if (bodyOnly) return 'Only body sizes on this page';
     /* the one product-level chart control open-chart.js is sure of (state.chartControl), never the first one the page has */
     const button = typeof state.chartControl === 'string' && state.chartControl.trim() ? state.chartControl : null;
     if (button) return `Open the page’s “${button.trim().slice(0, 40)}”`;
-    return bodyOnly ? 'Only body sizes on this page' : 'Open the product’s size chart';
+    return 'Open the product’s size chart';
   }
   /* the card as a next step (no chart to use yet: Read again first, manual entry beside it), or as the chart choice */
   function drawMeasureStep(next, bodyOnly) {
     $('measure-eyebrow').hidden = !next;
     $('measure-title').textContent = next ? nextStepTitle(bodyOnly) : 'Its measurements';
     $('v-measure').dataset.next = String(next);
-    $('measure-reread').className = next ? 'btn btn-primary' : 'btn btn-secondary';
+    /* beside the verdict, Read again is there (a product tab the shopper opens later), never the step asked for */
+    $('measure-reread').className = next && !bodyVerdict() ? 'btn btn-primary' : 'btn btn-secondary';
   }
   function drawCharts() {
     const list = state.charts ? state.charts.list : [];
@@ -867,9 +887,9 @@
       ? `${list.length + unread.length > 1 ? 'Fynd found more than one table. Choose the one with the garment’s own measurements.' : 'Fynd found this table on the page.'}${unstated}`
       : unread.length
         ? 'Fynd found a table that looks like a size chart, but couldn’t read its headings on its own. It can ask its AI to suggest how to read it, for you to check.'
-        /* the chart Fynd opened itself: what that chart lists — never that the brand publishes no garment measurements */
-        : openedBodyOnly()
-          ? `${pageBrand() ? `${pageBrand()}’s` : 'This product’s'} displayed size chart lists body measurements, not garment dimensions. Fynd compares only a garment’s own measurements with yours, so it hasn’t compared this product.`
+        /* the chart read lists body measurements only (bodyVerdict): said at once, by what was read */
+        : bodyVerdict()
+          ? bodyVerdictText()
           : `This page’s chart measures the body each size is for, not the garment, so Fynd can’t compare it with your garment. ${hint || 'If the shop also has product (garment) measurements, open them on the page, then click Read again.'} Or enter the garment’s measurements by hand.`;
     $('use-chart').hidden = !usable.length && !unread.length;
     const preferred = list.find((c) => c.measures === 'finished-garment') || usable[0] || null;
