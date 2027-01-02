@@ -5351,7 +5351,10 @@ The extension reads; Fynd's server compares. In short:
   says what to open:
   - for a shop Fynd knows, that shop's own instruction (`retailers.js`
     `chartHint`; read through the script's global binding, since
-    `window.FyndRetailers` is never set);
+    `window.FyndRetailers` is never set). A shop's note that its guide shows
+    body measurements only (H&M's, Nike's) is no instruction and never a
+    verdict: the panel says what a chart lists only from the chart it read
+    (below). The note stays for Find Fit's store tips;
   - else the product's own size-chart control, by its words — only one
     `open-chart.js` is sure of (its find mode: beside the product's size
     selector, never in the site's navigation, header or footer; nothing is
@@ -5389,8 +5392,11 @@ The extension reads; Fynd's server compares. In short:
     Information**, **Measurements**, optionally after View / Open / See /
     Show) — a help link ("Size help") is not;
   - it is shown and enabled, beside the product's own size selector (a group
-    the page labels "size", in the page or a shadow root), never one of the
-    sizes, and never in the site's navigation, header or footer;
+    the page labels "size", in the page or a shadow root; or, where the page
+    labels no group, a plain list of two or more options each named as a size
+    by its own accessible name — "Select Size: XS", "Size M" — as Ralph
+    Lauren's product pages build theirs), never one of the sizes, and never in
+    the site's navigation, header or footer;
   - it stays on the page, itself and any link or button it sits in: a plain
     button (never one that would submit a form such as Add to Bag), a
     summary, or a link to this page's own fragment — never a link elsewhere,
@@ -5402,11 +5408,16 @@ The extension reads; Fynd's server compares. In short:
 
   It then waits, at most 5 s (`FYND_CHART_WAIT_MS`), for a size-chart-shaped
   table that wasn't shown before to render and stop changing — a dialog's
-  empty shell doesn't count. The panel reads the page again with
+  empty shell doesn't count; a side drawer that is no dialog is read the same
+  way. The panel reads the page again with
   `collect.js` and uses that reading only when the address and the product
   (page, name and code, and `pageBehind`) are still the same; otherwise it
   says the page changed and reads nothing. The chart then goes through the
-  one reading, review and comparison like any other. What a chart measures
+  one reading, review and comparison like any other. A chart that keeps both
+  units in one row, the one not chosen hidden cell by cell (a "Chest" header
+  over 100 and 39.5", one of them drawn), is read by the cells the page shows:
+  `collect.js` leaves out any cell hidden by its own style (`display: none`,
+  `hidden`), so every heading keeps its own column. What a chart measures
   comes only from the shared reader's words (`assets/sizing-tables.js
   kindOf`), never from its columns alone or the retailer's name: "Body
   Measurements", "Body Size", "To fit" and columns named as the body
@@ -5417,10 +5428,15 @@ The extension reads; Fynd's server compares. In short:
   own geometry; anything else says neither, is offered with why ("Fynd
   can't verify what the measurements represent") and is never compared on
   its own. A body and a garment chart in one guide are each read as their
-  own. A body-only chart Fynd opened is said in one message about that
-  chart alone — "Illustrative Atelier's displayed size chart lists body
-  measurements, not garment dimensions." — with the brand only as the
-  page's own product data or tags name it, and nothing is compared. With no
+  own. A chart read with body measurements only — opened by Fynd for this
+  press, or already open — gets the verdict at once, in place of any step to
+  open a chart: "Illustrative Atelier lists body measurements rather than
+  actual garment dimensions, so Fynd can't verify a garment-to-garment size
+  match here." (title **Body measurements only**; **Read again** stays, no
+  longer the step asked for), with the brand only as the page's own product
+  data or tags name it, and nothing is compared. A shop whose own instruction
+  says where its garment chart is (UNIQLO's Product Size tab, Zara's Product
+  measurements) keeps that instruction instead. With no
   control Fynd is sure of, the card says it couldn't identify an accessible
   size chart on this product page, and names no other control. At most one click per press
   (`chartOpened`): the same press said again, **Read again**, a newer press on
@@ -5430,11 +5446,21 @@ The extension reads; Fynd's server compares. In short:
   form, or a chart that didn't appear in time. No permission, host access,
   server fetch or retailer module is added for this.
 
-  Not built yet: it has been tried only on invented fixture pages
-  (`scripts/fixtures/fit-panel/chart-button-hoodie.html`, shaped like Ralph
-  Lauren's "Size Chart" beside the size selector;
-  `size-guide-variants.html`, a control of each shape; and the real-Chrome
-  suite's tee page), never on a live retailer page. A chart drawn inside a
+  Not built yet: the tests run only on invented fixture pages
+  (`scripts/fixtures/fit-panel/chart-button-hoodie.html`, a "Size Chart"
+  beside a labelled size selector; `size-chart-drawer.html`, built as Ralph
+  Lauren's product pages are — a plain list of "Select Size: …" links, a
+  `javascript:void(0)` "Size Chart", a side drawer with both units in each
+  row; `size-guide-variants.html`, a control of each shape; and the
+  real-Chrome suite's tee page). On 2027-01-02 the opener and `collect.js`
+  were run by hand, in a browser, on one live Ralph Lauren product page (The
+  RL Fleece Sweatshirt, 490878): the "Size Chart" was found and opened once,
+  and both its tables were read in their own columns. Its drawer puts the
+  Body and Product headings together in a header apart from the tables, so
+  neither table's own words say which it is: both are "not stated", offered
+  with why, and nothing is compared — not a Body Size verdict, since that
+  product's drawer also holds a Product table. That was not the extension
+  itself, and no other live page was tried. A chart drawn inside a
   shadow root is seen to render but not read (`collect.js` reads the light
   DOM only), so the panel says it found no table it could read. Charts that
   are only an image are not read (no OCR). A control that opens a

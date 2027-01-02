@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Illustrative Fleece Pullover Hoodie | Illustrative Maison</title>
+<meta property="og:site_name" content="Illustrative Maison">
+<script type="application/ld+json" id="ld">{"@context":"https://schema.org","@type":"Product","name":"Illustrative Fleece Pullover Hoodie","brand":{"@type":"Brand","name":"Illustrative Maison"},"productID":"FIX-DR-1"}</script>
+<style>
+  .hide, .hide-measurement { display: none; }
+  .swatches { list-style: none; display: flex; gap: 6px; padding: 0; }
+  .swatches a { display: inline-block; min-width: 40px; min-height: 36px; }
+  .toaster { position: fixed; top: 0; right: 0; width: 420px; height: 100%; overflow: auto; background: #fff; }
+</style>
+</head>
+<body>
+<!-- FIXTURE — invented for Fynd's Fit panel tests. Its markup follows how some shops (Ralph Lauren among them) build a
+     product page: the sizes are a plain list of links each named "Select Size: …" (no group the page labels "size"),
+     a "Size: Size Chart" line above them whose "Size Chart" is a javascript:void(0) link, and a size chart drawn a
+     moment after the click into a side drawer that is no dialog — each table carrying both units in one row, the unit
+     not chosen hidden cell by cell. ?chart= picks what the drawer holds (see the script). Not a real retailer's page;
+     no real product or measurement. -->
+<p class="fixture-banner">FIXTURE — invented for Fynd’s Fit panel tests. Not a real retailer’s page; no real product or measurement.</p>
+<header><a href="/">Illustrative Maison</a> <a href="/size-guide.html" class="nav-guide">Size Guide</a></header>
+<nav><a href="/men">Men</a> <a href="/women">Women</a></nav>
+<main>
+<h1 id="name">Illustrative Fleece Pullover Hoodie</h1>
+<div class="product-variations">
+  <ul class="attribute-group">
+    <li class="attribute primarysize">
+      <div class="value">
+        <div class="attribute-top-links">
+          <span class="attribute-label">Size:</span>
+          <div class="sizing-info" id="guides">
+            <div class="size-chart-link"><a href="javascript:void(0);" class="size-chart-inner" title="Size Chart"><span class="size-chart-copy">Size Chart</span></a></div>
+          </div>
+        </div>
+        <ul class="swatches size">
+          <li><a class="swatchanchor" href="?size=S" aria-label="Select Size: S" title="Select Size: S"><bdi>S</bdi></a></li>
+          <li><a class="swatchanchor" href="?size=M" aria-label="Select Size: M" title="Select Size: M"><bdi>M</bdi></a></li>
+          <li><a class="swatchanchor" href="?size=L" aria-label="Select Size: L" title="Select Size: L"><bdi>L</bdi></a></li>
+          <li><a class="swatchanchor" href="?size=XL" aria-label="Select Size: XL" title="Select Size: XL"><bdi>XL</bdi></a></li>
+        </ul>
+      </div>
+    </li>
+  </ul>
+  <button type="button" id="add">Add to Bag</button>
+</div>
+</main>
+<footer><a href="/size-guide.html">Size Chart</a></footer>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var chart = q.get('chart') || 'product';
+  window.__clicks = [];
+  window.__chartClicks = 0;
+  /* every press on the page (the innermost link or button), and no link ever leaves it */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button, a');
+    if (t) window.__clicks.push(t.id || t.getAttribute('aria-label') || t.textContent.trim());
+    if (t && t.tagName === 'A' && t.getAttribute('href') && !/^javascript:/.test(t.getAttribute('href'))) e.preventDefault();
+  }, true);
+  if (chart === 'two') document.getElementById('guides').insertAdjacentHTML('beforeend', ' <a href="javascript:void(0);" class="fit-guide">Size Guide</a>');
+  if (chart === 'none') document.getElementById('guides').replaceChildren();
+
+  /* one row, both units: the centimetres shown, the inches kept beside them, hidden cell by cell */
+  function pair(cm, inch, show) { return show === 'in' ? '<td class="in">' + inch + '"</td><td class="cm hide-measurement">' + cm + '</td>' : '<td class="cm">' + cm + '</td><td class="in hide-measurement">' + inch + '"</td>'; }
+  function rows(list, show) { return list.map(function (r) { var out = '<tr><th>' + r[0] + '</th>'; for (var i = 1; i < r.length; i++) out += pair(r[i][0], r[i][1], show); return out + '</tr>'; }).join(''); }
+  var GARMENT_ROWS = [['S', [53, 20.9], [45, 17.7], [64, 25.2], [81, 31.9]], ['M', [55.5, 21.9], [47.5, 18.7], [66, 26], [82.5, 32.5]],
+    ['L', [58, 22.8], [50, 19.7], [68, 26.8], [84, 33.1]], ['XL', [60.5, 23.8], [52.5, 20.7], [70, 27.6], [85.5, 33.7]]];
+  var BODY_ROWS = [['S', [91, 36], [76, 30], [94, 37]], ['M', [99, 39], [81, 32], [99, 39]], ['L', [107, 42], [89, 35], [107, 42]], ['XL', [114, 45], [97, 38], [114, 45]]];
+  var PRODUCT_TABLE = '<table class="dsc-chart product-size-chart"><caption>Product size (cm)</caption><tr><th>Size</th><th>Chest (½)</th><th>Shoulder (seam to seam)</th><th>Length (HPS)</th><th>Sleeve (centre back)</th></tr>' + rows(GARMENT_ROWS, 'cm') + '</table>';
+  var BODY_TABLE = '<table class="dsc-chart"><tr><th>Size</th><th>Chest</th><th>Waist</th><th>Hip</th></tr>' + rows(BODY_ROWS, 'in') + '</table>';
+  var DRAWERS = {
+    /* a garment chart, said so just above it and in its own caption */
+    product: '<h4>Garment measurements</h4><p>Measured laid flat, in centimetres.</p>' + PRODUCT_TABLE,
+    /* a Body Size chart alone, said so just above it */
+    body: '<h4>Body Measurements</h4><p>These measurements reflect body size, in inches.</p>' + BODY_TABLE,
+    /* both, as such a drawer lays them out: the two tabs' headings together in one header (the product's hidden), the
+       tables apart below it — the product's hidden, the body's shown — so no table's own words say which it is */
+    split: '<div class="dsc-header"><span class="product-heading hide"><h4>Product Measurements</h4><p>These measurements reflect the product’s dimensions taken directly from the garment.</p></span>'
+      + '<span class="body-heading"><h4>Body Measurements</h4><p>These measurements reflect body size. Select the “Product” chart for product measurements when available.</p></span>'
+      + '<div class="dsc-buttons"><div class="tab-body"><a href="/size-guide.html"><span>BODY</span></a></div><div class="tab-product"><span>PRODUCT</span></div></div></div>'
+      + '<div class="dsc-table-content"><div>' + PRODUCT_TABLE.replace('product-size-chart', 'product-size-chart hide').replace('<caption>Product size (cm)</caption>', '') + '</div><div class="body-chart"><section><p>Clothing</p>' + BODY_TABLE + '</section></div></div>',
+    /* the chart drawn in a frame of its own: nothing in this page to read */
+    frame: '<iframe title="Size chart" srcdoc="&lt;table&gt;&lt;tr&gt;&lt;th&gt;Size&lt;/th&gt;&lt;th&gt;Chest&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;S&lt;/td&gt;&lt;td&gt;53&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;M&lt;/td&gt;&lt;td&gt;55&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;L&lt;/td&gt;&lt;td&gt;58&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></iframe>',
+    never: '<p>Loading…</p>'
+  };
+  /* seq: a different chart each time the drawer opens — the product's first, a body chart after */
+  function drawerFor(n) { return chart === 'seq' ? (n === 1 ? DRAWERS.product : DRAWERS.body) : DRAWERS[chart] || DRAWERS.product; }
+  /* the drawer, taken away as the shop's close button would */
+  window.__closeDrawer = function () { var d = document.getElementById('drawer'); if (d) d.remove(); };
+  function open() {
+    window.__chartClicks += 1;
+    var n = window.__chartClicks;
+    if (chart === 'navigate') { history.pushState({}, '', location.pathname.replace('size-chart-drawer', 'size-chart-drawer-other') + location.search); return; }
+    if (chart === 'swap') {
+      document.getElementById('name').textContent = 'Illustrative Other Hoodie';
+      document.getElementById('ld').textContent = document.getElementById('ld').textContent.replace('Illustrative Fleece Pullover Hoodie', 'Illustrative Other Hoodie').replace('FIX-DR-1', 'FIX-DR-2');
+    }
+    window.__closeDrawer();
+    var drawer = document.createElement('div');
+    drawer.id = 'drawer';
+    drawer.className = 'toaster';
+    drawer.innerHTML = '<div class="dsc-container"><p class="dsc-brand">Illustrative Maison</p></div>';
+    document.body.appendChild(drawer);
+    /* the chart arrives a moment after the drawer, as a shop's own script fetches and draws it */
+    setTimeout(function () { if (chart !== 'never') drawer.querySelector('.dsc-container').insertAdjacentHTML('beforeend', drawerFor(n)); }, 250);
+  }
+  document.querySelectorAll('.size-chart-inner, .fit-guide, .nav-guide').forEach(function (c) { c.addEventListener('click', function (e) { e.preventDefault(); open(); }); });
+})();
+</script>
+</body></html>

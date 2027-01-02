@@ -19,8 +19,10 @@
        "Open" / "See" / "Show" before them
      * it is shown, enabled and not hidden from assistive technology
      * it sits beside the product's own size selector (a group the page
-       labels "size"), never in the site's navigation, header or footer,
-       and never one of the sizes itself
+       labels "size", or — a plain list the page doesn't label — two or
+       more options each named as a size by its own accessible name,
+       "Select Size: XS", "Size M"), never in the site's navigation,
+       header or footer, and never one of the sizes itself
      * it stays on this page — itself and any link or button it sits
        in: a button that submits no form, a summary, or a link to this
        page's own fragment; never a link elsewhere, a new tab or a
@@ -100,8 +102,27 @@ async function fyndOpenChart(opts) {
   /* ---- the product's own size selector: a group the page labels "size" (as collect.js reads it) ---- */
   const labelled = (el) => fold([el.getAttribute('aria-label'), el.getAttribute('name'), el.id, el.querySelector && (el.querySelector('legend, [role="heading"]') || {}).textContent,
     byIds(el, el.getAttribute('aria-labelledby'))].filter(Boolean).join(' '), 120);
-  const sizeGroups = all.filter((g) => g.matches(GROUPS)).slice(0, 30)
+  const labelledGroups = all.filter((g) => g.matches(GROUPS)).slice(0, 30)
     .filter((g) => (/\bsize\b/i.test(labelled(g)) || g.hasAttribute('data-size-picker')) && shown(g));
+  /* a size selector the page doesn't label as a group — a plain list of links or buttons — known by its options: each
+     one's own accessible name says it is a size ("Select Size: XS", "Size M", "Size: 32"), the words after "size" a
+     size's (as collect.js reads a size). The selector is the nearest element holding two or more of them; one such
+     option alone is no selector. Never in the site's navigation, header or footer */
+  const SIZE_NAMED = /^(?:(?:select|choose|pick)\s+)?size\s*[:\-–]?\s*(\S.{0,14})$/i;
+  const LOOKS_SIZE = /^(?:[2-6]?x{0,4}[sml]|xx?s|xx?l|[2-6]xl|one size|os|\d{1,3}(?:\s*[x/×]\s*\d{1,2})?)$/i;
+  const sizeNamed = (el) => { const m = SIZE_NAMED.exec(accessibleName(el)); return Boolean(m && LOOKS_SIZE.test(m[1].trim())); };
+  const options = all.filter((el) => el.matches('a, button, [role="radio"], [role="option"]')).slice(0, 3000)
+    .filter((el) => sizeNamed(el) && shown(el) && !within(el, (n) => n.matches(AWAY))).slice(0, 200);
+  const OPTION_LEVELS = 4;
+  const listed = [];
+  options.forEach((opt) => {
+    let node = up(opt);
+    for (let i = 0; node && node !== document.body && node !== document.documentElement && i < OPTION_LEVELS; i++, node = up(node)) {
+      if (options.some((other) => other !== opt && inside(node, other))) { if (!listed.includes(node)) listed.push(node); return; }
+    }
+  });
+  /* each selector once: a list inside (or the same as) a group already labelled "size" is that group */
+  const sizeGroups = labelledGroups.concat(listed.filter((g) => !labelledGroups.some((lg) => inside(lg, g)) && shown(g)));
   if (!sizeGroups.length) return { outcome: 'no-size-selector', clicked: false };
   /* beside it: the control and the selector share a container within a few levels of the control */
   const NEAR_LEVELS = 6;
