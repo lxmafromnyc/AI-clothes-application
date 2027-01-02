@@ -1462,8 +1462,10 @@
     p.dataset.path = path;
     p.textContent = path === 'ai-unavailable'
       ? `${aiProblemWords(state.aiProblem)} Fynd kept its own reading${state.aiBase ? '' : ' — enter the measurements by hand'}; check and correct it.`
-      : path === 'deterministic' && r.checks && r.checks.length
-        ? 'Read from the page — but part of it is uncertain: check it below.'
+      /* Fynd's own reading of the page's table that still needs the shopper (X.isAutomatic: a claim or method only
+         from text near it, a method the chart doesn't state, something uncertain): said as that — every value kept */
+      : path === 'deterministic' && r.source === 'page-table' && !X.isAutomatic(r)
+        ? 'Fynd read this table from the page and kept every value it read. Some of how it is read needs your confirmation: check the points below.'
         : (PATH_WORDS[path] || '');
     const ai = r.interpretedBy === 'ai';
     const items = [];

@@ -5389,14 +5389,19 @@ The extension reads; Fynd's server compares. In short:
     `title`; for an icon with none, the name of what its `aria-controls`
     opens) or its words are a size guide's and nothing else (**Size Chart**,
     **Size Guide**, **Sizing Guide**, **Size Measurements**, **Size
-    Information**, **Measurements**, optionally after View / Open / See /
-    Show) — a help link ("Size help") is not;
+    Information**, **Product Measurements** (Zara's), **Garment
+    Measurements**, **Measurements**, in any case, in nested spans too,
+    optionally after View / Open / See / Show) — a help link ("Size help")
+    or other measurements ("Packaging measurements") are not;
   - it is shown and enabled, beside the product's own size selector (a group
     the page labels "size", in the page or a shadow root; or, where the page
     labels no group, a plain list of two or more options each named as a size
     by its own accessible name — "Select Size: XS", "Size M" — as Ralph
-    Lauren's product pages build theirs), never one of the sizes, and never in
-    the site's navigation, header or footer;
+    Lauren's product pages build theirs; or, where no size is listed until
+    **Add** is pressed, as on Zara's, the container the page's own class or id
+    names a size selector or picker, `product-detail-size-selector-std` — Add
+    is never pressed), never one of the sizes, and never in the site's
+    navigation, header or footer;
   - it stays on the page, itself and any link or button it sits in: a plain
     button (never one that would submit a form such as Add to Bag), a
     summary, or a link to this page's own fragment — never a link elsewhere,
@@ -5417,7 +5422,27 @@ The extension reads; Fynd's server compares. In short:
   units in one row, the one not chosen hidden cell by cell (a "Chest" header
   over 100 and 39.5", one of them drawn), is read by the cells the page shows:
   `collect.js` leaves out any cell hidden by its own style (`display: none`,
-  `hidden`), so every heading keeps its own column. What a chart measures
+  `hidden`), so every heading keeps its own column. A chart with its sizes
+  across the top under a corner that names what is measured ("Zone", as
+  Zara's; "Measurement", "Dimensions") is read with its sizes down, only
+  when every other cell of that row is a size (`sizing-tables.js sizeTable`)
+  — never such a corner over the table's own left column, so a shipping
+  table's zones "1", "2" under "Zone" or a rug's "120", "160" under
+  "Dimensions" are no size table. Fynd's AI-assisted reading takes only a
+  chart with a column of sizes (the server's `gridShape`), so for one with its
+  sizes across the top it is never asked and the table's text is never sent
+  (`extract.js interpretationNeeds`): Fynd's own reading goes straight to the
+  review, which says "Fynd read this table from the page and kept every value
+  it read. Some of how it is read needs your confirmation: check the points
+  below." — the words for any reading of a page's table that isn't automatic.
+  A CM / IN switch whose buttons mark the unit on with `aria-current` (Zara's)
+  gives the unit as a radio pair does. A table in a size-guide dialog that
+  its own sections wall off from the dialog's title (Zara's "Product
+  dimensions" and "… The garment is measured flat" above a picture and the
+  unit switch) is read with that title and the line under it as its nearby
+  words, only when nothing nearer was found and no other table comes between
+  — nearby words, so a garment claim or method from them is the shopper's to
+  confirm, never the chart's own. What a chart measures
   comes only from the shared reader's words (`assets/sizing-tables.js
   kindOf`), never from its columns alone or the retailer's name: "Body
   Measurements", "Body Size", "To fit" and columns named as the body
@@ -5451,8 +5476,11 @@ The extension reads; Fynd's server compares. In short:
   beside a labelled size selector; `size-chart-drawer.html`, built as Ralph
   Lauren's product pages are — a plain list of "Select Size: …" links, a
   `javascript:void(0)` "Size Chart", a side drawer with both units in each
-  row; `size-guide-variants.html`, a control of each shape; and the
-  real-Chrome suite's tee page). On 2027-01-02 the opener and `collect.js`
+  row; `size-guide-variants.html`, a control of each shape;
+  `product-measurements-drawer.html`, built as Zara's product pages are — no
+  size listed until Add, "Product Measurements" in the actions below, a
+  "Product dimensions" drawer with its sizes across the top under "Zone";
+  and the real-Chrome suite's tee page). On 2027-01-02 the opener and `collect.js`
   were run by hand, in a browser, on one live Ralph Lauren product page (The
   RL Fleece Sweatshirt, 490878): the "Size Chart" was found and opened once,
   and both its tables were read in their own columns. Its drawer puts the
@@ -5460,7 +5488,23 @@ The extension reads; Fynd's server compares. In short:
   neither table's own words say which it is: both are "not stated", offered
   with why, and nothing is compared — not a Body Size verdict, since that
   product's drawer also holds a Product table. That was not the extension
-  itself, and no other live page was tried. A chart drawn inside a
+  itself. The same day, in a visible Playwright Chromium window (headless
+  was refused with Access Denied), they were run on one live Zara US page
+  (BASIC RELAXED FIT HOODIE, 00761350; captured in
+  `scripts/fixtures/extension-panel/zara-00761350-live-collect.json`).
+  Before this change the opener said `no-size-selector` (Zara lists no size
+  until Add is pressed), "Product Measurements" was not a size guide's words,
+  the "Zone" table was no size table, its unit switch was not read, and its
+  section kept the drawer's title away. Now "Product Measurements" is found
+  and clicked once, and the one table is read: every value under its own
+  heading (they match Fynd's Zara record for it, converted from its
+  centimetres), in inches from Zara's switch. It is not compared on its own:
+  "The garment is measured flat" is only in the drawer's header, and the
+  chart gives no method for its front length or sleeve (Zara says them only
+  behind a second "how we measure the garment" control, never clicked), so
+  the review opens on its own and the shopper confirms the garment claim and
+  says those two methods; "Back width" maps to no measurement. That was not
+  the extension itself, and no other live page was tried. A chart drawn inside a
   shadow root is seen to render but not read (`collect.js` reads the light
   DOM only), so the panel says it found no table it could read. Charts that
   are only an image are not read (no OCR). A control that opens a

@@ -2712,6 +2712,125 @@ const TEE = { unit: 'in', chestWidth: 21.5, bodyLength: 29 };
     await close();
   });
 
+  /* the Zara-style page (product-measurements-drawer.html): no size listed until “Add” is pressed — the size selector a
+     container the page’s own class names “size-selector”, holding only that button — its chart opened by a “Product
+     Measurements” button in the actions below it, into a “Product dimensions” drawer (role="dialog") whose line “… The
+     garment is measured flat” sits above a picture and a CM / IN switch marked by aria-current, the table in a section
+     of its own with its sizes across the top under a “Zone” corner. ?control= the control’s shape, ?chart= the drawer’s */
+  const pmSaw = (shop) => shop.evaluate(() => ({ clicks: window.__clicks.slice(), opened: window.__chartClicks, drawer: Boolean(document.getElementById('drawer')), url: location.pathname + location.search }));
+  const reviewRows = (panel) => panel.$$eval('#review-table tbody tr', (trs) => trs.map((tr) => [tr.querySelector('th').textContent.trim(), ...Array.from(tr.querySelectorAll('td input')).map((i) => i.value)]));
+  const PM_PATH = 'Fynd read this table from the page and kept every value it read. Some of how it is read needs your confirmation: check the points below.';
+  /* the review of the Zara-style chart, as Fynd's own reading leaves it: each heading over its own values in the unit the
+     switch has on, the garment claim (only in the drawer's header) and the length's and sleeve's methods the shopper's */
+  async function pmReview(panel, start) {
+    assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'review');
+    assert.strictEqual(await text(panel, '#review-path'), PM_PATH);
+    assert.ok(!/AI|can’t make out|layout/.test(await text(panel, '#review-path')), 'no AI reading claimed or blamed');
+    assert.strictEqual(await panel.inputValue('#review-unit'), 'in');
+    assert.deepStrictEqual(await reviewRows(panel), [['S', '21.3', '26', '24.4', '18.5'], ['M', '22', '26.8', '24.8', '19.3'], ['L', '22.8', '27.6', '25.2', '20.1'], ['XL', '23.6', '28.3', '25.6', '20.9']]);
+    assert.deepStrictEqual(await panel.$$eval('#review-table thead .fp-col-head > span:first-child', (ns) => ns.map((n) => n.textContent)), ['Chest', 'Front length', 'Sleeve length', 'Back width']);
+    assert.strictEqual(await text(panel, '#review-kind'), 'Text near this table says it gives the garment’s own measurements; the chart itself doesn’t say.');
+    assert.strictEqual(await panel.isHidden('#review-confirm-row'), false);
+    assert.strictEqual(await panel.isChecked('#review-confirm'), false, 'never confirmed for the shopper');
+    const problems = (await texts(panel, '#review-problems li')).join(' | ');
+    assert.match(problems, /Confirm these are the garment’s own measurements/);
+    assert.match(problems, /Choose how the chart measures the body length/);
+    assert.match(problems, /Choose how the chart measures the sleeve length/);
+    assert.ok(!/does not specify whether these measurements describe the garment or the body/.test(problems));
+    assert.ok(!(await texts(panel, '#review-check-list li')).some((t) => /couldn’t read part of this chart reliably/.test(t)), 'no AI fallback note');
+    assert.strictEqual(await panel.isDisabled('#compare'), true, 'not compared before the shopper confirms');
+    assert.strictEqual(compares().length - start, 0, 'nothing compared on its own');
+  }
+  await test('a Zara-style page (no size listed until “Add”; “Product Measurements” below the size selector; the chart in a “Product dimensions” drawer, sizes across the top under “Zone”, the unit on its own CM / IN switch): one fresh press says “Opening size chart…”, clicks “Product Measurements” once — never Add, a size, the header’s or footer’s controls — reads the chart and goes straight to its review with no Read again: every value kept under its own heading in inches, and the panel says Fynd read it and that some of it needs the shopper’s confirmation (the garment claim only in the drawer’s header, no method for the length or sleeve); nothing compared on its own, and Read again clicks nothing more', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const ai = aiHits().length;
+    const { shop, panel, close } = await openPressed('product-measurements-drawer.html', { init: WATCH });
+    await quiet(panel);
+    assert.ok((await panel.evaluate(() => window.fyndSaid)).includes('Opening size chart…'), 'said while it opened');
+    assert.deepStrictEqual(await pmSaw(shop), { clicks: ['Product Measurements'], opened: 1, drawer: true, url: '/shop/product-measurements-drawer.html' });
+    await pmReview(panel, start);
+    /* a layout the AI-assisted reading never takes (sizes across the top): the table's text is never sent */
+    assert.strictEqual(aiHits().length - ai, 0, 'no AI request');
+    /* once a press: reading the page again opens nothing more */
+    await readAgainBy(panel, () => panel.click('#review-reread'));
+    await quiet(panel);
+    assert.deepStrictEqual(await pmSaw(shop).then((x) => [x.opened, x.clicks]), [1, ['Product Measurements']]);
+    assert.strictEqual(compares().length - start, 0);
+    await close();
+  });
+
+  await test('the Zara-style chart chosen again with “Use this chart”: the same review, the same words — Fynd’s own reading kept, the shopper’s confirmation still asked — never an AI reading said to fail on its layout, and no AI request', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const ai = aiHits().length;
+    const { panel, close } = await openPressed('product-measurements-drawer.html');
+    await quiet(panel);
+    await past(panel, 'review', '#review-back');
+    assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'measure');
+    assert.deepStrictEqual(await panel.$$eval('#charts .fp-option', (ns) => ns.map((x) => [x.querySelector('.fp-kind').dataset.kind, x.querySelector('.fp-option-detail').textContent, x.querySelector('input').disabled])),
+      [['finished-garment', '4 sizes · Chest, Front length, Sleeve length, Back width · inches · in the open size guide', false]]);
+    await past(panel, 'measure', '#use-chart');
+    await quiet(panel);
+    await pmReview(panel, start);
+    assert.ok(!/AI/.test(await text(panel, '#v-review')), 'nothing in the review about an AI reading');
+    assert.strictEqual(aiHits().length - ai, 0, 'no AI request');
+    await close();
+  });
+
+  await test('the same page’s control in other shapes — “Garment measurements”, its words in nested spans in any case (“PRODUCT measurements”), an icon named only by aria-label “product measurements” — each opened once by a fresh press and its chart read, nothing else pressed', async () => {
+    await signIn({ hoodies: HOODIE });
+    for (const [mode, words] of [['garment', 'Garment measurements'], ['nested', 'PRODUCT measurements'], ['aria', 'product measurements']]) {
+      const { shop, panel, close } = await openPressed(`product-measurements-drawer.html?control=${mode}`);
+      await quiet(panel);
+      assert.strictEqual(await panel.evaluate(() => document.body.dataset.view), 'review', mode);
+      assert.deepStrictEqual(await pmSaw(shop).then((x) => [x.opened, x.clicks]), [1, [words]], mode);
+      assert.strictEqual((await reviewRows(panel)).length, 4, mode);
+      assert.strictEqual(await text(panel, '#review-path'), PM_PATH, mode);
+      await close();
+    }
+  });
+
+  await test('the Zara-style drawer when its chart’s own caption and headings say everything (garment measurements, in cm, each method): one fresh press opens it, reads it and compares it on its own — no Read again, one comparison, every value under its own heading', async () => {
+    await signIn({ hoodies: HOODIE });
+    const start = compares().length;
+    const { shop, panel, close } = await openPressed('product-measurements-drawer.html?chart=own');
+    await view(panel, 'results');
+    assert.strictEqual(await text(panel, '#result-size'), 'L');
+    assert.deepStrictEqual(await pmSaw(shop).then((x) => [x.opened, x.clicks]), [1, ['Product Measurements']]);
+    assert.strictEqual(compares().length - start, 1, 'one comparison, with no second press');
+    const sent = compares().slice(-1)[0].body.chart;
+    assert.deepStrictEqual([sent.measures, sent.unit], ['finished-garment', 'cm']);
+    assert.deepStrictEqual(sent.sizes.map((s) => [s.size, s.measurements.chestWidth, s.measurements.shoulderWidth, s.measurements.bodyLength, s.measurements.sleeveLength]),
+      [['S', 53, 45, 64, 81], ['M', 55.5, 47.5, 66, 82.5], ['L', 58, 50, 68, 84], ['XL', 60.5, 52.5, 70, 85.5]]);
+    await close();
+  });
+
+  await test('on the Zara-style page, whatever can’t be opened safely fails safe: two measurement controls beside the sizes (neither clicked), “Product Measurements” a link to another page (never followed), only unrelated measurements beside the sizes (the size chart’s words only in the description and the footer: nothing clicked), a drawer that never draws its chart or draws it in a frame of its own (clicked once, a bounded wait, said) — nothing compared', async () => {
+    await signIn({ hoodies: HOODIE });
+    const TIMEOUT = 'Fynd opened the page’s “Product Measurements”, but no chart appeared in time, so nothing was read from it.';
+    for (const [q, opened, said] of [
+      ['control=two', 0, 'This page has more than one size-chart control, so Fynd didn’t open one itself.'],
+      ['control=away', 0, 'Fynd didn’t open the page’s “Product Measurements” itself: it would leave this page or send a form.'],
+      ['control=unrelated', 0, null],
+      ['chart=never', 1, TIMEOUT],
+      ['chart=frame', 1, TIMEOUT]]) {
+      const start = compares().length;
+      const began = Date.now();
+      const { shop, panel, close } = await openPressed(`product-measurements-drawer.html?${q}`);
+      await view(panel, 'measure');
+      assert.ok(Date.now() - began < 10000, `${q}: the wait is bounded`);
+      await panel.waitForTimeout(600);
+      const saw = await pmSaw(shop);
+      assert.deepStrictEqual([saw.opened, saw.clicks, saw.url], [opened, opened ? ['Product Measurements'] : [], `/shop/product-measurements-drawer.html?${q}`], q);
+      assert.strictEqual(said ? await text(panel, '#measure-opened') : await shut(panel, '#measure-opened'), said || true, q);
+      if (q === 'control=unrelated') assert.match(await text(panel, '#measure-text'), /^Fynd couldn’t identify an accessible size chart on this product page\./, q);
+      assert.ok(!/Garment measurements|Packaging measurements/.test(await text(panel, '#measure-title')), `${q}: no unrelated or footer control named as the step`);
+      assert.strictEqual(compares().length - start, 0, q);
+      await close();
+    }
+  });
+
   await test('the real-Chrome suite’s tee page (its “Size guide” built only when opened): a fresh press opens it once and reads both its tables — the product table offered, the body table never choosable', async () => {
     const { shop, panel, close } = await openPressed('real/tee.html');
     let v = await settle(panel);

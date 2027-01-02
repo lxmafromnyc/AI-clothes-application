@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Illustrative Relaxed Fleece Hoodie | Illustrative Studio</title>
+<meta property="og:site_name" content="Illustrative Studio">
+<script type="application/ld+json" id="ld">{"@context":"https://schema.org","@type":"Product","name":"Illustrative Relaxed Fleece Hoodie","brand":{"@type":"Brand","name":"Illustrative Studio"},"productID":"FIX-PM-1","size":["S","M","L","XL"]}</script>
+<style>
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .actions { list-style: none; padding: 0; }
+  .drawer { position: fixed; top: 0; right: 0; width: 420px; height: 100%; overflow: auto; background: #fff; }
+  .icon { display: inline-block; width: 16px; height: 16px; }
+</style>
+</head>
+<body>
+<!-- FIXTURE — invented for Fynd's Fit panel tests. Its markup follows how Zara builds a product page (seen live on
+     2027-01-02): no size is listed until the "Add" button is pressed — the size selector is a container the page's own
+     class names "size-selector", holding only that button — and the size chart opens from a "Product Measurements"
+     button in the list of actions below it, into a side drawer (role="dialog") titled "Product dimensions" with the line
+     "… The garment is measured flat" above a picture and a CM / IN switch (its unit marked by aria-current), the table
+     in a section of its own, its sizes across the top under a "Zone" corner. ?control= picks the control's shape,
+     ?chart= what the drawer holds (see the script). Not a real retailer's page; no real product or measurement. -->
+<p class="fixture-banner">FIXTURE — invented for Fynd’s Fit panel tests. Not a real retailer’s page; no real product or measurement.</p>
+<header><a href="/">Illustrative Studio</a> <a href="/size-guide.html" class="nav-guide">Size Guide</a></header>
+<nav><a href="/men">Men</a> <a href="/women">Women</a></nav>
+<main>
+<article>
+<div class="product-detail-info">
+  <div class="product-detail-info__info"><h1 id="name" class="product-detail-info__header-name">Illustrative Relaxed Fleece Hoodie</h1><span>$ 49.90</span></div>
+  <div class="product-detail-size-selector-std product-detail-info__size-selector">
+    <div class="product-detail-size-selector-std__wrapper">
+      <h2 class="sr">Add to cart</h2>
+      <button type="button" id="add" aria-label="Add Illustrative Relaxed Fleece Hoodie"><span>Add</span></button>
+    </div>
+  </div>
+  <section class="product-detail-description"><p>Relaxed-fit hoodie in brushed fleece. Product measurements may vary slightly.</p></section>
+  <ul class="product-detail-actions actions" id="actions">
+    <li id="slot"><button class="product-detail-size-guide-action" type="button">Product Measurements
+</button></li>
+    <li><button type="button">Composition &amp; care</button></li>
+    <li><button type="button">Check in-store availability</button></li>
+  </ul>
+</div>
+</article>
+</main>
+<footer><a href="/help/garment-measurements.html">Garment measurements</a> <a href="/size-guide.html">Size Chart</a></footer>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var control = q.get('control') || 'product';
+  var chart = q.get('chart') || 'zara';
+  window.__clicks = [];
+  window.__chartClicks = 0;
+  /* every press on the page (the innermost link or button), and no link ever leaves it */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button, a');
+    if (t) window.__clicks.push(t.id || t.getAttribute('aria-label') || t.textContent.trim());
+    if (t && t.tagName === 'A' && t.getAttribute('href')) e.preventDefault();
+  }, true);
+
+  /* the control's shape */
+  var slot = document.getElementById('slot');
+  var CONTROLS = {
+    product: null,
+    /* "Garment measurements", in the page's own case */
+    garment: '<button class="product-detail-size-guide-action" type="button">Garment measurements</button>',
+    /* its words in nested spans, in capitals and lower case */
+    nested: '<button class="product-detail-size-guide-action" type="button"><span class="w">PRODUCT</span> <span class="w">measurements</span></button>',
+    /* an icon with no words of its own, named only by its aria-label */
+    aria: '<button class="product-detail-size-guide-action" type="button" aria-label="product measurements"><span class="icon" aria-hidden="true"></span></button>',
+    /* a link to another page: never followed */
+    away: '<a class="product-detail-size-guide-action" href="/help/product-measurements.html">Product Measurements</a>',
+    /* measurements that are no size chart beside the sizes, and the size chart's words only in the description and
+       the footer (a link to another page) */
+    unrelated: '<button class="product-detail-size-guide-action" type="button">Packaging measurements</button>'
+  };
+  if (CONTROLS[control]) slot.innerHTML = CONTROLS[control];
+  /* two plausible controls beside the sizes: neither is pressed */
+  if (control === 'two') slot.insertAdjacentHTML('afterend', '<li><button class="fit-guide" type="button">Garment measurements</button></li>');
+
+  /* the chart: sizes across the top, under a "Zone" corner, in a section of its own */
+  var SIZES = ['S', 'M', 'L', 'XL'];
+  function table(rows, caption) {
+    return '<section class="table-wrapper"><table class="measure-table">' + (caption ? '<caption>' + caption + '</caption>' : '')
+      + '<thead><tr><th role="columnheader"><span>Zone</span></th>' + SIZES.map(function (s) { return '<th role="columnheader">' + s + '</th>'; }).join('') + '</tr></thead><tbody>'
+      + rows.map(function (r) { return '<tr role="row"><th>' + r[0] + '</th>' + r.slice(1).map(function (v) { return '<td>' + v + '</td>'; }).join('') + '</tr>'; }).join('')
+      + '</tbody></table></section>';
+  }
+  /* as Zara lays its own out: no method and no unit in the table itself */
+  var PLAIN = [['Chest', '21.3', '22.0', '22.8', '23.6'], ['Front length', '26.0', '26.8', '27.6', '28.3'], ['Sleeve length', '24.4', '24.8', '25.2', '25.6'],
+    ['Back width', '18.5', '19.3', '20.1', '20.9'], ['Arm circumference', '8.3', '8.7', '9.1', '9.4']];
+  /* the same layout with every word a comparison needs in the chart's own caption and headings */
+  var OWN = [['Chest (½)', '53', '55.5', '58', '60.5'], ['Shoulder (seam to seam)', '45', '47.5', '50', '52.5'], ['Length (HPS)', '64', '66', '68', '70'], ['Sleeve (centre back)', '81', '82.5', '84', '85.5']];
+  function units(on) {
+    return '<div class="unit-selector"><ul aria-label="unit of measure selector">'
+      + '<li><button type="button" role="button" id="unit-cm" aria-current="' + (on === 'cm') + '">cm</button></li>'
+      + '<li><button type="button" role="button" id="unit-in" aria-current="' + (on === 'in') + '">in</button></li></ul></div>';
+  }
+  function guide(inner) {
+    return '<div class="size-guide"><div class="size-guide-header"><h1>Product dimensions</h1><p>Measurements may vary slightly from one garment to the next. The garment is measured flat</p></div>'
+      + '<section class="measure-guide"><div class="image"><img alt="Illustrative Relaxed Fleece Hoodie" width="120" height="120" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>'
+      + '<div class="garment-info"><button type="button" aria-label="how to measure your garments">Consult <span>how we measure the garment</span></button></div>'
+      + '<div class="measure-block">' + inner + '</div></section></div>';
+  }
+  var DRAWERS = {
+    zara: guide(units('in') + table(PLAIN)),
+    own: guide(units('cm') + table(OWN, 'Garment measurements (cm)')),
+    /* the chart drawn in a frame of its own: nothing in this page to read */
+    frame: guide('<iframe title="Size chart" srcdoc="&lt;table&gt;&lt;tr&gt;&lt;th&gt;Size&lt;/th&gt;&lt;th&gt;Chest&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;S&lt;/td&gt;&lt;td&gt;53&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;M&lt;/td&gt;&lt;td&gt;55&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;L&lt;/td&gt;&lt;td&gt;58&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></iframe>'),
+    never: '<p>Loading…</p>'
+  };
+  window.__closeDrawer = function () { var d = document.getElementById('drawer'); if (d) d.remove(); };
+  function open() {
+    window.__chartClicks += 1;
+    window.__closeDrawer();
+    var drawer = document.createElement('div');
+    drawer.id = 'drawer';
+    drawer.className = 'drawer';
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-modal', 'true');
+    drawer.setAttribute('aria-label', 'Product Measurements');
+    drawer.innerHTML = '<div class="drawer-header"><button type="button" aria-label="Close" id="close"></button></div><div class="drawer-content"></div>';
+    document.body.appendChild(drawer);
+    drawer.querySelector('#close').addEventListener('click', window.__closeDrawer);
+    /* the chart arrives a moment after the drawer, as the shop's own script fetches and draws it */
+    setTimeout(function () { drawer.querySelector('.drawer-content').insertAdjacentHTML('beforeend', DRAWERS[chart] || DRAWERS.zara); }, 250);
+  }
+  document.querySelectorAll('.product-detail-size-guide-action, .fit-guide, .nav-guide').forEach(function (c) { c.addEventListener('click', function (e) { e.preventDefault(); open(); }); });
+})();
+</script>
+</body></html>
