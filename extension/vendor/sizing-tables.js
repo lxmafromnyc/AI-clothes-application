@@ -25,11 +25,12 @@
   const MAX_ROWS = 40;
   const MAX_COLUMNS = 12;
 
-  /* the words a link to a size guide uses */
-  const GUIDE_WORDS = /\bsize[\s_-]*(guide|chart|table|info|information)\b|\bsizing( guide| chart| info)?\b|\bmeasurement guide\b|\bfind your size\b/i;
+  /* the words a link to a size guide uses ("Product measurements": Zara's) */
+  const GUIDE_WORDS = /\bsize[\s_-]*(guide|chart|table|info|information)\b|\bsizing( guide| chart| info)?\b|\bmeasurement guide\b|\b(?:product|garment) measurements?\b|\bfind your size\b/i;
 
   const SIZE_HEADER = /\b(size|sizes|us size|uk size|eu size|label)\b/i;
   const SIZE_VALUE = /^(?:[2-6]?x{0,4}[sml]|xx?s|xx?l|[2-6]xl|one size|\d{1,2}(?:\s*[x/×]\s*\d{1,2})?|\d{2,3})$/i;
+  const CORNER = /^(?:zone|measurements?|dimensions?)$/i;
   const MEASURE = /\b(chest|bust|waist|hips?|seat|length|sleeve|shoulders?|inseam|outseam|neck|height|thigh|rise|leg|width|body|hem|opening|across|armhole|knee)\b/i;
 
 
@@ -42,15 +43,20 @@
     const asIs = readOriented(grid);
     if (asIs) return asIs;
     const turned = grid[0].map((_, c) => grid.map((r) => r[c]));
-    return readOriented(turned);
+    return readOriented(turned, true);
   }
 
-  function readOriented(grid) {
+  /* turned: the table's sizes ran across its top, and were turned to read down */
+  function readOriented(grid, turned) {
     const head = grid[0];
     if (head.length < 2) return null;
     const body = grid.slice(1).filter((r) => r[0]);
     const sizesDown = body.filter((r) => SIZE_VALUE.test(r[0].replace(/\s+/g, ' '))).length;
-    const labelled = SIZE_HEADER.test(head[0]) || (!head[0] && sizesDown === body.length);
+    /* a corner cell naming what is measured ("Zone": Zara's) sits over the column of measurement names, with the sizes
+       across the top: it labels the sizes only in a table turned so they read down, and only when every row is a size.
+       Never in a table whose own left column it heads (shipping zones "1", "2" under "Zone"; a rug's "120", "160"
+       under "Dimensions") */
+    const labelled = SIZE_HEADER.test(head[0]) || ((!head[0] || (turned === true && CORNER.test(head[0].trim()))) && sizesDown === body.length);
     if (!labelled || body.length < 2 || sizesDown < Math.ceil(body.length * 0.6)) return null;
     const measured = head.slice(1).map((h, i) => ({ h, i: i + 1 })).filter((c) => MEASURE.test(c.h));
     if (!measured.length) return null;

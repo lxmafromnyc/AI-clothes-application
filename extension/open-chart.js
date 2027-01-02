@@ -15,13 +15,16 @@
        title; for an icon with none, the name of what its aria-controls
        opens) or its visible words are a size guide's and nothing else:
        "Size Chart", "Size Guide", "Sizing Guide", "Size Measurements",
-       "Size Information", "Measurements", with an optional "View" /
-       "Open" / "See" / "Show" before them
+       "Size Information", "Product Measurements", "Garment
+       Measurements", "Measurements", in any case, with an optional
+       "View" / "Open" / "See" / "Show" before them
      * it is shown, enabled and not hidden from assistive technology
      * it sits beside the product's own size selector (a group the page
        labels "size", or — a plain list the page doesn't label — two or
        more options each named as a size by its own accessible name,
-       "Select Size: XS", "Size M"), never in the site's navigation,
+       "Select Size: XS", "Size M", or — sizes not listed until "Add" is
+       pressed, as Zara's — the container the page's own class or id
+       names a size selector or picker), never in the site's navigation,
        header or footer, and never one of the sizes itself
      * it stays on this page — itself and any link or button it sits
        in: a button that submits no form, a summary, or a link to this
@@ -52,8 +55,9 @@ async function fyndOpenChart(opts) {
   const MAX_NODES = 20000;
   const fold = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80);
   /* a size guide's own words, and nothing else: "Size Chart", "Size Guide", "Sizing Guide", "Size Measurements",
-     "Size Information", "Measurements" — with an optional "View" / "Open" / "See" / "Show" before them */
-  const NAME = /^(?:(?:view|open|see|show)\s+(?:the\s+)?)?(?:(?:size|sizing)\s+(?:chart|guide|measurements?|information|info)s?|measurements)$/i;
+     "Size Information", "Product Measurements" (Zara's), "Garment Measurements", "Measurements" — in any case, with an
+     optional "View" / "Open" / "See" / "Show" before them */
+  const NAME = /^(?:(?:view|open|see|show)\s+(?:the\s+)?)?(?:(?:size|sizing)\s+(?:chart|guide|measurements?|information|info)s?|(?:product|garment)\s+measurements?|measurements)$/i;
   const PURCHASE = /\b(add to (bag|cart|basket)|buy|checkout|check out|purchase|pay)\b/i;
   const AWAY = 'nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"], [role="menu"], [role="menubar"]';
   /* what can be pressed: a button, a link, a summary, or any element — a shop's own custom element included — that
@@ -122,7 +126,17 @@ async function fyndOpenChart(opts) {
     }
   });
   /* each selector once: a list inside (or the same as) a group already labelled "size" is that group */
-  const sizeGroups = labelledGroups.concat(listed.filter((g) => !labelledGroups.some((lg) => inside(lg, g)) && shown(g)));
+  const optionGroups = labelledGroups.concat(listed.filter((g) => !labelledGroups.some((lg) => inside(lg, g)) && shown(g)));
+  /* a size selector the page itself names as one — a class or id that says "size selector" / "size picker"
+     (product-detail-size-selector-std, sizePicker) — though it lists no size yet: Zara's shows its sizes only once its
+     "Add" button is pressed, which is never pressed here. Shown, never in the site's navigation, header or footer; the
+     outermost once. Unlike a group or list of sizes, a control inside it is not one of the sizes, so it stays a candidate */
+  const SELECTOR_WORDS = (s) => /(?:^|\s)size\s?(?:selector|picker)(?:\s|$)/.test(` ${String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase()} `);
+  const namesSelector = (el) => String(el.getAttribute('class') || '').split(/\s+/).concat(el.id || '').some(SELECTOR_WORDS);
+  const namedSelectors = all.filter((el) => (el.id || el.hasAttribute('class')) && namesSelector(el)).slice(0, 30)
+    .filter((el) => shown(el) && !within(el, (n) => n.matches(AWAY)));
+  const pageNamed = namedSelectors.filter((el) => !namedSelectors.some((other) => other !== el && inside(other, el)) && !optionGroups.some((g) => inside(g, el)));
+  const sizeGroups = optionGroups.concat(pageNamed);
   if (!sizeGroups.length) return { outcome: 'no-size-selector', clicked: false };
   /* beside it: the control and the selector share a container within a few levels of the control */
   const NEAR_LEVELS = 6;
@@ -140,8 +154,8 @@ async function fyndOpenChart(opts) {
     const words = fold(el.textContent);
     if (!(NAME.test(name) || NAME.test(words)) || PURCHASE.test(`${name} ${words}`)) return false;
     if (!shown(el) || within(el, (n) => n.matches(AWAY))) return false;
-    /* never one of the sizes, or a control inside the selector */
-    if (sizeGroups.some((g) => inside(g, el))) return false;
+    /* never one of the sizes, or a control inside a group or list of them */
+    if (optionGroups.some((g) => inside(g, el))) return false;
     return true;
   });
   /* a control wrapped in another (a button inside a custom element that says it is one) counts once: the innermost,

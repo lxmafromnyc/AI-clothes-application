@@ -543,6 +543,10 @@
     const out = [];
     const grid = rawTable && (rawTable.grid || rawTable.rows);
     const shape = grid ? Reading.gridShape(grid) : null;
+    /* a layout the AI-assisted reading never takes — no column of sizes, such as a chart with its sizes across the top
+       (Zara's "Zone" table): Fynd's server refuses it (api/_sizing/parse-chart.js, the same gridShape), so it is never
+       asked and the table's text is never sent. Fynd's own reading stands, with whatever it left for the shopper */
+    if (grid && !shape) return [];
     const words = `${(rawTable && rawTable.caption) || ''} ${(rawTable && rawTable.before) || ''}`;
     const cols = review.columns.filter((c) => c.dim);
     /* a second heading row (its size cell empty) the deterministic reader skips */

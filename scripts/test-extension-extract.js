@@ -405,6 +405,81 @@ const chartFor = (review) => X.buildChart(review, product(), 'hoodies');
     return c ? { chart: c, review: X.startReview(c, X.detectProduct(r), r.tables[c.rawIndex]) } : { chart: null, review: null };
   };
   const HEADS = ['Chest', 'Length (back)', 'Sleeve Length (center back)'];
+  /* ---------- Zara's live page, as open-chart.js opened it and collect.js read it (a captured output, not live verification) ---------- */
+  const Sizing = require('../extension/vendor/sizing-tables.js');
+  const ZARA = require('./fixtures/extension-panel/zara-00761350-live-collect.json');
+  await test('Zara 00761350 as opened and read live: “Product Measurements” found beside the size selector and clicked once; the “Product dimensions” drawer’s one table read — sizes across the top under “Zone” turned to read down, each value under its own heading, inches from Zara’s own CM / IN switch, the drawer’s header words kept with it', () => {
+    assert.deepStrictEqual([ZARA.opener.find.outcome, ZARA.opener.find.words, ZARA.opener.open.outcome, ZARA.opener.clicks.length], ['found', 'Product Measurements', 'opened', 1]);
+    const r = ZARA.opened;
+    const p = X.detectProduct(r);
+    assert.deepStrictEqual([p.name, p.code, p.found, p.pageIs, p.type], ['BASIC RELAXED FIT HOODIE', '00761350', true, 'product', 'hoodies']);
+    assert.deepStrictEqual([r.tables.length, r.tables[0].inDialog, r.tables[0].heading, r.tables[0].unitSwitch], [1, true, 'Product dimensions', { offered: ['cm', 'in'], selected: 'in', conflict: false }]);
+    assert.match(r.tables[0].before, /^Product dimensions .*The garment is measured flat$/);
+    const c = X.charts(r);
+    assert.deepStrictEqual([c.confident, c.list.length, c.unread.length], [true, 1, 0]);
+    assert.deepStrictEqual([c.list[0].measures, c.list[0].unit, c.list[0].unitFrom], ['finished-garment', 'in', 'selected-control']);
+    /* "Arm circumference" names no measurement Fynd reads: left out, never put under another heading */
+    assert.deepStrictEqual(c.list[0].columns, ['Chest', 'Front length', 'Sleeve length', 'Back width']);
+    assert.deepStrictEqual(c.list[0].rows.map((x) => [x.size, ...x.values]), [
+      ['S', '25.4', '25.8', '25.2', '21.9'], ['M', '26.0', '26.4', '25.6', '22.2'], ['L', '26.6', '27.0', '26.0', '22.6'], ['XL', '27.2', '27.6', '26.4', '23.0'], ['XXL', '27.8', '28.1', '26.8', '23.4']]);
+  });
+
+  await test('Zara 00761350’s reading under the established rules: the garment claim (“The garment is measured flat”) only in the drawer’s header, not the chart’s own words, so the shopper confirms it; the chest’s flat method likewise only from there; no method for the front length or sleeve, none filled in; “Back width” no measurement of its own — never automatic, never a guess', () => {
+    const r = ZARA.opened;
+    const c = X.charts(r);
+    const review = X.startReview(c.list[0], X.detectProduct(r), r.tables[c.list[0].rawIndex], 'hoodies');
+    assert.deepStrictEqual([review.measures, review.measuresConfirmed, review.nearbyMeasures, review.unit, review.measuresEvidence], ['finished-garment', false, true, 'in', null]);
+    assert.deepStrictEqual(review.columns.map((x) => [x.header, x.dim, x.method, Boolean(x.nearby)]), [
+      ['Chest', 'chestWidth', 'flat-width-armpit-to-armpit', true], ['Front length', 'bodyLength', null, false], ['Sleeve length', 'sleeveLength', null, false], ['Back width', null, null, false]]);
+    assert.deepStrictEqual(review.rows.map((x) => [x.size, ...Object.values(x.cells).map((v) => v.value)]), [
+      ['S', 25.4, 25.8, 25.2, 21.9], ['M', 26, 26.4, 25.6, 22.2], ['L', 26.6, 27, 26, 22.6], ['XL', 27.2, 27.6, 26.4, 23], ['XXL', 27.8, 28.1, 26.8, 23.4]]);
+    assert.strictEqual(X.isAutomatic(review), false);
+    const problems = X.reviewProblems(review, 'hoodies');
+    assert.ok(problems.includes('Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.'));
+    assert.ok(problems.some((t) => /body length/.test(t)) && problems.some((t) => /sleeve length/.test(t)));
+    assert.ok(!problems.includes(X.SUBJECT_UNKNOWN));
+  });
+
+  await test('the AI-assisted reading is never asked for a layout it never takes: Zara 00761350’s chart (sizes across the top) needs nothing from it — Fynd’s own reading stands, still the shopper’s to confirm, and the table’s text is never sent; the same unnamed “Back width” heading in a chart with its sizes down the left still asks for it', () => {
+    const r = ZARA.opened;
+    const c = X.charts(r);
+    const raw = r.tables[c.list[0].rawIndex];
+    const review = X.startReview(c.list[0], X.detectProduct(r), raw, 'hoodies');
+    assert.deepStrictEqual(X.interpretationNeeds(review, raw), []);
+    assert.deepStrictEqual([X.isAutomatic(review), review.measuresConfirmed], [false, false], 'nothing confirmed by leaving the AI out');
+    /* the same chart with its sizes down the left: a layout the AI reading takes, and "Back width" a heading Fynd can't name */
+    const down = raw.rows[0].map((_, i) => raw.rows.map((row) => row[i]));
+    down[0][0] = 'Size';
+    const rawDown = Object.assign({}, raw, { rows: down, grid: down });
+    const cd = X.charts(Object.assign({}, r, { tables: [rawDown] }));
+    const reviewDown = X.startReview(cd.list[0], X.detectProduct(r), rawDown, 'hoodies');
+    assert.ok(X.interpretationNeeds(reviewDown, rawDown).includes('column'));
+  });
+
+  await test('a table with its sizes across the top under a corner that names what is measured (“Zone”, “Measurement”, “Dimensions”) is read with its sizes down — only when every other cell of that row is a size; a corner that names neither, a row that isn’t all sizes, or such a corner over the table’s own left column (shipping zones, a rug’s dimensions) is no size table', () => {
+    const across = (corner, sizes) => [[corner, ...sizes], ['Chest', '20', '21', '22'], ['Front length', '27', '28', '29']];
+    ['Zone', 'zone', 'Measurement', 'Measurements', 'Dimensions'].forEach((corner) => {
+      const t = Sizing.sizeTable(across(corner, ['S', 'M', 'L']));
+      assert.deepStrictEqual(t && [t.columns, t.rows.map((x) => [x.size, ...x.values])], [['Chest', 'Front length'], [['S', '20', '27'], ['M', '21', '28'], ['L', '22', '29']]], corner);
+    });
+    assert.strictEqual(Sizing.sizeTable(across('Zone', ['S', 'M', 'Regular'])), null, 'a row not all sizes');
+    assert.strictEqual(Sizing.sizeTable(across('Colour', ['S', 'M', 'L'])), null, 'a corner that names neither');
+    assert.strictEqual(Sizing.sizeTable(across('Zone area', ['S', 'M', 'L'])), null, 'the corner’s own word, nothing more');
+    /* a corner that heads the table's own left column is no size label: shipping zones "1", "2" under "Zone", a rug's
+       "120", "160" under "Dimensions", sizes down the left under "Measurement" (only a blank corner or a size word there) */
+    assert.strictEqual(Sizing.sizeTable([['Zone', 'Max height', 'Price'], ['1', '30', '5'], ['2', '40', '8']]), null, 'shipping zones');
+    assert.strictEqual(Sizing.sizeTable([['Zone', '1', '2', '3'], ['Delivery time', '3', '5', '7'], ['Price', '5', '8', '12']]), null, 'zones across, nothing measured');
+    assert.strictEqual(Sizing.sizeTable([['Dimensions', 'Length', 'Width'], ['120', '200', '60'], ['160', '230', '80']]), null, 'a rug');
+    assert.strictEqual(Sizing.sizeTable([['Measurement', 'Chest', 'Length'], ['S', '50', '70'], ['M', '52', '72']]), null, 'the corner over sizes down the left');
+    assert.strictEqual(Sizing.sizeTable([['Zone', 'How to measure'], ['Chest', 'Side to side'], ['Length', 'Shoulder to hem']]), null, 'a how-to-measure table');
+    assert.ok(Sizing.sizeTable([['', 'Chest', 'Length'], ['S', '50', '70'], ['M', '52', '72']]), 'a blank corner, as before');
+  });
+
+  await test('a size guide’s words: “Product measurements” (Zara’s) and “Garment measurements”, in any case, are a size guide link or button’s words; a bare “Measurements”, “Body measurements” or “Product details” are not', () => {
+    ['Product measurements', 'PRODUCT MEASUREMENTS', 'Garment measurements', 'View product measurement'].forEach((w) => assert.ok(Sizing.GUIDE_WORDS.test(w), w));
+    ['Measurements', 'Body measurements', 'Product details', 'Composition & care'].forEach((w) => assert.ok(!Sizing.GUIDE_WORDS.test(w), w));
+  });
+
   await test('the table’s own container saying its values are the product’s actual measurements: the garment claim recorded from it, with its words — never from a body view’s words, a looser phrase, or text addressed to software', () => {
     const yes = stated('Product Size. The measurements shown below are the actual measurements of the garment.', HEADS);
     /* a table the shared labeller doesn't call the garment's (here both view names, spaced, beside it): the statement

@@ -21,7 +21,8 @@
      * up to 12 tables (<table>, or ARIA role="table"/"grid" built from
        other elements): their cells (never one the page itself hides, such
        as a CM / IN chart's other unit), caption and the words just before
-       them (in a tabbed size guide, its tab's name), whether each is in
+       them (in a tabbed size guide, its tab's name; in a dialog that walls
+       the table off in sections of its own, the dialog's title), whether each is in
        view, and whether it sits in an open dialog (a size guide the
        shopper opened)
      * up to 3 links whose words say "size guide" / "size chart", and
@@ -42,7 +43,7 @@ function fyndCollect() {
   const MAX_COLUMNS = 12;
   const MAX_CELL = 60;
   /* the same words assets/sizing-tables.js calls a size guide link */
-  const GUIDE_WORDS = /\bsize[\s_-]*(guide|chart|table|info|information)\b|\bsizing( guide| chart| info)?\b|\bmeasurement guide\b|\bfind your size\b/i;
+  const GUIDE_WORDS = /\bsize[\s_-]*(guide|chart|table|info|information)\b|\bsizing( guide| chart| info)?\b|\bmeasurement guide\b|\b(?:product|garment) measurements?\b|\bfind your size\b/i;
 
   const fold = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 160);
   const text = (n, max) => (n ? fold(n.textContent, max) : '');
@@ -282,6 +283,28 @@ function fyndCollect() {
         climbed += 1;
       }
     }
+    /* a table in a size guide dialog, walled off from the dialog's own title by the sections it sits in (Zara's
+       "Product dimensions" and the line under it, above an image and the unit switch): when the walk found no words,
+       the dialog's last heading before the table — with no other table between them — and the short line just after
+       it. Never a heading after the table, or one that speaks for another table */
+    const dialog = table.closest('dialog[open], [role="dialog"], [aria-modal="true"]');
+    if (dialog && !parts.length && !tab) {
+      const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+      const others = Array.from(dialog.querySelectorAll('table, [role="table"], [role="grid"]')).filter((t) => t !== table && !t.contains(table) && !table.contains(t));
+      const title = Array.from(dialog.querySelectorAll(HEADING)).slice(0, 20)
+        .filter((h) => !h.contains(table) && h.getClientRects().length && (h.compareDocumentPosition(table) & FOLLOWS)
+          && !others.some((t) => (h.compareDocumentPosition(t) & FOLLOWS) && (t.compareDocumentPosition(table) & FOLLOWS)))
+        .pop();
+      const w = title ? fold(title.textContent, 80) : '';
+      if (w) {
+        const next = title.nextElementSibling;
+        const line = next && next !== table && !next.contains(table) && !next.matches('table, [role="table"], [role="grid"]')
+          && !next.querySelector('table, [role="table"], [role="grid"]') && !next.matches(HEADING) && labelLike(next) ? fold(next.textContent, 160) : '';
+        parts.push(line ? `${w} ${line}` : w);
+        heads.push(w);
+        if (!heading && /^H[1-6]$/.test(title.tagName)) heading = w;
+      }
+    }
     /* the words nearest the table are kept: a long description above a
        short "Item Size Chart" line must never push that line out — and so
        is every heading between this table and the one before it, ahead of
@@ -339,7 +362,7 @@ function fyndCollect() {
      pair or toggle beside the table): the one control state collect reads,
      and only whether each unit's control is on — never a value typed.
      A control's live state (.checked) and what it announces (aria-checked,
-     aria-pressed, aria-selected) must agree, or nothing is selected; so
+     aria-pressed, aria-selected, or aria-current — Zara's CM / IN buttons) must agree, or nothing is selected; so
      must there be exactly one unit on. { offered: ['cm', 'in'], selected:
      'cm' | 'in' | null, conflict } for the nearest switch around the
      table, or null when there is none. Nothing is guessed from the brand,
@@ -359,7 +382,7 @@ function fyndCollect() {
   };
   /* true, false, null (states nothing), or undefined (its two signals disagree) */
   const controlOn = (c) => {
-    const said = ['aria-checked', 'aria-pressed', 'aria-selected'].map((a) => c.getAttribute(a)).find((v) => v === 'true' || v === 'false');
+    const said = ['aria-checked', 'aria-pressed', 'aria-selected', 'aria-current'].map((a) => c.getAttribute(a)).find((v) => v === 'true' || v === 'false');
     const announced = said === undefined ? null : said === 'true';
     const live = c.tagName === 'INPUT' ? Boolean(c.checked) : null;
     if (announced !== null && live !== null && announced !== live) return undefined;
@@ -368,7 +391,7 @@ function fyndCollect() {
   const unitSwitch = (table) => {
     let node = table.parentElement;
     for (let steps = 0; node && node !== document.body && steps < 8; steps++, node = node.parentElement) {
-      const controls = Array.from(node.querySelectorAll('input[type="radio"], [role="radio"], [role="tab"], [aria-pressed], [aria-selected]'))
+      const controls = Array.from(node.querySelectorAll('input[type="radio"], [role="radio"], [role="tab"], [aria-pressed], [aria-selected], [aria-current]'))
         .slice(0, 40).filter((c) => !table.contains(c))
         .map((c) => ({ c, unit: UNIT_OF_CONTROL(controlWords(c)) })).filter((x) => x.unit);
       if (!controls.length) continue;

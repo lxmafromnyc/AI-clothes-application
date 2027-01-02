@@ -1,0 +1,207 @@
+{
+  "_capture": [
+    "CAPTURED OUTPUT of extension/open-chart.js and extension/collect.js (branch claude/auto-open-size-chart at 953e4b9, with the Zara changes not yet committed), not a page and not sizing evidence.",
+    "Run on 2027-01-02 in a visible Playwright Chromium window on the live page https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html (Zara US, \"BASIC RELAXED FIT HOODIE\", black).",
+    "opener: what fyndOpenChart returned — first with { find: true } (nothing clicked), then with { waitMs: 5000 }; clicks: every click the page saw (its one click was Zara's own \"Product Measurements\" button, data-qa-action \"open-interactive-size-guide-accordion\").",
+    "opened: collect.js on the same page right after, the \"Product dimensions\" drawer open on its IN view (Zara's default in the US).",
+    "Exactly as they were returned, except product.variants, cut to two of its 15 entries. Nothing here is read by any sizing record or approval."
+  ],
+  "opener": {
+    "find": {
+      "outcome": "found",
+      "clicked": false,
+      "words": "Product Measurements"
+    },
+    "open": {
+      "clicked": true,
+      "words": "Product Measurements",
+      "outcome": "opened",
+      "tables": 1
+    },
+    "clicks": [
+      "open-interactive-size-guide-accordion"
+    ]
+  },
+  "opened": {
+    "pageKind": {
+      "ogType": "product",
+      "productMeta": false,
+      "microdata": false,
+      "microdataProducts": 0,
+      "ldTypes": [
+        "ProductGroup"
+      ],
+      "ldProducts": 1,
+      "ldGroups": 1,
+      "mainTypes": [],
+      "mainProducts": 0
+    },
+    "url": "https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html",
+    "canonical": "https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html",
+    "title": "BASIC RELAXED FIT HOODIE - Black | ZARA United States",
+    "retailer": "ZARA",
+    "product": {
+      "name": "BASIC RELAXED FIT HOODIE",
+      "brand": "ZARA",
+      "code": "00761350",
+      "sku": null,
+      "color": null,
+      "category": null,
+      "url": "https://www.zara.com/us/en/basic-relaxed-fit-hoodie-p00761350.html",
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "variants": [
+        {
+          "sku": "619019608-800-2",
+          "size": "S",
+          "color": "Black",
+          "available": true
+        },
+        {
+          "sku": "619019608-800-3",
+          "size": "M",
+          "color": "Black",
+          "available": true
+        }
+      ],
+      "from": {
+        "name": "json-ld",
+        "brand": "json-ld",
+        "sizes": "json-ld",
+        "code": "json-ld",
+        "image": "meta"
+      },
+      "imageUrl": "https://static.zara.net/assets/public/794b/3ca6/2240489fbf9a/f6771194b60c/04532311800-000-p/04532311800-000-p.jpg?ts=1787575798247&w=560",
+      "pageSizes": []
+    },
+    "fit": null,
+    "tables": [
+      {
+        "rows": [
+          [
+            "Zone",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL"
+          ],
+          [
+            "Chest",
+            "25.4",
+            "26.0",
+            "26.6",
+            "27.2",
+            "27.8"
+          ],
+          [
+            "Front length",
+            "25.8",
+            "26.4",
+            "27.0",
+            "27.6",
+            "28.1"
+          ],
+          [
+            "Sleeve length",
+            "25.2",
+            "25.6",
+            "26.0",
+            "26.4",
+            "26.8"
+          ],
+          [
+            "Back width",
+            "21.9",
+            "22.2",
+            "22.6",
+            "23.0",
+            "23.4"
+          ],
+          [
+            "Arm circumference",
+            "9.3",
+            "9.4",
+            "9.6",
+            "9.8",
+            "10.0"
+          ]
+        ],
+        "grid": [
+          [
+            "Zone",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL"
+          ],
+          [
+            "Chest",
+            "25.4",
+            "26.0",
+            "26.6",
+            "27.2",
+            "27.8"
+          ],
+          [
+            "Front length",
+            "25.8",
+            "26.4",
+            "27.0",
+            "27.6",
+            "28.1"
+          ],
+          [
+            "Sleeve length",
+            "25.2",
+            "25.6",
+            "26.0",
+            "26.4",
+            "26.8"
+          ],
+          [
+            "Back width",
+            "21.9",
+            "22.2",
+            "22.6",
+            "23.0",
+            "23.4"
+          ],
+          [
+            "Arm circumference",
+            "9.3",
+            "9.4",
+            "9.6",
+            "9.8",
+            "10.0"
+          ]
+        ],
+        "caption": null,
+        "before": "Product dimensions Measurements may show slight variations due to the production process. The garment is measured flat",
+        "heading": "Product dimensions",
+        "tab": null,
+        "visible": true,
+        "inDialog": true,
+        "unitSwitch": {
+          "offered": [
+            "cm",
+            "in"
+          ],
+          "selected": "in",
+          "conflict": false
+        }
+      }
+    ],
+    "guides": [],
+    "guideButtons": [
+      "Product Measurements"
+    ],
+    "dialogOpen": true
+  }
+}
