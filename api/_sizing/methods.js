@@ -33,7 +33,8 @@
 
 'use strict';
 
-const REGISTRY_VERSION = 1;
+/* 2: the lower-body dimensions added (waist, hip, inseam, rise, thigh, outseam); every version-1 id is unchanged */
+const REGISTRY_VERSION = 2;
 
 /* per dimension: each method's kind, what it measures in words, and
    whether the shopper's reference form measures by it */
@@ -56,6 +57,35 @@ const METHODS = {
   shoulderWidth: {
     'seam-to-seam': { kind: 'width', words: 'across the back, from one shoulder seam to the other', reference: true },
     'broadest-part-of-shoulders': { kind: 'width', words: 'across the broadest part of the shoulders' },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  /* the lower body (pants, jeans, sweatpants, shorts): each a garment's own measurement, laid flat or along a seam.
+     A waist or hip laid flat and one all the way around are different methods here and are never converted: no
+     factor is stated for them, so none is applied */
+  waistWidth: {
+    'flat-waistband-width': { kind: 'flat', words: 'laid flat, straight across the top of the waistband', reference: true },
+    'waist-circumference': { kind: 'circumference', words: 'all the way around the waistband' },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  hipWidth: {
+    'flat-hip-width': { kind: 'flat', words: 'laid flat, straight across the widest part of the hips', reference: true },
+    'hip-circumference': { kind: 'circumference', words: 'all the way around the widest part of the hips' },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  inseam: {
+    'crotch-seam-to-hem': { kind: 'length', words: 'along the inside leg, from the crotch seam to the hem', reference: true },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  frontRise: {
+    'crotch-seam-to-front-waistband': { kind: 'length', words: 'from the crotch seam up the front to the top of the waistband', reference: true },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  thighWidth: {
+    'flat-thigh-width-below-crotch': { kind: 'flat', words: 'laid flat, straight across one leg just below the crotch', reference: true },
+    'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
+  },
+  outseam: {
+    'waistband-top-to-hem': { kind: 'length', words: 'along the outside leg, from the top of the waistband to the hem', reference: true },
     'not-stated': { kind: 'unknown', words: 'by a method the source doesn’t state' }
   }
 };
@@ -94,7 +124,9 @@ const METHOD_KINDS = Object.assign({}, ...DIMENSIONS.map((d) => Object.fromEntri
   { 'body-circumference': 'body' });
 const methodKind = (id) => METHOD_KINDS[id] || 'unknown';
 /* each method in a few words, as the engine's reasons say it */
-const SHORT_WORDS = {'flat-width-armpit-to-armpit': 'flat, armpit to armpit', 'garment-circumference': 'all the way around', 'center-back-to-hem': 'from the centre back', 'high-point-shoulder-to-hem': 'from the top of the shoulder', 'center-back-to-cuff': 'from the centre back', 'shoulder-seam-to-cuff': 'from the shoulder seam', 'seam-to-seam': 'seam to seam', 'broadest-part-of-shoulders': 'across the broadest part of the shoulders'};
+const SHORT_WORDS = {'flat-width-armpit-to-armpit': 'flat, armpit to armpit', 'garment-circumference': 'all the way around', 'center-back-to-hem': 'from the centre back', 'high-point-shoulder-to-hem': 'from the top of the shoulder', 'center-back-to-cuff': 'from the centre back', 'shoulder-seam-to-cuff': 'from the shoulder seam', 'seam-to-seam': 'seam to seam', 'broadest-part-of-shoulders': 'across the broadest part of the shoulders',
+  'flat-waistband-width': 'laid flat across the waistband', 'waist-circumference': 'all the way around the waist', 'flat-hip-width': 'laid flat across the hips', 'hip-circumference': 'all the way around the hips',
+  'crotch-seam-to-hem': 'crotch seam to hem', 'crotch-seam-to-front-waistband': 'crotch seam to the front waistband', 'flat-thigh-width-below-crotch': 'laid flat across the thigh', 'waistband-top-to-hem': 'waistband to hem'};
 SHORT_WORDS['body-circumference'] = 'around the body';
 SHORT_WORDS['not-stated'] = 'by a method not stated';
 /* each method in plain words, as the engine and the page say it */

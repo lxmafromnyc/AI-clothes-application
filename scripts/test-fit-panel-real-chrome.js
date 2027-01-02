@@ -361,6 +361,16 @@ async function launch(display, port, apiPort) {
           product: { name: el('p-name').value, brand: el('p-brand').value, type: el('p-type').value },
           charts: Array.from(document.querySelectorAll('#charts .fp-option')).map((x) => x.innerText.replace(/\s+/g, ' ').slice(0, 160)),
           reviewProblems: Array.from(document.querySelectorAll('#review-problems li')).map((x) => x.textContent),
+          /* the garment row and what lies behind its Change: enough to tell a reference never loaded from one listed
+             but not chosen, or one chosen but not eligible */
+          reference: {
+            summary: el('ref-summary-text') ? el('ref-summary-text').textContent : null,
+            change: el('ref-change') ? { text: el('ref-change').textContent, ariaExpanded: el('ref-change').getAttribute('aria-expanded') } : null,
+            chooseOpen: el('ref-choose') ? Boolean(el('ref-choose').open) : null,
+            baselineHidden: el('v-baseline') ? el('v-baseline').hidden : null,
+            listed: Array.from(document.querySelectorAll('#references li')).map((li) => ({ key: li.dataset.key || null, compatible: li.dataset.compatible || null, eligible: li.dataset.eligible || null, text: li.innerText.replace(/\s+/g, ' ').slice(0, 200) })),
+            editorVisible: el('ref-editor') ? Boolean(!el('ref-editor').hidden && el('ref-editor').getClientRects().length) : null
+          },
           pressed: session.fyndPressed ? Object.assign({}, session.fyndPressed, { ageMs: Date.now() - session.fyndPressed.at }) : null,
           text: document.body.innerText.slice(0, 1200)
         };
@@ -369,6 +379,8 @@ async function launch(display, port, apiPort) {
     try {
       out.shop = await shop.evaluate(() => ({ url: location.href, ready: document.readyState, guideOpen: Boolean(document.querySelector('dialog[open]')) }));
     } catch (err) { out.shop = `couldn’t read the page: ${err.message}`; }
+    /* the profile reads: status, and whether the session cookie went with each (never the cookie itself) */
+    out.profileReads = apiHits.filter((h) => h.method === 'GET' && h.path.split('?')[0] === '/api/fit-profile').map((h) => ({ path: h.path, status: h.status, origin: h.origin, sessionCookieSent: h.cookie }));
     out.panelConsole = panelLog.slice(-25);
     try { out.screenshot = shot(`diagnose-${label}-${Date.now()}`); } catch (err) { out.screenshot = `none: ${err.message}`; }
     return JSON.stringify(out, null, 2).split('\n').join('\n        ');
@@ -510,13 +522,13 @@ async function launch(display, port, apiPort) {
     const before = apiHits.length;
     /* the saved garment, read with the shopper's own session, chosen in the one compact row on the same page as the
        measurements; it can be compared, so the list stays behind Change, as the shopper sees it */
-    await panel.waitForFunction(() => document.getElementById('ref-summary-text').textContent === 'Owned Brand t-shirt · Size L' && document.getElementById('ref-change').getAttribute('aria-expanded') === 'false', null, { timeout: 10000 })
+    await panel.waitForFunction(() => document.getElementById('ref-summary-text').textContent === 'Owned Brand T-shirt · Size L' && document.getElementById('ref-change').getAttribute('aria-expanded') === 'false', null, { timeout: 10000 })
       .catch(async (err) => { throw new Error(`the garment row never showed the saved T-shirt, list closed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference-row')}`); });
     assert.deepStrictEqual([await panel.textContent('#ref-change'), await panel.isVisible('#references')], ['Change', false]);
     /* the shopper presses Change: the saved garments show, the profile's T-shirt among them */
     await panel.click('#ref-change');
     await panel.waitForSelector('input[name="reference"][value="profile:tshirts"]', { state: 'visible', timeout: 10000 }).catch(async (err) => { throw new Error(`no saved garment listed: ${err.message.split('\n')[0]}\n        ${await diagnose('reference')}`); });
-    assert.match(await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent), /Owned Brand t-shirt, size L.*On your Fynd fit profile/);
+    assert.match(await panel.$eval('input[name="reference"][value="profile:tshirts"]', (r) => r.closest('label').textContent), /Owned Brand T-shirt, size L.*On your Fynd fit profile/);
     assert.ok(apiHits.some((h) => h.method === 'GET' && h.path === '/api/fit-profile' && h.status === 200 && h.cookie), 'the profile read with the session cookie');
     await panel.waitForFunction(() => !document.getElementById('compare').disabled, null, { timeout: 10000 });
     shot('05-garment');

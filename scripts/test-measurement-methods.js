@@ -54,7 +54,10 @@ const UQ_HOODIE = 'uniqlo-e475378-sweat-pullover-hoodie-us';
 const NIKE = 'nike-fn3859-club-pullover-fleece-hoodie-us';
 const ALL_ZARA = sizing.RECORDS.filter((r) => r.brand === 'Zara').map((r) => r.id);
 const GARMENT_RECORDS = sizing.RECORDS.filter((r) => r.charts.garment).map((r) => r.id);
-const DIMS = methods.DIMENSIONS;
+/* a top's four: the records, the reference form and the decision's statuses these tests walk are upper-body ones
+   (the lower body's own are checked on their own, below) */
+const DIMS = methods.DIMENSIONS.filter((d) => ['chestWidth', 'bodyLength', 'sleeveLength', 'shoulderWidth'].includes(d));
+const LOWER = ['waistWidth', 'hipWidth', 'inseam', 'frontRise', 'thighWidth', 'outseam'];
 const copy = (v) => JSON.parse(JSON.stringify(v));
 /* verified and approved, in this test's memory only (fixtures/as-checked.js approvedCopy); a
    record changed after that is approved again as changed (reapproved) */
@@ -120,7 +123,8 @@ const DEVELOPER = /\b(engine|policy|reason code|record|registry|validate|undefin
 
   await test('one source: the schema, the engine\'s words, the method kinds and the fit profile\'s form all read the registry', () => {
     DIMS.forEach((d) => assert.deepStrictEqual(sizingSchema.GARMENT_DIMENSIONS[d].methods, methods.methodsOf(d), d));
-    assert.deepStrictEqual(Object.keys(sizingSchema.GARMENT_DIMENSIONS), DIMS);
+    assert.deepStrictEqual(Object.keys(sizingSchema.GARMENT_DIMENSIONS), methods.DIMENSIONS);
+    assert.deepStrictEqual(methods.DIMENSIONS, DIMS.concat(LOWER));
     assert.strictEqual(sizingSchema.METHOD_KINDS, methods.METHOD_KINDS);
     assert.strictEqual(engine.METHOD_WORDS, methods.SHORT_WORDS);
     /* the form measures each dimension by the method the registry marks for it */
@@ -128,6 +132,27 @@ const DEVELOPER = /\b(engine|policy|reason code|record|registry|validate|undefin
     assert.strictEqual(Schema.METHODS_REGISTRY_VERSION, methods.REGISTRY_VERSION);
     /* every record names only canonical methods */
     sizing.RECORDS.filter((r) => r.charts.garment).forEach((r) => Object.entries(r.charts.garment.dimensions).forEach(([d, spec]) => assert.ok(methods.isMethod(d, spec.method), `${r.id} ${d} ${spec.method}`)));
+  });
+
+  await test('the lower body in the registry (version 2): each measurement its own methods, the form measuring by the one marked for it; a waist or hip laid flat and one all the way around are never converted, nor anything not stated; every version-1 id unchanged', () => {
+    assert.strictEqual(methods.REGISTRY_VERSION, 2);
+    LOWER.forEach((d) => {
+      assert.ok(methods.methodsOf(d).includes('not-stated'), d);
+      assert.strictEqual(Schema.LOWER_MEASURES[d].method, methods.REFERENCE_METHODS[d], d);
+      methods.methodsOf(d).forEach((a) => methods.methodsOf(d).forEach((b) => {
+        const r = methods.relation(d, a, b);
+        if (a === 'not-stated' || b === 'not-stated') assert.strictEqual(r, null, `${d} ${a} ${b}`);
+        else assert.deepStrictEqual(r, a === b ? { relation: 'same' } : null, `${d}: ${a} → ${b}`);
+      }));
+    });
+    assert.strictEqual(methods.relation('waistWidth', 'flat-waistband-width', 'waist-circumference'), null, 'no factor is stated for a waist');
+    assert.strictEqual(methods.relation('hipWidth', 'hip-circumference', 'flat-hip-width'), null, 'nor for hips');
+    /* a top's methods never a lower-body measurement's, nor the other way round */
+    assert.strictEqual(methods.relation('waistWidth', 'flat-width-armpit-to-armpit', 'flat-width-armpit-to-armpit'), null);
+    assert.strictEqual(methods.relation('chestWidth', 'flat-waistband-width', 'flat-waistband-width'), null);
+    /* the version-1 ids and their one conversion, as they were */
+    assert.deepStrictEqual(methods.methodsOf('chestWidth'), ['flat-width-armpit-to-armpit', 'garment-circumference', 'not-stated']);
+    assert.strictEqual(methods.relation('chestWidth', 'flat-width-armpit-to-armpit', 'garment-circumference').factor, 2);
   });
 
   await test('the engine compares a dimension exactly when the registry says the two methods compare — for every pair, on a real record', () => {
@@ -280,6 +305,10 @@ const DEVELOPER = /\b(engine|policy|reason code|record|registry|validate|undefin
     expect(dimsOf(measuredRef('hoodies', Object.assign({}, m, { sleeveLength: null }), z.units), z), 'sleeveLength', 'missing-reference');
     /* a body chart: never a garment */
     expect(dimsOf(measuredRef('hoodies', m, z.units), sizing.byId(NIKE)), 'chestWidth', 'body-vs-garment');
+    /* shorts beside a full-length pair: a leg's own length, never compared across them */
+    const shorts = engine.candidateRecord({ type: 'shorts', brand: 'Illustrative', unit: 'in', methods: { registry: 2, waistWidth: 'flat-waistband-width', inseam: 'crotch-seam-to-hem' }, sizes: [{ size: '32', measurements: { waistWidth: 16, inseam: 7 } }] });
+    const pair = { garments: { jeans: { favorite: 'perfect', anchor: { brand: 'Owned', size: '32', measurements: { unit: 'in', waistWidth: 16, inseam: 32 }, methods: { registry: 2, waistWidth: 'flat-waistband-width', inseam: 'crotch-seam-to-hem' } } } } };
+    expect(dimsOf(pair, shorts), 'inseam', 'length-not-comparable');
     assert.deepStrictEqual([...seen].sort(), [...decision.DIMENSION_STATUSES].sort(), 'every status is reachable');
     /* each says why in a shopper's words */
     decision.DIMENSION_STATUSES.forEach((status) => {

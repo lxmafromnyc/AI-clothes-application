@@ -328,8 +328,13 @@ function neverVerified(p) {
     });
   });
 
-  await test('5  a T-shirt and a hoodie, or a garment said to be another kind, are refused', () => {
-    assert.deepStrictEqual(codes(early(UQ_TEE, 'M', UQ_HOODIE).reasons), ['family-mismatch']);
+  await test('5  a T-shirt beside a hoodie, garment to garment: one family — compared by the engine’s own rules and bands (a preliminary estimate, never verified); body chart beside body chart still only within the body-chart groups; a garment said to be another kind refused', () => {
+    const tee = early(UQ_TEE, 'M', UQ_HOODIE);
+    assert.ok(!codes(tee.reasons).includes('family-mismatch'), JSON.stringify(codes(tee.reasons)));
+    assert.strictEqual(tee.comparisonType, 'garment-to-garment');
+    neverVerified(tee);
+    /* a T-shirt's body chart says nothing about a hoodie's: body estimates keep their groups */
+    assert.deepStrictEqual(codes(early('nike-ih1121-premium-essentials-tshirt-us', 'M', NIKE).reasons), ['family-mismatch']);
     assert.deepStrictEqual(codes(early(UQ_OVERSIZED, 'M', UQ_HOODIE, { type: 'sweatshirts' }).reasons), ['type-mismatch']);
   });
 

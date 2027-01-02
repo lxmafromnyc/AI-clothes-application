@@ -46,15 +46,23 @@
     do { id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; } while (taken.has(id));
     return id;
   };
-  const DIMS = ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'];
-  const TYPES = Schema.SIZED_TYPES.filter((t) => ['hoodies', 'sweatshirts', 'tshirts'].includes(t));
+  /* a top's four, and the lower body's own (pants, jeans, sweatpants, shorts): each garment measured by its family's */
+  const UPPER_DIMS = ['chestWidth', 'bodyLength', 'shoulderWidth', 'sleeveLength'];
+  const LOWER_DIMS = Schema.LOWER_MEASURE_KEYS.slice();
+  const DIMS = UPPER_DIMS.concat(LOWER_DIMS);
+  /* the kinds a garment may be saved as: the three tops, and pants, jeans, sweatpants and shorts */
+  const TYPES = Schema.REFERENCE_TYPES.slice();
+  const isLower = (type) => Schema.LOWER_TYPES.includes(type);
+  const dimsFor = (type) => (isLower(type) ? LOWER_DIMS : UPPER_DIMS);
+  /* a garment's family by what it holds, when its kind isn't given: a waist or an inseam is a lower-body garment's */
+  const typeOf = (garment, type) => type || (LOWER_DIMS.some((d) => garment && garment.anchor && garment.anchor.measurements && typeof garment.anchor.measurements[d] === 'number') ? 'jeans' : 'hoodies');
   /* measured from a seam: comparable only when both garments' sleeves are known to be attached the same way */
   const SEAM = { shoulderWidth: 'seam-to-seam', sleeveLength: 'shoulder-seam-to-cuff' };
   /* the chest taken flat or around: the engine converts one to the other, marked estimated */
   const CHEST_CONVERTS = ['flat-width-armpit-to-armpit', 'garment-circumference'];
 
   /* the ways the guide takes each measurement: the form's own, then the other way it allows */
-  const WAYS = Object.fromEntries(DIMS.map((d) => [d, [Schema.GARMENT_MEASURES[d].method].concat(Schema.ALTERNATE_MEASURES[d] ? [Schema.ALTERNATE_MEASURES[d].method] : [])]));
+  const WAYS = Object.fromEntries(DIMS.map((d) => [d, [Schema.ALL_MEASURES[d].method].concat(Schema.ALTERNATE_MEASURES[d] ? [Schema.ALTERNATE_MEASURES[d].method] : [])]));
   const WAY_WORDS = {
     'flat-width-armpit-to-armpit': 'flat, armpit to armpit',
     'high-point-shoulder-to-hem': 'from the top of the shoulder to the hem',
@@ -63,14 +71,22 @@
     'broadest-part-of-shoulders': 'across the broadest part of the shoulders',
     'shoulder-seam-to-cuff': 'from the shoulder seam to the cuff',
     'center-back-to-cuff': 'from the centre back of the neck to the cuff',
-    'garment-circumference': 'all the way around'
+    'garment-circumference': 'all the way around',
+    'flat-waistband-width': 'laid flat, across the waistband',
+    'waist-circumference': 'all the way around the waistband',
+    'flat-hip-width': 'laid flat, across the hips',
+    'hip-circumference': 'all the way around the hips',
+    'crotch-seam-to-hem': 'from the crotch seam to the hem',
+    'crotch-seam-to-front-waistband': 'from the crotch seam to the front waistband',
+    'flat-thigh-width-below-crotch': 'laid flat, across the thigh below the crotch',
+    'waistband-top-to-hem': 'from the top of the waistband to the hem'
   };
-  const LABEL = { chestWidth: 'Chest', bodyLength: 'Length', shoulderWidth: 'Shoulders', sleeveLength: 'Sleeve' };
+  const LABEL = { chestWidth: 'Chest', bodyLength: 'Length', shoulderWidth: 'Shoulders', sleeveLength: 'Sleeve', waistWidth: 'Waist', hipWidth: 'Hips', inseam: 'Inseam', frontRise: 'Front rise', thighWidth: 'Thigh', outseam: 'Outseam' };
 
   /* ---------- reading and writing the browser's own copy ---------- */
   /* a garment as the guide reads it, or its errors: the server's own rules */
   function check(type, garment) {
-    if (!TYPES.includes(type)) return { garment: null, errors: [{ field: 'type', message: 'Choose a hoodie, sweatshirt or T-shirt.' }] };
+    if (!TYPES.includes(type)) return { garment: null, errors: [{ field: 'type', message: 'Choose a top (a T-shirt, hoodie, sweater, shirt, jacket or any other) or a pair of pants, jeans, sweatpants or shorts.' }] };
     const got = Schema.normaliseGuide({ garments: { [type]: garment } });
     const read = got.answers && got.answers.garments && got.answers.garments[type];
     if (got.errors.length || !read || !read.anchor) return { garment: null, errors: got.errors.length ? got.errors : [{ field: 'measurements', message: 'Add the garment’s measurements.' }] };
@@ -127,25 +143,36 @@
     const out = Object.fromEntries(DIMS.map((d) => [d, {}]));
     DIMS.forEach((d) => {
       const v = typeof m[d] === 'number' ? m[d] : null;
-      if (v !== null) out[d][(a.methods && a.methods[d]) || Schema.GARMENT_MEASURES[d].method] = v;
+      if (v !== null) out[d][(a.methods && a.methods[d]) || Schema.ALL_MEASURES[d].method] = v;
     });
     ((a && a.alternates) || []).forEach((x) => { if (x && out[x.dimension] && typeof x.value === 'number' && x.method) out[x.dimension][x.method] = x.value; });
     return out;
   }
-  const countMeasured = (garment) => DIMS.filter((d) => Object.keys(measured(garment)[d]).length).length;
+  const countMeasured = (garment, type) => dimsFor(typeOf(garment, type)).filter((d) => Object.keys(measured(garment)[d]).length).length;
 
-  /* ---------- before asking: could this garment be compared with this chart? ---------- */
-  function eligibility(garment, review) {
+  /* ---------- before asking: could this garment be compared with this chart? ----------
+     type: the garment's own kind. A top: at least three measurements taken the same way as the chart's, the chest
+     among them (the engine's minimum, as ever). A pair of pants, jeans, sweatpants or shorts: the waist and at
+     least one more of the lower body's own. Whether the kinds go together at all (a top beside jeans never does)
+     is assets/garment-families.js compatible, asked first by the panel */
+  function eligibility(garment, review, type) {
+    const kind = typeOf(garment, type);
+    const lower = isLower(kind);
+    const key = lower ? 'waistWidth' : 'chestWidth';
+    const minimum = lower ? 2 : 3;
+    const own = dimsFor(kind);
     const have = measured(garment);
     const lines = [];
     const asks = [];
     const compatible = [];
     const unit = garment && garment.anchor && garment.anchor.measurements && garment.anchor.measurements.unit;
-    if (!unit || !have.chestWidth || !Object.keys(have.chestWidth).length || countMeasured(garment) < 3) {
-      lines.push({ dim: null, why: 'unmeasured', text: 'This garment needs its own measurements, laid flat — at least three, chest included — before Fynd can compare it.' });
+    if (!unit || !have[key] || !Object.keys(have[key]).length || countMeasured(garment, kind) < minimum) {
+      lines.push({ dim: null, why: 'unmeasured', text: lower
+        ? 'This pair needs its own measurements, laid flat — the waist and at least one more — before Fynd can compare it.'
+        : 'This garment needs its own measurements, laid flat — at least three, chest included — before Fynd can compare it.' });
     }
     const cols = review ? review.columns.filter((c) => c.dim && review.rows.some((r) => r.cells[c.index] && typeof r.cells[c.index].value === 'number')) : [];
-    DIMS.forEach((d) => {
+    own.forEach((d) => {
       const col = cols.find((c) => c.dim === d);
       if (!col) { lines.push({ dim: d, why: 'not-in-chart', text: `${LABEL[d]}: this chart doesn’t give it.` }); return; }
       const m = col.method;
@@ -160,10 +187,12 @@
         ? `${LABEL[d]}: the chart measures it ${WAY_WORDS[m]}. Add your garment’s ${LABEL[d].toLowerCase()} measured that way.`
         : `${LABEL[d]}: the chart measures it ${WAY_WORDS[m] || 'another way'}, which Fynd can’t take from your garment here.` });
     });
-    const enough = compatible.length >= 3 && compatible.includes('chestWidth');
+    const enough = compatible.length >= minimum && compatible.includes(key);
     const eligible = enough && !lines.some((l) => l.why === 'unmeasured');
     if (!enough && !lines.some((l) => l.why === 'unmeasured')) {
-      lines.unshift({ dim: null, why: 'too-few', text: `Fynd needs at least three measurements taken the same way on both, chest included — this garment has ${compatible.length} for this chart${compatible.includes('chestWidth') || !cols.some((c) => c.dim === 'chestWidth') ? '' : ', and not the chest'}.` });
+      lines.unshift({ dim: null, why: 'too-few', text: lower
+        ? `Fynd needs the waist and at least one more measurement taken the same way on both — this pair has ${compatible.length} for this chart${compatible.includes(key) || !cols.some((c) => c.dim === key) ? '' : ', and not the waist'}.`
+        : `Fynd needs at least three measurements taken the same way on both, chest included — this garment has ${compatible.length} for this chart${compatible.includes(key) || !cols.some((c) => c.dim === key) ? '' : ', and not the chest'}.` });
     }
     return { eligible, compatible, lines, asks };
   }
@@ -171,5 +200,5 @@
   /* the garment as a comparison request carries it (the server reads it with the same guide) */
   const reference = (type, garment) => ({ type, garment: { favorite: 'perfect', anchor: garment.anchor } });
 
-  return { KEY, VERSION, MAX_ITEMS, DIMS, TYPES, WAYS, WAY_WORDS, LABEL, SEAM, check, load, save, remove, measured, countMeasured, eligibility, reference };
+  return { KEY, VERSION, MAX_ITEMS, DIMS, UPPER_DIMS, LOWER_DIMS, dimsFor, isLower, TYPES, WAYS, WAY_WORDS, LABEL, SEAM, check, load, save, remove, measured, countMeasured, eligibility, reference };
 });

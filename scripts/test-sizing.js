@@ -539,7 +539,13 @@ await test('a garment not saved is checked by the fit profile\'s own validator, 
     assert.ok(!('comparison' in r.body));
   };
   await bad({}, 'invalid-reference');
-  await bad({ reference: { type: 'jeans', garment: { anchor: { brand: 'Levi’s', size: '32' } } } }, 'invalid-reference');
+  /* a kind no reference is saved as (footwear) */
+  await bad({ reference: { type: 'footwear', garment: { anchor: { brand: 'Nike', size: '10' } } } }, 'invalid-reference');
+  /* a pair of jeans is a reference now — for bottoms only: beside this hoodie it is never read, and no size comes of it */
+  const jeansRef = await compareUnsaved({}, UQ_HOODIE, { reference: { type: 'jeans', garment: { favorite: 'perfect', anchor: { brand: 'Levi’s', size: '32', measurements: { unit: 'in', waistWidth: 16, inseam: 32 } } } } });
+  assert.strictEqual(jeansRef.status, 200, JSON.stringify(jeansRef.body));
+  assert.strictEqual(jeansRef.body.decision.outcome, 'INSUFFICIENT_DATA');
+  assert.ok(!jeansRef.body.decision.size && !(jeansRef.body.comparison && jeansRef.body.comparison.recommended), 'no size from another family');
   await bad({ reference: { type: 'hoodies', garment: [] } }, 'invalid-reference');
   await bad({ reference: { type: 'hoodies', garment: { anchor: { brand: 'Carhartt', size: 'L', construction: 'set-in', measurements: { unit: 'cm', chestWidth: 120 } } } } }, 'invalid-reference', 'garments.hoodies.anchor.measurements.chestWidth');
   await bad({ reference: { type: 'hoodies', garment: { anchor: { brand: 'Carhartt', size: 'Huge' } } } }, 'invalid-reference', 'garments.hoodies.anchor.size');
@@ -1590,8 +1596,13 @@ const LISTINGS = [
   { brand: null, name: 'A hoodie', url: null }
 ];
 
-await test('the engine’s types are the schema’s sized types: one list, never two', () => {
-  assert.deepStrictEqual(Schema.SIZED_TYPES.slice().sort(), Object.keys(engine.CATEGORY_PARAMS).sort());
+await test('the engine’s types are the families’ subtypes, one list: every garment subtype has its parameters, footwear none; the schema’s sized types are exactly those with a body method (EASE), and every reference type is one the engine compares', () => {
+  const Families = require('../assets/garment-families.js');
+  assert.deepStrictEqual(Object.keys(engine.CATEGORY_PARAMS).sort(), Families.IDS.slice().sort());
+  assert.ok(!engine.CATEGORY_PARAMS.footwear);
+  assert.deepStrictEqual(Schema.SIZED_TYPES.slice().sort(), Object.keys(engine.CATEGORY_PARAMS).filter((c) => engine.CATEGORY_PARAMS[c].ease).sort());
+  assert.ok(Schema.REFERENCE_TYPES.every((t) => engine.CATEGORY_PARAMS[t]), 'every reference type is compared');
+  assert.deepStrictEqual(Schema.REFERENCE_TYPES.slice().sort(), Families.REFERENCE_TYPES.slice().sort(), 'the schema and the families name the same reference types');
 });
 
 await test('signed out it answers 401; a type or list it cannot read is refused', async () => {
@@ -1646,12 +1657,13 @@ await test('a hoodie reference compares a hoodie search, and is never read for j
   assert.deepStrictEqual(tees.items, [], 'a hoodie listing is not a T-shirt');
 }));
 
-await test('a T-shirt reference is not used for a hoodie, and an unchecked T-shirt record gives no size', async () => {
+await test('a T-shirt reference beside a hoodie: one family, so it may stand in — but unchecked records give no size, either way', async () => {
   const { jar, user } = await signUp('ada@example.test');
   await fitProfiles.saveGuide(user.id, { garments: { tshirts: { favorite: 'perfect', line: 'men', fitGoal: 'true-to-size', anchor: { brand: 'UNIQLO', size: 'M', construction: 'set-in', measurements: { unit: 'in', chestWidth: '20', bodyLength: '28', shoulderWidth: '17', sleeveLength: '8' } } } } });
   const hoodie = (await fitCall(jar, 'hoodies', LISTINGS)).body.fit.items[0];
   assert.strictEqual(hoodie.status, 'insufficient');
   assert.strictEqual(hoodie.size, null);
+  assert.ok(!hoodie.missing.some((m) => /T-shirt|another kind|different kind|stand in/i.test(m)), hoodie.missing.join(' | '));
   const tee = (await fitCall(jar, 'tshirts', [{ brand: 'UNIQLO', name: 'Supima Cotton T-Shirt', url: sizing.byId(UQ_TEE).product.url }])).body.fit.items[0];
   assert.strictEqual(tee.productId, UQ_TEE);
   assert.strictEqual(tee.status, 'insufficient');

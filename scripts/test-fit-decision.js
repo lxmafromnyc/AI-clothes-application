@@ -412,16 +412,29 @@ function holdsContract(d) {
 
   /* ---------- 7. requirements by category and method ---------- */
 
-  await test('7  requirements are per category and method: tops need a chest, by the method in use; categories without data have none', () => {
+  await test('7  requirements are per category and method: tops need a chest, by the method in use; the other tops and outerwear garment to garment only; bottoms the waist and one more, garment to garment only; footwear has none', () => {
     ['hoodies', 'sweatshirts', 'tshirts'].forEach((c) => {
       const req = decision.requirementsFor(c);
       assert.deepStrictEqual(req['reference-garment'].required, { shopper: ['reference.chestWidth'], target: ['garment.chestWidth'] });
       assert.deepStrictEqual(req['body-plus-ease'].required, { shopper: ['body.chest'], target: ['garment.chestWidth'] });
       assert.deepStrictEqual(req['body-chart'].required, { shopper: ['body.chest'], target: ['body.chest'] });
     });
-    /* no sizing records or engine parameters exist for bottoms: none invented */
-    ['jeans', 'pants', 'shorts', 'jackets'].forEach((c) => assert.strictEqual(decision.requirementsFor(c), null));
-    const d = decision.decide(null, { category: 'jeans' });
+    /* the other tops and outerwear: the tops' own garment requirement, and no body method (no room around the body is set for them) */
+    ['polos', 'shirts', 'knitwear', 'cardigans', 'outerwear'].forEach((c) => {
+      const req = decision.requirementsFor(c);
+      assert.deepStrictEqual(Object.keys(req), ['reference-garment'], c);
+      assert.deepStrictEqual(req['reference-garment'], decision.requirementsFor('hoodies')['reference-garment'], c);
+    });
+    /* bottoms: the waist on both sides, and at least one more of their own — garment to garment only */
+    ['jeans', 'pants', 'sweatpants', 'shorts'].forEach((c) => {
+      const req = decision.requirementsFor(c);
+      assert.deepStrictEqual(Object.keys(req), ['reference-garment'], c);
+      assert.deepStrictEqual(req['reference-garment'].required, { shopper: ['reference.waistWidth'], target: ['garment.waistWidth'] }, c);
+      assert.strictEqual(req['reference-garment'].minimumCompared, 2, c);
+    });
+    /* footwear, and anything not a subtype, has none */
+    ['footwear', 'jackets', 'skirts'].forEach((c) => assert.strictEqual(decision.requirementsFor(c), null, c));
+    const d = decision.decide(null, { category: 'footwear' });
     holdsContract(d);
     assert.deepStrictEqual([d.outcome, codes(d)], [INSUFFICIENT_DATA, ['category-not-supported']]);
   });

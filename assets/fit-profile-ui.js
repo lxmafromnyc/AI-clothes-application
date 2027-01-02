@@ -590,7 +590,8 @@
     show('garment-empty', shown.length === 0);
     const select = $('garment-add-select');
     if (!select) return;
-    const left = Schema.GARMENTS.filter((g) => !shown.includes(g.id));
+    /* a reference-only type (shorts: the extension's saved garments) is no card of the guide's */
+    const left = Schema.GARMENTS.filter((g) => !shown.includes(g.id) && g.guide !== false);
     select.replaceChildren(new Option('Choose…', ''), ...left.map((g) => new Option(g.label, g.id)));
     show('garment-add-area', left.length > 0);
   }

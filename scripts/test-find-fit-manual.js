@@ -111,10 +111,13 @@ const post = (body, opts) => new Promise((resolve) => {
     assert.strictEqual(Candidate.typeFromName('Supima Cotton Crew Neck T-Shirt'), 'tshirts');
     assert.strictEqual(Candidate.typeFromName('Crew Neck Sweatshirt'), 'sweatshirts');
     assert.strictEqual(Candidate.typeFromName(''), null);
-    /* the comparison table: a hoodie and a sweatshirt are one family; a T-shirt another; unknown never differs */
+    /* the comparison table: every top one family (a T-shirt beside a hoodie, either way), every pair another; unknown never differs */
     const table = [['hoodies', 'hoodies', false], ['hoodies', 'sweatshirts', false], ['sweatshirts', 'hoodies', false], ['sweatshirts', 'sweatshirts', false],
-      ['hoodies', 'tshirts', true], ['sweatshirts', 'tshirts', true], ['tshirts', 'hoodies', true], ['tshirts', 'sweatshirts', true], ['tshirts', 'tshirts', false],
-      [null, 'tshirts', false], ['hoodies', null, false], [undefined, undefined, false], ['jeans', 'tshirts', false]];
+      ['hoodies', 'tshirts', false], ['sweatshirts', 'tshirts', false], ['tshirts', 'hoodies', false], ['tshirts', 'sweatshirts', false], ['tshirts', 'tshirts', false],
+      ['hoodies', 'jeans', true], ['jeans', 'sweatshirts', true],
+      [null, 'tshirts', false], ['hoodies', null, false], [undefined, undefined, false], ['footwear', 'tshirts', false],
+      /* the families added: jeans are a known kind now, of another family than a T-shirt; knitwear beside a hoodie is one */
+      ['jeans', 'tshirts', true], ['knitwear', 'hoodies', false], ['polos', 'tshirts', false]];
     table.forEach(([ref, item, differs]) => assert.strictEqual(Candidate.otherFamily(ref, item), differs, `${ref} beside ${item}`));
   });
 
@@ -238,9 +241,10 @@ const post = (body, opts) => new Promise((resolve) => {
     });
   });
 
-  await test('the methods offered are exactly the canonical registry’s, for every dimension, in its own ids', () => {
-    assert.deepStrictEqual(Candidate.DIMS.slice().sort(), methods.DIMENSIONS.slice().sort());
+  await test('the methods offered are exactly the canonical registry’s, for every dimension, in its own ids — Find Fit’s form a top’s four, a chart read from a page the lower body’s too', () => {
+    assert.deepStrictEqual(Candidate.DIMS.concat(Candidate.LOWER_DIMS).sort(), methods.DIMENSIONS.slice().sort());
     Candidate.DIMS.forEach((d) => assert.deepStrictEqual(Candidate.METHODS[d].map((m) => m.id).sort(), methods.methodsOf(d).slice().sort(), d));
+    Candidate.LOWER_DIMS.forEach((d) => assert.deepStrictEqual(Candidate.LOWER_METHODS[d].map((m) => m.id).sort(), methods.methodsOf(d).slice().sort(), d));
     assert.strictEqual(Candidate.REGISTRY, methods.REGISTRY_VERSION);
     assert.strictEqual(Candidate.NOT_STATED, methods.NOT_STATED);
   });
@@ -471,7 +475,7 @@ const post = (body, opts) => new Promise((resolve) => {
     assert.ok(!('decision' in bad.body));
     const noItem = await post({ reference: SENT });
     assert.deepStrictEqual([noItem.status, noItem.body.reason], [400, 'invalid-candidate']);
-    const badRef = await post({ candidate: item(SAME), reference: { type: 'jeans', garment: {} } });
+    const badRef = await post({ candidate: item(SAME), reference: { type: 'footwear', garment: {} } });
     assert.deepStrictEqual([badRef.status, badRef.body.reason], [400, 'invalid-reference']);
   });
 

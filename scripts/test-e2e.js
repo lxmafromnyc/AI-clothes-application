@@ -1657,7 +1657,7 @@ const linkFromInbox = (pattern) => {
     await describe(page, MY_HOODIE);
     assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('ff-next').disabled, document.getElementById('ff-step-target').hidden]), [false, true]);
     /* a hoodie kept: the lead says its family */
-    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new top with one you already own.');
     await page.click('#ff-next');
     await page.waitForSelector('#ff-step-target:not([hidden])');
     assert.strictEqual(await page.isHidden('#ff-next-step'), true);
@@ -1722,7 +1722,7 @@ const linkFromInbox = (pattern) => {
   /* only the shopper's own changes count as manual inputs (assets/fit-metrics.js) */
   const lastEffort = (page) => page.evaluate(() => window.FyndMetrics.last());
 
-  await test('a returning shopper: the saved hoodie is chosen for a hoodie, the T-shirt marked a different kind; a pasted link finds every size and the measurements, one tick confirms them, and every size is compared in one request — two manual inputs in all', async () => {
+  await test('a returning shopper: the saved hoodie is chosen for a hoodie, the T-shirt beside it one family and choosable; a pasted link finds every size and the measurements, one tick confirms them, and every size is compared in one request — two manual inputs in all', async () => {
     const context = await openContext({ byHand: false });
     await asPageRead(context, UQ_OVERSIZED);
     const page = await signedIn(context, 'returning@e2e.test');
@@ -1749,12 +1749,12 @@ const linkFromInbox = (pattern) => {
     assert.deepStrictEqual(await matched(page, '#ffi-found .ffi-sizes, #ffi-head .ffi-sizes'), [], 'no size labels that look clickable and do nothing');
     assert.strictEqual(await page.textContent('#ffi-found .ffi-status'), 'Fynd read the garment measurements for every size from the product page. Check them against the chart there, then compare.');
     assert.strictEqual(await page.$('#ffi-type'), null, 'the kind is not asked: its name says it');
-    /* the saved hoodie chosen for it; the T-shirt can't be */
-    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.chosen, n.dataset.other || ''])), [['hoodies', 'true', ''], ['tshirts', 'false', 'true']]);
-    assert.strictEqual(await page.isDisabled('#ff-reference input[value="tshirts"]'), true);
+    /* the saved hoodie chosen for it — its own kind first; the T-shirt, one family with it, may be chosen instead */
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.chosen, n.dataset.other || ''])), [['hoodies', 'true', ''], ['tshirts', 'false', '']]);
+    assert.strictEqual(await page.isDisabled('#ff-reference input[value="tshirts"]'), false);
     /* the saved garment in use, named with its kind beside it — one pill — and the lead saying its family */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['Hoodie', 'hoodies']]);
-    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new hoodie or sweatshirt with one you already own.');
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new top with one you already own.');
     assert.strictEqual(posted.length, 0, 'nothing compared before the check');
     assert.strictEqual(await page.getAttribute('#ff-submit', 'aria-disabled'), 'true');
     /* one primary at a time: a chart found, the paste row steps back; Compare sizes stays inactive until the check */
@@ -1795,7 +1795,7 @@ const linkFromInbox = (pattern) => {
     await context.close();
   });
 
-  await test('garment types and the mismatch kept as before: a saved T-shirt alone is named “T-shirt”, the lead says T-shirts; a hoodie found as the item finds no saved garment of its kind — no stale pill, the lead neutral, the same explanation and Change opening the saved garments with Add another for a hoodie', async () => {
+  await test('garment types across kinds: a saved T-shirt alone is named “T-shirt”, the lead says tops; a hoodie found as the item is compared with that T-shirt — one family — its own pill kept, no mismatch, and Change lists it as the garment compared, never “a different kind”', async () => {
     const context = await openContext({ byHand: false });
     await asPageRead(context, UQ_OVERSIZED);
     const page = await signedIn(context, 'tees-only@e2e.test');
@@ -1806,21 +1806,22 @@ const linkFromInbox = (pattern) => {
     await page.waitForSelector('#ff-reference[data-state="saved"] .ff-ref-summary--saved', { state: 'attached' });
     /* no item yet: the saved T-shirt is the garment, named with its kind */
     assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['T-shirt', 'tshirts']]);
-    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new T-shirt with one you already own.');
-    /* a hoodie as the item: none of the saved garments is of its family — the existing mismatch, unchanged */
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new top with one you already own.');
+    /* a hoodie as the item: the saved T-shirt stands in for it — any top for a top — named with its own kind */
     await openLinkBox(page);
     await giveLink(page, UQ_OVERSIZED);
     await itemFound(page);
-    await page.waitForFunction(() => /None of your saved garments is a hoodie or its kind\./.test(document.querySelector('#ff-reference .ff-ref-summary--saved .ff-ref-name').textContent));
-    assert.deepStrictEqual(await matched(page, '#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill'), [], 'no pill left from the T-shirt');
-    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare an item with one you already own.');
-    assert.strictEqual(await page.textContent('#ff-progress-garment'), 'Your garment: none of this kind saved');
-    assert.strictEqual(await page.textContent('#ff-submit-note'), 'Your saved garments are a different kind from this item. Add one of its kind on your fit profile.');
-    /* its one action, Change: the saved T-shirt marked a different kind, and Add another for a hoodie */
+    await page.waitForFunction(() => Boolean(document.querySelector('#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill')));
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref-summary--saved .ff-ref-name .ff-type-pill', (ns) => ns.map((n) => [n.textContent, n.dataset.type])), [['T-shirt', 'tshirts']]);
+    assert.ok(!/None of your saved garments/.test(await page.textContent('#ff-reference .ff-ref-summary--saved .ff-ref-name')));
+    assert.strictEqual((await page.textContent('#find-fit .ff-lead')).trim(), 'Compare a new top with one you already own.');
+    assert.strictEqual(await page.textContent('#ff-progress-garment'), 'Your garment: from your fit profile');
+    assert.ok(!/different kind/.test(await page.textContent('#ff-submit-note')), await page.textContent('#ff-submit-note'));
+    /* Change: the saved T-shirt, not marked another kind, the one compared with the item */
     await page.click('#ff-ref-manage');
     assert.strictEqual(await page.isVisible('#ff-ref-panel'), true);
-    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.other || ''])), [['tshirts', 'true']]);
-    assert.ok(await page.$('#ff-ref-panel a[href*="for=hoodies"]'), 'Add another: a hoodie, on the fit profile');
+    assert.deepStrictEqual(await page.$$eval('#ff-reference .ff-ref', (ns) => ns.map((n) => [n.dataset.kind, n.dataset.other || ''])), [['tshirts', '']]);
+    assert.strictEqual(await page.textContent('#ff-reference .ff-ref[data-kind="tshirts"] .ff-ref-status'), 'Compared with the item.');
     await context.close();
   });
 

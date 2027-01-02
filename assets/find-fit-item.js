@@ -306,7 +306,8 @@
     const methodsBy = ask.length ? 'shopper' : null;
     /* a chart the shopper pasted is their own numbers (chart-paste.js): never a page's table */
     const origin = c.from === 'fynd-record' ? 'fynd-record' : c.from === 'shopper-paste' ? 'shopper' : 'page-table';
-    const methods = Object.assign({ registry: Candidate.REGISTRY }, Object.fromEntries(columns.map((x) => [x.dim, x.method])));
+    /* named under the first registry version holding them (a top's four: version 1, as ever) */
+    const methods = Object.assign({ registry: Candidate.registryFor ? Candidate.registryFor(columns.map((x) => x.dim)) : Candidate.REGISTRY }, Object.fromEntries(columns.map((x) => [x.dim, x.method])));
     const sizes = (garment.rows || []).map((row) => {
       const measurements = {};
       const provenance = {};

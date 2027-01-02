@@ -103,7 +103,8 @@ const chartSizes = (r) => (r.charts && r.charts.body && r.charts.body.dimensions
 function recordEligibility(owned) {
   if (!owned) return { eligible: false, reasons: [reason('no-record')], sizes: [], line: null };
   const reasons = [];
-  if (!engine.CATEGORY_PARAMS[owned.category]) reasons.push(reason('category-not-covered'));
+  /* a top with a body method (its EASE): the other tops, outerwear and bottoms are compared garment to garment only */
+  if (!engine.CATEGORY_PARAMS[owned.category] || !engine.CATEGORY_PARAMS[owned.category].ease) reasons.push(reason('category-not-covered'));
   if (!sizingSchema.isVerified(owned)) reasons.push(reason('unverified-data'));
   const sizes = chartSizes(owned);
   if (!sizes.length) reasons.push(reason('no-body-chart'));

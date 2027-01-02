@@ -38,7 +38,8 @@
 
   const Schema = global.FitProfileSchema || (typeof require === 'function' ? require('./fit-profile-schema.js') : null);
 
-  const REGISTRY = 1;
+  /* api/_sizing/methods.js REGISTRY_VERSION: 2 added the lower body; every version-1 id stands */
+  const REGISTRY = 2;
   const NOT_STATED = 'not-stated';
   /* how a chart may measure each one, in plain words; the form's own
      method first */
@@ -66,11 +67,34 @@
   };
   const DIMS = ['chestWidth', 'shoulderWidth', 'bodyLength', 'sleeveLength'];
   const LABELS = { chestWidth: 'Chest width', shoulderWidth: 'Shoulder width', bodyLength: 'Body length', sleeveLength: 'Sleeve length' };
+  /* Find Fit's own form (readCandidate, one size): the three tops, as ever */
   const TYPES = ['hoodies', 'sweatshirts', 'tshirts'];
   const TYPE_LABELS = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' };
+  /* every kind a chart may be, by its word (readChart's messages) */
+  const CHART_TYPE_LABELS = Object.assign({}, TYPE_LABELS, { polos: 'Polo', shirts: 'Shirt', knitwear: 'Sweater', cardigans: 'Cardigan', outerwear: 'Jacket or coat', pants: 'Pants', jeans: 'Jeans', sweatpants: 'Sweatpants', shorts: 'Shorts' });
+  /* A whole chart read from a product page (readChart, the extension): every kind Fynd compares
+     (assets/garment-families.js) — the lower body by its own measurements, each one way, never converted */
+  const UPPER_TYPES = ['tshirts', 'polos', 'shirts', 'hoodies', 'sweatshirts', 'knitwear', 'cardigans', 'outerwear'];
+  const LOWER_TYPES = ['pants', 'jeans', 'sweatpants', 'shorts'];
+  const CHART_TYPES = UPPER_TYPES.concat(LOWER_TYPES);
+  const LOWER_DIMS = ['waistWidth', 'hipWidth', 'inseam', 'frontRise', 'thighWidth', 'outseam'];
+  const LOWER_LABELS = { waistWidth: 'Waist', hipWidth: 'Hips', inseam: 'Inseam', frontRise: 'Front rise', thighWidth: 'Thigh', outseam: 'Outseam' };
+  const LOWER_METHODS = {
+    waistWidth: [{ id: 'flat-waistband-width', label: 'Flat, across the waistband' }, { id: 'waist-circumference', label: 'All the way around' }, { id: 'not-stated', label: 'The chart doesn’t say' }],
+    hipWidth: [{ id: 'flat-hip-width', label: 'Flat, across the hips' }, { id: 'hip-circumference', label: 'All the way around' }, { id: 'not-stated', label: 'The chart doesn’t say' }],
+    inseam: [{ id: 'crotch-seam-to-hem', label: 'Crotch seam to hem' }, { id: 'not-stated', label: 'The chart doesn’t say' }],
+    frontRise: [{ id: 'crotch-seam-to-front-waistband', label: 'Crotch seam to the front waistband' }, { id: 'not-stated', label: 'The chart doesn’t say' }],
+    thighWidth: [{ id: 'flat-thigh-width-below-crotch', label: 'Flat, just below the crotch' }, { id: 'not-stated', label: 'The chart doesn’t say' }],
+    outseam: [{ id: 'waistband-top-to-hem', label: 'Waistband to hem' }, { id: 'not-stated', label: 'The chart doesn’t say' }]
+  };
+  const dimsFor = (type) => (LOWER_TYPES.includes(type) ? LOWER_DIMS : DIMS);
+  /* the first registry version naming every measurement used: a top's four are version 1's, as they always were */
+  const registryFor = (dims) => ([...dims].some((d) => LOWER_DIMS.includes(d)) ? REGISTRY : 1);
+  const labelOf = (dim) => LABELS[dim] || LOWER_LABELS[dim] || dim;
   /* the comparison family of each kind: a hoodie and a sweatshirt stand in for each other, a
      T-shirt never does (assets/find-fit-reference.js chooses a saved garment by it) */
-  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+  /* the engine's own groups, every kind (api/_sizing/engine.js FAMILY; test-find-fit-manual holds them equal) */
+  const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', knitwear: 'fleece', cardigans: 'fleece', tshirts: 'tees', polos: 'tees', shirts: 'tees', outerwear: 'outerwear', pants: 'long-bottoms', jeans: 'long-bottoms', sweatpants: 'long-bottoms', shorts: 'shorts' };
   /* a catalogue's one category for both fleece tops ("Sweatshirts & Hoodies"): never a kind on its own */
   const BROAD = ['sweatshirts-hoodies'];
   /* the kind a product's own name says, or null */
@@ -89,13 +113,16 @@
     if (category && !BROAD.includes(category)) return null;
     return typeFromName(name);
   }
-  /* two known kinds of different families (a T-shirt beside a hoodie); unknown is never different */
-  const otherFamily = (a, b) => Boolean(FAMILY[a] && FAMILY[b] && FAMILY[a] !== FAMILY[b]);
+  /* a kind's garment family: every top one family, every pair another (assets/garment-families.js) */
+  const familyOf = (type) => (UPPER_TYPES.includes(type) ? 'upper_body' : LOWER_TYPES.includes(type) ? 'lower_body' : null);
+  /* two known kinds of different families (a top beside a pair); unknown is never different. A T-shirt beside a
+     hoodie is one family: either may be the other's reference */
+  const otherFamily = (a, b) => Boolean(familyOf(a) && familyOf(b) && familyOf(a) !== familyOf(b));
   const LIMITS = { brand: 80, name: 80, size: 20 };
 
   const blank = (v) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
   const clean = (v) => String(v).normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-  const isMethod = (dim, id) => Boolean(METHODS[dim] && METHODS[dim].some((m) => m.id === id));
+  const isMethod = (dim, id) => Boolean((METHODS[dim] || LOWER_METHODS[dim] || []).some((m) => m.id === id));
 
   /* the plausible range for one value as its method measures it, or null:
      the reference form's own range where the method is the form's, twice
@@ -139,7 +166,7 @@
     const given = r.measurements && typeof r.measurements === 'object' ? r.measurements : {};
     const how = r.methods && typeof r.methods === 'object' ? r.methods : {};
     const measurements = {};
-    const methods = { registry: REGISTRY };
+    const methods = { registry: 1 };
     let any = false;
     DIMS.forEach((dim) => {
       const read = Schema.readNumber(given[dim]);
@@ -217,7 +244,7 @@
       return { chart: null, errors, reason: what === 'body' ? 'body-measurements' : 'measures-not-stated' };
     }
     const type = typeof r.type === 'string' ? r.type : '';
-    if (!TYPES.includes(type)) fail('type', 'Choose the type of garment: a hoodie, a sweatshirt or a T-shirt.');
+    if (!CHART_TYPES.includes(type)) fail('type', 'Choose the kind of garment it is: a top, outerwear, or pants, jeans, sweatpants or shorts.');
     const text = (key, label) => {
       if (blank(r[key])) return null;
       if (typeof r[key] !== 'string') { fail(key, `Give the ${label} as text.`); return null; }
@@ -232,7 +259,7 @@
     const unit = blank(r.unit) ? null : String(r.unit).trim().toLowerCase();
     if (unit !== 'in' && unit !== 'cm') fail('unit', 'Say whether the chart is in centimetres or inches, so the measurements mean what it says.');
     const how = r.methods && typeof r.methods === 'object' ? r.methods : {};
-    const methods = { registry: REGISTRY };
+    const methods = { registry: 1 };
     const sizes = Array.isArray(r.sizes) ? r.sizes : [];
     if (!sizes.length) fail('sizes', 'The chart has no sizes to compare.');
     if (sizes.length > MAX_SIZES) fail('sizes', `Send at most ${MAX_SIZES} sizes.`);
@@ -251,10 +278,11 @@
       const prov = e.provenance && typeof e.provenance === 'object' ? e.provenance : {};
       const measurements = {};
       const provenance = {};
-      DIMS.forEach((dim) => {
+      /* the kind's own measurements only: a chest on jeans, or a waist on a hoodie, is never read */
+      dimsFor(type).forEach((dim) => {
         const read = Schema.readNumber(given[dim]);
         if (read.blank) return;
-        if (!read.ok || !(read.value > 0)) { fail(`${at}.measurements.${dim}`, `Size ${size}: the ${LABELS[dim].toLowerCase()} must be a number above zero.`); return; }
+        if (!read.ok || !(read.value > 0)) { fail(`${at}.measurements.${dim}`, `Size ${size}: the ${labelOf(dim).toLowerCase()} must be a number above zero.`); return; }
         measurements[dim] = Math.round(read.value * 100) / 100;
         const p = readProvenance(prov[dim]);
         if (p) provenance[dim] = p;
@@ -263,15 +291,16 @@
       out.push({ size, measurements, provenance });
     });
     if (!used.size && !errors.some((x) => /measurements/.test(x.field))) fail('sizes', 'No size has a measurement Fynd can read.');
+    methods.registry = registryFor(used);
     used.forEach((dim) => {
-      if (!isMethod(dim, how[dim])) fail(`methods.${dim}`, `Choose how the chart measures the ${LABELS[dim].toLowerCase()} — or “The chart doesn’t say”.`);
+      if (!isMethod(dim, how[dim])) fail(`methods.${dim}`, `Choose how the chart measures the ${labelOf(dim).toLowerCase()} — or “The chart doesn’t say”.`);
       else methods[dim] = how[dim];
     });
-    if (!errors.length && TYPES.includes(type)) {
+    if (!errors.length && CHART_TYPES.includes(type)) {
       out.forEach((e, i) => Object.keys(e.measurements).forEach((dim) => {
         const range = rangeFor(type, dim, methods[dim], unit);
         if (range && (e.measurements[dim] < range[0] || e.measurements[dim] > range[1])) {
-          fail(`sizes.${i}.measurements.${dim}`, `Size ${e.size}: ${LABELS[dim].toLowerCase()} measured this way should be between ${range[0]} and ${range[1]} ${unit} for a ${TYPE_LABELS[type].toLowerCase()}.`);
+          fail(`sizes.${i}.measurements.${dim}`, `Size ${e.size}: ${labelOf(dim).toLowerCase()} measured this way should be between ${range[0]} and ${range[1]} ${unit} for ${LOWER_TYPES.includes(type) ? CHART_TYPE_LABELS[type].toLowerCase() : `a ${CHART_TYPE_LABELS[type].toLowerCase()}`}.`);
         }
       }));
     }
@@ -291,7 +320,7 @@
     return from === 'in' ? Math.round(value * CM_PER_INCH * 10) / 10 : Math.round((value / CM_PER_INCH) * 100) / 100;
   }
 
-  const FitCandidate = { readCandidate, readChart, MAX_SIZES, SOURCES, convertValue, rangeFor, METHODS, DIMS, LABELS, TYPES, TYPE_LABELS, FAMILY, typeFromName, typeOf, otherFamily, LIMITS, REGISTRY, NOT_STATED, CONSTRUCTIONS };
+  const FitCandidate = { readCandidate, readChart, MAX_SIZES, SOURCES, convertValue, rangeFor, METHODS, DIMS, LABELS, TYPES, TYPE_LABELS, CHART_TYPE_LABELS, CHART_TYPES, registryFor, familyOf, UPPER_TYPES, LOWER_TYPES, LOWER_DIMS, LOWER_LABELS, LOWER_METHODS, dimsFor, labelOf, FAMILY, typeFromName, typeOf, otherFamily, LIMITS, REGISTRY, NOT_STATED, CONSTRUCTIONS };
   global.FitCandidate = FitCandidate;
   if (typeof module !== 'undefined' && module.exports) module.exports = FitCandidate;
 })(typeof window !== 'undefined' ? window : globalThis);

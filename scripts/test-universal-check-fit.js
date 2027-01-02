@@ -507,21 +507,21 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(await side.panel.isVisible('#confirm-product'), false);
   });
 
-  await test('a press of the pill on “Essential Ultra Baggy Open Hem Sweatpant”: bottoms by its name — at once the one card “Bottoms aren’t supported yet”, with the product’s own brand, name and sizes; no “Choose kind…”, no kind menu, no “This is the product”, no chart to look for or type in, no garment or Compare — nothing compared', async () => {
+  await test('a press of the pill on “Essential Ultra Baggy Open Hem Sweatpant”: sweatpants by its name — a lower-body kind Fynd compares now, straight on to its chart step with the product’s own brand, name and sizes; no product step, no “Choose kind…”, nothing said against it, and nothing compared without a garment and a chart', async () => {
     assert.ok(side, 'the panel from the first click');
     const start = compares().length;
     await shop.goto(P.sweatpant);
     await until(async () => (await pills(shop)) === 1, 6000, 'a button on the sweatpant');
     await watchViews();
     await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'unsupported', null, { timeout: 15000 });
+    await side.panel.waitForFunction(() => ['measure', 'review'].includes(document.body.dataset.view) && document.getElementById('p-title').textContent === 'Illustrative Essential Ultra Baggy Open Hem Sweatpant', null, { timeout: 15000 });
     assert.ok(!(await viewsSeen()).includes('product'), 'never the product step');
-    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-unsupported-title', 'p-unsupported-text', 'p-kind-tag', 'p-title', 'p-brand-badge'].map((id) => document.getElementById(id).textContent)),
-      ['Bottoms aren’t supported yet', 'Fynd currently compares T-shirts, hoodies, and sweatshirts.', 'Bottoms · Unsupported', 'Illustrative Essential Ultra Baggy Open Hem Sweatpant', 'Illustrative Outfitters']);
+    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-type-badge-text', 'p-title', 'p-brand-badge'].map((id) => document.getElementById(id).textContent)),
+      ['Sweatpants', 'Illustrative Essential Ultra Baggy Open Hem Sweatpant', 'Illustrative Outfitters']);
     assert.deepStrictEqual(await side.panel.evaluate(() => [...document.querySelectorAll('#p-sizes li')].map((n) => n.textContent)), ['XS', 'S', 'M', 'L', 'XL', 'XXL']);
-    const shown = await side.panel.evaluate(() => ['p-unsupported', 'p-kind-tag', 'p-type', 'p-type-pill', 'confirm-product', 'v-measure', 'manual-entry', 'v-baseline', 'v-reference', 'compare'].map((id) => Boolean(document.getElementById(id).getClientRects().length)));
-    assert.deepStrictEqual(shown, [true, true, false, false, false, false, false, false, false, false]);
-    assert.ok(!/Choose kind|This is the product|Enter measurements manually/.test(await mainWords()), await mainWords());
+    const shown = await side.panel.evaluate(() => ['p-unsupported', 'p-kind-tag', 'p-type', 'confirm-product'].map((id) => Boolean(document.getElementById(id).getClientRects().length)));
+    assert.deepStrictEqual(shown, [false, false, false, false]);
+    assert.ok(!/Choose kind|This is the product|supported yet/.test(await mainWords()), await mainWords());
     /* a photo the page names that can't be loaded: the plain tile */
     await side.panel.waitForFunction(() => document.getElementById('p-thumb').dataset.photo === 'none', null, { timeout: 8000 });
     assert.strictEqual(await side.panel.isVisible('#p-image'), false);
@@ -529,18 +529,17 @@ const HOODIE_KEPT = { favorite: 'perfect', anchor: { brand: 'Owned Brand', size:
     assert.strictEqual(compares().length - start, 0, 'nothing compared');
   });
 
-  await test('a press of the pill on a rain jacket: outerwear by its name — at once “Outerwear isn’t supported yet”, the same one card, no kind menu or product step, nothing compared', async () => {
+  await test('a press of the pill on a rain jacket: outerwear by its name — a kind Fynd compares beside a top, straight on to its chart step, no kind menu or product step, nothing said against it, nothing compared on its own', async () => {
     const start = compares().length;
     await shop.goto(P.jacket);
     await until(async () => (await pills(shop)) === 1, 6000, 'a button on the jacket');
     await watchViews();
     await shop.click('#fynd-check-fit');
-    await side.panel.waitForFunction(() => document.body.dataset.view === 'unsupported' && document.getElementById('p-title').textContent === 'Illustrative Rain Jacket', null, { timeout: 15000 });
+    await side.panel.waitForFunction(() => ['measure', 'review'].includes(document.body.dataset.view) && document.getElementById('p-title').textContent === 'Illustrative Rain Jacket', null, { timeout: 15000 });
     assert.ok(!(await viewsSeen()).includes('product'), 'never the product step');
-    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-unsupported-title', 'p-unsupported-text', 'p-kind-tag'].map((id) => document.getElementById(id).textContent)),
-      ['Outerwear isn’t supported yet', 'Fynd currently compares T-shirts, hoodies, and sweatshirts.', 'Outerwear · Unsupported']);
-    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-type-pill', 'confirm-product', 'v-measure', 'compare'].map((id) => Boolean(document.getElementById(id).getClientRects().length))), [false, false, false, false]);
-    assert.ok(!/Choose kind|This is the product/.test(await mainWords()));
+    assert.strictEqual(await side.panel.textContent('#p-type-badge-text'), 'Outerwear');
+    assert.deepStrictEqual(await side.panel.evaluate(() => ['p-unsupported', 'p-type', 'confirm-product'].map((id) => Boolean(document.getElementById(id).getClientRects().length))), [false, false, false]);
+    assert.ok(!/Choose kind|This is the product|supported yet/.test(await mainWords()));
     await sleep(1200);
     assert.strictEqual(compares().length - start, 0);
   });

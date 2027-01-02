@@ -39,14 +39,20 @@
    ========================================================= */
 
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./vendor/fynd-payload.js'), require('./vendor/chart-reading.js'), require('./vendor/sizing-tables.js'));
-  else root.FyndExtract = factory(root.FyndPayload, root.FyndChartReading, root.FyndSizingTables);
-})(typeof self !== 'undefined' ? self : this, function (Payload, Reading, Tables) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./vendor/fynd-payload.js'), require('./vendor/chart-reading.js'), require('./vendor/sizing-tables.js'), require('./vendor/garment-families.js'));
+  else root.FyndExtract = factory(root.FyndPayload, root.FyndChartReading, root.FyndSizingTables, root.FyndGarmentFamilies);
+})(typeof self !== 'undefined' ? self : this, function (Payload, Reading, Tables, Families) {
   'use strict';
 
   const DIMS = ['chestWidth', 'shoulderWidth', 'bodyLength', 'sleeveLength'];
-  const LABELS = { chestWidth: 'Chest width', shoulderWidth: 'Shoulder width', bodyLength: 'Body length', sleeveLength: 'Sleeve length' };
-  const TYPES = { hoodies: 'Hoodie', sweatshirts: 'Sweatshirt', tshirts: 'T-shirt' };
+  /* the lower body's own (pants, jeans, sweatpants, shorts): read only from a lower-body garment's chart */
+  const LOWER_DIMS = ['waistWidth', 'hipWidth', 'inseam', 'frontRise', 'thighWidth', 'outseam'];
+  const LABELS = { chestWidth: 'Chest width', shoulderWidth: 'Shoulder width', bodyLength: 'Body length', sleeveLength: 'Sleeve length',
+    waistWidth: 'Waist', hipWidth: 'Hips', inseam: 'Inseam', frontRise: 'Front rise', thighWidth: 'Thigh', outseam: 'Outseam' };
+  /* every kind Fynd compares, by its card's word (assets/garment-families.js) */
+  const TYPES = Object.fromEntries(Families.IDS.map((id) => [id, Families.labelOf(id)]));
+  const familyOf = (type) => Families.familyOf(type);
+  const dimsFor = (type) => (familyOf(type) === 'lower_body' ? LOWER_DIMS : DIMS);
   const clean = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 160) : '');
 
   /* a plain web page's address, without its fragment or tracking */
@@ -214,47 +220,25 @@
     return { is: 'uncertain', why: null };
   }
 
-  /* A jacket or coat, or a bottom, by the product's own words: never a top Fynd sizes, whatever else its name says
-     ("Hooded Parka" is no hoodie, "Sweat Shorts" no sweatshirt). "Short" alone is a sleeve ("Short-Sleeve T-Shirt"),
-     never shorts — except as the name's last word, or after a bottom's own fabric or form ("Sweat Short", "Denim
-     Short"), where a sleeve is never meant. "Jean" alone is a bottom only as the name's last word ("90s Relaxed
-     Jean"), never a name in a title ("Jean-Michel Basquiat Tee"). */
-  const OUTERWEAR = /\b(jackets?|coats?|overcoats?|pea ?coats?|rain ?coats?|top ?coats?|trench ?coats?|car ?coats?|parkas?|blazers?|blousons?|windbreakers?|anoraks?|puffers?|gilets?|shackets?)\b/;
-  const BOTTOMS = /\b(pants?|trousers?|jeans|chinos?|joggers?|sweatpants?|shorts|skirts?|leggings?)\b|\b(jean|short)\s*$|\b(sweat|denim|jean|cargo|chino|linen|fleece|board|swim|running|gym|bike|biker|athletic|pull-?on|mesh|nylon|twill)\s+short\b(?![-\s]*sleeve)/;
-  /* the kind of garment, only from the product's own words */
+  /* The kind of garment, only from the product's own words (assets/garment-families.js classify — the one list the
+     server sizes by too): a subtype Fynd compares, upper or lower body, or null. Footwear is never one: it is said
+     (kindNamed), never made a garment. A name that names no kind is the shopper's to say. */
   function guessType(name) {
-    const n = String(name || '').toLowerCase();
-    if (OUTERWEAR.test(n) || BOTTOMS.test(n)) return null;
-    if (/\bhood(ie|y|ed)\b/.test(n)) return 'hoodies';
-    /* "crew neck sweat" as a whole word: a crew neck sweater is knitwear, not a sweatshirt */
-    if (/\bsweat ?shirt\b|\bcrew ?neck sweats?\b/.test(n)) return 'sweatshirts';
-    /* "Sweat" as its own word names the fabric of a sweatshirt (UNIQLO's "Sweat Half-Zip Pullover"): a sweatshirt
-       only beside a top's own form — a pullover, a half- or quarter-zip, a crew or mock neck — and never with a
-       bottom's word (sweatpants, sweat shorts). A form alone ("Half-Zip Pullover", "Fleece Pullover", a knit
-       sweater) could be another garment: no kind is guessed, and the shopper chooses. */
-    if (/\bsweat\b/.test(n) && /\bpull-?over\b|\b(half|quarter|1\/4|1\/2)[\s-]?zip\b|\bcrew ?neck\b|\bmock ?neck\b/.test(n)
-      && !/\b(pants?|shorts?|joggers?|trousers?|skirts?|leggings?|bottoms?)\b/.test(n)) return 'sweatshirts';
-    if (/\bt-?shirt\b|\btee\b/.test(n)) return 'tshirts';
-    return null;
+    const c = Families.classify(name);
+    return c && c.family !== 'footwear' ? c.subtype : null;
   }
-
-  /* Knitwear by the product's own words — a sweater, cardigan, jumper or knit ("Cashmere Quarter-Zip Sweater"):
-     a garment Fynd's sizing doesn't compare (assets/fit-profile-schema.js SIZED_TYPES: hoodies, sweatshirts,
-     T-shirts), so it is said, never turned into one of those. Only when the name names none of them (a "Waffle Knit
-     T-Shirt" is a T-shirt). A closure ("Quarter-Zip") or a material ("Fleece", "Cashmere") alone is not knitwear. */
+  /* Knitwear by the product's own words — a sweater, jumper or knit ("Cashmere Quarter-Zip Sweater"): an upper-body
+     subtype Fynd compares, beside a hoodie or sweatshirt of the shopper's. A material ("Cashmere") or a closure
+     ("Quarter-Zip") alone is not knitwear. */
   function isKnitwear(name) {
-    const n = String(name || '').toLowerCase();
-    return guessType(n) === null && !OUTERWEAR.test(n) && !BOTTOMS.test(n) && /\bsweaters?\b|\bcardigans?\b|\bjumpers?\b|\bknit(s|wear|ted)?\b/.test(n);
+    const c = Families.classify(name);
+    return Boolean(c && c.subtype === 'knitwear');
   }
-  /* A kind the product's name says that Fynd's sizing doesn't compare: 'outerwear' (jackets, coats), 'bottoms'
-     (pants, shorts, skirts) or 'knitwear' — said to the shopper, never made a kind Fynd compares. null when the name
-     names a kind Fynd compares, or none. */
+  /* A kind the product's name says that Fynd's sizing doesn't compare: 'footwear' (shoes, sneakers, boots, loafers,
+     sandals, heels…) — said to the shopper, never made a garment. null otherwise. */
   function kindNamed(name) {
-    const n = String(name || '').toLowerCase();
-    if (guessType(n) !== null) return null;
-    if (OUTERWEAR.test(n)) return 'outerwear';
-    if (BOTTOMS.test(n)) return 'bottoms';
-    return isKnitwear(n) ? 'knitwear' : null;
+    const c = Families.classify(name);
+    return c && c.family === 'footwear' ? 'footwear' : null;
   }
 
   /* ---------- the size tables ---------- */
@@ -297,10 +281,12 @@
   const dimOf = Reading.dimOf;
   const methodSaid = Reading.methodSaid;
 
-  function planColumns(chart) {
+  /* family: the garment's (assets/garment-families.js) — a lower-body chart's waist, hip, inseam, rise, thigh and
+     outseam; a top's chest, length, sleeves and shoulders. Never one family's heading read as the other's */
+  function planColumns(chart, family) {
     const used = new Set();
     return (chart.columns || []).map((header, i) => {
-      let dim = chart.measures === 'body' ? null : dimOf(header);
+      let dim = chart.measures === 'body' ? null : dimOf(header, family === 'lower_body' ? 'lower_body' : undefined);
       /* a measurement named twice: the first column only; the shopper can move it */
       if (dim && used.has(dim)) dim = null;
       if (dim) used.add(dim);
@@ -418,7 +404,9 @@
   }
 
   function startReview(chart, product, rawTable, kind) {
-    const plan = planColumns(chart);
+    const type = kind !== undefined ? kind : product && product.type;
+    const family = familyOf(type) === 'lower_body' ? 'lower_body' : 'upper_body';
+    const plan = planColumns(chart, family);
     const rows = (chart.rows || []).map((row) => {
       const cells = {};
       plan.forEach((col) => {
@@ -463,6 +451,8 @@
     }
     return {
       source: 'page-table',
+      /* the family its columns were read for: a lower-body chart's own measurements, or a top's */
+      family,
       measures: chart.measures,
       measuresConfirmed,
       unit,
@@ -484,11 +474,13 @@
   }
 
   /* no table on the page: the product's sizes, every value to be typed in */
-  function emptyReview(product) {
-    const plan = DIMS.map((dim, i) => ({ index: i, header: LABELS[dim], dim, method: null, said: null }));
+  function emptyReview(product, type) {
+    const kind = type !== undefined ? type : product && product.type;
+    const plan = dimsFor(kind).map((dim, i) => ({ index: i, header: LABELS[dim], dim, method: null, said: null }));
     const sizes = product && product.sizes && product.sizes.length ? product.sizes : [];
     return {
       source: 'shopper',
+      family: familyOf(kind) === 'lower_body' ? 'lower_body' : 'upper_body',
       measures: 'not-stated',
       measuresConfirmed: false,
       unit: null,
@@ -511,8 +503,10 @@
 
   /* the request's `chart`: the confirmed columns, the readable values, and where each came from */
   function buildChart(review, product, type) {
-    const methods = { registry: 1 };
     const cols = review.columns.filter((c) => c.dim);
+    /* named under the first registry version holding them (api/_sizing/methods.js): a top's four are version 1's, as
+       they always were; the lower body's were added in version 2 */
+    const methods = { registry: cols.some((c) => LOWER_DIMS.includes(c.dim)) ? 2 : 1 };
     cols.forEach((c) => { methods[c.dim] = c.method || 'not-stated'; });
     return {
       measures: review.measuresConfirmed && confirmable(review) ? 'finished-garment' : review.measures,
@@ -543,6 +537,9 @@
   const METHOD_HINT = /\b(flat|half|around|circumference|cent(?:er|re)|back|hps|high[\s-]*point|shoulder|seam|armpit|pit|cuff|hem)\b|½|1\/2/i;
   function interpretationNeeds(review, rawTable) {
     if (!review || review.measures === 'body') return [];
+    /* a lower-body chart: Fynd's AI-assisted reading knows a top's measurements only, so it is never asked — an
+       unnamed column stays unread, a method unsaid stays "the chart doesn't say" */
+    if (review.family === 'lower_body') return [];
     const out = [];
     const grid = rawTable && (rawTable.grid || rawTable.rows);
     const shape = grid ? Reading.gridShape(grid) : null;
@@ -647,7 +644,12 @@
     else if (!review.measuresConfirmed) out.push('Confirm these are the garment’s own measurements (laid flat or around the garment), not body sizes.');
     if (!review.unit) out.push('Say whether the chart is in centimetres or inches.');
     const cols = review.columns.filter((c) => c.dim);
-    if (!cols.some((c) => c.dim === 'chestWidth')) out.push('Every comparison needs the chest: say which column is the chest width.');
+    /* the one measurement the family requires: a top's chest, a lower-body garment's waist */
+    if (familyOf(type) === 'lower_body') {
+      if (!cols.some((c) => c.dim === 'waistWidth')) out.push('Every comparison of pants, jeans, sweatpants or shorts needs the waist: say which column is the waist.');
+    } else if (!cols.some((c) => c.dim === 'chestWidth')) out.push('Every comparison needs the chest: say which column is the chest width.');
+    /* a column read for one family, under a kind of the other: chosen again for the kind it now is */
+    if (type && familyOf(type) && cols.some((c) => !dimsFor(type).includes(c.dim))) out.push(`This chart was read for ${familyOf(type) === 'lower_body' ? 'a top' : 'pants or shorts'}: read the page again so its columns are read as ${Families.labelOf(type).toLowerCase()} measurements.`);
     cols.filter((c) => !c.method).forEach((c) => out.push(`Choose how the chart measures the ${LABELS[c.dim].toLowerCase()} — or “The chart doesn’t say”.`));
     const unreadable = review.rows.filter((r) => cols.some((c) => r.cells[c.index] && r.cells[c.index].problem && r.cells[c.index].problem !== 'empty'));
     const measured = review.rows.filter((r) => cols.some((c) => r.cells[c.index] && typeof r.cells[c.index].value === 'number'));
@@ -666,5 +668,5 @@
     && !(review.checks && review.checks.length) && review.measuresConfirmed && confirmable(review) && Boolean(review.unit)
     && review.columns.some((c) => c.dim) && review.columns.filter((c) => c.dim).every((c) => c.method);
 
-  return { orderSizes, sizeStep, isAutomatic, isKnitwear, kindNamed, DIMS, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
+  return { orderSizes, sizeStep, isAutomatic, isKnitwear, kindNamed, DIMS, LOWER_DIMS, dimsFor, familyOf, LABELS, TYPES, SUBJECT_UNKNOWN, subjectUnknown, confirmable, pageUrl, detectProduct, guessType, charts, dimOf, methodSaid, planColumns, parseValue, startReview, emptyReview, buildChart, reviewProblems, interpretationNeeds, aiRequest, reviewFromInterpretation, MAX_AI_CHARS };
 });

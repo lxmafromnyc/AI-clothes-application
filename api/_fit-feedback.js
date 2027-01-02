@@ -248,16 +248,17 @@ function linkedProduct(e, fail) {
 
 /* The fit reference an entry was compared against, as the shopper's own
    profile holds it now: the favourite piece of the product's type (or
-   the other fleece top's). Null when there is none. A copy, so a later
+   the first of its family's, as the engine chooses). Null when there is none. A copy, so a later
    change to the reference never rewrites what this feedback was about. */
-const FAMILY = { hoodies: 'fleece', sweatshirts: 'fleece', tshirts: 'tees' };
+/* the same choice the engine makes (engine referenceEntry): its own kind, else the first of its family */
+const Families = require('../assets/garment-families.js');
 function referenceSnapshot(profile, category, referenceType) {
   const garments = (profile && profile.garments) || {};
   const usable = (c) => Boolean(garments[c] && garments[c].favorite !== 'none' && garments[c].anchor
     && (garments[c].anchor.measurements || garments[c].anchor.product));
   /* the garment the comparison named, when the shopper's profile still holds it */
   const cat = referenceType ? (usable(referenceType) ? referenceType : null)
-    : usable(category) ? category : Object.keys(FAMILY).find((c) => c !== category && FAMILY[c] === FAMILY[category] && usable(c));
+    : Families.referenceOrder(category).find((c) => usable(c));
   if (!cat) return null;
   const a = garments[cat].anchor;
   return { category: cat, brand: a.brand || null, size: a.size || null, product: a.product || null, measurements: a.measurements || null };
